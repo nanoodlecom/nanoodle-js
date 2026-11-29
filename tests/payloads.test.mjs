@@ -583,6 +583,57 @@ test("remix: source audio param (data: inlined, https as-is) + lyrics/duration",
   });
 });
 
+test("Music feeds a hosted track straight into MiniMax Cover without advanced JSON", async (t) => {
+  const srv = await startMockServer();
+  t.after(() => srv.close());
+  const source = "https://cdn.example/original.mp3?download=1";
+  const cover = "https://cdn.example/cover.mp3";
+  srv.script("POST /api/v1/audio/speech", ({ json }) =>
+    json.model === "minimax/music-cover"
+      ? json.audio_url === source && !("audio" in json)
+        ? { json: { url: cover } }
+        : { status: 400, body: "use audio_url for the source track" }
+      : { json: { url: source } });
+
+  const wf = Workflow.fromJSON({
+    nodes: [
+      { id: "song", type: "music", fields: { model: "minimax/music-3", prompt: "a quiet piano melody" } },
+      { id: "cover", type: "remix", fields: { model: "minimax/music-cover", prompt: "make it jazz" } },
+    ],
+    links: [{ id: "l1", from: { node: "song", port: "audio" }, to: { node: "cover", port: "audio" } }],
+  }, mockOpts(srv));
+  const result = await wf.run({});
+  const calls = srv.of("POST /api/v1/audio/speech");
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].json, { model: "minimax/music-cover", input: "make it jazz", audio_url: source });
+  assert.equal(result.get("cover").url, cover);
+});
+
+test("MiniMax Cover preserves manual sources and does not change other Remix or inline payloads", async (t) => {
+  const srv = await startMockServer();
+  t.after(() => srv.close());
+  srv.script("POST /api/v1/audio/speech", { json: { url: "https://cdn.example/cover.mp3" } });
+  const wired = "https://cdn.example/wired.mp3";
+  const manual = "https://cdn.example/manual.mp3";
+  for (const [model, audio, extra, expected] of [
+    ["minimax/music-cover", wired, { audio_url: manual, audio: "unused" }, { audio_url: manual }],
+    ["minimax/music-cover", WAV_DATA_URL, { audio_url: manual }, { audio_url: manual }],
+    ["minimax/music-cover", wired, { audio_url: "  " }, { audio_url: wired }],
+    ["minimax/music-cover", WAV_DATA_URL, {}, { audio: WAV_DATA_URL }],
+    ["ace-step-cover", wired, {}, { audio: wired }],
+  ]) {
+    const wf = Workflow.fromJSON({
+      nodes: [
+        { id: "source", type: "aupload", fields: { audio } },
+        { id: "cover", type: "remix", fields: { model, prompt: "make it jazz", extraJson: JSON.stringify(extra) } },
+      ],
+      links: [{ id: "l1", from: { node: "source", port: "audio" }, to: { node: "cover", port: "audio" } }],
+    }, mockOpts(srv));
+    await wf.run({});
+    assert.deepEqual(srv.of("POST /api/v1/audio/speech").at(-1).json, { model, input: "make it jazz", ...expected });
+  }
+});
+
 test("transcribe: multipart with field name 'file' + model + language; text parsed; metadata cost", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
