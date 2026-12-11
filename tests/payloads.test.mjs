@@ -329,8 +329,9 @@ test("vedit: wired keyframe still rides as keyframes[{time, image_url}] (catalog
   };
   // the wire wins over a stored modelOpts.keyframes copy, stamped with the node's keyframeTime
   await run(mk("ltx-shot-edit", { modelOpts: { keyframes: [{ time: 0, image_url: "https://cdn.example/stale.jpg" }], effect_strength: 1 } }));
-  // a stale wire on a model without the param is never sent
-  await run(mk("lucy-edit-pro"));
+  // a model without the param receives no keyframes at all — neither the stale
+  // wire nor a stored modelOpts copy from an earlier keyframes model
+  await run(mk("lucy-edit-pro", { modelOpts: { keyframes: [{ time: 0, image_url: "https://cdn.example/stale.jpg" }] } }));
   const [shot, lucy] = srv.of("POST /api/generate-video");
   assert.deepEqual(shot.json.keyframes, [{ time: 3, image_url: "data:image/png;base64,KEY" }]);
   assert.equal(shot.json.effect_strength, 1);

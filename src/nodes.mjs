@@ -748,7 +748,12 @@ export const RUNNERS = {
   async vedit(n, inp, ctx) {
     if (!inp.video) throw new NanoodleError("no video input");
     const prompt = promptOf(n, inp);
-    const opts = { ...videoSourceOpts(inp.video), ...videoDims(n, ctx), lora: loraParams(n), extra: n.fields.modelOpts || {} };
+    const extra = { ...(n.fields.modelOpts || {}) };
+    // A model the catalog KNOWS lacks the keyframes param never receives one —
+    // neither the wire (below) nor a stored modelOpts copy from an earlier
+    // keyframes model. Catalog miss: unknowable, the blob rides as authored.
+    if (catItem(ctx && ctx.catalog, "video", n.fields.model) && !vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) delete extra.keyframes;
+    const opts = { ...videoSourceOpts(inp.video), ...videoDims(n, ctx), lora: loraParams(n), extra };
     applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx); // ref wires (seedance video-edit family) — same key/cap resolution as tvideo
     // Character image (image+video->video motion-control / replace models, e.g. Wan 2.2 Animate):
     // the wired still rides as imageDataUrl next to the driver video. Gated on the catalog so a
