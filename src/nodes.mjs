@@ -755,6 +755,15 @@ export const RUNNERS = {
     // stale wire left after a swap to a plain v2v model is never sent; catalog miss → send (the
     // wire was authored deliberately, same permissive-ON stance as ivideo's endframe).
     const image = inp.image && vEditTakesImage(ctx && ctx.catalog, n.fields.model) ? await fitImage(inp.image, ctx, "character image") : null;
+    // Keyframe still (models whose catalog declares a `keyframes` array param — LTX-2.5
+    // Shot Edit REQUIRES one): the wired still and the node's keyframeTime field become
+    // keyframes:[{time, image_url}] on the request; client.video applies them after
+    // modelOpts, so the wire wins over any stored copy. Gated on the catalog so a stale
+    // wire left after a swap to a model without the param is never sent; catalog miss →
+    // send (the wire was authored deliberately, same stance as the character still).
+    if (inp.keyframe && vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) {
+      opts.keyframes = [{ time: keyframeTimeOf(n), image_url: await fitImage(inp.keyframe, ctx, "keyframe image") }];
+    }
     return { video: await ctx.video(mdl(n), prompt, opts, image) };
   },
 
@@ -912,6 +921,27 @@ export function vEditTakesImage(catalog, model) {
   const a = m.architecture || {};
   const mods = Array.isArray(a.input_modalities) ? a.input_modalities : String(a.modality || "").split("->")[0].split("+");
   return mods.includes("image") && mods.includes("video") && !mods.includes("text");
+}
+
+/**
+ * Does this video-edit model take a wired keyframe still? True when its catalog entry
+ * declares a `keyframes` array param (LTX-2.5 Shot Edit — the param is REQUIRED there:
+ * 1–10 {time, image_url} objects, one per edited frame). Catalog miss → true (the
+ * long-standing stance for wired media on this node: the wire was authored deliberately).
+ */
+export function vEditTakesKeyframes(catalog, model) {
+  const m = catItem(catalog, "video", model);
+  if (!m) return true;
+  const sp = m.supported_parameters || {};
+  const pp = sp.parameters || sp;
+  const kf = pp.keyframes;
+  return !!(kf && kf.type === "array");
+}
+
+/** The node's keyframe timestamp in seconds (fields.keyframeTime; default 0). */
+export function keyframeTimeOf(n) {
+  const t = Number(n && n.fields && n.fields.keyframeTime);
+  return Number.isFinite(t) && t > 0 ? t : 0;
 }
 
 function avatarNeedsPortrait(catalog, model) {
