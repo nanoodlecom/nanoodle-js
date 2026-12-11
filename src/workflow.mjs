@@ -31,7 +31,7 @@ function warnGraph(msg) {
 }
 
 /** Ports whose value is media a later node will fetch or inline. */
-const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|endframe|model)$|^(?:img|image|vid|clip|ref|frame)\d+$/;
+const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|endframe|keyframe|model)$|^(?:img|image|vid|clip|ref|frame)\d+$/;
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
 
 function mediaOutputKeys(node, out) {

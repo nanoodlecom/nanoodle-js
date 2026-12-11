@@ -302,6 +302,42 @@ test("vedit: wired character image rides as imageDataUrl next to the driver (ima
   assert.ok(!("imageDataUrl" in lucy.json));
 });
 
+test("vedit: wired keyframe still rides as keyframes[{time, image_url}] (catalog keyframes array param only)", async (t) => {
+  const srv = await startMockServer();
+  t.after(() => srv.close());
+  const catalog = { video: [
+    { id: "ltx-shot-edit", architecture: { modality: "video->video", input_modalities: ["video"] }, capabilities: { video_to_video: true },
+      supported_parameters: { parameters: { keyframes: { type: "array", required: true }, effect_strength: { type: "number" } } } },
+    { id: "lucy-edit-pro", architecture: { modality: "text+video->video", input_modalities: ["text", "video"] }, capabilities: { video_to_video: true },
+      supported_parameters: { parameters: { prompt: { type: "string" } } } },
+  ] };
+  const mk = (model, fields = {}) => Workflow.fromJSON({
+    nodes: [
+      { id: "n1", type: "vupload", fields: { video: "https://cdn.example/src.mp4" } },
+      { id: "n2", type: "upload", fields: { image: "data:image/png;base64,KEY" } },
+      { id: "n3", type: "vedit", fields: { model, prompt: "make it gingerbread", keyframeTime: 3, ...fields } },
+    ],
+    links: [
+      { id: "l1", from: { node: "n1", port: "video" }, to: { node: "n3", port: "video" } },
+      { id: "l2", from: { node: "n2", port: "image" }, to: { node: "n3", port: "keyframe" } },
+    ],
+  }, { ...mockOpts(srv), catalog });
+  const run = async (wf) => {
+    srv.script("POST /api/generate-video", { json: { runId: "vid_k", cost: 0.6 } });
+    srv.script("GET /api/video/status", { json: { status: "COMPLETED", output: { url: "https://cdn.example/edited.mp4" } } });
+    await wf.run({});
+  };
+  // the wire wins over a stored modelOpts.keyframes copy, stamped with the node's keyframeTime
+  await run(mk("ltx-shot-edit", { modelOpts: { keyframes: [{ time: 0, image_url: "https://cdn.example/stale.jpg" }], effect_strength: 1 } }));
+  // a model without the param receives no keyframes at all — neither the stale
+  // wire nor a stored modelOpts copy from an earlier keyframes model
+  await run(mk("lucy-edit-pro", { modelOpts: { keyframes: [{ time: 0, image_url: "https://cdn.example/stale.jpg" }] } }));
+  const [shot, lucy] = srv.of("POST /api/generate-video");
+  assert.deepEqual(shot.json.keyframes, [{ time: 3, image_url: "data:image/png;base64,KEY" }]);
+  assert.equal(shot.json.effect_strength, 1);
+  assert.ok(!("keyframes" in lucy.json));
+});
+
 test("lipsync: image + local audio → imageDataUrl + audioDataUrl", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());

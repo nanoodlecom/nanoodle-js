@@ -441,6 +441,7 @@ export class NanoClient {
     if (opts.orientation) body.orientation = opts.orientation;
     if (opts.resolution_ratio) body.resolution_ratio = opts.resolution_ratio;
     if (opts.refImages && opts.refImages.length) body[opts.refKey || "reference_images"] = opts.refImages; // wired refs win last
+    if (opts.keyframes && opts.keyframes.length) body.keyframes = opts.keyframes; // wired keyframes win last (over any stored modelOpts copy)
     let runId = resume || null;
     if (!runId) {
       const r = await this._postJson("/api/generate-video", body, io);
