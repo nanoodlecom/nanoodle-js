@@ -916,8 +916,11 @@ export async function extractVideoFrames(url, { count = 1, gap = 0.5, dir = "end
     const EPS = fps > 0 ? 1.5 / fps : 0.1;
 
     const grab = async (t, framePath) => {
+      // FFmpeg 8 needs an explicit JPEG format when a late seek has
+      // no picture to negotiate one from. The timestamp fallback follows.
       await runProc("ffmpeg", [
-        "-y", "-ss", String(t), "-i", inPath, "-map", "0:V:0", "-frames:v", "1", "-q:v", "2", framePath,
+        "-y", "-ss", String(t), "-i", inPath, "-map", "0:V:0",
+        "-frames:v", "1", "-pix_fmt", "yuvj420p", "-q:v", "2", framePath,
       ], { signal });
     };
     // Keep the legacy gap-only sampling for existing graphs.

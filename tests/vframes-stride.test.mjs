@@ -63,6 +63,7 @@ test("gap sampling counts from the picture even when the sound lasts longer", as
     const input = await indexedVideo({ longAudio:true, matroska });
     const take = options => extractVideoFrames(input, { count:3, ...options }).then(indices);
     assert.deepEqual(await take({ gap:0.25 }), [23, 17, 11]);
+    assert.deepEqual(await take({ gap:0 }), [23, 23, 23]);
     assert.deepEqual(await take({ gap:0.5, dir:"start" }), [0, 12, 23]);
   }
 });

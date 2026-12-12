@@ -20,6 +20,18 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Install executor dependencies
         run: npm ci
+      # Some builds exit successfully on a seek past the last picture.
+      # Others need an explicit JPEG format even when no frame was decoded.
+      - name: Check frame extraction with the Ubuntu FFmpeg build
+        if: strategy.job-index == 0
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
+          node --test tests/vframes-stride.test.mjs
       - name: Restore the pinned FFmpeg archive
         id: ffmpeg-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
