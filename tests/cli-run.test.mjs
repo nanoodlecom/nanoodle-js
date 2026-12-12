@@ -8,6 +8,8 @@
  * Fully offline — all network goes to the mock server via NANOGPT_BASE_URL.
  */
 import test from "node:test";
+import { readStackApng } from "../src/sprite-sequence.mjs";
+import { MP4CAT } from "../src/mp4cat.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -54,7 +56,6 @@ test("CLI runs a saved walking character graph with --input model=@file.glb", as
   const {outputs, errors} = JSON.parse(r.stdout);
   assert.deepEqual(errors, []);
   const sheet = await readFile(join(cwd, outputs["Slice 3D"]));
-  const { readStackApng } = await import("../src/sprite-sequence.mjs");
   assert.equal(readStackApng(sheet).length, 2);
 });
 
@@ -476,6 +477,34 @@ test("CLI --pay JSON reports the original payment after a completion failure", a
   assert.equal(summary.payments[0].redeemed, false);
   assert.equal(summary.errors[0].requestId, "request_cli");
   assert.doesNotMatch(r.stdout, /nano_test|private provider error/);
+});
+
+test("CLI keeps the sprite poster and saves the animation only when produced", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "nanoodle-cli-sprites-"));
+  t.after(() => rm(cwd, { recursive:true, force:true }));
+  const path = join(cwd, "sprite.json");
+  const sheet = await readFile(join(here, "fixtures/sprite-images/stack-animation.apng"));
+  for (const animated of [true, false]) {
+    const image = Buffer.from(animated ? sheet : readStackApng(sheet).png(0)).toString("base64");
+    await writeFile(path, JSON.stringify({
+      nodes:[
+        { id:"source", type:"upload", fields:{ image:"data:image/png;base64," + image } },
+        { id:"render", type:"sprite-stack-render", name:"Walk", fields:{ turntable:false } },
+      ],
+      links:[{ from:{ node:"source", port:"image" }, to:{ node:"render", port:"sheet" } }],
+    }));
+    const result = await runCli(["run", path, "--json"], { cwd, env:{ NANOGPT_API_KEY:"" } });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const { outputs, extraOutputs, costUsd } = JSON.parse(result.stdout);
+    assert.equal(costUsd, 0);
+    assert.deepEqual(outputs, { Walk:join("noodle-out", "Walk.png") });
+    assert.equal((await readFile(join(cwd, outputs.Walk))).toString("ascii",1,4), "PNG");
+    if (animated) {
+      const movie = join("noodle-out", "Walk_video.mp4");
+      assert.deepEqual(extraOutputs, { render:{ video:movie } });
+      assert.equal(MP4CAT.parseMp4(await readFile(join(cwd, movie))).tracks[0].samples.length, 3);
+    } else assert.equal(extraOutputs, undefined);
+  }
 });
 
 test('CLI saves every actual frame and reserves other primary names first', async t => {

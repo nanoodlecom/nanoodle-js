@@ -42,7 +42,7 @@ flags:
   --input k=v   set a workflow input ("Text=hello", "n2.system=@notes.txt"; @path reads a file —
                 media files ride as media, .txt/.md/.json as text)
   --set k=v     override a setting ("n3.model=flux-pro", "n3.size=2k")
-  --out dir     directory for media outputs, including every extracted frame (default ./noodle-out)
+  --out dir     media directory for images, sprite videos and all extracted frames (default ./noodle-out)
   --json        quiet mode: skip progress/log lines on stderr
                 (the JSON run summary is always printed to stdout either way)
   --key K       NanoGPT API key (defaults to NANOGPT_API_KEY)
@@ -166,10 +166,11 @@ async function loadWorkflow(graphPath, { keyFlag, envFile, pay, videoModels }) {
     catalog: await videoCatalog(videoModels) });
 }
 
-function printRunSummary(result, outputs, outputErrors = [], frameFiles = {}) {
+function printRunSummary(result, outputs, outputErrors = [], frameFiles = {}, extraOutputs = {}) {
   console.log(JSON.stringify({
     outputs,
     ...(Object.keys(frameFiles).length ? { frameFiles } : {}),
+    ...(Object.keys(extraOutputs).length ? { extraOutputs } : {}),
     costUsd: result.costUsd,
     costExact: result.costExact,
     remainingBalance: result.remainingBalance,
@@ -362,23 +363,29 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
       `run timed out after ${timeoutMs}ms`)
     : null;
   // Keep the primary output contract and filename. Append the other actual
-  // frames last so they cannot displace another sink's preferred filename.
+  // ports last so they cannot displace another sink's preferred filename.
   // Use the run's ports: a setting or a short source can change their count.
   const frameFiles = Object.create(null);
+  const extraOutputs = Object.create(null);
   const pending = wf.outputs.map(o => ({ o, value:result.outputs[o.key], frame:1 }));
   for (const o of wf.outputs) {
-    if (o.type !== "vframes" || !(result.outputs[o.key] instanceof MediaRef)) continue;
+    if (!(result.outputs[o.key] instanceof MediaRef)) continue;
     const out = result.nodes[o.nodeId]?.out || {};
+    // An animated sheet produces a movie even with the turntable off.
+    // A single pose without a turntable produces only the existing PNG.
+    if (o.type === "sprite-stack-render" && out.video)
+      pending.push({ o, value:new MediaRef(out.video), port:"video" });
+    if (o.type !== "vframes") continue;
     for (let frame = 2; out["frame"+frame]; frame++) {
       const value = out["frame"+frame];
       frameFiles[o.key] ??= [];
       pending.push({ o, value:new MediaRef(value), frame });
     }
   }
-  for (const { o, value, frame } of pending) {
+  for (const { o, value, frame, port } of pending) {
     if (value === undefined) { printable[o.key] = null; continue; }
     if (value instanceof MediaRef) {
-      const label = frame === 1 ? o.key : `${o.key}_frame${frame}`;
+      const label = port ? `${o.key}_${port}` : frame === 1 ? o.key : `${o.key}_frame${frame}`;
       let saved = null;
       try {
         throwIfAborted(outputSignal);
@@ -406,8 +413,11 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
         process.exitCode = 1;
         console.error("error: " + message);
       }
-      if (frame === 1) printable[o.key] = saved;
-      frameFiles[o.key]?.push(saved);
+      if (port) (extraOutputs[o.nodeId] ??= Object.create(null))[port] = saved;
+      else {
+        if (frame === 1) printable[o.key] = saved;
+        frameFiles[o.key]?.push(saved);
+      }
     } else {
       printable[o.key] = value;
       if (!quiet) console.error(`${o.key}: ${value}`);
@@ -416,7 +426,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
   if (outputTimer) clearTimeout(outputTimer);
 
   // the run summary is ALWAYS the JSON on stdout (contract shared with nanoodle-py and the docs)
-  printRunSummary(result, printable, outputErrors, frameFiles);
+  printRunSummary(result, printable, outputErrors, frameFiles, extraOutputs);
   if (!quiet) {
     const approx = result.costExact ? "" : "≥ ";
     console.error(`cost: ${approx}$${result.costUsd}${result.remainingBalance != null ? ` · balance: $${result.remainingBalance}` : ""}`);
