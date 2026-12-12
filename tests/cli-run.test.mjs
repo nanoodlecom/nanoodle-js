@@ -12,7 +12,7 @@ import { readStackApng } from "../src/sprite-sequence.mjs";
 import { MP4CAT } from "../src/mp4cat.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,6 +66,65 @@ function scriptStarterRoutes(srv) {
     json: { data: [{ b64_json: PNG_B64 }], cost: 0.02 },
   });
 }
+
+test("installed poster skill runs from its own directory and returns the documented file", async t => {
+  const srv = await startMockServer();
+  t.after(() => srv.close());
+  scriptStarterRoutes(srv);
+  const cwd = await mkdtemp(join(tmpdir(), "nanoodle-skill-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await cp(join(here, "../examples/agent-skill/poster-generator"), cwd, { recursive: true });
+
+  const file = "workflows/poster.noodle-graph.json";
+  const idea = "a paper dragon above a rainy market";
+  const command = `npx nanoodle run ${file} --input "Idea=${idea}" --out ./poster-out --json`;
+  for (const path of [join(cwd, "SKILL.md"), join(here, "../docs/agent-skills.md")]) {
+    const text = (await readFile(path, "utf8")).replace(/\\\r?\n\s*/g, "");
+    assert.ok(text.includes("npx nanoodle inspect " + file));
+    assert.ok(text.includes(command));
+    assert.ok(text.includes("outputs.Poster"));
+  }
+  const r = await runCli(["run", file, "--input", "Idea=" + idea, "--out", "./poster-out", "--json"], {
+    cwd, env: { NANOGPT_BASE_URL: srv.url },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const summary = JSON.parse(r.stdout);
+  assert.deepEqual(summary.errors, []);
+  assert.equal(summary.costExact, true);
+  assert.equal(summary.costUsd, 0.0212);
+  assert.equal(srv.requests[0].json.messages.at(-1).content, idea);
+  assert.equal(srv.requests[1].json.prompt, "a vivid ramen-shop prompt");
+  assert.equal(summary.outputs.Poster, join("poster-out", "Poster.png"));
+  assert.equal((await readFile(join(cwd, summary.outputs.Poster))).toString("base64"), PNG_B64);
+});
+
+test("the conversion guide accepts a local file and writes the returned SVG intact", async t => {
+  const srv = await startMockServer();
+  t.after(() => srv.close());
+  const cwd = await mkdtemp(join(tmpdir(), "nanoodle-vector-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const guide = await readFile(join(here, "../docs/vector-and-video-workflows.md"), "utf8");
+  const graph = guide.replaceAll("\r\n", "\n").split("```json\n")[1].split("\n```")[0];
+  await writeFile(join(cwd, "trace.json"), graph);
+  await writeFile(join(cwd, "sticker.png"), Buffer.from(PNG_B64, "base64"));
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="2"/></svg>';
+  srv.script("POST /v1/images/generations", {
+    json: { data: [{ b64_json: Buffer.from(svg).toString("base64") }], cost: 0.02 },
+  });
+  const args = ["run", "trace.json", "--input", "Source=@sticker.png", "--out", "./traced"];
+  assert.ok(guide.includes("npx nanoodle " + args.join(" ")));
+  const r = await runCli(args, { cwd, env: { NANOGPT_BASE_URL: srv.url } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(srv.requests.length, 1);
+  const body = srv.requests[0].json;
+  assert.equal(body.model, "ideogram/vector");
+  assert.equal(body.vector_operation, "convert");
+  assert.equal(body.imageDataUrl, "data:image/png;base64," + PNG_B64);
+  assert.equal(body.prompt, undefined);
+  const saved = JSON.parse(r.stdout).outputs.Vector;
+  assert.equal(saved, join("traced", "Vector.svg"));
+  assert.equal(await readFile(join(cwd, saved), "utf8"), svg);
+});
 
 test("CLI contract: run with no --out saves media under ./noodle-out and prints a JSON summary to stdout", async (t) => {
   const srv = await startMockServer();

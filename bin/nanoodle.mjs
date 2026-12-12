@@ -3,7 +3,7 @@
  * nanoodle CLI — run and inspect noodle-graph.json workflows and share links.
  *
  *   nanoodle run graph.json --input Text="a cozy ramen shop" --out ./noodle-out
- *   nanoodle run "https://nanoodle.com/#g=..."
+ *   nanoodle inspect "$link"
  *   nanoodle inspect graph.json
  *   nanoodle init [path]
  *
@@ -28,20 +28,20 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 const HELP = `nanoodle — run nanoodle.com visual AI workflows from the terminal
 
 usage:
-  nanoodle run <graph.json|share-url> [--input k=v]... [--set k=v]... [--out dir] [--json] [--key K] [--env-file path] [--video-models file] [--timeout ms]
+  nanoodle run <graph.json|share-url> [--input k=v]... [--set k=v]... [--out dir] [--json] [--key K] [--env-file path] [--pay] [--video-models file] [--timeout ms]
   nanoodle inspect <graph.json|share-url> [--video-models file]
   nanoodle init [path]
   nanoodle --help | --version
 
 commands:
   run       execute a workflow (local steps are free, provider calls can cost money)
-  inspect   show a workflow's inputs, outputs, and settings — fully offline, no key needed
+  inspect   show inputs, outputs and settings without running models. Short links need a connection
   init      write the starter graph (text → LLM prompt-writer → image) to path (default ./noodle-graph.json)
 
 flags:
   --input k=v   set a workflow input ("Text=hello", "n2.system=@notes.txt"; @path reads a file —
                 media files ride as media, .txt/.md/.json as text)
-  --set k=v     override a setting ("n3.model=flux-pro", "n3.size=2k")
+  --set k=v     override a setting ("n3.sep=, ", "n3.size=2k")
   --out dir     media directory for images, sprite videos and all extracted frames (default ./noodle-out)
   --json        quiet mode: skip progress/log lines on stderr
                 (the JSON run summary is always printed to stdout either way)
@@ -56,27 +56,28 @@ flags:
   --timeout ms  run and media-download timeout (0 disables it; maximum ${MAX_TIMEOUT_MS} ms)
 
 examples:
-  # scaffold the starter graph and see its inputs/outputs — no API key needed
+  # Free. Download https://nanoodle.com/guide/greeting.json, then try the saved file.
+  nanoodle inspect greeting.json
+  nanoodle run greeting.json --input "n2.text=reader!"
+
+  # Free. Create a poster workflow in an empty folder and check its inputs.
   nanoodle init && nanoodle inspect noodle-graph.json
 
-  # run it: media lands in ./noodle-out, JSON summary on stdout
-  export NANOGPT_API_KEY=...   # key from nano-gpt.com
+  # Paid. With NANOGPT_API_KEY set, the starter calls a text model and an image model.
   nanoodle run noodle-graph.json --input Text="a cozy ramen shop on a rainy night"
 
-  # feed a file into a wired field, override a setting, pick the output dir
-  nanoodle run graph.json --input n2.system=@style.txt --set n3.size=2k --out ./renders
+  # Paid. Read your instructions from style.txt, choose a size and save the image.
+  nanoodle run noodle-graph.json --input n2.system=@style.txt --set n3.size=2k --out ./renders
 
-  # any nanoodle share link is runnable — paste it straight from a README or chat
-  nanoodle inspect "https://nanoodle.com/#g=..."
-  nanoodle run "https://nanoodle.com/play.html#a=..." --input Text="hello"
+  # Paid. To use a Nano invoice, review the amount and destination in your wallet.
+  nanoodle run noodle-graph.json --input Text="a paper dragon" --pay
 
-  # no account at all: pay per run in Nano — scan the QR that appears in the terminal
-  nanoodle run "https://nanoodle.com/#g=..." --input Text="hello" --pay
-
-Graphs are the noodle-graph.json files saved from the https://nanoodle.com editor (💾),
-or any share link (#g=/#j=/#a= URLs, including da.gd/TinyURL short links) — quote it;
-# starts a comment in most shells. Direct links decode offline; only short links fetch.
-Exit codes: 0 success, 1 failure. The API key is never logged.`;
+To inspect a full share link in Bash, type read -r link, paste the link on the next
+line, then run nanoodle inspect "$link". Links such as https://nanoodle.com/#g=
+need the entire value after the equals sign. Full #g=, #j= and #a= links decode
+locally. Short links need a lookup. For #library=, #field= and #example=, open
+the link in the editor and use Save to get the JSON file.
+Exit codes: 0 success, 1 failure.`;
 
 function usage(code = 1) {
   (code === 0 ? console.log : console.error)(HELP);

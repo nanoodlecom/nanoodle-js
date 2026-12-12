@@ -403,21 +403,20 @@ Brush-style white-on-transparent masks and plain B/W masks both work.
 
 ## Use it as an agent skill
 
-A saved workflow plus a short `SKILL.md` playbook is a skill any coding agent
-can run — Claude Code, Cursor, Grok, or anything that reads markdown and runs
-shell. Recipe and template: [docs/agent-skills.md](docs/agent-skills.md).
-
-**Example skill** (idea → LLM prompt → poster image), installed with the
-[`skills` CLI](https://www.npmjs.com/package/skills):
+An agent skill combines the saved graph with instructions for a coding
+agent. [Build one with a free greeting](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/agent-skills.md)
+or [read the poster skill](https://github.com/nanoodlecom/nanoodle-js/blob/main/examples/agent-skill/poster-generator/SKILL.md).
+The poster workflow calls a text model and an image model. Running it can
+spend credit. Listing the files and installing the skill do not run the models.
 
 ```bash
-npx skills add nanoodlecom/nanoodle-js@poster-generator -g -y
+npx skills add nanoodlecom/nanoodle-js --list
+npx skills add nanoodlecom/nanoodle-js --skill poster-generator
 ```
 
-Source: [examples/agent-skill/poster-generator/](examples/agent-skill/poster-generator/).
-Media is saved as `Poster.<ext>` (MIME-derived; often `.jpg`) — use the path the
-CLI prints. The Python package ships the same skill name; installing both
-overwrites — pick one runtime (see [agent-skills.md](docs/agent-skills.md)).
+Choose one runtime per skills folder. Both packages use the same
+`poster-generator` name. The JavaScript example uses `--out` and `--json`.
+Open the path returned in `outputs.Poster`.
 
 ## API key and cost
 
@@ -472,31 +471,36 @@ analytics; the API key is never logged.
 
 ## No account at all: pay per run in Nano (x402)
 
-NanoGPT supports [x402](https://nano-gpt.com) accountless payments: call the
-API with no key, get an HTTP 402 invoice, settle it in Nano (XNO — instant,
-feeless), and the call completes. nanoodle wires that up end to end:
+[NanoGPT's x402 option](https://nano-gpt.com/x402) lets you pay for a
+supported request with Nano (XNO). The CLI's `--pay` option ignores the
+configured NanoGPT key. The CLI displays the invoice and waits. You decide
+whether to pay it from your wallet. Review the destination, amount and
+expiry first. A workflow can ask for more than one payment.
+
+**Try the command without spending.** Use the
+[greeting file](https://nanoodle.com/guide/greeting.json) from the quickstart.
+It has no model calls, so it prints `Hello, reader!` without an invoice.
 
 ```bash
-# each paid call prints a scannable QR + nano: URI on stderr and waits for the deposit
-nanoodle run "https://nanoodle.com/#g=..." --input Text="hello" --pay
+npx nanoodle run greeting.json --input "n2.text=reader!" --pay
 ```
+
+**Set up the library.** Run `npx nanoodle init` in an empty folder.
+In Node.js, set `apiKey: null`. An omitted or `undefined` value
+can pick up `NANOGPT_API_KEY` from the environment and charge that account.
+The following snippet only reads the file and lists its output, `Image`.
+If you later call `wf.run` on this graph, the callback displays the invoice
+URI for manual payment. Keep wallet secrets out of the code and workflow.
 
 ```js
-const wf = await Workflow.load(url, {
-  payment: async (invoice) => {
-    // invoice: { payTo, amountRaw, amount, amountUsd, uri, expiresAt, explorerUrl, ... }
-    await myWallet.send(invoice.payTo, invoice.amountRaw); // YOUR signer does the send
-  },
-});
-```
+import { Workflow } from "nanoodle";
 
-The library **never touches funds or keys**: `payment` must be a callback —
-passing a seed or private key throws. Do the send inside the callback with
-your own wallet/signer (e.g. a self-custody wallet, or print `invoice.uri`
-for a human to scan — `qrTerminal(invoice.uri)` is exported). Each API call
-pays at most once; graphs with several paid nodes produce one small invoice
-per node. Chat and image nodes are live-verified; async video/audio job
-polling under accountless mode is untested upstream.
+const wf = await Workflow.load("noodle-graph.json", {
+  apiKey: null,
+  payment: invoice => console.error(invoice.uri)
+});
+console.log(wf.outputs.map(output => output.key));
+```
 
 When a run stops, it waits for wallet callbacks it already entered while
 cancelling the rest of the work. Give wallet operations their own timeout.
@@ -507,40 +511,49 @@ after showing a QR code, or throw after submitting a transfer, so its outcome
 alone cannot confirm payment. Check the original payment status before paying
 again. The CLI includes these records in its JSON summary for paid runs.
 
-Copy-paste scripts (CLI, QR callback, wallet stub, bare chat):
-[examples/x402/](examples/x402/).
+See [the complete payment examples](https://github.com/nanoodlecom/nanoodle-js/tree/main/examples/x402) for the CLI,
+an invoice display and a wallet callback that sends no funds.
 
 ### Accountless image, start to finish
 
-The starter graph (text → LLM prompt-writer → image), run with **no NanoGPT
-account and no API key** — scan the Nano invoice, and the image node settles
-for a few cents of XNO:
+**Paid run.** The starter calls a text model to write a prompt and an image
+model to illustrate it. Inspect the inputs and current model choices first.
+If you want to pay for those requests, run the second command and review
+each invoice.
 
 ```bash
-nanoodle run noodle-graph.json --input Text="a cozy ramen shop on a rainy night" --pay --out ./noodle-out
-# → LLM node runs, image node prints a nano: QR, waits for the deposit,
-#   then writes noodle-out/Image.jpg
+npx nanoodle inspect noodle-graph.json
+npx nanoodle run noodle-graph.json --input Text="a cozy ramen shop on a rainy night" --pay --out ./noodle-out
 ```
 
-![Accountless x402 run of the starter graph — a bowl of ramen generated with no account and no API key](noodle-out/Image.jpg)
+Open the path printed for `Image`. The file extension depends on the
+returned media. This saved example shows one result from an earlier run.
+
+![An earlier accountless run of the starter graph produced a bowl of ramen](https://raw.githubusercontent.com/nanoodlecom/nanoodle-js/main/noodle-out/Image.jpg)
 
 ## Specs and testing
 
-Format and execution semantics live in [docs/](docs/):
-[DESIGN.md](docs/DESIGN.md), [SPEC-format.md](docs/SPEC-format.md),
-[SPEC-engine.md](docs/SPEC-engine.md), [SPEC-io.md](docs/SPEC-io.md).
-
-Same contract as the [Python package](https://github.com/nanoodlecom/nanoodle-py).
-
-Tests run fully offline against a mock NanoGPT server (`tests/harness/`):
+Run these commands in a source checkout.
+The first runs the examples in the documentation. The second runs the full
+suite. Tests for model requests use local responses and need no API key.
 
 ```bash
+node --test tests/workflow-reference.test.mjs
 npm test
 ```
 
-Opt-in live probe (spends a fraction of a cent):
-`node scripts/live-spot-check.mjs` (add `--image` to also run the starter
-graph’s image step).
+**Optional paid check.** `node scripts/live-spot-check.mjs`
+calls a live text model. Adding `--image` also pays for image generation.
+Check the selected models and rates before using either option.
+
+## Docs
+
+- [Read a saved graph and look up its ports](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-format.md).
+- [Change inputs and settings, then read the result](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-io.md).
+- [Check local requirements, model requests and timeouts](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md).
+- [Trace a sticker into SVG or extend a video twice](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/vector-and-video-workflows.md).
+- [Trace a run through the JavaScript code](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/DESIGN.md).
+- [Use the same greeting in Python](https://github.com/nanoodlecom/nanoodle-py#quickstart-library).
 
 ## GitHub source releases
 

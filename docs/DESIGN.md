@@ -1,80 +1,133 @@
-# nanoodle executor libraries — DESIGN (binding decisions)
+# How the JavaScript runner works
 
-The executor repositories use the MIT license. Their package manifests specify supported runtimes and media dependencies.
-- /home/ntc/dev/nanoodlecom/nanoodle-js  — npm package `nanoodle` (ESM, built-in fetch, node:test)
-- /home/ntc/dev/nanoodlecom/nanoodle-py  — PyPI package `nanoodle` (stdlib urllib, unittest)
+Use this page to follow one example from the saved file to a result,
+or to find the code behind a step. For installation, start with the
+[README](../README.md).
 
-Read SPEC-format.md, SPEC-engine.md, SPEC-io.md in this directory first. They are the contract.
+## Follow the greeting
 
-## Public API — JS
+Save [greeting.json](https://nanoodle.com/guide/greeting.json) in the
+directory where you will run these commands. You can also
+[copy the entire file](SPEC-format.md#a-complete-local-example). The
+example needs no key, model, browser or media tools.
+
+```bash
+npx nanoodle inspect greeting.json
+npx nanoodle run greeting.json --input "n2.text=reader!"
+```
+
+The first command shows two inputs, one output and the separator setting.
+The second produces `Hello, reader!`. Run it again without `--input` to
+get the saved greeting.
+
+| Stage | What happens in this example | Implementation |
+| --- | --- | --- |
+| Load | Read two Text nodes, one Join and two links. Normalize IDs and check the ports. | [`graph.mjs`](../src/graph.mjs) |
+| Inspect | Expose `n1.text`, `n2.text` and `n3.sep`. Both Text nodes feed Join, so only Join is a final output. | [`io.mjs`](../src/io.mjs) |
+| Run | Apply the override to a copy. The two Text steps can run independently. Join waits for both. | [`workflow.mjs`](../src/workflow.mjs) |
+| Join | Read `a` and `b` in port order. Insert the saved comma and space. | [`nodes.mjs`](../src/nodes.mjs) |
+| Read | Use the output name `Greeting` or the node ID `n3`. | [Working example](SPEC-io.md) |
+
+## Integrate the runner
+
+Use the [Node.js entry](../src/index.mjs) for files, or the browser
+entry below for a page. The package uses ES modules. Check the
+[Node.js version range](../package.json) before installing. There are no
+required npm runtime dependencies. Some operations need an external decoder
+or renderer. See [local media](SPEC-engine.md#local-media).
+
+- **Load.** Use `await Workflow.load("greeting.json")` for a local file.
+  Use `Workflow.fromJSON(data)` for an object or JSON string.
+- **Inspect.** Read `wf.warnings` before running. Each public input has
+  a `key`, `nodeId`, `field`, `label`, `kind`, `optional` and a default
+  (`def`). Choices also have `options`. Use `wf.settings` for configuration
+  and `wf.outputs` to find the final steps and their ports.
+- **Run.** `await wf.run(inputs, options)` accepts `settings`, `timeoutMs`,
+  `signal` and `onProgress` in its second argument. Keep the node ID with
+  each progress event because independent steps can finish in any order.
+- **Read.** `result.get("Greeting")` returns a string. A media value is a
+  [MediaRef](../src/media.mjs). Read `url` and `mime`, use `await ref.bytes()`
+  for the content or `await ref.save(path)` in Node.js. Use
+  `await mediaFromFile(path)` to supply your own input.
+- **Check cost.** Read `result.costUsd` with `result.costExact`. If the
+  latter is false, the sum covers only the charges the service reported.
+  `remainingBalance` is the last reported balance. A node's `runId` can
+  identify an accepted job if the wait ends early.
+
+## What happened to a missing result?
+
+Read `result.nodes` by node ID. Each record has a status and, when
+available, the step's output ports in `out`.
+
+| Status | What to check |
+| --- | --- |
+| `done` | Read the actual port values. A step may have returned several files. |
+| `gated` | A Decide gate answered no. It ran and may have incurred a charge. Read `result.gated` for the reason. |
+| `skipped` | A comment, closed gate or inactive branch can leave a step unexecuted. A closed gate records its ID in `gatedBy`. |
+| `error` | Read `result.errors` and start with the first failing dependency. A later step may only be reporting an upstream failure. |
+
+A closed gate alone lets the run finish normally. Looking up an output the
+gate suppressed raises a `NanoodleError` with code `gated`.
+If a final step fails, catch `RunError` and inspect its `result` for partial
+outputs and charges. Invalid inputs or wiring can fail before a run even
+starts. See [execution order](SPEC-engine.md#execution-order).
+
+## Services and tests
+
+The greeting stays local. NanoGPT model calls need authorization, usually
+via `NANOGPT_API_KEY` in the runner environment. The optional payment
+callback can authorize a real payment. Custom endpoints use their own
+URL and credentials. Review the destination before sending private inputs.
+
+The [request tests](../tests/smoke.test.mjs) use a local server
+to inspect the actual request bodies without spending credit. To supply
+a test client, pass `baseUrl` and `fetch` as load options.
+Inspect [`client.mjs`](../src/client.mjs) for the transport and
+[the execution guide](SPEC-engine.md#model-requests) for the request paths.
+
+Run the documentation tests from a source checkout.
+
+```bash
+node --test tests/workflow-reference.test.mjs
+```
+
+## Run the greeting in a browser
+
+Serve `greeting.json` next to your page. In a project with a bundler that
+resolves npm imports, use this as a JavaScript module. The only fetch is
+for the example file on your own site. Open the console to see the output.
+
 ```js
-import { Workflow, NanoodleError, UnsupportedNodeError, RunError } from "nanoodle";
+import { Workflow } from "nanoodle/browser";
 
-const wf = await Workflow.load("noodle-graph.json", { apiKey });   // path, or pass a parsed object / JSON string to Workflow.fromJSON(objOrString, opts)
-wf.inputs    // [{ key, nodeId, field, kind, label, optional, def, options? }]  key = resolved friendly name
-wf.outputs   // [{ key, nodeId, type, ports }]
-wf.settings  // [{ key, nodeId, field, kind, def, options? }]
-
-const result = await wf.run({ "Text": "a cozy ramen shop" }, { settings: { "n3.model": "..." }, timeoutMs, signal, onProgress });
-result.get("Image")          // primary output value of that sink node
-result.outputs               // { [key]: value } (plus node-id keys)
-result.costUsd, result.costExact, result.remainingBalance
-result.nodes                 // per-node { status: done|error|gated|skipped, out, error, costUsd, ms } (+ gate / gatedBy)
-result.errors                // [] of { nodeId, name, message }
-result.gated                 // [] of { nodeId, name, message, yes, skipped: [nodeId] } — closed Decide gates
+const response = await fetch("./greeting.json");
+if (!response.ok) throw new Error("Cannot load greeting.json");
+const wf = Workflow.fromJSON(await response.json());
+const result = await wf.run({ "n2.text": "reader!" });
+console.log(result.get("Greeting"));
 ```
-- A ⚖️ Decide yes/no gate that answers no is NOT a failure: that node is "gated" (it ran and billed; out = { text: "no", decision }), every node downstream of it is "skipped" with gatedBy = the gate's id (never ran, never billed), result.errors is untouched and run() resolves. A node fed by a closed gate AND a real failure is an error ("upstream failed").
-- run() REJECTS with RunError when any SINK node failed (RunError carries .result with partials). Non-sink failure that no sink depends on → warning in result.errors only. (A failed non-sink makes its downstream sinks fail with "upstream failed: <name>" — so effectively any failure that matters rejects.)
-- Media values: class MediaRef { url (data: or https), mime?, async bytes(), async save(path), toString() → url }. Text outputs are plain strings. Inputs accept: string (text), data: URL, https URL, Buffer/Uint8Array (+ mime option via {data, mime}), or local file path via Workflow helpers (mediaFromFile(path)).
-- onProgress(evt): { type: "node-start"|"node-done"|"node-error"|"node-gated"|"node-skipped"|"poll", nodeId, name, ... }.
-- Constructor opts: { apiKey = process.env.NANOGPT_API_KEY, baseUrl = "https://nano-gpt.com", fetch = globalThis.fetch, pollIntervals, timeouts, catalog } — injectable fetch/baseUrl is what the test harness uses.
 
-CLI (bin/nanoodle.mjs, "nanoodle" bin entry):
-```
-nanoodle run graph.json --input Text="a cozy ramen shop" --input n2.system=@file.txt --set n3.size=1k --out ./out [--json]
-nanoodle inspect graph.json      # prints inputs/outputs/settings + node table
-nanoodle init [path]             # scaffolds the starter graph (default ./noodle-graph.json)
-```
-Media outputs are saved under --out (default ./noodle-out, created only when needed; fetch https, decode data:).
-The JSON run summary is ALWAYS printed to stdout; progress/log lines go to stderr; --json is quiet mode
-(suppresses the stderr lines). Exit 0 success / 1 failure. This run contract is shared with nanoodle-py.
+The console should show `Hello, reader!`. The
+[browser entry](../src/browser.mjs) avoids Node.js imports when the
+module loads. In a browser, read user-selected files through the file
+picker, and offer a download for the output bytes. Filesystem helpers
+and the FFmpeg command-line fallback require Node.js.
 
-## Public API — Python (mirror, pythonic)
-```python
-from nanoodle import Workflow, NanoodleError, UnsupportedNodeError, RunError, media_from_file
+## Replacing the browser executor
 
-wf = Workflow.load("noodle-graph.json", api_key=None)   # env NANOGPT_API_KEY fallback; Workflow.from_dict(d) too
-wf.inputs / wf.outputs / wf.settings                     # lists of dataclasses, same fields as JS
-result = wf.run({"Text": "a cozy ramen shop"}, settings=None, timeout=None, on_progress=None)
-result["Image"]              # __getitem__ = outputs lookup (friendly key or node id)
-result.outputs, result.cost_usd, result.cost_exact, result.remaining_balance, result.nodes, result.errors, result.gated
-```
-- Gates: NodeRun.status "gated" (+ .gate {yes, message}) / "skipped" (+ .gated_by); result.gated [{node_id, name, message, yes, skipped}]; result[key] for a gated-off output raises GatedOutputError (a KeyError).
-- Sync API (urllib + concurrent.futures ThreadPoolExecutor for node concurrency). Same RunError semantics.
-- MediaRef: .url, .mime, .bytes(), .save(path), __str__ → url.
-- Injectable transport: Workflow(..., base_url=..., http=callable) for the harness (default small urllib wrapper).
-- CLI: `python -m nanoodle run|inspect ...` mirroring the JS flags.
+The editor and exported apps still own their interface and orchestration.
+They delegate eligible model requests to a build of this library. Check
+the [bundle generator](https://github.com/nanoodlecom/nanoodle/blob/main/scripts/gen-js-engine.mjs),
+[editor tests](https://github.com/nanoodlecom/nanoodle/blob/main/scripts/check-njs-editor-delegation.mjs)
+and [player tests](https://github.com/nanoodlecom/nanoodle/blob/main/scripts/check-njs-delegation.mjs)
+when changing a request. Updating this package alone does not update a
+bundle already distributed in an app.
 
-## Shared behaviors (both)
-- run() input validation UPFRONT: unknown input key → error listing valid keys; missing required input with empty field default → error naming it; no API key while graph has network nodes → error BEFORE any node runs.
-- Unknown node types that must RUN → UnsupportedNodeError at run start (fail fast, before spending), naming node + type. Workflow.load only warns.
-- Local media ops (resize/vframes/combine/soundtrack/trim/extractaudio): pure-JS first (MP4CAT remux of matching tracks with `dedup: false`, PCM-WAV trim, PNG resize), then ffmpeg on PATH as the heavy fallback (soft dependency; not an npm package). Clear error if ffmpeg is required and missing. `timeoutMs`/`signal` kill ffmpeg; custom `fetch` is honoured. vframes raises `frames` to the highest wired `frameK` (wiredFramesFloor).
-- No locale suffix, no catalog fetch, no seed skip-cache, no telemetry/analytics of ANY kind. Never log the API key. Media over 4.4MB inline → clear local error when the graph has network nodes (or at send time); local-only graphs may load larger files.
-- Version: 0.5.0.
+<details>
+<summary>How browser support developed through July 2026</summary>
 
-## Replacing the browser executor (roadmap)
-
-The nanoodle.com app still runs graphs with a custom inlined processor:
-
-| Surface | Role today |
-|---|---|
-| `index.html` | Editor run loop (groups, seed reuse, demo, DOM) |
-| `play.html` `RUNTIME_JS` / `NoodleApp` | Play + **exported apps** (SPEC blueprint) |
-| `nanoodle-js` | Headless reimplementation of that blueprint (Node CLI + library) |
-
-Long-term goal: **one engine** — browser UI shells call into `nanoodle-js` (or a browser build of it); play export ships the same code. Do **not** big-bang replace; land capability in the library first, then dual-run, then swap surfaces.
-
-### Phases
+These historical notes describe the rollout and options at the time.
+Use the current implementation and tests above for present behavior.
 
 | Phase | Goal | Status |
 |---|---|---|
@@ -87,30 +140,4 @@ Long-term goal: **one engine** — browser UI shells call into `nanoodle-js` (or
 | **F** | Editor `runGroup` delegates network runs to the package, same seam as play (UI + orchestration — groups, seed cache, retry reuse, poison-propagate, pending-job resume, demo — stay in index.html; **default ON** — opt out with `?engine=play` / `njs_engine="0"`, force with `?engine=js`). The editor lazy-loads `vendor/njs-engine.js` (emitted by nanoodle `scripts/gen-js-engine.mjs` alongside the play block) only when the flag is on, so the landing page carries none of its weight. Parity proof: nanoodle `scripts/check-njs-editor-delegation.mjs` | Landed (default ON as of 2026-07-16) |
 | **G** | Close the library fidelity gaps so every network type delegates on every surface, then retire the dual network runners (or keep the built-ins as the `?engine=play` escape hatch only). Landed: video ref key + cap resolution (`modelRefSpec`, tvideo + vedit), lipsync charged-aware trim-retry ladder (`ctx.trimAudio` browser hook), shim-side `blob:` → `data:` materialization. Remaining per-run vetoes, by design: image `variations>1` (this package stays permissive on a catalog miss — its documented contract and play's behavior — while the editor clamps to 1, so multi-variation runs stay built-in on both surfaces); wired tvideo/vedit refs in the **editor only** (editor is permissive-OFF on a catalog miss where this package and play are permissive-ON); pending jobs owned by the other engine. Dropping the built-in runners needs those asymmetries unified first | In progress (2026-07-16: all types delegate; dual runners still shipped) |
 
-### Browser entry (Phase A)
-
-```js
-import { Workflow, NanoClient, materialize, deriveInputs } from "nanoodle/browser";
-
-const wf = Workflow.fromJSON(graphObj, { apiKey, fetch, payment });
-await wf.run({ Text: "hi" });
-```
-
-- `media.mjs` base64/data-URL helpers work without `Buffer` (uses `btoa`/`atob` when needed).
-- `MediaRef.save` / `mediaFromFile` / `Workflow.load(path)` dynamic-import `node:fs` (Node only).
-- Phase D: `local-media.mjs` / `share.mjs` no longer top-level-import Node builtins. zlib goes through env-adaptive `zlib.mjs` (node:zlib in Node, Compression/DecompressionStream in the browser) — so the PNG codec and `decodeShareFragment` are **async** as of v0.4. Only the ffmpeg fallback dynamic-imports `node:child_process`/fs when it actually runs; in the browser those graphs use the pure paths or fail with the clear ffmpeg error.
-- App shell (auth, DOM results, demo, seed skip-cache) stays in play/index until E/F.
-
-## Repo layout (each)
-README.md (quickstart: download the save from https://nanoodle.com → 3-line usage; the starter-graph example; supported node matrix; cost note; link to nanoodle app)
-LICENSE (MIT, "Copyright (c) 2026 nanoodle contributors")
-src/... (js: src/*.mjs re-exported from src/index.mjs; py: src/nanoodle/*.py)
-tests/ (harness + unit tests; node:test / unittest — NO third-party test deps)
-tests/fixtures/*.json (starter graph copy + purpose-built graphs: join/choice chain, llm-vision, edit multi-image, video poll, tts binary, music async-poll, transcribe, unsupported-node, cycle, field-override, duplicate-names, unknown-key errors)
-tests/harness/ mock NanoGPT server (js: node:http; py: http.server in a thread) — canned per-endpoint responses, records every request (method/path/headers/body) for payload assertions, scriptable sequences (video pending→pending→completed; audio runId→poll; 401/402 errors; binary audio response with x-cost header).
-scripts/live-spot-check.{mjs,py} — OPT-IN live test: reads NANOGPT_API_KEY from env or --env-file, runs fixture text→llm (model zai-org/glm-5.2, maxTokens 60) and prints text + cost; --image flag additionally runs the starter graph image step. NEVER run by CI.
-.github/workflows/test.yml — offline unit tests only, on push.
-.gitignore (node_modules, dist, __pycache__, .env, out/)
-
-## Test plan (harness-first; the workflow phase will extend it)
-Cover at minimum: graph load/aliases/link-migration/unknown-type; topo order + cycle error; concurrency (two parallel lanes both hit server); wiring incl. field override via textarea port; input derivation + all key-resolution orders + ambiguity errors + bare-scalar single-input; settings override + wired-field-refused; every network node type's payload EXACTLY (assert recorded body against spec) + response parse incl. b64 mime sniff, video poll loop + failure + timeout, audio JSON-url/JSON-runId-poll/binary branches, transcribe multipart (assert field name "file"); cost extraction priority incl. zero-cost-kept and header fallback; 401/402/500 error mapping; RunError partial results; MediaRef bytes/save; unsupported node fail-fast BEFORE any network call; no Authorization header leak in errors/repr.
+</details>

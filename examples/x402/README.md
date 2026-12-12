@@ -1,91 +1,74 @@
-# x402 usage examples — pay per run in Nano (no account)
+# Pay for a model request in Nano with JavaScript
 
-NanoGPT supports **x402** accountless payments: call the API with no key, get an
-HTTP 402 invoice, settle it in **Nano (XNO)** — instant, feeless — and the call
-completes. nanoodle wires that up end to end.
+[NanoGPT's x402 option](https://nano-gpt.com/x402) allows an individual
+request to return an invoice. The CLI can show a QR code and invoice URI.
+You decide whether to authorize the payment from your wallet.
 
-The library **never holds funds or keys**. You supply a `payment` callback; the
-send happens in *your* wallet/signer (or a human scanning a QR). Passing a seed
-or private key throws.
+## A free first run
+
+Use a [supported Node.js version](../../package.json) and the `nanoodle` package.
+Run these examples from the repository root. Download
+[greeting.json](https://nanoodle.com/guide/greeting.json) into that folder.
+This file has only local steps. Use it to check the setup without paying,
+connecting a wallet or supplying an API key.
+
+```bash
+npx nanoodle inspect greeting.json
+npx nanoodle run greeting.json --input "n2.text=reader!" --pay
+node examples/x402/pay-with-qr.mjs greeting.json Welcome
+node examples/x402/pay-with-wallet.mjs greeting.json Welcome
+```
+
+The CLI run prints `Hello, reader!`. Both scripts change the first Text
+input to `Welcome` and print `Welcome, world!`. None of these commands
+should request an invoice. The [payment tests](../../tests/x402.test.mjs)
+exercise the invoice and completion responses locally.
 
 ## How the flow works
 
-```
-1. Request with x-x402: true  (no Authorization)
-2. API answers HTTP 402 with payment options (Nano among them)
-3. nanoodle parses the Nano invoice → calls your payment(invoice)
-4. You send amountRaw raw units of XNO to payTo (or show invoice.uri)
-5. nanoodle polls the complete URL until the deposit is seen
-6. Result is returned (replayed body, or re-POST with x-x402-payment-id)
-```
+1. With `--pay` the CLI ignores the configured NanoGPT key. For a model
+   call, the client requests an invoice using `x-x402: true`.
+2. If the server returns HTTP 402 with a Nano option, the library passes
+   the invoice to your `payment` callback. The display examples show the URI.
+3. Review the payment ID, destination, amount and expiry. Only authorize
+   a payment you intend to make. The supplied scripts never sign a transfer.
+4. The client waits for confirmation. The service can return the saved
+   result or ask the client to repeat the request with the payment ID.
+   An error or timeout alone cannot tell you whether a transfer went through.
 
-Each API call pays **at most once**. Graphs with several paid nodes produce one
-small invoice per node. Chat and image nodes are live-verified; async
-video/audio job polling under accountless mode is untested upstream.
+For library use, keep the callback separate from your credentials.
+In Node.js, set `apiKey: null`. An omitted or `undefined` value
+can pick up `NANOGPT_API_KEY` from the environment and charge that account.
+The [setup in the README](../../README.md#no-account-at-all-pay-per-run-in-nano-x402)
+shows how to load the graph with the key disabled.
 
-## Prerequisites
+## Try the poster workflow
 
-- Node ≥ 20
-- A Nano wallet with a tiny amount of XNO (cents)
-- This package installed (`npm install nanoodle`) or a checkout of this repo
-
-No NanoGPT account. No API key.
-
-## 1. CLI — scan a QR and wait
-
-Fastest path. `--pay` ignores any configured key, prints a terminal QR +
-`nano:` URI on stderr for each paid call, and resumes when the deposit lands:
+**This example can spend XNO.** Run `npx nanoodle init` in an empty folder.
+The starter's `Text` input supplies the idea for a text model. Its prompt
+then goes to an image model. Check both model IDs and the current rates.
+Each paid request can have its own invoice.
 
 ```bash
-# scaffold the starter graph (text → LLM → image) if you don't have one
-npx nanoodle init
-
-npx nanoodle run noodle-graph.json \
-  --input Text="a cozy ramen shop on a rainy night" \
-  --pay --out ./noodle-out
-
-# or any share link
-npx nanoodle run "https://nanoodle.com/#g=..." --input Text="hello" --pay
+npx nanoodle inspect noodle-graph.json
+npx nanoodle run noodle-graph.json --input Text="a cozy ramen shop on a rainy night" --pay --out ./noodle-out
 ```
 
-## 2. Library — human pays (QR in the terminal)
+Open the image at the path printed by the CLI. To adapt this example, use
+`inspect` to check the input name of your own graph. The two scripts below
+expect a public input named `Text` when you give them a second argument.
 
-Same behavior as the CLI, as a script:
-
-```bash
-# from this repo (uses local src/)
-node examples/x402/pay-with-qr.mjs noodle-graph.json "a cozy ramen shop on a rainy night"
-
-# after npm install nanoodle, point the import at "nanoodle" (see script header)
-```
-
-See [`pay-with-qr.mjs`](./pay-with-qr.mjs).
-
-## 3. Library — programmatic wallet / signer
-
-Your `payment` callback receives a frozen invoice and must send XNO itself.
-This example logs the invoice and shows where to plug a signer — it does **not**
-broadcast a transaction:
-
-```bash
-node examples/x402/pay-with-wallet.mjs noodle-graph.json "hello from x402"
-```
-
-See [`pay-with-wallet.mjs`](./pay-with-wallet.mjs).
-
-## 4. Minimal chat (no graph file)
-
-One paid chat completion via `NanoClient` — useful for probing the wire format:
-
-```bash
-node examples/x402/pay-chat.mjs "say hi in five words"
-```
-
-See [`pay-chat.mjs`](./pay-chat.mjs).
+- [Display the invoice](./pay-with-qr.mjs) prints a QR code and invoice URI
+  and waits for the payment. It saves returned media under `noodle-out`.
+- [Inspect the callback](./pay-with-wallet.mjs) shows the invoice fields and
+  leaves signing to you. Without a payment it will wait until the request
+  times out or the invoice expires. It reports media types without saving files.
+- [Single chat request](./pay-chat.mjs) makes a live request without
+  loading a graph. This can also cost money.
 
 ## Invoice shape
 
-The object your `payment` callback receives (field-identical in nanoodle-py):
+The callback receives an invoice with these fields.
 
 | Field | Meaning |
 |---|---|
@@ -103,28 +86,16 @@ The object your `payment` callback receives (field-identical in nanoodle-py):
 | `description` | optional |
 | `requestHash` | optional request binding |
 
-Helpers: `parseNanoInvoice(body, baseUrl)`, `qrTerminal(uri)`, `qrModules(uri)`.
+The helper functions are `parseNanoInvoice(body, baseUrl)`, `qrTerminal(uri)`, `qrModules(uri)`.
 
-## Critical: stay keyless
+## Before retrying
 
-When using `payment`, pass **`apiKey: null`** (not `undefined`). `undefined`
-lets `NANOGPT_API_KEY` from the environment re-inject a key, which **disables**
-the x402 settle path and charges the account instead. The CLI `--pay` flag does
-this for you.
-
-```js
-const wf = await Workflow.load(graph, {
-  apiKey: null,            // ← required for accountless
-  payment: async (inv) => { /* send or display */ },
-});
-```
-
-## Safety
-
-- Never put a seed or private key in `payment` — it must be a function.
-- Confirm `amount` / `amountUsd` before sending in automated wallets.
-- Respect `expiresAt`; expired invoices fail cleanly (`x402-expired`).
-- A second 402 after a successful settle is an error, never a second send.
+Inspect `result.payments`, or the CLI's `--json` output, for the original
+payment ID and callback status. Check the payment status and your wallet
+before authorizing another transfer. A callback can display an invoice
+without paying it, or raise an error after the wallet submitted payment.
+Keep seeds and private keys outside the workflow, callback arguments and
+logs.
 
 ## Sibling package
 
