@@ -28,15 +28,23 @@ export function watchLocalVideo(video) {
   if (video?.loop && /^(blob:|data:video\/)/.test(src)) {
     video.loop = false;
     video.addEventListener("ended", () => {
-      if (video.isConnected && video.ended) video.play().catch(() => {});
+      if (video.isConnected && video.ended && video.currentTime !== 0) video.play().catch(() => {});
     });
   }
-  if (!src?.startsWith("blob:") || video.readyState || video.preload === "none") return;
-  const pending = () => video.isConnected && video.getAttribute("src") === src && !video.readyState;
+  // A blob can report HAVE_ENOUGH_DATA and even "playing" with a
+  // zero-size picture. WebKit then ends it immediately at time zero.
+  const picture = () => video.videoWidth > 0 && video.videoHeight > 0;
+  if (!src?.startsWith("blob:") || picture() || video.preload === "none") return;
+  const pending = () => video.isConnected && video.getAttribute("src") === src && !picture();
   const timer = setTimeout(retry, 3000);
+  function inspect() {
+    if (picture()) stop();
+    else if (video.readyState >= 2) retry();
+  }
   function stop() {
     clearTimeout(timer);
-    video.removeEventListener("loadedmetadata", stop);
+    video.removeEventListener("loadedmetadata", inspect);
+    video.removeEventListener("loadeddata", inspect);
     video.removeEventListener("error", retry);
   }
   async function retry() {
@@ -52,7 +60,7 @@ export function watchLocalVideo(video) {
       const reader = new FileReader();
       reader.onload = () => {
         if (!pending()) return;
-        const playing = !video.paused;
+        const playing = !video.paused || (video.ended && video.currentTime === 0);
         video.src = reader.result;
         if (playing) video.play().catch(() => {});
       };
@@ -61,7 +69,8 @@ export function watchLocalVideo(video) {
       // A closed tab or replaced result may already have released the URL.
     }
   }
-  video.addEventListener("loadedmetadata", stop);
+  video.addEventListener("loadedmetadata", inspect);
+  video.addEventListener("loadeddata", inspect);
   video.addEventListener("error", retry);
 }
 

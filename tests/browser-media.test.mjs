@@ -183,7 +183,7 @@ test("a local animation restarts on completion and stays paused on user input", 
   assert.equal(plays, 1);
 });
 
-test("a stalled local preview retries once without replacing a newer result or reading remote media", async t => {
+function mockLocalPreview(t) {
   const timer = t.mock.method(globalThis, "setTimeout", () => 43);
   t.mock.method(globalThis, "clearTimeout", () => {});
   const fetch = t.mock.method(globalThis, "fetch", async (src, options) => {
@@ -199,7 +199,14 @@ test("a stalled local preview retries once without replacing a newer result or r
   };
   const preview = (src = "blob:result") => Object.assign(new EventTarget(), {
     src, isConnected:true, getAttribute() { return this.src; }, paused:true,
+    readyState:0, currentTime:0, videoWidth:0, videoHeight:0, plays:0,
+    async play() { this.plays++; this.paused=false; },
   });
+  return { fetch, readers, preview, timer };
+}
+
+test("a stalled local preview retries once without replacing a newer result or reading remote media", async t => {
+  const { fetch, readers, preview, timer } = mockLocalPreview(t);
   for (const src of ["https://cdn.example/clip.mp4", "data:video/mp4;base64,AA=="]) {
     const video = preview(src);
     watchLocalVideo(video);
@@ -208,6 +215,7 @@ test("a stalled local preview retries once without replacing a newer result or r
   assert.equal(timer.mock.callCount(), 0);
   const ready = preview();
   watchLocalVideo(ready);
+  Object.assign(ready, { readyState:1, videoWidth:848, videoHeight:480 });
   ready.dispatchEvent(new Event("loadedmetadata"));
   ready.dispatchEvent(new Event("error"));
   const gone = preview();
@@ -230,4 +238,44 @@ test("a stalled local preview retries once without replacing a newer result or r
     assert.equal(video.src, failed ? "blob:newer" : reader.result);
   }
   assert.equal(fetch.mock.callCount(), 2);
+});
+
+test("a fully loaded zero-size MP4 that ends at zero resumes once from the same bytes", async t => {
+  const { fetch, readers, preview } = mockLocalPreview(t);
+  const video = preview();
+  video.loop = true;
+  watchLocalVideo(video);
+  // WebKit sometimes reports HAVE_ENOUGH_DATA with no picture on a blob.
+  // It then sends play, playing, pause and ended with the clock still at zero.
+  video.readyState = 4;
+  for (const name of ["resize", "loadedmetadata", "loadeddata", "canplay", "play", "playing", "pause", "ended"]) {
+    video.ended = name === "ended";
+    video.dispatchEvent(new Event(name));
+  }
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fetch.mock.callCount(), 1, "an empty picture still needs a fallback");
+  assert.equal(video.plays, 0, "avoid restarting the broken URL in a loop");
+  const { reader, blob } = readers.shift();
+  assert.equal(await blob.text(), "cut");
+  reader.result = "data:video/mp4;base64,Y3V0";
+  reader.onload();
+  assert.equal(video.src, reader.result);
+  assert.equal(video.plays, 1);
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("a late picture wins over the fallback, and a paused preview stays paused", async t => {
+  const { readers, preview, timer } = mockLocalPreview(t);
+  for (const recovered of [true, false]) {
+    const video = preview();
+    video.readyState = 4;
+    watchLocalVideo(video);
+    await timer.mock.calls.at(-1).arguments[0]();
+    const { reader } = readers.shift();
+    if (recovered) Object.assign(video, { videoWidth:848, videoHeight:480 });
+    reader.result = "data:video/mp4;base64,Y3V0";
+    reader.onload();
+    assert.equal(video.src, recovered ? "blob:result" : reader.result);
+    assert.equal(video.plays, 0);
+  }
 });
