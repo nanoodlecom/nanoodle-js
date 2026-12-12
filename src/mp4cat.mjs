@@ -1,10 +1,7 @@
 /**
- * Lossless in-browser mp4 concatenation (Combine node) — ported from nanoodle
- * play.html / index.html MP4CAT IIFE (keep in sync; see nanoodle/scripts/check-combine.mjs).
- *
- * Copies compressed H.264+AAC samples onto one timeline with no decode/re-encode.
- * Used when every clip is mp4 with matching codec params; concatVideos falls back
- * to ffmpeg otherwise (browser falls back to MediaRecorder).
+ * MP4 reader and writer shared by the CLI, editor, player and offline apps.
+ * Copy compressed samples without decoding when the track settings match
+ * and all frames should be kept. Indexed frame reads use the edit list.
  */
 const MP4CAT = (()=>{
 const fourcc = (dv, p) => String.fromCharCode(dv.getUint8(p), dv.getUint8(p+1), dv.getUint8(p+2), dv.getUint8(p+3));
@@ -40,9 +37,12 @@ function scanForBox(u8, type){
 }
 
 // Parse one mp4 into { moovTimescale, tracks:[{kind, timescale, stsdRaw, samples:[{offset,size,dur,cts,sync}], width,height}] }
-function parseMp4(u8){
+function parseMp4(u8, indexed){
+  // Array.map passes an index as its second argument. Only the exact-frame path opts in.
+  indexed = indexed === true;
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   const top = walk(dv, 0, u8.byteLength);
+  if(top.some(b=>b.type==="moof")) throw new Error("fragmented MP4 is not supported");
   const moov = find(top, "moov");
   if(!moov) throw new Error("no moov");
   const moovBoxes = walk(dv, moov.body, moov.end);
@@ -59,6 +59,7 @@ function parseMp4(u8){
     const timescale = dv.getUint32(mdhd.body + (mdhdV1 ? 20 : 12));
     const handler = fourcc(dv, hdlr.body + 8); // after ver/flags(4)+pre_defined(4)
     const kind = handler === "vide" ? "video" : handler === "soun" ? "audio" : handler;
+    if(indexed && kind!=="video") continue;
     const minf = find(mb, "minf"); const minfB = walk(dv, minf.body, minf.end);
     const stbl = find(minfB, "stbl"); const sb = walk(dv, stbl.body, stbl.end);
     const stsd = find(sb, "stsd");
@@ -70,6 +71,10 @@ function parseMp4(u8){
     // video dims from tkhd
     let width = 0, height = 0;
     const tkhd = find(tb, "tkhd");
+    // Our writer emits an identity display matrix. Decode rotated phone video
+    // with a player or FFmpeg so a portrait shot does not turn sideways.
+    const transformed = kind === "video" && (!tkhd || tkhd.end - tkhd.body < 44 ||
+      [65536,0,0,0,65536,0,0,0,1073741824].some((v,i)=>dv.getInt32(tkhd.end - 44 + 4*i) !== v));
     if(tkhd && kind === "video"){ width = dv.getUint16(tkhd.end - 8) ; height = dv.getUint16(tkhd.end - 4); }
     // audio rate/channels from the mp4a sample entry (esds carries clip-specific bitrate, so it's not
     // a stable equality signal — rate+channels is what decides concat compatibility).
@@ -83,6 +88,10 @@ function parseMp4(u8){
     // stsz
     const stszSampleSize = dv.getUint32(stsz.body + 4);
     const sampleCount = dv.getUint32(stsz.body + 8);
+    if(indexed && sampleCount > 20000) throw new Error("video exceeds 20,000 source frames");
+    if(!sampleCount || sampleCount > 1000000 || sampleCount > u8.length ||
+       (stszSampleSize === 0 && stsz.body + 12 + sampleCount*4 > stsz.end))
+      throw new Error("unsupported MP4 sample table");
     const sizes = new Array(sampleCount);
     if(stszSampleSize === 0){ for(let i=0;i<sampleCount;i++) sizes[i] = dv.getUint32(stsz.body + 12 + i*4); }
     else sizes.fill(stszSampleSize);
@@ -104,30 +113,54 @@ function parseMp4(u8){
     // chunk offsets
     const co = stco || co64; const is64 = !!co64;
     const coN = dv.getUint32(co.body + 4);
+    if(!coN || coN > sampleCount || co.body + 8 + coN*(is64 ? 8 : 4) > co.end) throw new Error("invalid MP4 chunk count");
     const chunkOffsets = new Array(coN);
     for(let e=0;e<coN;e++) chunkOffsets[e] = is64 ? Number(dv.getBigUint64(co.body + 8 + e*8)) : dv.getUint32(co.body + 8 + e*4);
 
     // stsc -> samples per chunk
     const stscN = dv.getUint32(stsc.body + 4);
+    if(!stscN || stscN > coN || stsc.body + 8 + stscN*12 > stsc.end) throw new Error("invalid MP4 sample mapping");
     const stscEntries = [];
     for(let e=0;e<stscN;e++) stscEntries.push({ first: dv.getUint32(stsc.body + 8 + e*12), spc: dv.getUint32(stsc.body + 12 + e*12) });
 
     // compute per-sample file offset
     const samples = [];
-    let sIdx = 0;
+    let sIdx = 0, run = 0;
     for(let c=0;c<coN;c++){
       // samples in this chunk = spc from the applicable stsc entry
-      let spc = 1;
-      for(let e=stscEntries.length-1;e>=0;e--){ if((c+1) >= stscEntries[e].first){ spc = stscEntries[e].spc; break; } }
+      while(run + 1 < stscEntries.length && stscEntries[run+1].first <= c+1) run++;
+      const spc = stscEntries[run].spc;
       let off = chunkOffsets[c];
       for(let k=0;k<spc && sIdx<sampleCount;k++){
+        if(off + sizes[sIdx] > u8.length) throw new Error("incomplete MP4 footage");
         samples.push({ offset: off, size: sizes[sIdx], dur: durs[sIdx], cts: cts[sIdx], sync: syncSet ? syncSet.has(sIdx+1) : true });
         off += sizes[sIdx];
         sIdx++;
       }
     }
     if(samples.length !== sampleCount) throw new Error("sample count mismatch " + samples.length + "/" + sampleCount);
-    tracks.push({ kind, timescale, stsdRaw, codecCfg, samples, width, height, channels, sampleRate });
+    tracks.push({ kind, timescale, stsdRaw, codecCfg, samples, width, height, channels, sampleRate, transformed });
+    if(indexed){
+      const track = tracks.at(-1);
+      track.editStart = -Infinity; track.editEnd = Infinity;
+      const edts = find(tb, "edts");
+      const edit = edts && find(walk(dv, edts.body, edts.end), "elst");
+      if(edit){
+        const v = dv.getUint8(edit.body);
+        if(v > 1 || dv.getUint32(edit.body + 4) !== 1) throw new Error("complex MP4 edits are not supported");
+        const mvhd = find(moovBoxes, "mvhd");
+        const movieScale = dv.getUint32(mvhd.body + (dv.getUint8(mvhd.body) === 1 ? 20 : 12));
+        const duration = v ? Number(dv.getBigUint64(edit.body + 8)) : dv.getUint32(edit.body + 8);
+        const start = v ? Number(dv.getBigInt64(edit.body + 16)) : dv.getInt32(edit.body + 12);
+        const rate = dv.getInt32(edit.body + (v ? 24 : 16));
+        if(start < 0 || rate !== 65536 || !movieScale || !Number.isSafeInteger(duration) || !Number.isSafeInteger(start)) {
+          throw new Error("complex MP4 edits are not supported");
+        }
+        track.editStart = start;
+        track.editEnd = start + duration * timescale / movieScale;
+      }
+      break;
+    }
   }
   return { tracks };
 }
@@ -159,7 +192,7 @@ function concatMp4(buffers, opts){
     const outTs = base.tracks[ti].timescale;
     const merged = { kind, timescale: outTs, stsdRaw: base.tracks[ti].stsdRaw, width: base.tracks[ti].width, height: base.tracks[ti].height, samples: [] };
     for(let ci=0; ci<parsed.length; ci++){
-      const t = parsed[ci].tracks.find((x,i)=> x.kind===kind && (kind!=="video" || true) );
+      const t = parsed[ci].tracks.find(x => x.kind === kind);
       if(!t){ throw new Error("clip "+ci+" missing "+kind+" track"); }
       const scale = outTs / t.timescale;
       let list = t.samples;
@@ -275,7 +308,7 @@ function mp4ParamsMatch(bufs){
     const sig = (p)=>{
       const vids = p.tracks.filter(t=>t.kind==="video");
       const auds = p.tracks.filter(t=>t.kind==="audio");
-      if(vids.length !== 1) return null;                 // need exactly one video track
+      if(vids.length !== 1 || vids[0].transformed) return null;
       if(auds.length > 1) return null;
       return { v: vids[0], a: auds[0] || null, na: auds.length };
     };
@@ -309,7 +342,8 @@ function muxAvc(samples, width, height, seconds, sps, pps) {
   return muxTracks(buffers, [{kind:"video", width, height, timescale,
     stsdRaw:fullbox("stsd", 0, 0, u32(1), avc1), samples:entries}], true);
 }
-  return { concatMp4, isMp4, mp4ParamsMatch, parseMp4, muxAvc };
+  return { concatMp4, isMp4, mp4ParamsMatch, parseMp4, muxAvc,
+    writer:{ box, fullbox, u16, u32, writeMp4:muxTracks } };
 })();
 
 

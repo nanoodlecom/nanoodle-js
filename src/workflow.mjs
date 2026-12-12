@@ -31,7 +31,7 @@ function warnGraph(msg) {
 }
 
 /** Ports whose value is media a later node will fetch or inline. */
-const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|model)$|^(?:img|image|vid|clip|ref|frame)\d+$/;
+const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|background|model)$|^(?:img|image|vid|clip|ref|frame)\d+$/;
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
 
 function mediaOutputKeys(node, out) {
@@ -204,7 +204,7 @@ export class Workflow {
       payment: opts.payment, // accountless x402: a callback that sends the Nano invoice (never a seed)
     });
     /** [{ key, nodeId, field, kind, label, optional, def, options? }] */
-    this.inputs = deriveInputs(this.graph);
+    this.inputs = deriveInputs(this.graph, this.catalog);
     /** [{ key, nodeId, type, ports }] */
     this.outputs = deriveOutputs(this.graph);
     /** [{ key, nodeId, field, kind, def, options? }] */
@@ -490,7 +490,10 @@ export class Workflow {
         let fields = effFields.get(n.id);
         for (const { link, value } of supplied) {
           const port = link.to.port;
-          if (isInputPort(n, port)) {
+          // The editor uses the same name for a mesh input and the model picker.
+          // A text/Choice wire selects a generator, a 3D output supplies geometry.
+          const modelChoice = n.type === "model3d" && port === "model" && link.from.port === "text";
+          if (isInputPort(n, port) && !modelChoice) {
             // Resolve an upstream provider's content URL before the consumer builds its payload.
             inp[port] = (typeof value === "string" && value && HANDED_MEDIA_PORT.test(port))
               ? await withSignal(() => this.client.resolveContentUrl(value, { signal: ac.signal }), ac.signal)

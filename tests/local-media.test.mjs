@@ -257,6 +257,12 @@ test("combine: concatenates two clips into one video", async () => {
   const bytes = await out.bytes();
   assert.ok(bytes.length > 1000);
   assert.equal(MP4CAT.isMp4(bytes), true);
+  for (const shot of [a, b]) {
+    const repeated = await wf.run({ A: shot, B: shot });
+    const result = await repeated.get("Combine videos").bytes();
+    const video = MP4CAT.parseMp4(result).tracks.find(t => t.kind === "video");
+    assert.equal(video.samples.length, 50, "keep the same take when explicitly wired twice");
+  }
 });
 
 test("concatVideos pure: matching mp4s remux without ffmpeg", async () => {
@@ -264,6 +270,62 @@ test("concatVideos pure: matching mp4s remux without ffmpeg", async () => {
   const b = await asDataUrl(media("clipB.mp4"), "video/mp4");
   const out = await concatVideos([a, b], false);
   assert.match(out, /^data:video\/mp4/);
+});
+
+// Like the model outputs in the train example. A is red with 44.1 kHz mono.
+// C is blue, 192×96 at 25 fps with an 880 Hz / 32 kHz stereo tone. Both
+// clips and the green silent insert last one second. All were made with lavfi.
+test("combine: trimming a repeated opening frame also works on matching MP4s", async (t) => {
+  if (skipWithoutFfmpeg(t)) return;
+  const urls = await Promise.all(["clipA", "clipB"].map(name => asDataUrl(media(name + ".mp4"), "video/mp4")));
+  const url = await concatVideos(urls, true);
+  const input = Buffer.from(url.split(",")[1], "base64");
+  const video = MP4CAT.parseMp4(input).tracks.find(t => t.kind === "video");
+  assert.equal(video.samples.length, 49);
+  const decoded = spawnSync("ffmpeg", ["-v", "error", "-xerror", "-i", "pipe:0", "-f", "null", "-"], { input });
+  assert.equal(decoded.status, 0, decoded.stderr.toString());
+});
+
+test("combine: portrait display matrices survive matching phone clips", async (t) => {
+  if (skipWithoutFfmpeg(t)) return;
+  const shot = await readFile(media("clipA.mp4"));
+  const start = shot.indexOf("tkhd") - 4;
+  assert.ok(start > 0);
+  const matrix = start + shot.readUInt32BE(start) - 44;
+  [0, -65536, 0, 65536, 0, 0, 0, 0, 1073741824].forEach((n, i) => shot.writeInt32BE(n, matrix + i * 4));
+  assert.ok(!MP4CAT.mp4ParamsMatch([shot, shot]));
+  const src = "data:video/mp4;base64," + shot.toString("base64");
+  const url = await concatVideos([src, src], false);
+  const output = Buffer.from(url.split(",")[1], "base64");
+  const v = MP4CAT.parseMp4(output).tracks.find(t => t.kind === "video");
+  assert.deepEqual([v.width, v.height, v.transformed, v.samples.length], [120, 160, false, 50]);
+});
+
+test("combine: different video sizes, audio clocks and a silent middle shot", async (t) => {
+  if (skipWithoutFfmpeg(t)) return;
+  const urls = await Promise.all(["clipA", "clipSilent", "clipC"].map(name => asDataUrl(media(name + ".mp4"), "video/mp4")));
+  for (const dedup of [false, true]) {
+    const url = await concatVideos(urls, dedup);
+    const input = Buffer.from(url.split(",")[1], "base64");
+    const { tracks } = MP4CAT.parseMp4(input);
+    const v = tracks.find(t => t.kind === "video");
+    assert.deepEqual([v.width, v.height, v.samples.length], [160, 120, dedup ? 73 : 75]);
+
+    // ffmpeg can exit successfully with damaged audio. Decode it and listen
+    // for signal/silence/signal inside the shots, away from AAC boundaries.
+    const audio = spawnSync("ffmpeg", ["-v", "error", "-i", "pipe:0", "-map", "0:a:0",
+      "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"], { input });
+    assert.equal(audio.status, 0, audio.stderr.toString());
+    const pcm = audio.stdout;
+    assert.ok(Math.abs(pcm.length / 16000 - v.samples.length / 25) < 0.04);
+    for (const i of [0, 1, 2]) {
+      let peak = 0;
+      for (let j = i * 8000 + 3200; j < i * 8000 + 6400; j++) {
+        peak = Math.max(peak, Math.abs(pcm.readInt16LE(j * 2)));
+      }
+      assert.ok(i === 1 ? peak < 10 : peak > 500, `shot ${i + 1}, peak ${peak}`);
+    }
+  }
 });
 
 test("combine: fewer than two clips errors", async () => {

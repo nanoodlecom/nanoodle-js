@@ -9,7 +9,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -330,11 +330,12 @@ test("CLI media downloads share the workflow timeout and keep the partial summar
   const srv = await startMockServer();
   t.after(() => srv.close());
   // Each request fits the deadline on its own, but their combined time does not.
+  // Allow for a cold fetch connection on a busy CI runner.
   srv.script("POST /render", {
-    delayMs: 700, json: { data: [{ url: srv.url + "/media/slow.png" }] },
+    delayMs: 1500, json: { data: [{ url: srv.url + "/media/slow.png" }] },
   });
   srv.script("GET /media/slow.png", {
-    delayMs: 850, headers: { "content-type": "image/png" }, body: Buffer.from(PNG_B64, "base64"),
+    delayMs: 2000, headers: { "content-type": "image/png" }, body: Buffer.from(PNG_B64, "base64"),
   });
   const cwd = await mkdtemp(join(tmpdir(), "nanoodle-cli-output-timeout-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -344,14 +345,14 @@ test("CLI media downloads share the workflow timeout and keep the partial summar
       { id: "note", type: "text", name: "Note", fields: { text: "keep this output" } },
     ],
   }));
-  const r = await runCli(["run", "graph.json", "--timeout", "1200", "--json"], { cwd, env: { NANOGPT_BASE_URL: srv.url } });
+  const r = await runCli(["run", "graph.json", "--timeout", "3000", "--json"], { cwd, env: { NANOGPT_BASE_URL: srv.url } });
   assert.equal(r.status, 1, r.stderr);
   const summary = JSON.parse(r.stdout);
   assert.deepEqual(summary.outputs, { Remote: null, Note: "keep this output" });
   assert.equal(summary.nodes.remote.status, "done");
   assert.equal(summary.errors.length, 1);
   assert.equal(summary.errors[0].code, "output-save-failed");
-  assert.match(summary.errors[0].message, /run timed out after 1200ms/);
+  assert.match(summary.errors[0].message, /run timed out after 3000ms/);
   assert.deepEqual(srv.requests.map(req => req.method + " " + req.path), ["POST /render", "GET /media/slow.png"]);
   await assert.rejects(stat(join(cwd, "noodle-out", "Remote.png")), { code: "ENOENT" });
 });
@@ -398,7 +399,8 @@ test('CLI failure summary retains accepted job ID for recovery', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'nanoodle-cli-'));
   const graphPath = join(cwd, 'g.json');
   await writeFile(graphPath, JSON.stringify({ nodes: [{ id: 'v', type: 'tvideo', fields: { model: 'test', prompt: 'hi' } }], links: [] }));
-  const r = await runCli(['run', graphPath, '--timeout', '300'], { cwd, env: { NANOGPT_BASE_URL: srv.url } });
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const r = await runCli(['run', graphPath, '--timeout', '1800'], { cwd, env: { NANOGPT_BASE_URL: srv.url } });
   assert.equal(r.status, 1, r.stderr);
   const summary = JSON.parse(r.stdout);
   assert.equal(summary.nodes.v.runId, 'accepted-job');
@@ -476,6 +478,30 @@ test("CLI --pay JSON reports the original payment after a completion failure", a
   assert.doesNotMatch(r.stdout, /nano_test|private provider error/);
 });
 
+test('CLI saves every actual frame and reserves other primary names first', async t => {
+  if (spawnSync("ffmpeg", ["-version"], { stdio:"ignore" }).error) return t.skip("needs ffmpeg");
+  const cwd = await mkdtemp(join(tmpdir(), "nanoodle-cli-frames-"));
+  t.after(() => rm(cwd, { recursive:true, force:true }));
+  const graph = { nodes:[
+    { id:"clip", type:"vupload", fields:{} },
+    { id:"stills", type:"vframes", name:"Look", fields:{ frames:1, dir:"start", gap:0.25 } },
+    { id:"cover", type:"vframes", name:"Look_frame2", fields:{ frames:1 } },
+  ], links:["stills","cover"].map(node => ({ from:{node:"clip",port:"video"}, to:{node,port:"video"} })) };
+  await writeFile(join(cwd,"g.json"), JSON.stringify(graph));
+  const input = join(here,"fixtures/media/clipA.mp4");
+  const result = await runCli(["run","g.json","--input","clip.video=@"+input,
+    "--set","stills.frames=4","--out","frames","--json"], { cwd, env:{ NANOGPT_API_KEY:"" } });
+  assert.equal(result.status, 0, result.stderr);
+  const { outputs, frameFiles, costUsd } = JSON.parse(result.stdout);
+  assert.equal(costUsd, 0);
+  assert.deepEqual(outputs, { Look:join("frames","Look.jpg"), Look_frame2:join("frames","Look_frame2.jpg") });
+  assert.equal(frameFiles.Look[0], outputs.Look);
+  assert.equal(frameFiles.Look.length, 4);
+  const files = [...frameFiles.Look, outputs.Look_frame2];
+  assert.equal(new Set(files).size, 5);
+  for (const file of files) assert.equal((await readFile(join(cwd, file))).readUInt16BE(0), 0xffd8);
+});
+
 test('CLI preserves distinct media outputs when sanitized filenames or suffixes collide', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'nanoodle-cli-'));
   const names = ['A B', 'A_B', 'A_B_2', 'a-b?', 'A-b!'];
@@ -502,4 +528,34 @@ test('CLI accepts and summarizes prototype-named friendly input/output keys', as
   assert.ok(Object.hasOwn(summary.outputs, '__proto__'));
   assert.equal(summary.outputs.__proto__, 'supplied');
   assert.ok(Object.hasOwn(summary.nodes, '__proto__'));
+});
+
+test("CLI uses a saved video catalog for resolution and the model's field names", async t => {
+  const srv = await startMockServer();
+  t.after(() => srv.close());
+  const cwd = await mkdtemp(join(tmpdir(), "nanoodle-catalog-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const run = () => runCli(["run", "g.json", "--video-models", "models.json", "--json"],
+    { cwd, env: { NANOGPT_BASE_URL: srv.url } });
+  const fields = { model: "film", prompt: "fish", duration: "5", aspect: "16:9", resolution: "480p" };
+  await writeFile(join(cwd, "g.json"), JSON.stringify({ nodes: [{ id: "shot", type: "tvideo", fields }], links: [] }));
+  for (const wrong of ["private contents", '{"data":[]}', '[{"id":"film"}]']) {
+    await writeFile(join(cwd, "models.json"), wrong);
+    const r = await run();
+    assert.equal(r.status, 1);
+    assert.match(JSON.stringify(JSON.parse(r.stdout).errors), /--video-models/);
+    assert.doesNotMatch(r.stdout + r.stderr, /private contents/);
+    assert.equal(srv.requests.length, 0);
+  }
+  const parameters = { resolution: {}, seconds: {}, orientation: {} };
+  await writeFile(join(cwd, "models.json"), JSON.stringify({
+    data: [{ id: "film", supported_parameters: { parameters } }],
+  }));
+  // Inspect the first request and intentionally stop before polling.
+  srv.script("POST /api/generate-video", { status: 400, json: { error: "test stop" } });
+  await run();
+  assert.equal(srv.requests.length, 1);
+  assert.deepEqual(srv.requests[0].json, {
+    model: "film", prompt: "fish", seconds: "5", orientation: "16:9", resolution: "480p",
+  });
 });

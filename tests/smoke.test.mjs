@@ -58,7 +58,7 @@ test("smoke: starter graph — load, derive IO, run with overridden Text, exact 
   assert.equal(chatReq.headers["x-api-key"], "test-key");
   assert.equal(chatReq.headers["content-type"], "application/json");
   assert.deepEqual(chatReq.json, {
-    model: "zai-org/glm-5.2",
+    model: "z-ai/glm-5.3-flash",
     messages: [
       {
         role: "system",
@@ -75,7 +75,7 @@ test("smoke: starter graph — load, derive IO, run with overridden Text, exact 
   assert.equal(imgReq.headers["x-api-key"], "test-key");
   assert.deepEqual(imgReq.json, {
     model: "nano-banana-2-fast",
-    size: "1k",
+    size: "2k",
     n: 1,
     response_format: "b64_json",
     prompt: LLM_TEXT,

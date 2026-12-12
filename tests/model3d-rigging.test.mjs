@@ -33,6 +33,42 @@ const DONE_3D = {
 const one = (srv, nodes, links, extra) =>
   Workflow.fromJSON({ nodes, links: links || [] }, mockOpts(srv, extra));
 
+test("a Choice wired to the model picker selects a 3D generator", async (t) => {
+  const srv = await startMockServer();
+  t.after(() => srv.close());
+  srv.script("POST /api/generate-video", { json: { runId: "chosen", cost: 0.2 } });
+  srv.script("GET /api/video/status", DONE_3D);
+  await one(srv, [
+    { id: "c", type: "choice", fields: { options: "text-only" } },
+    { id: "r", type: "model3d", fields: { model: RIG.id, prompt: "small kettle" } },
+  ], [{ id: "l1", from: { node: "c", port: "text" }, to: { node: "r", port: "model" } }],
+  { catalog: { model3d: [RIG, { id: "text-only", architecture: { input_modalities: ["text"] } }] } }).run({});
+  const body = srv.of("POST /api/generate-video")[0].json;
+  assert.equal(body.model, "text-only");
+  assert.equal(body.prompt, "small kettle");
+  assert.ok(!("model_url" in body));
+});
+
+test("offline mesh processors send the existing model instead of requesting a new image", async (t) => {
+  const srv = await startMockServer();
+  t.after(() => srv.close());
+  for (const model of ["hyper3d/rigging", "tripo3d/segment", "hyper3d/lowpoly"]) {
+    srv.script("POST /api/generate-video", { json: { runId: model, cost: 0.2 } });
+    srv.script("GET /api/video/status", DONE_3D);
+    const modelOpts = model === "hyper3d/lowpoly" ? { input_mode: "mesh" } : {};
+    const wf = one(srv, [
+      { id: "m", type: "mupload", fields: { model: "https://cdn.example/hero.glb" } },
+      { id: "r", type: "model3d", fields: { model, modelOpts } },
+    ], [{ id: "l", from: { node: "m", port: "model" }, to: { node: "r", port: "model" } }]);
+    assert.deepEqual(wf.inputs.filter(i => !i.optional).map(i => i.nodeId), ["m"]);
+    await wf.run();
+    const body = srv.of("POST /api/generate-video").at(-1).json;
+    assert.equal(body.model_url, "https://cdn.example/hero.glb");
+    assert.equal(body.model, model);
+    assert.equal(body.imageDataUrl, undefined);
+  }
+});
+
 test("rigging: mupload mesh wire is sent as model_url; rig params ride modelOpts", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());

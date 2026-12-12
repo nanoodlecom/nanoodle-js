@@ -1,3 +1,4 @@
+import { model3dInputMods } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { NODE_TYPES, displayName, lockedNode, optionalNode, topoSort, wiredFramesFloor, MAX_FRAMES } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
@@ -24,7 +25,7 @@ export const MEDIA_INPUT_KINDS = new Set(["image", "audio", "video", "model3d", 
  * inpaint / choice special cases. Each entry gets a unique friendly `key`.
  * @returns [{ key, nodeId, field, kind, label, optional, def, options?, title }]
  */
-export function deriveInputs(graph) {
+export function deriveInputs(graph, catalog = null) {
   const fed = (id, port) => graph.links.some((l) => l.to.node === id && l.to.port === port);
   const entries = [];
   const mk = (n, field, label, kind, optional, specDef) => {
@@ -40,6 +41,14 @@ export function deriveInputs(graph) {
     // fields.locked: the node's fields are fixed by the graph — never surfaced as inputs,
     // so runs use the stored values.
     if (lockedNode(n)) continue;
+    if (n.type === "model3d") {
+      const mods = model3dInputMods(catalog, n.fields.model);
+      if (mods.image && !fed(n.id, "image") && (mods.mesh || !mods.text || catalog || n.fields.image)) {
+        entries.push(mk(n, "image", "Image", "image", mods.text || mods.mesh));
+      }
+      if (mods.text && !fed(n.id, "prompt")) entries.push(mk(n, "prompt", "Prompt", "textarea", mods.image));
+      continue;
+    }
     if (n.type === "inpaint") {
       if (!fed(n.id, "prompt")) entries.push(mk(n, "prompt", "What to paint in", "textarea", false));
       // image and/or mask surface whenever not wired (SPEC-io). The app's combined brush widget

@@ -302,6 +302,39 @@ test("vedit: wired character image rides as imageDataUrl next to the driver (ima
   assert.ok(!("imageDataUrl" in lucy.json));
 });
 
+test("vedit: public beach sample goes in background_image only on an MP4 model that accepts it", async (t) => {
+  const srv = await startMockServer();
+  t.after(() => srv.close());
+  const catalog = { video: [
+    { id: "replace", supported_parameters: { parameters: { background_image: { type: "text" } } } },
+    { id: "plain" },
+  ] };
+  const mk = (model, output_format = "mp4", image = "examples/field-notes/media/11-background.png") => Workflow.fromJSON({
+    nodes: [
+      { id: "clip", type: "vupload", fields: { video: "examples/field-notes/media/11-clip.mp4" } },
+      { id: "bg", type: "upload", fields: { image } },
+      { id: "swap", type: "vedit", fields: { model, modelOpts: { output_format, background_image: "https://cdn.example/stale.jpg" } } },
+    ],
+    links: [
+      { id: "l1", from: { node: "clip", port: "video" }, to: { node: "swap", port: "video" } },
+      { id: "l2", from: { node: "bg", port: "image" }, to: { node: "swap", port: "background" } },
+    ],
+  }, { ...mockOpts(srv), catalog });
+  for (const model of ["replace", "plain"]) {
+    srv.script("POST /api/generate-video", { json: { runId: "bg", cost: 0.14 } });
+    srv.script("GET /api/video/status", { json: { status: "COMPLETED", output: { url: "https://cdn.example/edit.mp4" } } });
+    await mk(model).run({});
+  }
+  await assert.rejects(mk("replace", "webm").run({}), /MP4/);
+  await assert.rejects(mk("replace", "mp4", "data:image/png;base64,TEST").run({}), /HTTPS/);
+  const sent = srv.of("POST /api/generate-video");
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].json.videoUrl, "https://nanoodle.com/examples/field-notes/media/11-clip.mp4");
+  assert.equal(sent[0].json.background_image, "https://nanoodle.com/examples/field-notes/media/11-background.png");
+  assert.ok(!("imageDataUrl" in sent[0].json));
+  assert.ok(!("background_image" in sent[1].json));
+});
+
 test("vedit: wired keyframe still rides as keyframes[{time, image_url}] (catalog keyframes array param only)", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());

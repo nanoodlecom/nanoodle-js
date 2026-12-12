@@ -1,0 +1,212 @@
+// For short H.264 edits, take timing from the sample tables. Replaying each
+// source into a real-time MediaRecorder can stretch a 15 s sequence to 20 s
+// on a busy computer. The caller keeps that fallback for other formats.
+// Leave the recorder available if a browser advertises a codec that stalls.
+const STALL_MS = 30000;
+
+// A platform codec can stop responding before it settles its promise. Abort
+// promptly on Stop and release listeners on success, failure or timeout.
+export async function waitForMedia(work, signal, timeout = STALL_MS) {
+  let timer, abort;
+  const limit = new Promise((_, reject) => {
+    abort = () => reject(signal.reason);
+    if (signal?.aborted) return abort();
+    signal?.addEventListener("abort", abort, { once:true });
+    timer = setTimeout(() => reject(new Error("The browser stopped processing the video.")), timeout);
+  });
+  try { return await Promise.race([work, limit]); }
+  finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
+const RATE = 48000;
+const opus = { codec:"opus", sampleRate:RATE, numberOfChannels:2, bitrate:128000 };
+
+function indexClip(mp4, bytes, skip) {
+  const [track] = mp4.parseMp4(bytes, true).tracks;
+  const { width, height, timescale, codecCfg:cfg, samples } = track;
+  const ticks = samples[0]?.dur;
+  if (track.transformed || !timescale || !ticks || !samples[0].sync || timescale / ticks > 60 ||
+      !width || !height || width % 2 || height % 2 || width * height > 1920 * 1080 ||
+      !cfg || String.fromCharCode(...cfg.subarray(4, 8)) !== "avcC") throw new Error("Unsupported video track");
+  // Accept only complete constant-rate tracks. An edit list may account for
+  // B-frame preroll but must not cut the start or end of the shot.
+  const start = samples[0].cts;
+  const indices = new Set();
+  for (const [i, s] of samples.entries()) {
+    const pts = i * ticks + s.cts;
+    const frame = (pts - start) / ticks;
+    if (s.dur !== ticks || !Number.isInteger(frame) || frame < 0 || frame >= samples.length ||
+        indices.has(frame) || pts < track.editStart || pts >= track.editEnd ||
+        s.offset + s.size > bytes.length) throw new Error("Unsupported frame timing");
+    indices.add(frame);
+  }
+  const codec = "avc1." + Array.from(cfg.subarray(9, 12), n => n.toString(16).padStart(2, "0")).join("");
+  const drop = skip && samples.length > 1 ? 1 : 0;
+  return { bytes, track, config:{codec, description:cfg.subarray(8)}, drop, count:samples.length - drop,
+    fps:timescale / ticks, ticks };
+}
+
+function append(buffers, chunk, dur) {
+  const bytes = new Uint8Array(chunk.byteLength);
+  chunk.copyTo(bytes);
+  return { bufIdx:buffers.push(bytes)-1, offset:0, size:bytes.length, dur, cts:0, sync:chunk.type === "key" };
+}
+
+async function encodeShots(clips, buffers, writer, signal, progress) {
+  const { fps, ticks, track:{width, height, timescale} } = clips[0];
+  const settings = { codec:"avc1.42E034", width, height, framerate:fps,
+    bitrate:Math.max(200000, width * height * fps / 5), avc:{format:"avc"}, latencyMode:"quality" };
+  if (!(await waitForMedia(VideoEncoder.isConfigSupported(settings), signal)).supported) throw new Error("No H.264 encoder");
+  const output = [], canvas = new OffscreenCanvas(width,height);
+  const ctx = canvas.getContext("2d", {alpha:false});
+  let failure, description, frames = 0;
+  const error = e => { failure = e; };
+  const time = n => Math.round(n * 1e6 / fps);
+  const encoder = new VideoEncoder({ error, output(chunk, meta) {
+    if (meta.decoderConfig?.description) description = new Uint8Array(meta.decoderConfig.description);
+    if (chunk.timestamp !== time(output.length)) return error(new Error("Unexpected encoder frame order"));
+    output.push(append(buffers, chunk, ticks));
+  }});
+  try {
+    encoder.configure(settings);
+    for (const [i,clip] of clips.entries()) {
+      signal?.throwIfAborted();
+      progress?.(`combining clip ${i+1}/${clips.length}…`);
+      const { samples } = clip.track;
+      let shown = 0;
+      const decoder = new VideoDecoder({ error, output(frame) {
+        try {
+          if (signal?.aborted || failure || shown++ < clip.drop) return;
+          const w = frame.displayWidth, h = frame.displayHeight;
+          if (w !== clip.track.width || h !== clip.track.height) throw new Error("Unexpected display size");
+          if (w !== width || h !== height) {
+            const scale = Math.min(width / w, height / h);
+            ctx.fillRect(0,0,width,height);
+            ctx.drawImage(frame,(width-w*scale)/2,(height-h*scale)/2,w*scale,h*scale);
+          }
+          const source = w === width && h === height ? frame : canvas;
+          const next = new VideoFrame(source, { timestamp:time(frames), duration:time(frames+1)-time(frames) });
+          try { encoder.encode(next, { keyFrame:shown === clip.drop + 1 }); }
+          finally { next.close(); }
+          frames++;
+        } catch (e) { error(e); }
+        finally { frame.close(); }
+      }});
+      try {
+        decoder.configure(clip.config);
+        for (const [index,s] of samples.entries()) {
+          signal?.throwIfAborted();
+          // Limit memory on long shots. Never keep decoded frames in JS.
+          const start = performance.now();
+          while (!failure && (decoder.decodeQueueSize > 8 || encoder.encodeQueueSize > 8)) {
+            if (performance.now() - start > STALL_MS) throw new Error("Video codec stalled");
+            await new Promise(resolve => setTimeout(resolve, 4));
+            signal?.throwIfAborted();
+          }
+          if (failure) throw failure;
+          const ts = time(index + (s.cts - samples[0].cts) / ticks);
+          decoder.decode(new EncodedVideoChunk({timestamp:ts, type:s.sync ? "key" : "delta",
+            data:clip.bytes.subarray(s.offset, s.offset+s.size)}));
+        }
+        await waitForMedia(decoder.flush(), signal);
+        if (failure) throw failure;
+        if (shown !== samples.length) throw new Error("Some frames did not decode");
+      } finally { if (decoder.state !== "closed") decoder.close(); }
+    }
+    await waitForMedia(encoder.flush(), signal);
+  } finally { if (encoder.state !== "closed") encoder.close(); }
+  if (failure) throw failure;
+  if (output.length !== frames || !description) throw new Error("Incomplete video");
+  const { box, fullbox, u16, u32 } = writer;
+  const avc1 = box("avc1", new Uint8Array(6), u16(1), new Uint8Array(16),
+    u16(width), u16(height), u32(0x480000), u32(0x480000), u32(0), u16(1),
+    new Uint8Array(32), u16(24), u16(0xffff), box("avcC",description));
+  return { kind:"video", width, height, timescale, samples:output,
+    stsdRaw:fullbox("stsd",0,0,u32(1),avc1) };
+}
+
+
+async function encodeSound(clips, music, loop, duration, buffers, writer, signal) {
+  const context = new OfflineAudioContext(2, Math.round(duration * RATE), RATE);
+  let start = 0;
+  for (const clip of clips) {
+    signal?.throwIfAborted();
+    const length = clip.count / clip.fps;
+    if (music || clip.audio) {
+      const src = context.createBufferSource();
+      const data = music || clip.bytes;
+      src.buffer = await waitForMedia(context.decodeAudioData(data.slice().buffer), signal);
+      src.loop = !!music && loop;
+      src.connect(context.destination);
+      src.start(start, clip.drop / clip.fps, length);
+    }
+    start += length;
+  }
+  const mix = await waitForMedia(context.startRendering(), signal);
+  const samples = [];
+  let failure, preSkip;
+  const encoder = new AudioEncoder({ error:e => { failure = e; }, output(chunk, meta) {
+    const header = meta.decoderConfig?.description;
+    if (header) preSkip = new DataView(header).getUint16(10, true); // OpusHead is little endian.
+    const ticks = Math.min(960, mix.length - samples.length * 960);
+    if (ticks > 0) samples.push(append(buffers, chunk, ticks));
+  }});
+  try {
+    encoder.configure(opus);
+    // One 20 ms Opus packet per block. The final packet may contain padding.
+    const pcm = new Float32Array(1920);
+    for (let offset = 0; offset < mix.length; offset += 960) {
+      signal?.throwIfAborted();
+      if (failure) throw failure;
+      pcm.fill(0);
+      for (let c = 0; c < 2; c++) mix.copyFromChannel(pcm.subarray(960*c,960*(c+1)), c, offset);
+      const data = new AudioData({ format:"f32-planar", sampleRate:RATE, numberOfFrames:960, numberOfChannels:2,
+        timestamp:offset * 1e6 / RATE, data:pcm });
+      try { encoder.encode(data); } finally { data.close(); }
+    }
+    await waitForMedia(encoder.flush(), signal);
+  } finally { if (encoder.state !== "closed") encoder.close(); }
+  if (failure) throw failure;
+  if (preSkip == null || samples.length !== Math.ceil(mix.length / 960)) throw new Error("Incomplete audio");
+  // Stereo mapping family 0. https://opus-codec.org/docs/opus_in_isobmff.html
+  const { box, fullbox, u16, u32 } = writer;
+  const dOps = box("dOps", Uint8Array.of(0,2), u16(preSkip), u32(RATE), u16(0), Uint8Array.of(0));
+  const entry = box("Opus", new Uint8Array(6), u16(1), new Uint8Array(8),
+    u16(2), u16(16), u32(0), u32(RATE*65536), dOps);
+  return { kind:"audio", timescale:RATE, stsdRaw:fullbox("stsd",0,0,u32(1),entry), samples };
+}
+
+/** Return a timed MP4, or null when this job needs the real-time recorder. */
+export async function editMp4Timeline(mp4, inputs, { dedup, music, loop, signal, onProgress } = {}) {
+  signal?.throwIfAborted();
+  if (!inputs.length || !globalThis.VideoDecoder || !globalThis.VideoEncoder || !globalThis.OffscreenCanvas ||
+      inputs.reduce((sum,b) => sum+b.length, music?.length || 0) > 64 * 1024 * 1024) return null;
+  const clips = inputs.map((b,i) => indexClip(mp4, b, dedup && i > 0));
+  const { fps,track } = clips[0];
+  const duration = clips.reduce((sum,c) => sum + c.count / c.fps, 0);
+  if (duration > 60 || clips.some(c => c.fps !== fps)) return null;
+  if (!music) for (const c of clips) {
+    c.audio = mp4.parseMp4(c.bytes).tracks.some(t => t.kind === "audio");
+  }
+  // A soundtrack can reuse one picture track with no leading edit.
+  if (music && (clips.length !== 1 || track.samples[0].cts !== 0)) return null;
+  const buffers = [], tracks = [];
+  if (music || clips.some(c => c.audio)) {
+    if (!globalThis.AudioEncoder || !document.createElement("video").canPlayType('video/mp4;codecs="avc1.42E01E,opus"') ||
+        !(await waitForMedia(AudioEncoder.isConfigSupported(opus), signal)).supported) return null;
+    tracks.push(await encodeSound(clips, music, !!loop, duration, buffers, mp4.writer, signal));
+  }
+  if (music) {
+    // Soundtrack can retain the picture without a second generation loss.
+    const bufIdx = buffers.push(inputs[0])-1;
+    for (const s of track.samples) s.bufIdx = bufIdx;
+    tracks.unshift(track);
+  } else {
+    tracks.unshift(await encodeShots(clips, buffers, mp4.writer, signal, onProgress));
+  }
+  signal?.throwIfAborted();
+  return mp4.writer.writeMp4(buffers, tracks);
+}

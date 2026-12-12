@@ -155,7 +155,8 @@ test("model3d: image-only model refuses a prompt with no photo", async (t) => {
     nodes: [{ id: "d", type: "model3d", fields: { model: "tripo3d/v2.5", prompt: "a cup" } }],
     links: [],
   }, mockOpts(srv));
-  await assert.rejects(() => wf.run({}), /Connect an image/);
+  assert.deepEqual(wf.inputs.map(i => [i.field, i.optional]), [["image", false]]);
+  await assert.rejects(() => wf.run({}), /missing required input "Image" \(d\.image\)/);
   assert.equal(srv.requests.length, 0);
 });
 
