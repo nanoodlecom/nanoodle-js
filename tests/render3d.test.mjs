@@ -125,6 +125,35 @@ test("render budgets are checked before obtaining the model", async () => {
   }
 });
 
+test("a renderer deadline and a caller cancellation both interrupt the model read", async t => {
+  let deadline;
+  t.mock.method(AbortSignal, "timeout", ms => {
+    assert.equal(ms, 120_000);
+    deadline = new AbortController();
+    return deadline.signal;
+  });
+  for (const cancel of [false, true]) {
+    const caller = new AbortController();
+    const stopped = new Error("cancelled by caller");
+    let readSignal;
+    const render = render3dMedia("https://example.invalid/fox.glb", {}, {
+      signal: caller.signal,
+      async fetch(_, {signal}) {
+        readSignal = signal;
+        assert.equal(signal.aborted, false);
+        if (cancel) caller.abort(stopped);
+        else deadline.abort();
+        signal.throwIfAborted();
+        assert.fail("model read continued after abort");
+      },
+    });
+    await assert.rejects(render, cancel ? error => error === stopped : {
+      code: "timeout", message: /two-minute limit/,
+    });
+    assert.equal(readSignal?.aborted, true);
+  }
+});
+
 test("render3d selects the primary workflow output for the render mode", () => {
   assert.equal(Workflow.fromJSON(graph({})).outputs[0].ports[0].name, "image");
   assert.equal(Workflow.fromJSON(graph({ mode: "video" })).outputs[0].ports[0].name, "video");
@@ -166,9 +195,18 @@ test("render3d node: renders both parts; explode separates; clip cuts", async (t
     commands.push(JSON.parse(data));
     return send.call(this, data);
   });
-  const run = async (fields, model) => (await Workflow.fromJSON(graph(fields, model), { apiKey: "fixture" }).run({}, {
-    signal: AbortSignal.timeout(30_000),
-  })).nodes.r.out;
+  // Let the renderer enforce its own deadline. A cold Chromium profile on
+  // a busy runner can spend much of the first render on startup.
+  const run = async (fields, model) => {
+    const started = performance.now();
+    const first = commands.length;
+    try {
+      return (await Workflow.fromJSON(graph(fields, model), { apiKey: "fixture" }).run()).nodes.r.out;
+    } finally {
+      const steps = [...new Set(commands.slice(first).map(command => command.method))];
+      t.diagnostic(`Render took ${Math.round(performance.now() - started)} ms. Browser calls included ${steps.join(", ") || "none"}.`);
+    }
+  };
 
   const plain = await pixels((await run({ azimuth: "0", elevation: "0" })).image);
   assert.equal(commands.some(command => command.method === "Target.createTarget"), false, "use Chromium's existing incognito page");
@@ -220,7 +258,7 @@ test("render3d video rounds to one frame and renders the start of each sweep", a
   const { video } = await render3dMedia(model, {
     mode: "video", width: 64, height: 64, fps: 4, duration: 0.3,
     azimuth: 17, turntable: 80, animClip: 0, animTime: 2, clipAxis: "x", clipSweep: true,
-  }, { signal: AbortSignal.timeout(30_000) });
+  });
   assert.match(video, /^data:video\/mp4;base64,/);
   const [track] = MP4CAT.parseMp4(Buffer.from(video.split(",")[1], "base64")).tracks;
   assert.equal(track.samples.length, 1);
