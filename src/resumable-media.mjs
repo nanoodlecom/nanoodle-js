@@ -35,12 +35,21 @@ export async function runResumableMedia({
 
   try {
     let url = accepted?.resultUrl;
+    let assets = accepted?.resultAssets;
     if (!url) {
       try {
-        url = await run({
+        const output = await run({
           resume: accepted?.[idField],
           onRunId: id => remember({ sig, njs: true, [idField]: id }),
         });
+        // Video and 3D runners can opt into { url, assets }. Browser delivery
+        // still takes a URL, and a retry needs the original companion list.
+        if (Array.isArray(output?.assets)) {
+          url = output.url;
+          assets = output.assets;
+        } else {
+          url = output;
+        }
       } catch (error) {
         if (accepted && error?.code === "job-failed" && !signal?.aborted && ownsSlot()) {
           jobs.delete(key);
@@ -49,11 +58,13 @@ export async function runResumableMedia({
         throw error;
       }
     }
-    remember({ ...accepted, sig, njs: true, resultUrl: url });
+    const ready = { ...accepted, sig, njs: true, resultUrl: url };
+    if (assets) ready.resultAssets = assets;
+    remember(ready);
     const result = await resolve(url);
     // The host may drop a result that finishes after Stop. Keep it resumable.
     if (!signal?.aborted && ownsSlot()) jobs.delete(key);
-    return result;
+    return assets ? { url: result, assets } : result;
   } finally {
     if (attempts?.get(key) === attempt) attempts.delete(key);
   }

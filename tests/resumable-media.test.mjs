@@ -100,3 +100,46 @@ test("late acceptance and delivery cannot replace a newer attempt's slot", async
   await assert.rejects(newer, /poll unavailable/);
   assert.equal(jobs.get("node").runId, "new-paid-job");
 });
+
+test("video delivery resolves the primary URL and retains companion assets across retries", async () => {
+  const jobs = new Map();
+  const url = "/api/generate-video/content?runId=paid";
+  const assets = [{ label: "Alpha matte", url: "https://cdn.example/matte.mp4", kind: "video" }];
+  const opts = { jobs, key: "node", sig: "input", idField: "runId" };
+  await assert.rejects(runResumableMedia({
+    ...opts,
+    run: async ({ onRunId }) => {
+      onRunId("paid");
+      return { url, assets };
+    },
+    resolve: async primary => {
+      assert.equal(primary, url);
+      throw new Error("delivery unavailable");
+    },
+  }), /delivery unavailable/);
+  assert.equal(jobs.get("node").resultUrl, url);
+  assert.equal(jobs.get("node").runId, "paid");
+
+  const result = await runResumableMedia({
+    ...opts,
+    run: () => assert.fail("delivery retry must not submit or poll again"),
+    resolve: async primary => {
+      assert.equal(primary, url);
+      return "data:video/mp4;base64,AQ==";
+    },
+  });
+  assert.deepEqual(result, { url: "data:video/mp4;base64,AQ==", assets });
+  assert.equal(jobs.has("node"), false);
+});
+
+test("video delivery also resolves a structured result with no companion assets", async () => {
+  const result = await runResumableMedia({
+    jobs: new Map(), key: "node", sig: "input", idField: "runId",
+    run: async () => ({ url: "provider-url", assets: [] }),
+    resolve: async primary => {
+      assert.equal(primary, "provider-url");
+      return "resolved-url";
+    },
+  });
+  assert.deepEqual(result, { url: "resolved-url", assets: [] });
+});
