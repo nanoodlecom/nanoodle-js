@@ -43,12 +43,13 @@ function graph(viewCount) {
   return { nodes, links };
 }
 
-async function runViews(t, viewCount, catalog) {
+async function runViews(t, viewCount, catalog, prepare) {
   const srv = await startMockServer();
   t.after(() => srv.close());
   srv.script("POST /api/generate-video", { json: { runId: "vid_x", cost: 0 } });
   srv.script("GET /api/video/status", [DONE_3D]);
   const { nodes, links } = graph(viewCount);
+  prepare?.(nodes, links);
   const notes = [];
   await one(srv, nodes, links, { catalog }).run({}, { onProgress: (e) => { if (e.type === "node-progress") notes.push(e.message); } });
   return { body: srv.of("POST /api/generate-video")[0].json, notes };
@@ -77,4 +78,31 @@ test("one view only: the ordinary single-image path, no array", async (t) => {
   const { body } = await runViews(t, 1, tripoCatalog);
   assert.equal(body.images, undefined);
   assert.equal(body.imageDataUrl, PNG_DATA_URL);
+});
+
+test("image_urls keeps port order and replaces stale input fields", async (t) => {
+  const catalog = structuredClone(tripoCatalog);
+  catalog.model3d[0].supported_parameters.parameters = { image_urls: { type: "array", minItems: 1, maxItems: 5 } };
+  const views = ["https://cdn.example/front.png", "https://cdn.example/left.png"];
+  const { body } = await runViews(t, 2, catalog, (nodes, links) => {
+    links.reverse();
+    nodes[0].fields.modelOpts = { imageDataUrl: "old", images: ["old"], image_url: "old", seed: 42 };
+    views.forEach((url, i) => { nodes[i + 1].fields.image = url; });
+  });
+  assert.deepEqual(body.image_urls, views);
+  assert.equal(body.imageDataUrl, undefined);
+  assert.equal(body.images, undefined);
+  assert.equal(body.image_url, undefined);
+  assert.equal(body.seed, 42);
+});
+
+test("below the view minimum or without an array declaration, keep the first image", async (t) => {
+  for (const spec of [{ type: "array", minItems: 3 }, { type: "string" }]) {
+    const catalog = structuredClone(tripoCatalog);
+    catalog.model3d[0].supported_parameters.parameters.images = spec;
+    const { body, notes } = await runViews(t, 2, catalog);
+    assert.equal(body.imageDataUrl, PNG_DATA_URL);
+    assert.equal(body.images, undefined);
+    assert.ok(notes.some((m) => /needs at least 3 views|extra view image/.test(m)));
+  }
 });

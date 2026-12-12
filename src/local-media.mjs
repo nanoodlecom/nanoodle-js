@@ -13,12 +13,14 @@
  *
  * Outputs are data: URLs so they plug into the existing MediaRef / network-inline pipeline.
  */
-import { inflate, deflate } from "./zlib.mjs";
+import { deflate } from "./zlib.mjs";
+import { decodePngPixels } from "./png-decoder.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { abortReason, throwIfAborted } from "./deadline.mjs";
+import { MAX_FRAMES } from "./graph.mjs";
 import { bytesToDataUrl, dataUrlBytes, downloadMedia, sniffMime, MEDIA_INLINE_MAX } from "./media.mjs";
 import { MP4CAT } from "./mp4cat.mjs";
 
-const MAX_FRAMES = 12;
 /** Refuse pure PNG decode above this edge (memory guard; canvas-class bound). */
 const MAX_IMAGE_DIM = 8192;
 /** Refuse pure WAV decode above this many interleaved samples (~17 min mono @ 48 kHz). */
@@ -43,20 +45,12 @@ async function ensureNodeDeps() {
   tmpdir = os.tmpdir; join = path.join;
 }
 
-function abortError(signal) {
-  const r = signal && signal.reason;
-  if (r instanceof Error) return r;
-  return new NanoodleError(r != null ? String(r) : "run aborted", { code: "aborted" });
-}
-
-export function throwIfAborted(signal) {
-  if (signal && signal.aborted) throw abortError(signal);
-}
+export { throwIfAborted };
 
 async function runProc(bin, args, { timeoutMs = 120000, signal } = {}) {
   await ensureNodeDeps();
+  throwIfAborted(signal);
   return new Promise((resolve, reject) => {
-    if (signal && signal.aborted) return reject(abortError(signal));
     const child = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
     let stdout = Buffer.alloc(0), stderr = Buffer.alloc(0);
     let settled = false;
@@ -73,7 +67,7 @@ async function runProc(bin, args, { timeoutMs = 120000, signal } = {}) {
     }, timeoutMs);
     const onAbort = () => {
       child.kill("SIGKILL");
-      finish(() => reject(abortError(signal)));
+      finish(() => reject(abortReason(signal)));
     };
     if (signal) signal.addEventListener("abort", onAbort, { once: true });
     child.stdout.on("data", (d) => {
@@ -128,7 +122,10 @@ async function urlBytes(url, fetchFn, signal) {
 
 async function writeInput(dir, name, url, fetchFn, signal) {
   await ensureNodeDeps();
-  const bytes = await urlBytes(url, fetchFn, signal);
+  return writeInputBytes(dir, name, url, await urlBytes(url, fetchFn, signal));
+}
+
+async function writeInputBytes(dir, name, url, bytes) {
   // preserve a sensible extension so ffmpeg picks the demuxer
   let ext = ".bin";
   if (/^data:/i.test(String(typeof url === "object" ? url.url : url))) {
@@ -189,12 +186,15 @@ export function resizePlan(sw, sh, mode, tw, th) {
 
 /* ---------- pure PNG (canvas-equivalent resize for PNG sources) ------------ */
 
+const CRC32_TABLE = Uint32Array.from({ length: 256 }, (_, i) => {
+  let c = i;
+  for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  return c;
+});
+
 function crc32(buf) {
   let c = ~0;
-  for (let i = 0; i < buf.length; i++) {
-    c ^= buf[i];
-    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
-  }
+  for (let i = 0; i < buf.length; i++) c = (c >>> 8) ^ CRC32_TABLE[(c ^ buf[i]) & 0xff];
   return (~c) >>> 0;
 }
 
@@ -217,98 +217,9 @@ function pngChunk(type, data) {
   return out;
 }
 
-/** Decode 8-bit RGB/RGBA/gray/gray+alpha PNG → { w, h, rgba:Uint8ClampedArray }. */
-async function decodePng(bytes) {
-  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (u8.length < 8 || u8[0] !== 0x89 || u8[1] !== 0x50) {
-    throw new NanoodleError("couldn't read that image to resize");
-  }
-  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  for (let i = 0; i < 8; i++) if (u8[i] !== sig[i]) throw new NanoodleError("couldn't read that image to resize");
-
-  let w = 0, h = 0, bitDepth = 8, colorType = 2;
-  const idats = [];
-  let p = 8;
-  while (p + 8 <= u8.length) {
-    // >>> 0: PNG chunk lengths are unsigned; JS << is signed 32-bit
-    const len = ((u8[p] << 24) | (u8[p + 1] << 16) | (u8[p + 2] << 8) | u8[p + 3]) >>> 0;
-    if (p + 12 + len > u8.length) throw new NanoodleError("couldn't read that image to resize");
-    const type = String.fromCharCode(u8[p + 4], u8[p + 5], u8[p + 6], u8[p + 7]);
-    const data = u8.subarray(p + 8, p + 8 + len);
-    p += 12 + len;
-    if (type === "IHDR") {
-      w = ((data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3]) >>> 0;
-      h = ((data[4] << 24) | (data[5] << 16) | (data[6] << 8) | data[7]) >>> 0;
-      bitDepth = data[8];
-      colorType = data[9];
-      if (data[10] !== 0 || data[11] !== 0 || data[12] !== 0) {
-        throw new NanoodleError("couldn't read that image to resize"); // compressed/filter/interlace
-      }
-    } else if (type === "IDAT") {
-      idats.push(data);
-    } else if (type === "IEND") break;
-  }
-  if (!(w > 0) || !(h > 0) || bitDepth !== 8) {
-    throw new NanoodleError("couldn't read that image to resize");
-  }
-  if (w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM) {
-    throw new NanoodleError(
-      `image is too large to resize in-process (${w}×${h}; max ${MAX_IMAGE_DIM}px) — use smaller source dimensions`);
-  }
-  // colorType: 0 gray, 2 RGB, 4 gray+A, 6 RGBA (no palette)
-  if (colorType !== 0 && colorType !== 2 && colorType !== 4 && colorType !== 6) {
-    throw new NanoodleError("couldn't read that image to resize");
-  }
-  const cpp = colorType === 0 ? 1 : colorType === 2 ? 3 : colorType === 4 ? 2 : 4;
-  const raw = await inflate(catBytes(idats));
-  const stride = w * cpp;
-  const expected = h * (1 + stride);
-  if (raw.length < expected) throw new NanoodleError("couldn't read that image to resize");
-
-  const unfiltered = new Uint8Array(h * stride);
-  for (let y = 0; y < h; y++) {
-    const ftype = raw[y * (1 + stride)];
-    const row = raw.subarray(y * (1 + stride) + 1, y * (1 + stride) + 1 + stride);
-    const dest = unfiltered.subarray(y * stride, (y + 1) * stride);
-    const prev = y > 0 ? unfiltered.subarray((y - 1) * stride, y * stride) : null;
-    for (let x = 0; x < stride; x++) {
-      const left = x >= cpp ? dest[x - cpp] : 0;
-      const up = prev ? prev[x] : 0;
-      const upLeft = prev && x >= cpp ? prev[x - cpp] : 0;
-      let v = row[x];
-      if (ftype === 1) v = (v + left) & 255; // Sub
-      else if (ftype === 2) v = (v + up) & 255; // Up
-      else if (ftype === 3) v = (v + ((left + up) >> 1)) & 255; // Average
-      else if (ftype === 4) { // Paeth
-        const p0 = left + up - upLeft;
-        const pa = Math.abs(p0 - left), pb = Math.abs(p0 - up), pc = Math.abs(p0 - upLeft);
-        const pr = pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
-        v = (v + pr) & 255;
-      } else if (ftype !== 0) {
-        throw new NanoodleError("couldn't read that image to resize");
-      }
-      dest[x] = v;
-    }
-  }
-
-  const rgba = new Uint8ClampedArray(w * h * 4);
-  for (let i = 0, px = 0; i < w * h; i++, px += cpp) {
-    const o = i * 4;
-    if (colorType === 0) {
-      rgba[o] = rgba[o + 1] = rgba[o + 2] = unfiltered[px];
-      rgba[o + 3] = 255;
-    } else if (colorType === 2) {
-      rgba[o] = unfiltered[px]; rgba[o + 1] = unfiltered[px + 1]; rgba[o + 2] = unfiltered[px + 2];
-      rgba[o + 3] = 255;
-    } else if (colorType === 4) {
-      rgba[o] = rgba[o + 1] = rgba[o + 2] = unfiltered[px];
-      rgba[o + 3] = unfiltered[px + 1];
-    } else {
-      rgba[o] = unfiltered[px]; rgba[o + 1] = unfiltered[px + 1];
-      rgba[o + 2] = unfiltered[px + 2]; rgba[o + 3] = unfiltered[px + 3];
-    }
-  }
-  return { w, h, rgba };
+/** Decode a PNG texture to straight-alpha 8-bit RGBA. */
+async function decodePng(bytes, allowSpriteStrip = false) {
+  return decodePngPixels(bytes, {maxDim:MAX_IMAGE_DIM, allowSpriteStrip});
 }
 
 async function encodePngRgba(w, h, rgba) {
@@ -832,13 +743,14 @@ export async function trimAudioToWav(url, start, len, rate = 16000, { fetch: fet
     }
   }
 
-  return trimAudioToWavFfmpeg(url, start, len, rate, { fetch: fetchFn, wholeIfBlank, signal });
+  // The format check already loaded the input. Decode those same bytes if PCM trimming is unavailable.
+  return trimAudioToWavFfmpeg(url, bytes, start, len, rate, { wholeIfBlank, signal });
 }
 
-async function trimAudioToWavFfmpeg(url, start, len, rate = 16000, { fetch: fetchFn, wholeIfBlank = false, signal } = {}) {
+async function trimAudioToWavFfmpeg(url, bytes, start, len, rate, { wholeIfBlank, signal }) {
   return withTemp(async (dir) => {
     throwIfAborted(signal);
-    const inPath = await writeInput(dir, "in", url, fetchFn, signal);
+    const inPath = await writeInputBytes(dir, "in", url, bytes);
     const outPath = join(dir, "out.wav");
     const s = Math.max(0, Number(start) || 0);
 
@@ -850,7 +762,7 @@ async function trimAudioToWavFfmpeg(url, start, len, rate = 16000, { fetch: fetc
       dur = parseFloat(String(pr.stdout).trim());
     } catch (e) {
       if (e instanceof NanoodleError && (e.code === "aborted" || e.code === "timeout" || /timed out|aborted/i.test(e.message || ""))) throw e;
-      if (signal && signal.aborted) throw abortError(signal);
+      throwIfAborted(signal);
       /* some containers lack duration; ffmpeg -t still works */
     }
 
@@ -894,15 +806,93 @@ export async function extractAudioToWav(url, start, len, rate = 16000, opts = {}
 
 /* ---------- vframes (ffmpeg — needs a video decoder) ----------------------- */
 
-export async function extractVideoFrames(url, { count = 1, gap = 0.5, dir = "end", fetch: fetchFn, onProgress, signal } = {}) {
+function frameRangeValue(value, name) {
+  if (value == null || value === "") return undefined;
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds < 0) throw new NanoodleError(`${name} must be a non-negative time in seconds`);
+  return seconds;
+}
+
+async function extractIndexedFrames(inPath, dir, { n, stride, gap, start, end, fromEnd, onProgress, signal }) {
+  if (onProgress) onProgress("reading frame timestamps…");
+  const { stdout } = await runProc("ffprobe", [
+    "-v", "error", "-select_streams", "v:0", "-show_frames",
+    "-show_entries", "stream=time_base:frame=best_effort_timestamp", "-of", "json", inPath,
+  ], { signal });
+  let probe;
+  try { probe = JSON.parse(stdout); } catch { throw new NanoodleError("could not read the video frame timestamps"); }
+  const [units, scale] = String(probe.streams?.[0]?.time_base || "").split("/").map(Number);
+  const frames = probe.frames || [];
+  const origin = frames[0]?.best_effort_timestamp;
+  if (!(units > 0 && scale > 0) || !Number.isSafeInteger(origin)) {
+    throw new NanoodleError("video has no readable frame timestamps");
+  }
+  const available = [];
+  let previous = origin;
+  for (const [index, frame] of frames.entries()) {
+    const pts = frame.best_effort_timestamp;
+    if (!Number.isSafeInteger(pts) || pts < previous) {
+      throw new NanoodleError("video frame timestamps are missing or out of order");
+    }
+    previous = pts;
+    const time = (pts - origin) * units / scale;
+    if (time > end + 1e-9) break;
+    if (time + 1e-9 >= start) available.push({ index, time });
+  }
+  if (fromEnd) available.reverse();
+  if (available.length === 0) throw new NanoodleError("no video frames in the requested time range");
+
+  const selected = [];
+  let lastTime;
+  for (const [offset, { index, time }] of available.entries()) {
+    if (stride ? offset % stride !== 0 : lastTime !== undefined && Math.abs(time - lastTime) + 1e-9 < gap) continue;
+    selected.push(index);
+    lastTime = time;
+    if (selected.length === n) break;
+  }
+
+  // Decode the first video stream in the same display order as ffprobe.
+  // Select by frame number, so VFR gaps and seek rounding cannot change the result.
+  const filter = selected.map(index => `eq(n,${index})`).join("+");
+  if (onProgress) onProgress(`extracting ${selected.length} frames…`);
+  await runProc("ffmpeg", [
+    "-y", "-i", inPath, "-map", "0:v:0", "-vf", `select='${filter}'`,
+    "-fps_mode", "passthrough", "-frames:v", String(selected.length), "-q:v", "2",
+    "-start_number", "1", join(dir, "frame-%d.jpg"),
+  ], { signal });
+  const out = {};
+  for (const [i] of selected.entries()) {
+    throwIfAborted(signal);
+    const fileNumber = fromEnd ? selected.length - i : i + 1;
+    out[`frame${i + 1}`] = await dataUrlFromFile(join(dir, `frame-${fileNumber}.jpg`), "image/jpeg");
+  }
+  return out;
+}
+
+export async function extractVideoFrames(url, { count = 1, gap = 0.5, dir = "end", stride, startSec, endSec, fetch: fetchFn, onProgress, signal } = {}) {
   throwIfAborted(signal);
   const n = Math.max(1, Math.min(MAX_FRAMES, parseInt(count, 10) || 1));
   const stepSec = Number.isFinite(Number(gap)) ? Math.max(0, Number(gap)) : 0.5;
   const fromEnd = (dir || "end") === "end";
+  const rangeStart = frameRangeValue(startSec, "startSec");
+  const rangeEnd = frameRangeValue(endSec, "endSec");
+  const strideN = stride != null && stride !== "" ? Number(stride) : undefined;
+  if (strideN !== undefined && (!Number.isSafeInteger(strideN) || strideN < 1)) {
+    throw new NanoodleError("stride must be a positive integer");
+  }
+  if (rangeEnd !== undefined && rangeEnd < (rangeStart ?? 0)) {
+    throw new NanoodleError("endSec must be at or after startSec");
+  }
 
   return withTemp(async (dir) => {
     const inPath = await writeInput(dir, "in", url, fetchFn, signal);
     throwIfAborted(signal);
+    if (strideN !== undefined || rangeStart !== undefined || rangeEnd !== undefined) {
+      return extractIndexedFrames(inPath, dir, {
+        n, stride: strideN, gap: stepSec, start: rangeStart ?? 0, end: rangeEnd ?? Infinity,
+        fromEnd, onProgress, signal,
+      });
+    }
     const pr = await runProc("ffprobe", [
       "-v", "error", "-select_streams", "v:0",
       "-show_entries", "stream=duration,avg_frame_rate", "-show_entries", "format=duration",
@@ -930,16 +920,18 @@ export async function extractVideoFrames(url, { count = 1, gap = 0.5, dir = "end
         "-y", "-ss", String(t), "-i", inPath, "-frames:v", "1", "-q:v", "2", framePath,
       ], { signal });
     };
+    // Keep the legacy gap-only sampling for existing graphs.
     const out = {};
     for (let i = 0; i < n; i++) {
       throwIfAborted(signal);
       if (onProgress) onProgress(`extracting frame ${i + 1}/${n}…`);
-      let t = fromEnd ? (dur - EPS - i * stepSec) : (i * stepSec);
-      t = Math.max(0, Math.min(Math.max(0, dur - EPS), t));
+      const target = fromEnd ? dur - EPS - i * stepSec : i * stepSec;
+      const t = Math.max(0, Math.min(Math.max(0, dur - EPS), target));
       const framePath = join(dir, `f${i + 1}.jpg`);
       try {
         await grab(t, framePath);
       } catch (e) {
+        if (e?.code === "aborted" || e?.code === "timeout") throw e;
         // Reported durations can still overshoot the last decodable frame (VFR, sloppy
         // muxes) — step back once before giving up.
         if (t <= 0) throw e;
@@ -964,14 +956,16 @@ export async function concatVideos(urls, dedup = true, { fetch: fetchFn, onProgr
   if (!urls || urls.length < 2) throw new NanoodleError("wire at least two clips to combine");
   throwIfAborted(signal);
 
-  // Pure path: load all bytes, try MP4CAT (exact browser primary path)
+  // Load each clip once. A failed remux can hand the same bytes to FFmpeg.
+  const clips = [];
+  for (let i = 0; i < urls.length; i++) {
+    throwIfAborted(signal);
+    if (onProgress) onProgress(`loading clip ${i + 1}/${urls.length}…`);
+    const url = urls[i];
+    clips.push({ url, bytes: await urlBytes(url, fetchFn, signal) });
+  }
   try {
-    const bufs = [];
-    for (let i = 0; i < urls.length; i++) {
-      throwIfAborted(signal);
-      if (onProgress) onProgress(`loading clip ${i + 1}/${urls.length}…`);
-      bufs.push(await urlBytes(urls[i], fetchFn, signal));
-    }
+    const bufs = clips.map(clip => clip.bytes);
     if (bufs.every((b) => MP4CAT.isMp4(b)) && MP4CAT.mp4ParamsMatch(bufs)) {
       if (onProgress) onProgress("combining…");
       // Browser remux never applies dedup (would drop a keyframe).
@@ -979,24 +973,20 @@ export async function concatVideos(urls, dedup = true, { fetch: fetchFn, onProgr
       return dataUrlFromBytes(out, "video/mp4");
     }
   } catch (e) {
-    if (e && (e.code === "aborted" || e.code === "timeout")) throw e;
-    if (e instanceof NanoodleError) {
-      if (/wire at least two|no media|download media|aborted|timed out/i.test(e.message || "")) throw e;
-      throw e; // other deliberate errors (not remux glitches)
-    }
+    if (e instanceof NanoodleError || e?.code === "aborted" || e?.code === "timeout") throw e;
     // MP4CAT throws plain Error on parse issues → fall through to ffmpeg
   }
 
-  return concatVideosFfmpeg(urls, dedup, { fetch: fetchFn, onProgress, signal });
+  return concatVideosFfmpeg(clips, dedup, { onProgress, signal });
 }
 
-async function concatVideosFfmpeg(urls, dedup = true, { fetch: fetchFn, onProgress, signal } = {}) {
+async function concatVideosFfmpeg(clips, dedup, { onProgress, signal }) {
   return withTemp(async (dir) => {
     const paths = [];
-    for (let i = 0; i < urls.length; i++) {
+    for (const [i, clip] of clips.entries()) {
       throwIfAborted(signal);
-      if (onProgress) onProgress(`loading clip ${i + 1}/${urls.length}…`);
-      paths.push(await writeInput(dir, `c${i}`, urls[i], fetchFn, signal));
+      paths.push(await writeInputBytes(dir, `c${i}`, clip.url, clip.bytes));
+      clip.bytes = null;
     }
 
     // When dedup: trim ~1/30s from the start of clips 2..N (approximate seam-frame drop —
@@ -1062,7 +1052,7 @@ export async function muxSoundtrack(videoUrl, audioUrl, loop = false, { fetch: f
       vdur = parseFloat(String(pr.stdout).trim());
     } catch (e) {
       if (e instanceof NanoodleError && (e.code === "aborted" || e.code === "timeout" || /timed out|aborted/i.test(e.message || ""))) throw e;
-      if (signal && signal.aborted) throw abortError(signal);
+      throwIfAborted(signal);
       /* optional */
     }
 
@@ -1095,4 +1085,4 @@ export async function muxSoundtrack(videoUrl, audioUrl, loop = false, { fetch: f
 export { MAX_FRAMES, MAX_IMAGE_DIM, MP4CAT };
 // PNG codec internals — used by the nanoodle repo's dual-engine parity harness
 // (pixel-level mask comparison + headless canvas shim). Not part of the stable API.
-export { decodePng, encodePngRgba };
+export { decodePng, encodePngRgba, crc32, pngChunk, catBytes };
