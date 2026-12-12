@@ -32,16 +32,16 @@ const onProgress = (e) => {
   if (e.type === "node-done") console.log(`✔ ${e.name} ${e.ms}ms${e.costUsd != null ? ` $${e.costUsd}` : ""}`);
 };
 
-// cheap text→llm probe: zai-org/glm-5.2, maxTokens 60
+// cheap text→llm probe: z-ai/glm-5.3-flash, maxTokens 60
 const llmOnly = Workflow.fromJSON({
   nodes: [
     { id: "n1", type: "text", fields: { text: "a cozy ramen shop on a rainy night" } },
-    { id: "n2", type: "llm", fields: { model: "zai-org/glm-5.2", maxTokens: "60", system: "Reply with one short vivid sentence." } },
+    { id: "n2", type: "llm", fields: { model: "z-ai/glm-5.3-flash", maxTokens: "60", system: "Reply with one short vivid sentence." } },
   ],
   links: [{ id: "l1", from: { node: "n1", port: "text" }, to: { node: "n2", port: "prompt" } }],
 }, { apiKey });
 
-console.log("live spot-check: llm (zai-org/glm-5.2, maxTokens 60)…");
+console.log("live spot-check: llm (z-ai/glm-5.3-flash, maxTokens 60)…");
 const r1 = await llmOnly.run({}, { onProgress });
 console.log("text:", String(r1.get("LLM")));
 console.log(`cost: ${r1.costExact ? "" : "≥ "}$${r1.costUsd}${r1.remainingBalance != null ? ` · balance $${r1.remainingBalance}` : ""}`);

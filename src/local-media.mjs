@@ -947,10 +947,8 @@ export async function extractVideoFrames(url, { count = 1, gap = 0.5, dir = "end
 
 /**
  * Concatenate clips in order — same dispatcher shape as play.html concatVideos:
- *   1. When every clip is mp4 with matching codec params → MP4CAT lossless remux
- *      (dedup is ignored on remux, as in the browser — dropping the first sample
- *      would kill the keyframe).
- *   2. Else re-encode via ffmpeg (browser falls back to MediaRecorder).
+ * Copy matching MP4s only when keeping every frame. Trimming a seam means
+ * decoding the next keyframe before dropping it, so use FFmpeg for that edit.
  */
 export async function concatVideos(urls, dedup = true, { fetch: fetchFn, onProgress, signal } = {}) {
   if (!urls || urls.length < 2) throw new NanoodleError("wire at least two clips to combine");
@@ -966,9 +964,8 @@ export async function concatVideos(urls, dedup = true, { fetch: fetchFn, onProgr
   }
   try {
     const bufs = clips.map(clip => clip.bytes);
-    if (bufs.every((b) => MP4CAT.isMp4(b)) && MP4CAT.mp4ParamsMatch(bufs)) {
+    if (!dedup && bufs.every((b) => MP4CAT.isMp4(b)) && MP4CAT.mp4ParamsMatch(bufs)) {
       if (onProgress) onProgress("combining…");
-      // Browser remux never applies dedup (would drop a keyframe).
       const out = MP4CAT.concatMp4(bufs, { dedup: false });
       return dataUrlFromBytes(out, "video/mp4");
     }
@@ -980,54 +977,76 @@ export async function concatVideos(urls, dedup = true, { fetch: fetchFn, onProgr
   return concatVideosFfmpeg(clips, dedup, { onProgress, signal });
 }
 
+// The concat demuxer can succeed with truncated audio when sample rates differ.
+// Decode each input on its own clock, then join equal-sized pictures and PCM.
+async function probeClip(path, signal) {
+  const { stdout } = await runProc("ffprobe", [
+    "-v", "error", "-show_entries",
+    "stream=codec_type,width,height,duration,avg_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation:format=duration",
+    "-of", "json", path,
+  ], { signal });
+  const { streams = [], format } = JSON.parse(stdout);
+  const v = streams.find(s => s.codec_type === "video" && !s.disposition?.attached_pic);
+  if (!v?.width || !v.height) throw new NanoodleError("clip has no video track");
+  const rotated = v.side_data_list?.some(s => Math.abs(s.rotation) % 180 === 90);
+  const [width, height] = rotated ? [v.height, v.width] : [v.width, v.height];
+  const duration = Number(v.duration) || Number(format?.duration);
+  const [n, d] = String(v.avg_frame_rate).split("/").map(Number);
+  const frame = n > 0 && d > 0 ? d / n : 1 / 30;
+  return { width, height, duration, frame, audio: streams.some(s => s.codec_type === "audio") };
+}
+
 async function concatVideosFfmpeg(clips, dedup, { onProgress, signal }) {
   return withTemp(async (dir) => {
-    const paths = [];
+    const args = ["-y", "-filter_complex_threads", "1"];
+    const info = [];
     for (const [i, clip] of clips.entries()) {
       throwIfAborted(signal);
-      paths.push(await writeInputBytes(dir, `c${i}`, clip.url, clip.bytes));
+      const path = await writeInputBytes(dir, `c${i}`, clip.url, clip.bytes);
       clip.bytes = null;
+      info.push(await probeClip(path, signal));
+      args.push("-threads", "2", "-i", path);
     }
 
-    // When dedup: trim ~1/30s from the start of clips 2..N (approximate seam-frame drop —
-    // MediaRecorder path equivalent; pure remux path above never drops frames).
-    const prepared = [];
-    for (let i = 0; i < paths.length; i++) {
-      throwIfAborted(signal);
-      if (dedup && i > 0) {
-        const trimmed = join(dir, `t${i}.mp4`);
-        await runProc("ffmpeg", [
-          "-y", "-ss", "0.033", "-i", paths[i],
-          "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18",
-          "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", trimmed,
-        ], { signal });
-        prepared.push(trimmed);
-      } else {
-        prepared.push(paths[i]);
+    const w = info[0].width + (info[0].width % 2);
+    const h = info[0].height + (info[0].height % 2);
+    const audio = info.some(c => c.audio);
+    const filters = [], parts = [];
+    for (const [i, c] of info.entries()) {
+      const skip = dedup && i > 0 && c.duration > c.frame;
+      filters.push(`[${i}:V:0]${skip ? "trim=start_frame=1," : ""}setpts=PTS-STARTPTS,` +
+        `scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2,` +
+        `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v${i}]`);
+      parts.push(`[v${i}]`);
+      if (audio) {
+        if (!Number.isFinite(c.duration) || c.duration <= 0) throw new NanoodleError("clip has no readable duration");
+        const length = (c.duration - (skip ? c.frame : 0)).toFixed(6);
+        // A silent clip must still occupy its place on the audio timeline.
+        const src = c.audio
+          ? `[${i}:a:0]${skip ? "atrim=start=" + c.frame.toFixed(6) + "," : ""}asetpts=PTS-STARTPTS,` +
+            "aresample=48000,aformat=channel_layouts=stereo,apad"
+          : "anullsrc=r=48000:cl=stereo";
+        filters.push(`${src},atrim=duration=${length}[a${i}]`);
+        parts.push(`[a${i}]`);
       }
     }
-
-    const listPath = join(dir, "list.txt");
-    const listBody = prepared.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n") + "\n";
-    await writeFile(listPath, listBody);
+    filters.push(`${parts.join("")}concat=n=${info.length}:v=1:a=${audio ? 1 : 0}[v]${audio ? "[a]" : ""}`);
+    args.push("-filter_complex", filters.join(";"), "-map", "[v]");
+    // setpts may clear the nominal frame rate and leave the last frame with no duration.
+    const frame = info[0].frame;
+    if (frame >= 1 / 240 && frame <= 1 && info.every(c => c.frame === frame)) {
+      args.push("-r", String(1 / frame));
+    } else args.push("-fps_mode", "vfr");
+    args.push("-c:v", "libx264", "-threads", "4", "-preset", "ultrafast", "-crf", "18");
+    if (audio) args.push("-map", "[a]", "-c:a", "aac", "-b:a", "128k");
 
     const outPath = join(dir, "out.mp4");
     if (onProgress) onProgress("combining…");
-    try {
-      await runProc("ffmpeg", [
-        "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", "-movflags", "+faststart", outPath,
-      ], { signal });
-    } catch (e) {
-      if (e instanceof NanoodleError && (e.code === "aborted" || e.code === "timeout" || /aborted|timed out/i.test(e.message || ""))) throw e;
-      await runProc("ffmpeg", [
-        "-y", "-f", "concat", "-safe", "0", "-i", listPath,
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18",
-        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", outPath,
-      ], { signal });
-    }
+    await runProc("ffmpeg", [...args, "-movflags", "+faststart", outPath], { signal });
     return dataUrlFromFile(outPath, "video/mp4");
   });
 }
+
 
 /* ---------- soundtrack mux (ffmpeg — no pure AAC encoder yet) -------------- */
 

@@ -137,7 +137,7 @@ test("saved turntables feed Combine as timed H.264 tracks without a media subpro
       { id: "slice", type: "slice-3d", fields: { resolution: 16, slices: 8 } },
       { id: "first", type: "sprite-stack-render", fields: { ...fields, yawEnd: 180 } },
       { id: "second", type: "sprite-stack-render", fields: { ...fields, yawStart: 180 } },
-      { id: "joined", type: "combine", fields: {} },
+      { id: "joined", type: "combine", fields: { dedup: false } },
     ],
     links: [
       link("source", "model", "slice", "model"), link("slice", "sheet", "first", "sheet"),

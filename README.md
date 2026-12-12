@@ -48,36 +48,48 @@ npx nanoodle --help      # or run the CLI without installing
 
 ## Quickstart (library)
 
+[Download greeting.json](https://nanoodle.com/guide/greeting.json) into your project.
+Two text inputs feed a Join step. The saved graph says `Hello, world!`.
+This version changes the second input and prints `Hello, reader!`.
+It uses no key and makes no model calls.
+
 ```js
 import { Workflow } from "nanoodle";
 
-const wf = await Workflow.load("noodle-graph.json");           // key from NANOGPT_API_KEY
-// …or load any nanoodle share link — the URL is the package:
-// const wf = await Workflow.load("https://nanoodle.com/#g=…");
-const result = await wf.run({ Text: "a cozy ramen shop on a rainy night" });
-await result.get("Image").save("ramen.png");                   // media: MediaRef (url + bytes()/save())
-console.log(result.costUsd, result.remainingBalance);
+const wf = await Workflow.load("greeting.json");
+const result = await wf.run({ "n2.text": "reader!" });
+console.log(result.get("Greeting"));
 ```
 
-With the app’s starter graph (text → LLM prompt-writer → image), that’s the whole program.
+For a model workflow, [browse the worked examples](https://nanoodle.com/guide/examples/).
+Use **Save** in the editor to download the current JSON. Replace `greeting.json`
+and inspect its inputs and outputs before running it. Models use your NanoGPT
+balance. Review any text and media you send.
 
 ## Quickstart (CLI)
 
-No graph yet? Scaffold the starter (text → LLM prompt-writer → image) and
-inspect it — both offline, no key needed:
+Try the local example first.
 
 ```bash
-npx nanoodle init                        # writes ./noodle-graph.json
-npx nanoodle inspect noodle-graph.json   # shows inputs, outputs, settings
+npx nanoodle inspect greeting.json
+npx nanoodle run greeting.json --input "n2.text=reader!"
 ```
 
-Then run (calls NanoGPT and spends from your balance):
+To make an image, use an empty directory and create the CLI starter. It turns
+a text idea into an image prompt and then a picture. These commands stay offline
+once the package is installed.
 
 ```bash
-export NANOGPT_API_KEY=...   # or --key K, or --env-file .env
-npx nanoodle run noodle-graph.json --input Text="a cozy ramen shop on a rainy night"
-npx nanoodle run graph.json --input n2.system=@style.txt --set n3.size=1k --out ./renders
-npx nanoodle run walk.json --input m.model=@character.glb --out ./sprites
+npx nanoodle init
+npx nanoodle inspect noodle-graph.json
+```
+
+Set `NANOGPT_API_KEY` in your environment before the next command. **This run
+pays for one language-model call and one 2K image.** Look for a warm shop
+interior against the cool, wet street in the saved picture.
+
+```bash
+npx nanoodle run noodle-graph.json --input "Text=A ramen shop on a rainy night, warm inside and blue outside" --out ./renders
 ```
 
 Media outputs are saved under `--out` (default `./noodle-out`, created only
@@ -89,25 +101,50 @@ on failure.
 
 - `--input k=@path` — read a file (media as media; `.txt` / `.md` / `.json` as text)
 - `--set k=v` — override a setting (`n3.model=flux-pro`)
-- `--out dir` — where media outputs land (default `./noodle-out`)
+- `--out dir` — where media outputs land (default `./noodle-out`). When a Video to frames node is a final output, the CLI saves every extracted frame in order. `outputs` keeps the first image. For multiple frames, `frameFiles` lists their paths by output name.
 - `--timeout ms` — deadline for the run and its media downloads, in decimal milliseconds from `0` to `2147483647`. Omit it or pass `0` to run without this deadline.
 - `--json` — quiet mode: skip the stderr progress lines (the JSON summary is printed either way)
 - `--env-file path` — load `NANOGPT_API_KEY` from a `.env`-style file (`--key` wins if both are set)
 
-### The URL is the package
+### Use the selected video settings
 
-Every nanoodle share link is a runnable artifact — paste one straight from a
-README, a chat, or a tweet, wherever a `graph.json` path is accepted:
+For a graph that generates video, save [NanoGPT’s public video models](https://nano-gpt.com/api/v1/video-models) as `video-models.json`.
+Use a recent copy so that the runner knows which settings the model accepts.
+For example, one model calls the clip length `duration` and another calls it `seconds`.
+Without this file, the JavaScript runner omits the resolution and the provider may use a more expensive default.
 
-```bash
-npx nanoodle inspect "https://nanoodle.com/#g=..."                       # what does it need? (offline)
-npx nanoodle run "https://nanoodle.com/play.html#a=..." --input Text=hi  # run it
+```sh
+npx nanoodle inspect film.json --video-models video-models.json
+# Review the models, inputs and price before running. This step can spend balance.
+npx nanoodle run film.json --video-models video-models.json --out ./film
 ```
 
-Workflow links (`#g=`/`#j=`) and app links (`#a=`, graph only — the app shell
-stays in the browser) both work, as do da.gd/TinyURL short links (resolved by
-reading redirect headers; no credentials are ever sent). Direct links decode
-fully offline. Quote the URL — `#` starts a comment in most shells.
+Both commands read the file locally. The settings file is optional. Local edits
+like trimming a saved clip work without it. In code, pass the same list to the workflow.
+
+```js
+import { readFile } from "node:fs/promises";
+import { Workflow } from "nanoodle";
+
+const { data: video } = JSON.parse(await readFile("video-models.json", "utf8"));
+const wf = await Workflow.load("film.json", { catalog: { video } });
+```
+
+### Load an editor link
+
+Choose **Share workflow** in the editor to copy the full link. In Bash,
+type `read -r link` and press Enter. Paste the link on the next line and
+press Enter again. Inspect it without running any models.
+
+```bash
+npx nanoodle inspect "$link"
+```
+
+Full `#g=` and `#j=` workflow links and the graph inside an `#a=` app link
+decode locally. Shortened links need a network request. The names `#example=`,
+`#library=` and `#field=` point to the latest examples in the browser.
+Open those first, then save the file or copy a full share link.
+[What’s included when you share](https://nanoodle.com/guide/share-links).
 
 Links mangled in transit (a character flipped or dropped by a chat app or a
 copy/paste) are recovered best-effort: the graph's nodes and wires are salvaged
@@ -115,6 +152,9 @@ and a warning is printed. Only damage inside the graph itself makes a link
 unrecoverable.
 
 ## Inputs, outputs, settings
+
+For the workflow created by `nanoodle init`, inspect `wf.inputs`,
+`wf.outputs` and `wf.settings` before supplying overrides.
 
 ```js
 wf.inputs    // [{ key: "Text", nodeId: "n1", field: "text", kind: "textarea", optional: false, def: "..." }]
@@ -304,7 +344,9 @@ Texture, palette and sheet inputs accept PNG, APNG, JPEG, GIF, WebP, AVIF, BMP, 
 
 § `cleanvoice` strips noise and music from hosted audio or video (`POST /api/v1/audio/speech` with `elevenlabs/audio-isolation` or `veed/clean-audio`, then `GET /api/tts/status`). The source must be a public `http(s)` URL — `data:` and `blob:` are refused before any request. Priced from the source length (default model is $0.121/min).
 
-† **local media** prefers a pure-JS path that matches the browser (lossless mp4 remux, PCM-WAV trim, PNG resize). **ffmpeg** on `PATH` is the fallback for everything else (soft dependency — not an npm package); clear error if it’s required and missing.
+† **Local media** can trim PCM WAV audio, resize PNG images and join matching MP4 files with `dedup: false` in JavaScript. Install `ffmpeg` and `ffprobe` on your `PATH` for other formats, mixed clips or seam trimming.
+
+Try [joining two shots](https://github.com/nanoodlecom/awesome-noodles/blob/main/recipes/join-two-shots.md) without a key. Each numbered input adds a shot, even if you use the same file twice. The first shot sets the frame shape. Silent clips leave a gap in the audio. By default, Combine skips one frame at the start of each later clip. It assumes the two frames at the cut match. Set `dedup: false` for independent takes.
 
 \* **inpaint:** the mask is composited onto black at the source image’s pixel
 size before send (same as the browser app) — white = repaint, black = keep.

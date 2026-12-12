@@ -1,7 +1,7 @@
 import { slice3d, renderSpriteStack } from "./sprite-stack.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { catItem, chatModelCan, pricingAdvertisesRefs } from "./catalog.mjs";
+import { catItem, chatModelCan, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT } from "./catalog.mjs";
 import { IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE, optionalNode } from "./graph.mjs";
 import { MEDIA_INLINE_MAX } from "./media.mjs";
 import {
@@ -528,6 +528,13 @@ function videoOut(result) {
   return { video: result.url, ...assetOutputs(result.assets, result.url, "video") };
 }
 
+// Article downloads keep same-origin paths to avoid tracking on import. Only
+// resolve this narrow set of public samples when a run consumes the input.
+function articleMedia(value) {
+  return typeof value === "string" && /^examples\/field-notes\/media\/\d{2}-[a-z0-9-]+\.(?:wav|mp3|mp4|jpg|png|webp)$/.test(value)
+    ? "https://nanoodle.com/" + value : value;
+}
+
 /**
  * Per-node executors. Each: async run(node, inp, ctx) → out map keyed by output port name.
  * `node.fields` already carries wired field overrides + user inputs + settings.
@@ -543,21 +550,21 @@ export const RUNNERS = {
       if (optionalNode(n)) return { image: "" }; // skipped optional input — consumers drop empty media (collectPorts)
       throw new NanoodleError("no image — this Image input has no image");
     }
-    return { image: n.fields.image };
+    return { image: articleMedia(n.fields.image) };
   },
   async aupload(n) {
     if (!n.fields.audio) {
       if (optionalNode(n)) return { audio: "" };
       throw new NanoodleError("no audio — this Audio input has no clip");
     }
-    return { audio: n.fields.audio };
+    return { audio: articleMedia(n.fields.audio) };
   },
   async vupload(n) {
     if (!n.fields.video) {
       if (optionalNode(n)) return { video: "" };
       throw new NanoodleError("no video — this Video input has no clip");
     }
-    return { video: n.fields.video };
+    return { video: articleMedia(n.fields.video) };
   },
   async mupload(n) {
     if (!n.fields.model) {
@@ -633,17 +640,10 @@ export const RUNNERS = {
     const keys = Object.keys(inp)
       .filter((k) => CLIP_PORT_RE.test(k) || VID_PORT_RE.test(k))
       .sort((a, b) => portIdx(a) - portIdx(b) || a.localeCompare(b));
-    const clips = [];
-    const seen = new Set();
-    for (const k of keys) {
-      const v = inp[k];
-      if (!v || seen.has(v)) continue;
-      seen.add(v);
-      clips.push(v);
-    }
+    // Repeating a take on a later port is an edit. Keep every wired clip.
+    const clips = keys.map(k => inp[k]).filter(Boolean);
     if (clips.length < 2) throw new NanoodleError("wire at least two clips to combine");
-    const dedup = n.fields.dedup == null ? true
-      : !(n.fields.dedup === false || n.fields.dedup === "false" || n.fields.dedup === 0 || n.fields.dedup === "0");
+    const dedup = n.fields.dedup == null || /^(true|1)$/i.test(String(n.fields.dedup));
     const media = mediaOpts(ctx);
     return { video: await concatVideos(clips, dedup, { ...media, onProgress: ctx && ctx.progress }) };
   },
@@ -651,7 +651,7 @@ export const RUNNERS = {
   async soundtrack(n, inp, ctx) {
     if (!inp.video) throw new NanoodleError("no video input");
     if (!inp.audio) throw new NanoodleError("no audio input");
-    const loop = n.fields.loop === true || n.fields.loop === "true" || n.fields.loop === 1 || n.fields.loop === "1";
+    const loop = /^(true|1)$/i.test(String(n.fields.loop));
     const media = mediaOpts(ctx);
     return { video: await muxSoundtrack(inp.video, inp.audio, loop, { ...media, onProgress: ctx && ctx.progress }) };
   },
@@ -806,6 +806,14 @@ export const RUNNERS = {
     if (!inp.video) throw new NanoodleError("no video input");
     const prompt = promptOf(n, inp);
     const extra = { ...(n.fields.modelOpts || {}) };
+    const item = catItem(ctx && ctx.catalog, "video", n.fields.model);
+    const sp = item?.supported_parameters || {};
+    if (item && !(sp.parameters || sp).background_image) delete extra.background_image;
+    else if (inp.background) {
+      if ((extra.output_format || "mp4") !== "mp4") throw new NanoodleError("Choose MP4 to use a background image.");
+      if (!/^https:\/\/\S+$/i.test(inp.background)) throw new NanoodleError("Use the sample background or connect an image with a public HTTPS URL.");
+      extra.background_image = inp.background;
+    }
     // A model the catalog KNOWS lacks the keyframes param never receives one —
     // neither the wire (below) nor a stored modelOpts copy from an earlier
     // keyframes model. Catalog miss: unknowable, the blob rides as authored.
@@ -937,7 +945,7 @@ export const RUNNERS = {
     const model = String((n.fields && n.fields.model) || "").trim() || MODEL3D_IMAGE_DEFAULT;
     const mods = model3dInputMods(ctx && ctx.catalog, model);
     const prompt = promptOf(n, inp);
-    const image = mods.image ? (inp.image || "") : "";
+    const image = mods.image ? (inp.image || n.fields.image || "") : "";
     const mesh = mods.mesh ? (inp.model || "") : "";
     if (inp.image && !mods.image && ctx && ctx.progress) {
       ctx.progress("This model takes text only — the image wire stays, but this run ignores it.");
@@ -1041,24 +1049,4 @@ export function keyframeTimeOf(n) {
 function avatarNeedsPortrait(catalog, model) {
   const m = catItem(catalog, "video", model);
   return !m || !!((m.capabilities || {}).image_to_video) || !!m.i2v;
-}
-
-// Image→3D (Tripo) takes a photo only. Hunyuan Rapid takes text and an optional image.
-// Anything else, including a catalog miss, accepts either — the editor's same fallback.
-const MODEL3D_IMAGE_DEFAULT = "tripo3d/v2.5";
-const MODEL3D_TEXT_DEFAULT = "wavespeed-ai/hunyuan-3d-v3.1-rapid";
-
-function model3dInputMods(catalog, id) {
-  const it = catItem(catalog, "model3d", id);
-  const raw = it && (
-    (Array.isArray(it.modalities) && it.modalities)
-    || (it.architecture && Array.isArray(it.architecture.input_modalities) && it.architecture.input_modalities)
-  );
-  if (raw && raw.length) {
-    const mods = raw.filter((x) => x === "image" || x === "text" || x === "3d");
-    if (mods.length) return { image: mods.includes("image"), text: mods.includes("text"), mesh: mods.includes("3d") };
-  }
-  if (id === MODEL3D_IMAGE_DEFAULT) return { image: true, text: false, mesh: false };
-  if (id === MODEL3D_TEXT_DEFAULT) return { image: true, text: true, mesh: false };
-  return { image: true, text: true, mesh: false };
 }

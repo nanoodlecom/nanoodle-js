@@ -28,21 +28,21 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 const HELP = `nanoodle — run nanoodle.com visual AI workflows from the terminal
 
 usage:
-  nanoodle run <graph.json|share-url> [--input k=v]... [--set k=v]... [--out dir] [--json] [--key K] [--env-file path] [--timeout ms]
-  nanoodle inspect <graph.json|share-url>
+  nanoodle run <graph.json|share-url> [--input k=v]... [--set k=v]... [--out dir] [--json] [--key K] [--env-file path] [--video-models file] [--timeout ms]
+  nanoodle inspect <graph.json|share-url> [--video-models file]
   nanoodle init [path]
   nanoodle --help | --version
 
 commands:
-  run       execute a workflow (needs an API key; spends from your NanoGPT balance)
+  run       execute a workflow (local steps are free, provider calls can cost money)
   inspect   show a workflow's inputs, outputs, and settings — fully offline, no key needed
   init      write the starter graph (text → LLM prompt-writer → image) to path (default ./noodle-graph.json)
 
 flags:
   --input k=v   set a workflow input ("Text=hello", "n2.system=@notes.txt"; @path reads a file —
                 media files ride as media, .txt/.md/.json as text)
-  --set k=v     override a setting ("n3.model=flux-pro", "n3.size=1k")
-  --out dir     directory for media outputs (default ./noodle-out, created only when needed)
+  --set k=v     override a setting ("n3.model=flux-pro", "n3.size=2k")
+  --out dir     directory for media outputs, including every extracted frame (default ./noodle-out)
   --json        quiet mode: skip progress/log lines on stderr
                 (the JSON run summary is always printed to stdout either way)
   --key K       NanoGPT API key (defaults to NANOGPT_API_KEY)
@@ -50,6 +50,9 @@ flags:
   --pay         accountless run — no API key or account: each paid call prints a Nano (XNO)
                 invoice as a scannable QR + nano: URI on stderr and waits for the deposit
                 (x402; ignores any configured key; self-custody wallet does the send)
+  --video-models file
+                use a saved /api/v1/video-models response for supported video settings
+                such as resolution, duration and reference images
   --timeout ms  run and media-download timeout (0 disables it; maximum ${MAX_TIMEOUT_MS} ms)
 
 examples:
@@ -61,7 +64,7 @@ examples:
   nanoodle run noodle-graph.json --input Text="a cozy ramen shop on a rainy night"
 
   # feed a file into a wired field, override a setting, pick the output dir
-  nanoodle run graph.json --input n2.system=@style.txt --set n3.size=1k --out ./renders
+  nanoodle run graph.json --input n2.system=@style.txt --set n3.size=2k --out ./renders
 
   # any nanoodle share link is runnable — paste it straight from a README or chat
   nanoodle inspect "https://nanoodle.com/#g=..."
@@ -106,7 +109,29 @@ async function resolveValue(v) {
   return mediaFromFile(path);
 }
 
-async function loadWorkflow(graphPath, { keyFlag, envFile, pay }) {
+// Inspect and Run stay offline until the graph or provider needs a request.
+// Accept the public endpoint response or its data array. Do not echo file
+// contents on error, even when the user passed the wrong file.
+async function videoCatalog(file) {
+  if (file == null) return undefined;
+  let data;
+  try {
+    data = JSON.parse(await readFile(file, "utf8"));
+  } catch {
+    throw new NanoodleError("Could not read --video-models. Supply a local JSON file from /api/v1/video-models.");
+  }
+  const video = Array.isArray(data) ? data : data?.data;
+  if (!Array.isArray(video) || !video.length || video.some(row => typeof row?.id !== "string" || !row.id.trim())
+      || !video.some(row => {
+        const params = row.supported_parameters?.parameters;
+        return params && typeof params === "object" && !Array.isArray(params);
+      })) {
+    throw new NanoodleError("Invalid --video-models file. Save the JSON response from /api/v1/video-models.");
+  }
+  return { video };
+}
+
+async function loadWorkflow(graphPath, { keyFlag, envFile, pay, videoModels }) {
   // key precedence: --key > --env-file > NANOGPT_API_KEY (same .env parsing as scripts/live-spot-check.mjs)
   let apiKey = keyFlag ?? process.env.NANOGPT_API_KEY;
   if (envFile && keyFlag == null) {
@@ -137,12 +162,14 @@ async function loadWorkflow(graphPath, { keyFlag, envFile, pay }) {
     };
   }
 
-  return Workflow.load(graphPath, { apiKey, payment, baseUrl: process.env.NANOGPT_BASE_URL || undefined });
+  return Workflow.load(graphPath, { apiKey, payment, baseUrl: process.env.NANOGPT_BASE_URL || undefined,
+    catalog: await videoCatalog(videoModels) });
 }
 
-function printRunSummary(result, outputs, outputErrors = []) {
+function printRunSummary(result, outputs, outputErrors = [], frameFiles = {}) {
   console.log(JSON.stringify({
     outputs,
+    ...(Object.keys(frameFiles).length ? { frameFiles } : {}),
     costUsd: result.costUsd,
     costExact: result.costExact,
     remainingBalance: result.remainingBalance,
@@ -198,7 +225,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
 
   if (cmd !== "run" && cmd !== "inspect") usage();
 
-  let graphPath = null, outDir = null, quiet = false, keyFlag = null, envFile = null, timeoutMs, pay = false;
+  let graphPath = null, outDir = null, quiet = false, keyFlag = null, envFile = null, videoModels, timeoutMs, pay = false;
   const inputArgs = [], setArgs = [];
   let i = 0;
   const val = (flag) => {
@@ -216,6 +243,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
     ["--json", () => { quiet = true; }],
     ["--key", flag => { keyFlag = val(flag); }],
     ["--env-file", flag => { envFile = val(flag); }],
+    ["--video-models", flag => { videoModels = val(flag); }],
     ["--pay", () => { pay = true; }],
     ["--timeout", flag => { timeoutMs = parseTimeout(val(flag)); }],
   ]);
@@ -231,7 +259,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
 
   let wf;
   try {
-    wf = await loadWorkflow(graphPath, { keyFlag, envFile, pay });
+    wf = await loadWorkflow(graphPath, { keyFlag, envFile, pay, videoModels });
   } catch (e) {
     if (cmd === "inspect") throw e;
     return reportUnstartedRun(e);
@@ -333,15 +361,30 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
     ? startDeadline(outputController, Math.max(0, timeoutMs - (performance.now() - runStartedAt)),
       `run timed out after ${timeoutMs}ms`)
     : null;
+  // Keep the primary output contract and filename. Append the other actual
+  // frames last so they cannot displace another sink's preferred filename.
+  // Use the run's ports: a setting or a short source can change their count.
+  const frameFiles = Object.create(null);
+  const pending = wf.outputs.map(o => ({ o, value:result.outputs[o.key], frame:1 }));
   for (const o of wf.outputs) {
-    const value = result.outputs[o.key];
+    if (o.type !== "vframes" || !(result.outputs[o.key] instanceof MediaRef)) continue;
+    const out = result.nodes[o.nodeId]?.out || {};
+    for (let frame = 2; out["frame"+frame]; frame++) {
+      const value = out["frame"+frame];
+      frameFiles[o.key] ??= [];
+      pending.push({ o, value:new MediaRef(value), frame });
+    }
+  }
+  for (const { o, value, frame } of pending) {
     if (value === undefined) { printable[o.key] = null; continue; }
     if (value instanceof MediaRef) {
+      const label = frame === 1 ? o.key : `${o.key}_frame${frame}`;
+      let saved = null;
       try {
         throwIfAborted(outputSignal);
         if (!dirMade) { await mkdir(dir, { recursive: true }); dirMade = true; }
         throwIfAborted(outputSignal);
-        const safe = o.key.replace(/[^\w.-]+/g, "_");
+        const safe = label.replace(/[^\w.-]+/g, "_");
         // fetch before naming: hosted media only reveals its mime via the response Content-Type
         const data = await value.bytes({ signal: outputSignal });
         throwIfAborted(outputSignal);
@@ -355,15 +398,16 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
         savedNames.add(filename.toLowerCase());
         const path = join(dir, filename);
         await writeFile(path, data);
-        printable[o.key] = path;
-        if (!quiet) console.error(`${o.key}: saved ${path}`);
+        saved = path;
+        if (!quiet) console.error(`${label}: saved ${path}`);
       } catch (error) {
-        const message = `could not save output "${o.key}" — ${error?.message || String(error)}`;
+        const message = `could not save output "${label}" — ${error?.message || String(error)}`;
         outputErrors.push({ nodeId: o.nodeId, name: o.key, code: "output-save-failed", message });
-        printable[o.key] = null;
         process.exitCode = 1;
         console.error("error: " + message);
       }
+      if (frame === 1) printable[o.key] = saved;
+      frameFiles[o.key]?.push(saved);
     } else {
       printable[o.key] = value;
       if (!quiet) console.error(`${o.key}: ${value}`);
@@ -372,7 +416,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
   if (outputTimer) clearTimeout(outputTimer);
 
   // the run summary is ALWAYS the JSON on stdout (contract shared with nanoodle-py and the docs)
-  printRunSummary(result, printable, outputErrors);
+  printRunSummary(result, printable, outputErrors, frameFiles);
   if (!quiet) {
     const approx = result.costExact ? "" : "≥ ";
     console.error(`cost: ${approx}$${result.costUsd}${result.remainingBalance != null ? ` · balance: $${result.remainingBalance}` : ""}`);

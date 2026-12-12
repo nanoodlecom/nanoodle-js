@@ -129,18 +129,18 @@ No streaming retries needed (engine is non-streaming). Poll GET failures: silent
 Implemented in `src/local-media.mjs` + `src/mp4cat.mjs` (JS) / `nanoodle/local_media.py` (Py). Behaviour mirrors the browser (play.html / index.html):
 
 **Pure-JS path (no ffmpeg)** — same algorithms the app uses when it can avoid re-encode:
-- **combine** — matching mp4s → lossless `MP4CAT` remux (browser primary path; `dedup` ignored on remux).
+- **combine** copies matching MP4 tracks with `MP4CAT` when `dedup` is false and the display matrix is the identity.
 - **trim** — PCM WAV → slice + `encodeWavMono` mono @ target rate.
 - **resize** — PNG via pure decode/scale/encode (canvas-equivalent `resizePlan` geometry).
 
 **ffmpeg/ffprobe on PATH (soft dependency, not an npm package)** — when pure JS can't handle the format:
-- mismatched / non-mp4 **combine**, JPEG **resize**, **vframes**, **soundtrack**, non-WAV **trim**, **extractaudio**.
+- **combine** with seam trimming, a rotated track, different track settings or a non-MP4 source, JPEG **resize**, **vframes**, **soundtrack**, non-WAV **trim**, **extractaudio**.
 
 Node behaviour:
 - **resize** — `mode` fit|fill|exact, width/height; fit never upscales; PNG stays PNG else JPEG.
 - **vframes** — `frames` 1–48, `gap` seconds, `dir` end|start; emits `frame1..frameN` JPEG data URLs.
   - **wiredFramesFloor**: after resolving incoming wires, the requested count is raised to match the highest wired outbound `frameK` port. The extractor still honors the requested stride and time range. The settings UI also uses the outbound floor.
-- **combine** — clip1../vid1.. inputs (≥2), ordered by port number across both families; remux when params match, else re-encode; `dedup` only on re-encode path.
+- **combine** joins two or more `clip1` or `vid1` inputs in numeric order, including repeated clips. The default `dedup: true` drops the first frame of each subsequent multi-frame clip and trims its audio to match. This requires decoding the opening keyframe.
 - **soundtrack** — video+audio; `loop` loops audio to fill video length; mux → mp4.
 - **trim** — audio → mono WAV @ 16 kHz; `start` + `length` (default 30s when blank).
 - **extractaudio** — video → mono WAV @ 16 kHz; blank `length` = whole clip after start.
