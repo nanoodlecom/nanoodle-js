@@ -321,9 +321,27 @@ decision and opens neither port. Skipped branch nodes have `status: "skipped"` a
 `skipReason: "branch"`. They contribute no provider cost. A legacy `decide` node and its
 optional yes/no gate retain their existing behavior.
 
-Use an executor that supports `decide-branch` for new branch graphs. The
-[shared offline fixture](tests/fixtures/decider-branches.json) covers both picks, nested
-decisions, joins, retries, and an existing gate.
+Use an executor that supports `decide-branch` for new branch graphs.
+
+In the [three-writer example](tests/fixtures/decider-branches.json), follow **Request**
+to the first decision. Only a No from **Technical topic?** reaches the
+**Creative topic?** step.
+
+| Try this request | Expected decisions | Writer |
+| --- | --- | --- |
+| How does a phone know which way is up? | Yes | Technical answer |
+| Tell a tiny story about a lost mitten. | No → Yes | Playful answer |
+| Make a grocery list for a picnic. | No → No | Direct answer |
+
+Each writer keeps its own instructions. The chosen writer gets the original request
+and one point from **Shared context**. **Answer** receives just that writer’s reply.
+
+Live decisions can vary and use balance. From this checkout, test all three routes
+with simulated responses for free.
+
+```sh
+node --test tests/decider-branches.test.mjs
+```
 
 ## Supported nodes
 
