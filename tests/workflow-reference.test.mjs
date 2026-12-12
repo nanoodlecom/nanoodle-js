@@ -50,6 +50,13 @@ test("run the greeting and the exact settings example from the references", asyn
     const inspect = run(cli, "inspect", "greeting.json");
     for (const key of ["n1.text", "n2.text", "n3.sep", "Greeting"]) assert.ok(inspect.includes(key), key);
     const help = run(cli, "--help");
+    assert.match(help, /--save-step ID/);
+    const keep = block(readme.split("### Keep a step")[1], "bash");
+    assert.equal(keep, commands.split("\n")[1] + " --save-step n2 --out ./review");
+    const report = JSON.parse(run(cli, "run", "greeting.json", "--input", "n2.text=reader!",
+      "--save-step", "n2", "--out", "./review"));
+    assert.equal(report.outputs.Greeting, "Hello, reader!");
+    assert.equal(readFileSync(join(dir, report.stepFiles.n2.text), "utf8"), "reader!");
     const skill = read("docs/agent-skills.md");
     assert.ok(skill.includes(commands));
     assert.match(run(cli, "run", "greeting.json", "--input", "n2.text=Rosa!"), /Hello, Rosa!/);

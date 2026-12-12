@@ -434,7 +434,8 @@ test("CLI contract: a closed ⚖️ Decide gate exits 0 and reports gated, not f
       { id: "l2", from: { node: "g", port: "text" }, to: { node: "l", port: "prompt" } },
     ],
   }));
-  const r = await runCli(["run", graph], { cwd, env: { NANOGPT_BASE_URL: srv.url } });
+  t.after(() => rm(cwd, { recursive:true, force:true }));
+  const r = await runCli(["run", graph, "--save-step", "g", "--save-step", "l"], { cwd, env: { NANOGPT_BASE_URL: srv.url } });
   assert.equal(r.status, 0, r.stderr);
   const s = JSON.parse(r.stdout);
   assert.deepEqual(s.errors, []);
@@ -442,6 +443,8 @@ test("CLI contract: a closed ⚖️ Decide gate exits 0 and reports gated, not f
   assert.equal(s.gated[0].nodeId, "g");
   assert.deepEqual(s.gated[0].skipped, ["l"]);
   assert.equal(s.nodes.g.status, "gated");
+  assert.deepEqual(Object.keys(s.stepFiles), ["g"]);
+  assert.equal(await readFile(join(cwd, s.stepFiles.g.text), "utf8"), "no");
   assert.equal(s.nodes.g.gate.yes, 0.12);
   assert.equal(s.nodes.l.status, "skipped");
   assert.equal(s.nodes.l.gatedBy, "g");
@@ -552,9 +555,10 @@ test("CLI keeps the sprite poster and saves the animation only when produced", a
       ],
       links:[{ from:{ node:"source", port:"image" }, to:{ node:"render", port:"sheet" } }],
     }));
-    const result = await runCli(["run", path, "--json"], { cwd, env:{ NANOGPT_API_KEY:"" } });
+    const result = await runCli(["run", path, "--json", "--save-step", "render"], { cwd, env:{ NANOGPT_API_KEY:"" } });
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    const { outputs, extraOutputs, costUsd } = JSON.parse(result.stdout);
+    const { outputs, extraOutputs, costUsd, stepFiles } = JSON.parse(result.stdout);
+    assert.deepEqual(stepFiles.render, { image:outputs.Walk, ...extraOutputs?.render });
     assert.equal(costUsd, 0);
     assert.deepEqual(outputs, { Walk:join("noodle-out", "Walk.png") });
     assert.equal((await readFile(join(cwd, outputs.Walk))).toString("ascii",1,4), "PNG");
@@ -597,9 +601,10 @@ test('CLI saves every actual frame and reserves other primary names first', asyn
   await writeFile(join(cwd,"g.json"), JSON.stringify(graph));
   const input = join(here,"fixtures/media/clipA.mp4");
   const result = await runCli(["run","g.json","--input","clip.video=@"+input,
-    "--set","stills.frames=4","--out","frames","--json"], { cwd, env:{ NANOGPT_API_KEY:"" } });
+    "--set","stills.frames=4","--out","frames","--json","--save-step","stills"], { cwd, env:{ NANOGPT_API_KEY:"" } });
   assert.equal(result.status, 0, result.stderr);
-  const { outputs, frameFiles, costUsd } = JSON.parse(result.stdout);
+  const { outputs, frameFiles, costUsd, stepFiles } = JSON.parse(result.stdout);
+  assert.deepEqual(Object.values(stepFiles.stills), frameFiles.Look);
   assert.equal(costUsd, 0);
   assert.deepEqual(outputs, { Look:join("frames","Look.jpg"), Look_frame2:join("frames","Look_frame2.jpg") });
   assert.equal(frameFiles.Look[0], outputs.Look);
@@ -665,4 +670,114 @@ test("CLI uses a saved video catalog for resolution and the model's field names"
   assert.deepEqual(srv.requests[0].json, {
     model: "film", prompt: "fish", seconds: "5", orientation: "16:9", resolution: "480p",
   });
+});
+
+test("--save-step keeps only the requested draft and reuses a final file without running twice", async t => {
+  const srv = await startMockServer();
+  const cwd = await mkdtemp(join(tmpdir(), "nanoodle-steps-"));
+  t.after(() => srv.close());
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  scriptStarterRoutes(srv);
+  const { status, stdout, stderr } = await runCli(["run", starterFixture, "--out", "work",
+    "--save-step", "n2", "--save-step", "n3", "--save-step", "n2", "--json"],
+    { cwd, env: { NANOGPT_BASE_URL: srv.url } });
+  assert.equal(status, 0, stderr);
+  const report = JSON.parse(stdout);
+  assert.equal(srv.requests.length, 2);
+  assert.deepEqual(Object.keys(report.outputs), ["Image"]);
+  assert.deepEqual(report.stepFiles, { n2: {text: join("work", "step-n2.txt")}, n3: {image: report.outputs.Image} });
+  assert.equal(await readFile(join(cwd, report.stepFiles.n2.text), "utf8"), "a vivid ramen-shop prompt");
+  assert.deepEqual(await readFile(join(cwd, report.stepFiles.n3.image)), Buffer.from(PNG_B64, "base64"));
+});
+
+test("--save-step rejects a typo or unusable output path before any model call", async t => {
+  const srv = await startMockServer();
+  const cwd = await mkdtemp(join(tmpdir(), "nanoodle-invalid-step-"));
+  t.after(() => srv.close());
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, "taken"), "unchanged");
+  for (const [id, out, msg] of [["n99", "folder", /--save-step.*n99/], ["n2", "taken", /taken/]]) {
+    const r = await runCli(["run", starterFixture, "--save-step", id, "--out", out, "--json"],
+      {cwd, env:{NANOGPT_BASE_URL:srv.url}});
+    assert.equal(r.status, 1);
+    const report = JSON.parse(r.stdout);
+    assert.equal(report.costUsd, 0);
+    assert.match(report.errors[0].message, msg);
+    assert.deepEqual(report.nodes, {});
+  }
+  assert.equal(srv.requests.length, 0);
+});
+
+test("--save-step retains a finished draft if a later image fails", async t => {
+  const srv = await startMockServer();
+  const cwd = await mkdtemp(join(tmpdir(), "nanoodle-partial-step-"));
+  t.after(() => srv.close());
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  srv.script("POST /api/v1/chat/completions", chatJson("an unfinished trip"));
+  srv.script("POST /v1/images/generations", { status: 400, json: { error:"invalid drawing" } });
+  const r = await runCli(["run", starterFixture, "--save-step", "n2", "--save-step", "n3"],
+    {cwd, env:{NANOGPT_BASE_URL:srv.url}});
+  assert.equal(r.status, 1);
+  const report = JSON.parse(r.stdout);
+  assert.equal(report.nodes.n3.status, "error");
+  assert.deepEqual(Object.keys(report.stepFiles), ["n2"]);
+  assert.equal(await readFile(join(cwd, report.stepFiles.n2.text), "utf8"), "an unfinished trip");
+});
+
+test("--save-step keeps the image that Vision reviewed and reports a failed download", async t => {
+  const srv = await startMockServer();
+  const cwd = await mkdtemp(join(tmpdir(), "nanoodle-review-"));
+  t.after(() => srv.close());
+  t.after(() => rm(cwd, { recursive:true, force:true }));
+  await writeFile(join(cwd, "review.json"), JSON.stringify({
+    nodes: [
+      {id:"paint", type:"image", fields:{model:"fixture", prompt:"a lighthouse"}},
+      {id:"review", type:"vision", name:"Notes", fields:{model:"fixture", prompt:"What do you see?"}},
+    ],
+    links:[{from:{node:"paint", port:"image"}, to:{node:"review", port:"image"}}],
+  }));
+  for (const missing of [false, true]) {
+    const url = srv.url + "/picture?sig=private-fixture";
+    srv.script("POST /v1/images/generations", {json:{data:[{url}], cost:0.02}});
+    srv.script("POST /api/v1/chat/completions", chatJson("the light is on"));
+    srv.script("GET /picture", missing ? {status:404} : {
+      headers:{"content-type":"image/png"}, body:Buffer.from(PNG_B64, "base64"),
+    });
+    const r = await runCli(["run", "review.json", "--save-step", "paint", "--json"],
+      {cwd, env:{NANOGPT_BASE_URL:srv.url}});
+    assert.equal(r.status, Number(missing), r.stderr);
+    const report = JSON.parse(r.stdout);
+    assert.deepEqual(report.outputs, { Notes:"the light is on" });
+    assert.doesNotMatch(r.stdout + r.stderr, /private-fixture/);
+    const path = report.stepFiles.paint.image;
+    if (missing) {
+      assert.equal(path, null);
+      assert.equal(report.errors[0].nodeId, "paint");
+      assert.equal(report.errors[0].code, "output-save-failed");
+    } else {
+      assert.equal(path, join("noodle-out", "step-paint.png"));
+      assert.deepEqual(await readFile(join(cwd, path)), Buffer.from(PNG_B64, "base64"));
+    }
+  }
+  assert.equal(srv.requests.length, 6);
+});
+
+test("--save-step writes distinct local files for arbitrary IDs and keeps old drafts", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "nanoodle-file-names-"));
+  t.after(() => rm(cwd, { recursive:true, force:true }));
+  const ids = ["A B", "a_B", "../draft", "__proto__", "constructor"];
+  await writeFile(join(cwd, "graph.json"), JSON.stringify({
+    nodes:ids.map((id, i) => ({id, name:"Note "+i, type:"text", fields:{text:"word "+i}})),
+  }));
+  await writeFile(join(cwd, "step-A_B.txt"), "precious");
+  const r = await runCli(["run", "graph.json", "--out", ".", ...ids.flatMap(id => ["--save-step", id])], {cwd});
+  assert.equal(r.status, 0, r.stderr);
+  const {stepFiles} = JSON.parse(r.stdout);
+  const paths = ids.map(id => stepFiles[id].text);
+  assert.equal(new Set(paths.map(p => p.toLowerCase())).size, ids.length);
+  assert.equal(await readFile(join(cwd, "step-A_B.txt"), "utf8"), "precious");
+  for (const [i, p] of paths.entries()) {
+    assert.equal(dirname(p), ".");
+    assert.equal(await readFile(join(cwd, p), "utf8"), "word "+i);
+  }
 });
