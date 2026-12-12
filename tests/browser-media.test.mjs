@@ -4,9 +4,9 @@ import { readFile } from "node:fs/promises";
 import { getEventListeners } from "node:events";
 import { resolveObjectURL } from "node:buffer";
 import {
-  mediaArrayBuffer, combineBrowserVideos, tryTimedSoundtrack, recordCombinedVideo, MP4CAT,
+  mediaArrayBuffer, watchLocalVideo, combineBrowserVideos, tryTimedSoundtrack, recordCombinedVideo, MP4CAT,
 } from "../src/browser.mjs";
-import { waitForMedia } from "../src/browser-mp4.mjs";
+import { editMp4Timeline, waitForMedia } from "../src/browser-mp4.mjs";
 
 const clips = await Promise.all(["clipA", "clipB"].map(async name => {
   const file = await readFile(new URL("./fixtures/media/" + name + ".mp4", import.meta.url));
@@ -111,4 +111,105 @@ test("a stalled codec can time out or be stopped and never leaves an abort liste
   ctl.abort();
   await assert.rejects(stopped, { name:"AbortError" });
   clean();
+});
+
+test("a one-microsecond codec rounding error preserves all frames, a skipped or reordered frame fails", async t => {
+  // Exercise the actual timestamp checks and MP4 writer without a hardware
+  // encoder. Reuse the fixture's 25 samples twice at the train video's 24 fps.
+  const inputs = clips.map(src => Buffer.from(src.split(",")[1], "base64"));
+  const mp4 = { ...MP4CAT, parseMp4(bytes) {
+    const [video] = MP4CAT.parseMp4(bytes, true).tracks;
+    return { tracks:[{ ...video, timescale:24 * video.samples[0].dur }] };
+  }};
+  const description = mp4.parseMp4(inputs[0]).tracks[0].codecCfg.subarray(8);
+  let offset;
+  class Codec {
+    static async isConfigSupported() { return { supported:true }; }
+    constructor({output}) { this.output = output; }
+    configure() {}
+    async flush() {}
+    close() {}
+  }
+  const fake = {
+    OffscreenCanvas: class { getContext() { return {}; } },
+    EncodedVideoChunk: class { constructor(init) { Object.assign(this, init); } },
+    VideoFrame: class { constructor(source, { timestamp }) { this.timestamp = timestamp; } close() {} },
+    VideoDecoder: class extends Codec {
+      decode() { this.output({ displayWidth:160, displayHeight:120, close() {} }); }
+    },
+    VideoEncoder: class extends Codec {
+      encode({timestamp}) {
+        if (timestamp === 1041667) {
+          if (offset === "omit") return;
+          timestamp += offset;
+        }
+        this.output({ timestamp, type:"key", byteLength:1, copyTo() {} },
+          { decoderConfig:{ description } });
+      }
+    },
+  };
+  for (const [name, value] of Object.entries(fake)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    t.after(() => original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name]);
+    Object.defineProperty(globalThis, name, { value, configurable:true });
+  }
+  for (offset of [-1, 0, 1]) {
+    const joined = await editMp4Timeline(mp4, inputs);
+    const [track] = MP4CAT.parseMp4(joined, true).tracks;
+    assert.equal(track.samples.length, 50);
+    assert(track.samples.every(sample => sample.dur * 24 === track.timescale));
+  }
+  for (offset of [-41667, 41667, -2, 2, NaN, "omit"]) {
+    await assert.rejects(editMp4Timeline(mp4, inputs), /Unexpected encoder frame order/);
+  }
+});
+
+
+test("a stalled local preview retries once without replacing a newer result or reading remote media", async t => {
+  const timer = t.mock.method(globalThis, "setTimeout", () => 43);
+  t.mock.method(globalThis, "clearTimeout", () => {});
+  const fetch = t.mock.method(globalThis, "fetch", async (src, options) => {
+    assert.equal(src, "blob:result");
+    assert.equal(options.credentials, "omit");
+    return { ok:true, headers:new Headers(), blob:async () => new Blob(["cut"], { type:"video/mp4" }) };
+  });
+  const readers = [];
+  const original = Object.getOwnPropertyDescriptor(globalThis, "FileReader");
+  t.after(() => original ? Object.defineProperty(globalThis, "FileReader", original) : delete globalThis.FileReader);
+  globalThis.FileReader = class {
+    readAsDataURL(blob) { readers.push({ reader:this, blob }); }
+  };
+  const preview = (src = "blob:result") => Object.assign(new EventTarget(), {
+    src, isConnected:true, getAttribute() { return this.src; }, paused:true,
+  });
+  for (const src of ["https://cdn.example/clip.mp4", "data:video/mp4;base64,AA=="]) {
+    const video = preview(src);
+    watchLocalVideo(video);
+    video.dispatchEvent(new Event("error"));
+  }
+  assert.equal(timer.mock.callCount(), 0);
+  const ready = preview();
+  watchLocalVideo(ready);
+  ready.dispatchEvent(new Event("loadedmetadata"));
+  ready.dispatchEvent(new Event("error"));
+  const gone = preview();
+  watchLocalVideo(gone);
+  gone.isConnected = false;
+  gone.dispatchEvent(new Event("error"));
+  assert.equal(fetch.mock.callCount(), 0);
+  for (const failed of [true, false]) {
+    const video = preview();
+    watchLocalVideo(video);
+    if (failed) video.dispatchEvent(new Event("error"));
+    else await timer.mock.calls.at(-1).arguments[0]();
+    video.dispatchEvent(new Event("error"));
+    await new Promise(resolve => setImmediate(resolve));
+    const { reader, blob } = readers.shift();
+    assert.equal(await blob.text(), "cut");
+    reader.result = "data:video/mp4;base64,Y3V0";
+    if (failed) video.src = "blob:newer";
+    reader.onload();
+    assert.equal(video.src, failed ? "blob:newer" : reader.result);
+  }
+  assert.equal(fetch.mock.callCount(), 2);
 });

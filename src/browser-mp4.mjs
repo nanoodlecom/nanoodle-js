@@ -67,7 +67,10 @@ async function encodeShots(clips, buffers, writer, signal, progress) {
   const time = n => Math.round(n * 1e6 / fps);
   const encoder = new VideoEncoder({ error, output(chunk, meta) {
     if (meta.decoderConfig?.description) description = new Uint8Array(meta.decoderConfig.description);
-    if (chunk.timestamp !== time(output.length)) return error(new Error("Unexpected encoder frame order"));
+    // WebKit may truncate 1041667 µs to 1041666 on a 24 fps clip.
+    // Check the sequence here. The output durations still use exact MP4 ticks.
+    if (!Number.isSafeInteger(chunk.timestamp) || Math.abs(chunk.timestamp - time(output.length)) > 1)
+      return error(new Error("Unexpected encoder frame order"));
     output.push(append(buffers, chunk, ticks));
   }});
   try {

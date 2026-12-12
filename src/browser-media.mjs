@@ -16,6 +16,47 @@ export async function mediaArrayBuffer(url, signal) {
   return response.arrayBuffer();
 }
 
+/**
+ * Some browsers fail to read a local MP4 through a temporary URL, or
+ * suspend it before metadata arrives. Retry that preview once with the
+ * same bytes. Keep the download and the next step on the original URL.
+ */
+export function watchLocalVideo(video) {
+  const src = video?.getAttribute("src");
+  if (!src?.startsWith("blob:") || video.readyState || video.preload === "none") return;
+  const pending = () => video.isConnected && video.getAttribute("src") === src && !video.readyState;
+  const timer = setTimeout(retry, 3000);
+  function stop() {
+    clearTimeout(timer);
+    video.removeEventListener("loadedmetadata", stop);
+    video.removeEventListener("error", retry);
+  }
+  async function retry() {
+    stop();
+    if (!pending()) return;
+    try {
+      const response = await fetch(src, { credentials:"omit" });
+      // Avoid making large base64 copies for long recordings.
+      const limit = 32 * 1024 * 1024;
+      if (!response.ok || Number(response.headers.get("content-length")) > limit) return;
+      const blob = await response.blob();
+      if (blob.type !== "video/mp4" || blob.size > limit || !pending()) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (!pending()) return;
+        const playing = !video.paused;
+        video.src = reader.result;
+        if (playing) video.play().catch(() => {});
+      };
+      reader.readAsDataURL(blob);
+    } catch {
+      // A closed tab or replaced result may already have released the URL.
+    }
+  }
+  video.addEventListener("loadedmetadata", stop);
+  video.addEventListener("error", retry);
+}
+
 /** Paint one prepared clip onto the shared recording canvas, fitting the first
  * clip's aspect ratio without stretching the next shot. The editor can start a
  * decoded audio buffer here. The player mixes audio from the element directly. */
