@@ -1,5 +1,6 @@
 // Browser-only media helpers used by the editor, the player and offline exports.
 // No DOM objects are created when importing the engine.
+import { MAX_FRAMES } from "./graph.mjs";
 import { dataUrlBytes } from "./media.mjs";
 import { MP4CAT as mp4 } from "./mp4cat.mjs";
 import { editMp4Timeline, waitForMedia } from "./browser-mp4.mjs";
@@ -80,6 +81,141 @@ export function watchLocalVideo(video) {
   video.addEventListener("loadedmetadata", inspect);
   video.addEventListener("loadeddata", inspect);
   video.addEventListener("error", retry);
+}
+
+// A paused video can report seeked and HAVE_ENOUGH_DATA while drawImage
+// still sees black or the previous picture. Listen before seeking because
+// the new frame may reach the compositor before the seeked event.
+async function seekPicture(video, time, signal) {
+  signal?.throwIfAborted();
+  const start = video.currentTime;
+  let callback, fallback;
+  try {
+    await waitForMedia(new Promise((resolve, reject) => {
+      let sought = false, presented = false;
+      function frame(now, { mediaTime }) {
+        // A callback for the old position can already be in flight.
+        if (mediaTime > time + 1e-6 || (time > start && mediaTime <= start)) {
+          callback = video.requestVideoFrameCallback(frame);
+          return;
+        }
+        presented = true;
+        if (sought) resolve();
+      }
+      function seeked() {
+        video.onseeked = null;
+        sought = true;
+        if (presented) resolve();
+        // The target may share the same picture as the old position.
+        // Older browsers and background tabs may send no callback.
+        else fallback = setTimeout(resolve, 200);
+      }
+      video.onerror = () => reject(new Error("The browser could not decode this video frame."));
+      callback = video.requestVideoFrameCallback?.(frame);
+      if (Math.abs(start - time) < 1e-6 && !video.seeking && video.readyState >= 2) seeked();
+      else {
+        video.onseeked = seeked;
+        video.currentTime = time;
+      }
+    }), signal, 10000);
+    if (video.seeking || video.readyState < 2) throw new Error("The video frame is not ready. Try opening the clip again.");
+  } finally {
+    video.onseeked = video.onerror = null;
+    if (callback != null) video.cancelVideoFrameCallback(callback);
+    clearTimeout(fallback);
+  }
+}
+
+// Some WebKit video surfaces report ready but paint a transparent canvas.
+// An opaque codec must give us opaque pixels, even for an all-black scene.
+// Keep the ordinary path for browsers without a VideoFrame constructor.
+function paintPicture(ctx, video, width, height) {
+  ctx.clearRect(0, 0, width, height);
+  ctx.drawImage(video, 0, 0, width, height);
+  const transparent = () => ctx.getImageData(0, 0, 1, 1).data[3] === 0;
+  if (typeof VideoFrame === "undefined" || !transparent()) return;
+  const frame = new VideoFrame(video);
+  try {
+    ctx.drawImage(frame, 0, 0, width, height);
+    if (frame.format && !frame.format.includes("A") && transparent()) {
+      throw new Error("The browser could not draw this video. Try uploading an H.264 MP4 or using the Nanoodle CLI.");
+    }
+  } finally {
+    frame.close();
+  }
+}
+
+/** One download for the editor, shared player and offline app. Exact
+ * ranges go straight to the bounded reader. By-time sampling tries
+ * that reader on a local handle, then reuses the handle for native seeks. */
+export async function extractBrowserFrames(url, fields, {
+  count, localize, indexedFrames, exact, onProgress, signal,
+}) {
+  signal?.throwIfAborted();
+  if (!Number.isInteger(count) || count < 1 || count > MAX_FRAMES) throw new Error("Choose between 1 and " + MAX_FRAMES + " frames.");
+  const media = exact ? { src:url } : await localize(url);
+  let video;
+  try {
+    signal?.throwIfAborted();
+    if (indexedFrames) {
+      const frames = await indexedFrames(media.src, fields, {
+        parseMp4:mp4.parseMp4, decodeData:dataUrlBytes, count, signal, progress:onProgress || (() => {}),
+      });
+      if (frames) return frames;
+    }
+    if (exact) throw new Error("The video reader could not load. Refresh Nanoodle and try again.");
+    signal?.throwIfAborted();
+    video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.crossOrigin = "anonymous";
+    await waitForMedia(new Promise((resolve, reject) => {
+      video.onloadedmetadata = resolve;
+      video.onerror = () => reject(new Error("Could not load that video."));
+      video.src = media.src;
+    }), signal);
+    return await sampleByTime(video, fields, { count, onProgress, signal });
+  } finally {
+    media.revoke?.();
+    if (video) {
+      video.onloadedmetadata = video.onerror = null;
+      video.removeAttribute("src");
+      video.load();
+    }
+  }
+}
+
+// A zero gap or a time beyond either end repeats the boundary picture.
+async function sampleByTime(video, fields, { count, onProgress, signal }) {
+  const { duration, videoWidth:width, videoHeight:height } = video;
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error("Video has no readable duration.");
+  if (!width || !height) throw new Error("Choose a video with a picture track.");
+  const gap = parseFloat(fields.gap);
+  const step = Number.isFinite(gap) ? Math.max(0, gap) : 0.5;
+  const fromEnd = (fields.dir || "end") === "end";
+  // Stay inside the last picture even at 60 or 120 fps.
+  const end = Math.max(0, duration - 0.001);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently:true });
+  const out = {};
+  let previous, picture;
+  for (let i = 0; i < count; i++) {
+    signal?.throwIfAborted();
+    onProgress?.("Extracting frame " + (i + 1) + "/" + count + "…");
+    const time = fromEnd ? Math.max(0, end - i * step) : Math.min(end, i * step);
+    if (time !== previous) {
+      await seekPicture(video, time, signal);
+      paintPicture(ctx, video, width, height);
+      picture = canvas.toDataURL("image/jpeg", 0.9);
+      if (picture === "data:,") throw new Error("This video frame is too large for the browser. Try a smaller clip.");
+      previous = time;
+    }
+    out["frame" + (i + 1)] = picture;
+  }
+  return out;
 }
 
 /** Paint one prepared clip onto the shared recording canvas, fitting the first
