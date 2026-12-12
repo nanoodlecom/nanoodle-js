@@ -136,6 +136,10 @@ test("vframes source wires use canonical frame numbers within the extraction lim
 /* ---------- timeout / abort ---------- */
 
 test("timeoutMs aborts a pending local-media download", { timeout: 3000 }, async (t) => {
+  // The deadline checks both a timer and elapsed time. Advance them
+  // together so a busy host cannot expire the run before fetch starts.
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const url = "https://example.test/video.mp4";
   const started = Promise.withResolvers();
@@ -155,6 +159,7 @@ test("timeoutMs aborts a pending local-media download", { timeout: 3000 }, async
   }, { apiKey: null, fetch });
   const rejection = assert.rejects(wf.run({}, { timeoutMs: 80 }), /run timed out after 80ms/);
   await Promise.race([started.promise, rejection.then(() => assert.fail("Media download never started"))]);
+  now = 80;
   t.mock.timers.tick(80);
   await rejection;
 });
