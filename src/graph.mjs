@@ -17,6 +17,7 @@ const DYNAMIC_INPUTS = new Map([
   ["decide", [IMG_PORT_RE]],
   ["edit", [EDIT_IMG_RE]],
   ["composite", [EDIT_IMG_RE]],
+  ["model3d", [/^image(?:[2-9]|[1-9][0-9]+)$/]],
   ["tvideo", [REF_PORT_RE]],
   ["vedit", [REF_PORT_RE]],
   ["combine", [VID_PORT_RE, CLIP_PORT_RE]],
