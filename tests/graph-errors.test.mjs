@@ -338,11 +338,19 @@ test("comment nodes never run and never surface as IO", async () => {
 test("concurrency: sibling lanes hit the server at the same time", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
+  // Hold the first response for its sibling. A scheduled pause on a busy
+  // host can outlast a fixed delay even when both lanes started together.
+  // Release on timeout so serial execution reaches the assertion below.
+  let release;
+  const bothRunning = new Promise(resolve => { release = resolve; });
+  const timeout = setTimeout(release, 5000);
+  t.after(() => clearTimeout(timeout));
   let inFlight = 0, maxInFlight = 0;
   srv.script("POST /api/v1/chat/completions", async () => {
     inFlight++;
     maxInFlight = Math.max(maxInFlight, inFlight);
-    await new Promise((r) => setTimeout(r, 60));
+    if (inFlight === 2) release();
+    await bothRunning;
     inFlight--;
     return { json: { choices: [{ message: { content: "ok" } }], cost: 0.001 } };
   });
