@@ -7,7 +7,7 @@ import { MEDIA_INLINE_MAX } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg,
-  depthShiftVideo,
+  compositeImages, depthShiftVideo,
 } from "./local-media.mjs";
 import { assetOutputs } from "./client.mjs";
 import { decideRun, decideImageLimits } from "./decide.mjs";
@@ -603,6 +603,19 @@ export const RUNNERS = {
       ...media,
       onProgress: ctx && ctx.progress,
     });
+  },
+
+  async composite(n, inp, ctx) {
+    const urls = collectPorts(inp, EDIT_IMG_RE);
+    if (urls.length < 2) throw new NanoodleError("composite: wire at least two images");
+    const media = mediaOpts(ctx);
+    return {
+      image: await compositeImages(urls, {
+        layout: n.fields.layout || "over",
+        gap: parseFloat(n.fields.gap) || 0,
+        background: n.fields.background || "transparent",
+      }, media),
+    };
   },
 
   async render3d(n, inp, ctx) {
