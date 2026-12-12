@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { getEventListeners } from "node:events";
 import { resolveObjectURL } from "node:buffer";
 import {
-  mediaArrayBuffer, watchLocalVideo, combineBrowserVideos, tryTimedSoundtrack, recordCombinedVideo, MP4CAT,
+  mediaArrayBuffer, watchLocalVideo, extractBrowserFrames, combineBrowserVideos, tryTimedSoundtrack, recordCombinedVideo, MP4CAT,
 } from "../src/browser.mjs";
 import { editMp4Timeline, waitForMedia } from "../src/browser-mp4.mjs";
 
@@ -304,4 +304,138 @@ test("a late picture wins over the fallback, and a paused preview stays paused",
     assert.equal(video.src, recovered ? "blob:result" : reader.result);
     assert.equal(video.plays, 0);
   }
+});
+
+function mockPicture(t, overrides = {}) {
+  let time = 0, painted = 0, jpeg, pending = false, frameRequested;
+  const draws = [];
+  const video = {
+    videoWidth:32, videoHeight:32, duration:1, readyState:4,
+    set src(value) { this.onloadedmetadata(); },
+    removeAttribute() {},
+    load() {},
+    set currentTime(value) { time = value; this.onseeked?.(); },
+    get currentTime() { return time; },
+    requestVideoFrameCallback(fn) {
+      frameRequested?.();
+      // The first delivery belongs to the old position. Request another
+      // picture to see the result of the current seek.
+      return setImmediate(() => {
+        const target = Math.floor(time * 60);
+        if (pending) painted = target;
+        pending = painted !== target;
+        fn(0, { mediaTime:painted / 60 });
+      });
+    },
+    cancelVideoFrameCallback:clearImmediate,
+  };
+  const canvas = {
+    getContext() {
+      return {
+        clearRect() {},
+        getImageData() { return { data:[0,0,0,255] }; },
+        drawImage() { draws.push(painted); jpeg = "image:" + painted; },
+        ...overrides,
+      };
+    },
+    toDataURL() { return jpeg; },
+  };
+  for (const [name, value] of Object.entries({
+    document:{ createElement(tag) { if (tag === "video") return video; assert.equal(tag, "canvas"); return canvas; } },
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    t.after(() => original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name]);
+    globalThis[name] = value;
+  }
+  return {
+    video, draws,
+    nextSeek:() => new Promise(resolve => { frameRequested = resolve; }),
+    sample:(fields, options) => extractBrowserFrames("blob:movie", fields, { localize:async src=>({ src }), ...options }),
+  };
+}
+
+test("native seeks wait for paint and a zero gap or clamped time reuses the picture", async t => {
+  const { sample, draws } = mockPicture(t);
+  await assert.rejects(sample({}, { count:49 }), /1 and 48 frames/);
+  const reverse = await sample({ dir:"end", gap:0.1 }, { count:3 });
+  assert.deepEqual(reverse, { frame1:"image:59", frame2:"image:53", frame3:"image:47" });
+  const forward = await sample({ dir:"start", gap:1 }, { count:4 });
+  assert.deepEqual(forward, { frame1:"image:0", frame2:"image:59", frame3:"image:59", frame4:"image:59" });
+  const still = await sample({ gap:0 }, { count:2 });
+  assert.deepEqual(still, { frame1:"image:59", frame2:"image:59" });
+  assert.deepEqual(draws, [59,53,47,0,59,59]);
+});
+
+test("stopping a native seek, a missing picture or a decoder error never publishes a blank image", async t => {
+  const { video, draws, sample, nextSeek } = mockPicture(t);
+  const controller = new AbortController();
+  const { signal } = controller;
+  const first = nextSeek();
+  const work = sample({}, { count:1, signal });
+  await first;
+  controller.abort();
+  await assert.rejects(work, { name:"AbortError" });
+  assert.equal(getEventListeners(signal, "abort").length, 0);
+  const second = nextSeek();
+  const failed = sample({}, { count:1 });
+  await second;
+  video.onerror();
+  await assert.rejects(failed, /could not decode/);
+  assert.equal(video.onseeked, null);
+  assert.equal(video.onerror, null);
+  video.readyState = 1;
+  await assert.rejects(sample({}, { count:1 }), /not ready/);
+  video.videoHeight = 0;
+  await assert.rejects(sample({}, { count:1 }), /picture track/);
+  assert.deepEqual(draws, []);
+});
+
+test("a transparent video surface retries through a VideoFrame and closes it even on failure", async t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "VideoFrame");
+  t.after(() => original ? Object.defineProperty(globalThis, "VideoFrame", original) : delete globalThis.VideoFrame);
+  let closed = 0, valid = true, alpha;
+  globalThis.VideoFrame = class {
+    format = "I420";
+    close() { closed++; }
+  };
+  const { sample } = mockPicture(t, {
+    drawImage(source) { alpha = valid && source instanceof VideoFrame ? 255 : 0; },
+    getImageData() { return { data:[0,0,0,alpha] }; },
+  });
+  await sample({}, { count:1 });
+  assert.equal(closed, 1, "opaque black is a valid picture");
+  valid = false;
+  await assert.rejects(sample({}, { count:1 }), /could not draw/);
+  assert.equal(closed, 2);
+});
+
+test("a linked MP4 uses one local handle for indexed or native decoding, released on success and failure", async t => {
+  const { sample, video } = mockPicture(t);
+  const events = [];
+  const localize = async url => {
+    events.push("load " + url);
+    return { src:"blob:local", revoke:()=>events.push("release") };
+  };
+  for (const outcome of ["indexed","native","error"]) {
+    events.length = 0;
+    const read = sample({}, {
+      count:1, localize,
+      indexedFrames:async (url, fields, { count, parseMp4, decodeData }) => {
+        events.push("index " + url);
+        assert.equal(count,1);
+        assert.equal(typeof parseMp4,"function");
+        assert.equal(typeof decodeData,"function");
+        if (outcome === "error") throw new Error("decoder error");
+        return outcome === "indexed" ? { frame1:"direct" } : null;
+      },
+    });
+    if (outcome === "error") await assert.rejects(read, /decoder error/);
+    else assert.deepEqual(await read, { frame1:outcome === "indexed" ? "direct" : "image:59" });
+    assert.deepEqual(events, ["load blob:movie", "index blob:local", "release"]);
+  }
+  assert.equal(video.onloadedmetadata, null);
+  const exact = { count:1, exact:true, localize:assert.fail };
+  const indexedFrames = async url => ({ frame1:url });
+  assert.deepEqual(await sample({ stride:1 }, { ...exact, indexedFrames }), { frame1:"blob:movie" });
+  await assert.rejects(sample({ stride:1 }, exact), /reader could not load/);
 });

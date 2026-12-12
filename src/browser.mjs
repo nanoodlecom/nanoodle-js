@@ -38,5 +38,5 @@ export { decodeShareUrl, decodeShareFragment, isShareRef } from "./share.mjs";
 export { resizePlan, maskToSource, resizeCropImage, encodeWavMono } from "./local-media.mjs";
 export { parseNanoInvoice } from "./x402.mjs";
 export { qrTerminal, qrModules } from "./qr.mjs";
-export { mediaArrayBuffer, watchLocalVideo, recordCombinedVideo, combineBrowserVideos, tryTimedSoundtrack } from "./browser-media.mjs";
+export { mediaArrayBuffer, watchLocalVideo, extractBrowserFrames, recordCombinedVideo, combineBrowserVideos, tryTimedSoundtrack } from "./browser-media.mjs";
 export { MP4CAT } from "./mp4cat.mjs";
