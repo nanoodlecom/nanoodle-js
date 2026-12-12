@@ -46,8 +46,9 @@ npm install nanoodle
 npx nanoodle --help
 ```
 
-**For video edits or Render 3D**, look for `--video-models` in the help.
-If it’s missing, install the current source with Git from your project folder.
+Look for `--save-step` to keep an intermediate result, or `--video-models`
+for video edits and Render 3D. If the flag you need is missing, install the
+current source with Git from your project folder.
 
 ```bash
 npm install github:nanoodlecom/nanoodle-js
@@ -98,13 +99,15 @@ npx nanoodle inspect noodle-graph.json
 Set `NANOGPT_API_KEY` in your environment before the next command. **This run
 pays for one language-model call and one 2K image.** Look for a warm shop
 interior against the cool, wet street in the saved picture.
+To compare the written prompt with the picture, add `--save-step n2` to
+the run command before you start. Running again costs money.
 
 ```bash
 npx nanoodle run noodle-graph.json --input "Text=A ramen shop on a rainy night, warm inside and blue outside" --out ./renders
 ```
 
-Media outputs are saved under `--out` (default `./noodle-out`, created only
-when there is media to save). The JSON run summary goes to stdout, and
+Media outputs are saved under `--out` (default `./noodle-out`, created when
+there is media to save or you use `--save-step`). The JSON run summary goes to stdout, and
 progress lines go to stderr. A failed download or write reports an
 `output-save-failed` error and a null value for that output. The summary
 retains the run cost and other outputs. The CLI exits `0` on success or `1`
@@ -116,6 +119,27 @@ on failure.
 - `--timeout ms` — deadline for the run and its media downloads, in decimal milliseconds from `0` to `2147483647`. Omit it or pass `0` to run without this deadline.
 - `--json` — quiet mode: skip the stderr progress lines (the JSON summary is printed either way)
 - `--env-file path` — load `NANOGPT_API_KEY` from a `.env`-style file (`--key` wins if both are set)
+
+### Keep a step that another step uses
+
+Try this free example with the same `greeting.json`. In `inspect`, find the
+step ID in the first column under **Nodes**. Here `n2` supplies the second
+word and `n3` joins the words.
+
+```bash
+npx nanoodle run greeting.json --input "n2.text=reader!" --save-step n2 --out ./review
+```
+
+The greeting is `Hello, reader!`. Open the path in `stepFiles.n2.text` to see
+just `reader!`. In a new folder that file is `review/step-n2.txt`.
+
+Repeat `--save-step ID` to keep several results in one run. You get each
+step’s main output, all extracted frames and any animated sprite movie.
+The runner reuses final media files and skips steps that didn’t run.
+
+Without `--out`, this option uses `./noodle-out`. If a step file already
+exists, the new one gets a number like `step-n2_2.txt`. Check `stepFiles`
+for the paths. Use a new folder to keep previous final outputs as well.
 
 ### Check the spacing between pictures
 

@@ -14,10 +14,11 @@
  * API key: NANOGPT_API_KEY env var, --key <key>, or --env-file <path> (.env-style file).
  * Precedence: --key > --env-file > NANOGPT_API_KEY. NANOGPT_BASE_URL overrides the API host.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, constants, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, extname } from "node:path";
 import process from "node:process";
 import { MEDIA_INPUT_KINDS } from "../src/io.mjs";
+import { selectSteps, stepValues } from "./steps.mjs";
 import { Workflow, NanoodleError, RunError, mediaFromFile } from "../src/index.mjs";
 import { MediaRef, extForMime, sniffMime } from "../src/media.mjs";
 import { startDeadline, throwIfAborted } from "../src/deadline.mjs";
@@ -28,7 +29,7 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 const HELP = `nanoodle — run nanoodle.com visual AI workflows from the terminal
 
 usage:
-  nanoodle run <graph.json|share-url> [--input k=v]... [--set k=v]... [--out dir] [--json] [--key K] [--env-file path] [--pay] [--video-models file] [--timeout ms]
+  nanoodle run <graph.json|share-url> [--input k=v]... [--set k=v]... [--out dir] [--save-step ID]... [--json] [--key K] [--env-file path] [--pay] [--video-models file] [--timeout ms]
   nanoodle inspect <graph.json|share-url> [--video-models file]
   nanoodle init [path]
   nanoodle --help | --version
@@ -43,6 +44,8 @@ flags:
                 media files ride as media, .txt/.md/.json as text)
   --set k=v     override a setting ("n3.sep=, ", "n3.size=2k")
   --out dir     media directory for images, sprite videos and all extracted frames (default ./noodle-out)
+  --save-step ID  keep this step’s result under --out, even if another step uses it
+                (repeat for more steps. Find IDs under Nodes in inspect)
   --json        quiet mode: skip progress/log lines on stderr
                 (the JSON run summary is always printed to stdout either way)
   --key K       NanoGPT API key (defaults to NANOGPT_API_KEY)
@@ -167,11 +170,12 @@ async function loadWorkflow(graphPath, { keyFlag, envFile, pay, videoModels }) {
     catalog: await videoCatalog(videoModels) });
 }
 
-function printRunSummary(result, outputs, outputErrors = [], frameFiles = {}, extraOutputs = {}) {
+function printRunSummary(result, outputs, outputErrors = [], frameFiles = {}, extraOutputs = {}, stepFiles = {}) {
   console.log(JSON.stringify({
     outputs,
     ...(Object.keys(frameFiles).length ? { frameFiles } : {}),
     ...(Object.keys(extraOutputs).length ? { extraOutputs } : {}),
+    ...(Object.keys(stepFiles).length ? { stepFiles } : {}),
     costUsd: result.costUsd,
     costExact: result.costExact,
     remainingBalance: result.remainingBalance,
@@ -228,7 +232,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
   if (cmd !== "run" && cmd !== "inspect") usage();
 
   let graphPath = null, outDir = null, quiet = false, keyFlag = null, envFile = null, videoModels, timeoutMs, pay = false;
-  const inputArgs = [], setArgs = [];
+  const inputArgs = [], setArgs = [], stepIds = [];
   let i = 0;
   const val = (flag) => {
     const v = argv[++i];
@@ -241,6 +245,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
   const handlers = new Map([
     ["--input", flag => inputArgs.push(val(flag))],
     ["--set", flag => setArgs.push(val(flag))],
+    ["--save-step", flag => stepIds.push(val(flag))],
     ["--out", flag => { outDir = val(flag); }],
     ["--json", () => { quiet = true; }],
     ["--key", flag => { keyFlag = val(flag); }],
@@ -258,6 +263,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
     else { console.error("unexpected argument: " + a); usage(); }
   }
   if (!graphPath) usage();
+  if (cmd === "inspect" && stepIds.length) throw new NanoodleError("--save-step is a run option");
 
   let wf;
   try {
@@ -313,7 +319,8 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
   }
 
   // ---- run ----
-  let result;
+  const dir = outDir ?? "noodle-out";
+  let result, steps;
   let started = false;
   let runStartedAt;
   try {
@@ -326,6 +333,11 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
     for (const arg of setArgs) {
       const [k, v] = parseKv(arg, "--set");
       settings[k] = v;
+    }
+    steps = selectSteps(wf.graph, stepIds);
+    if (steps.length) {
+      await mkdir(dir, { recursive: true });
+      await access(dir, constants.W_OK | constants.X_OK);
     }
     runStartedAt = performance.now();
     result = await wf.run(inputs, {
@@ -349,9 +361,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
     else throw e;
   }
 
-  // media outputs land under --out (default ./noodle-out; created only if there is media to save)
-  const dir = outDir ?? "noodle-out";
-  let dirMade = false;
+  let dirMade = steps.length > 0;
   const printable = Object.create(null);
   const savedNames = new Set();
   const outputErrors = [];
@@ -383,37 +393,46 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
       pending.push({ o, value:new MediaRef(value), frame });
     }
   }
+  async function save(nodeId, name, label, value, step = false) {
+    try {
+      throwIfAborted(outputSignal);
+      if (!dirMade) { await mkdir(dir, { recursive: true }); dirMade = true; }
+      throwIfAborted(outputSignal);
+      const safe = label.replace(/[^\w.-]+/g, "_");
+      // Fetch before naming. Hosted media may reveal its type only in the response.
+      const media = value instanceof MediaRef;
+      const data = media ? await value.bytes({ signal: outputSignal }) : String(value);
+      throwIfAborted(outputSignal);
+      const ext = media ? extForMime(value.mime || sniffMime(data)) : "txt";
+      for (let i = 1; ; i++) {
+        const filename = (i === 1 ? safe : safe + "_" + i) + "." + ext;
+        if (savedNames.has(filename.toLowerCase())) continue;
+        const path = join(dir, filename);
+        try {
+          // A step ID may be arbitrary, and a previous run may be worth keeping.
+          await writeFile(path, data, step ? { flag: "wx", mode: 0o600 } : undefined);
+        } catch (e) {
+          if (step && e.code === "EEXIST") continue;
+          throw e;
+        }
+        savedNames.add(filename.toLowerCase());
+        if (!quiet) console.error(`${label}: saved ${path}`);
+        return path;
+      }
+    } catch (error) {
+      const message = `could not save output "${label}" — ${error?.message || String(error)}`;
+      outputErrors.push({ nodeId, name, code: "output-save-failed", message });
+      process.exitCode = 1;
+      console.error("error: " + message);
+      return null;
+    }
+  }
+
   for (const { o, value, frame, port } of pending) {
     if (value === undefined) { printable[o.key] = null; continue; }
     if (value instanceof MediaRef) {
       const label = port ? `${o.key}_${port}` : frame === 1 ? o.key : `${o.key}_frame${frame}`;
-      let saved = null;
-      try {
-        throwIfAborted(outputSignal);
-        if (!dirMade) { await mkdir(dir, { recursive: true }); dirMade = true; }
-        throwIfAborted(outputSignal);
-        const safe = label.replace(/[^\w.-]+/g, "_");
-        // fetch before naming: hosted media only reveals its mime via the response Content-Type
-        const data = await value.bytes({ signal: outputSignal });
-        throwIfAborted(outputSignal);
-        const ext = extForMime(value.mime || sniffMime(data));
-        let filename = safe + "." + ext;
-        // Friendly keys can collapse during sanitization ("A B" / "A_B").
-        // Also avoid case-only collisions on case-insensitive filesystems.
-        for (let suffix = 2; savedNames.has(filename.toLowerCase()); suffix++) {
-          filename = safe + "_" + suffix + "." + ext;
-        }
-        savedNames.add(filename.toLowerCase());
-        const path = join(dir, filename);
-        await writeFile(path, data);
-        saved = path;
-        if (!quiet) console.error(`${label}: saved ${path}`);
-      } catch (error) {
-        const message = `could not save output "${label}" — ${error?.message || String(error)}`;
-        outputErrors.push({ nodeId: o.nodeId, name: o.key, code: "output-save-failed", message });
-        process.exitCode = 1;
-        console.error("error: " + message);
-      }
+      const saved = await save(o.nodeId, o.key, label, value);
       if (port) (extraOutputs[o.nodeId] ??= Object.create(null))[port] = saved;
       else {
         if (frame === 1) printable[o.key] = saved;
@@ -424,10 +443,25 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
       if (!quiet) console.error(`${o.key}: ${value}`);
     }
   }
+
+  const stepFiles = Object.create(null);
+  for (const node of steps) {
+    const final = wf.outputs.find(o => o.nodeId === node.id);
+    for (const { port, value, suffix, frame } of stepValues(node, result, wf.client.fetch)) {
+      const paths = stepFiles[node.id] ??= Object.create(null);
+      if (final && value instanceof MediaRef) {
+        // Never download a final output twice, even if the first save failed.
+        paths[port] = frame ? frameFiles[final.key][frame - 1]
+          : suffix ? extraOutputs[node.id][port] : printable[final.key];
+      } else {
+        paths[port] = await save(node.id, node.id, "step-" + node.id.slice(0, 80) + suffix, value, true);
+      }
+    }
+  }
   if (outputTimer) clearTimeout(outputTimer);
 
   // the run summary is ALWAYS the JSON on stdout (contract shared with nanoodle-py and the docs)
-  printRunSummary(result, printable, outputErrors, frameFiles, extraOutputs);
+  printRunSummary(result, printable, outputErrors, frameFiles, extraOutputs, stepFiles);
   if (!quiet) {
     const approx = result.costExact ? "" : "≥ ";
     console.error(`cost: ${approx}$${result.costUsd}${result.remainingBalance != null ? ` · balance: $${result.remainingBalance}` : ""}`);
