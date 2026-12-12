@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      - name: Install executor dependencies
+        run: npm ci
       - name: Restore the pinned FFmpeg archive
         id: ffmpeg-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -163,8 +165,9 @@ jobs:
               flags=()
               if [[ "$VERSION" == *-* ]]; then flags+=(--tag next); fi
               npm publish ./package.tgz --ignore-scripts --access public "${flags[@]}"
-              curl --fail --silent --show-error --retry 4 --retry-all-errors --retry-delay 2 \
-                --retry-max-time 30 --max-time 10 --output "$registry_metadata" "$registry_url"
+              # npm can acknowledge a publish before the version is visible to reads.
+              curl --fail --silent --show-error --retry 36 --retry-all-errors --retry-delay 5 \
+                --retry-max-time 180 --max-time 10 --output "$registry_metadata" "$registry_url"
               verify_registry_archive
               ;;
             *) echo "npm version lookup returned HTTP $status" >&2; exit 1 ;;

@@ -88,3 +88,24 @@ test("composite node: a single wired image is a clear error", async () => {
     () => Workflow.fromJSON(graph, { apiKey: "fixture" }).run({}),
     /at least two/);
 });
+
+test("composite settings are exposed and a translucent source blends over a background", async () => {
+  const wf = Workflow.fromJSON({ nodes: [{ id: "c", type: "composite" }] }, { apiKey: "fixture" });
+  assert.deepEqual(wf.settings.map(s => s.field), ["layout", "gap", "background"]);
+  const translucent = await solidPng(2, 2, [255, 0, 0, 128]);
+  const out = await decoded(await compositeImages([translucent, translucent], { background: "#0000ff" }));
+  assert.deepEqual(px(out, 0, 0), [128, 0, 127, 255]);
+});
+
+test("the fallback decoder reuses downloaded bytes", async () => {
+  const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64");
+  let requests = 0;
+  const result = await compositeImages(["https://cdn.example/image.gif", BLUE], {}, {
+    fetch: async () => {
+      assert.equal(++requests, 1);
+      return new Response(gif, { headers: { "Content-Type": "image/gif" } });
+    },
+  });
+  assert.equal((await decoded(result)).h, 40);
+  assert.equal(requests, 1);
+});

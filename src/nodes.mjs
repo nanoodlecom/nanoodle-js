@@ -1,3 +1,4 @@
+import { slice3d, renderSpriteStack } from "./sprite-stack.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { catItem, chatModelCan, pricingAdvertisesRefs } from "./catalog.mjs";
@@ -7,6 +8,7 @@ import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, compositeImages,
 } from "./local-media.mjs";
+import { assetOutputs } from "./client.mjs";
 import { decideRun, decideImageLimits } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
@@ -497,11 +499,23 @@ function guardRefsSize(imgs) {
 }
 
 /**
+ * S1: shape a video-kind result (string URL, or {url, assets} when the runner
+ * asked for companion assets) into the node's output map — primary port plus
+ * any role ports the payload's labeled assets earn (matte / cutout / assets).
+ */
+function videoOut(result) {
+  if (typeof result === "string") return { video: result };
+  return { video: result.url, ...assetOutputs(result.assets, result.url, "video") };
+}
+
+/**
  * Per-node executors. Each: async run(node, inp, ctx) → out map keyed by output port name.
  * `node.fields` already carries wired field overrides + user inputs + settings.
  * ctx = { chat, image, video, audio, transcribe, progress } (cost/poll wired by the engine).
  */
 export const RUNNERS = {
+  "slice-3d": slice3d,
+  "sprite-stack-render": renderSpriteStack,
   async text(n) { return { text: n.fields.text || "" }; },
 
   async upload(n) {
@@ -563,6 +577,9 @@ export const RUNNERS = {
       count: n.fields.frames,
       gap: n.fields.gap,
       dir: n.fields.dir || "end",
+      stride: n.fields.stride,
+      startSec: n.fields.startSec,
+      endSec: n.fields.endSec,
       ...media,
       onProgress: ctx && ctx.progress,
     });
@@ -579,6 +596,15 @@ export const RUNNERS = {
         background: n.fields.background || "transparent",
       }, media),
     };
+  },
+
+  async render3d(n, inp, ctx) {
+    if (!inp.model) throw new NanoodleError("render3d: connect a model first");
+    // Keep the headless driver and its module-relative assets out of the classic browser bundle.
+    if (!globalThis.process?.versions?.node) throw new NanoodleError("render3d requires a Node.js executor with Chromium");
+    const { render3dMedia } = await import("./render3d.mjs");
+    const media = mediaOpts(ctx);
+    return render3dMedia(inp.model, n.fields || {}, { ...media, onProgress: ctx && ctx.progress });
   },
 
   async combine(n, inp, ctx) {
@@ -730,30 +756,45 @@ export const RUNNERS = {
 
   async tvideo(n, inp, ctx) {
     const prompt = promptOf(n, inp, "no prompt");
-    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: n.fields.modelOpts || {} };
+    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: n.fields.modelOpts || {}, wantAssets: true };
     applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx);
-    return { video: await ctx.video(mdl(n), prompt, opts, null) };
+    return videoOut(await ctx.video(mdl(n), prompt, opts, null));
   },
 
   async ivideo(n, inp, ctx) {
     if (!inp.image) throw new NanoodleError("no image input");
     const prompt = promptOf(n, inp);
-    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: n.fields.modelOpts || {} };
+    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: n.fields.modelOpts || {}, wantAssets: true };
     if (inp.endframe) opts.last_image = await fitImage(inp.endframe, ctx, "end frame");
-    return { video: await ctx.video(mdl(n), prompt, opts, await fitImage(inp.image, ctx, "source image")) };
+    return videoOut(await ctx.video(mdl(n), prompt, opts, await fitImage(inp.image, ctx, "source image")));
   },
 
   async vedit(n, inp, ctx) {
     if (!inp.video) throw new NanoodleError("no video input");
     const prompt = promptOf(n, inp);
-    const opts = { ...videoSourceOpts(inp.video), ...videoDims(n, ctx), lora: loraParams(n), extra: n.fields.modelOpts || {} };
+    const extra = { ...(n.fields.modelOpts || {}) };
+    // A model the catalog KNOWS lacks the keyframes param never receives one —
+    // neither the wire (below) nor a stored modelOpts copy from an earlier
+    // keyframes model. Catalog miss: unknowable, the blob rides as authored.
+    if (catItem(ctx && ctx.catalog, "video", n.fields.model) && !vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) delete extra.keyframes;
+    const opts = { ...videoSourceOpts(inp.video), ...videoDims(n, ctx), lora: loraParams(n), extra };
     applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx); // ref wires (seedance video-edit family) — same key/cap resolution as tvideo
     // Character image (image+video->video motion-control / replace models, e.g. Wan 2.2 Animate):
     // the wired still rides as imageDataUrl next to the driver video. Gated on the catalog so a
     // stale wire left after a swap to a plain v2v model is never sent; catalog miss → send (the
     // wire was authored deliberately, same permissive-ON stance as ivideo's endframe).
     const image = inp.image && vEditTakesImage(ctx && ctx.catalog, n.fields.model) ? await fitImage(inp.image, ctx, "character image") : null;
-    return { video: await ctx.video(mdl(n), prompt, opts, image) };
+    // Keyframe still (models whose catalog declares a `keyframes` array param — LTX-2.5
+    // Shot Edit REQUIRES one): the wired still and the node's keyframeTime field become
+    // keyframes:[{time, image_url}] on the request; client.video applies them after
+    // modelOpts, so the wire wins over any stored copy. Gated on the catalog so a stale
+    // wire left after a swap to a model without the param is never sent; catalog miss →
+    // send (the wire was authored deliberately, same stance as the character still).
+    if (inp.keyframe && vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) {
+      opts.keyframes = [{ time: keyframeTimeOf(n), image_url: await fitImage(inp.keyframe, ctx, "keyframe image") }];
+    }
+    opts.wantAssets = true;
+    return videoOut(await ctx.video(mdl(n), prompt, opts, image));
   },
 
   async lipsync(n, inp, ctx) {
@@ -827,16 +868,22 @@ export const RUNNERS = {
   async remix(n, inp, ctx) {
     if (!inp.audio) throw new NanoodleError("no audio — wire a source track into the audio port");
     const text = promptOf(n, inp, "no prompt — describe the cover / extension first");
+    const model = mdl(n);
     const params = audioParams(n, ctx);
-    // https source rides as-is (providers take hosted URLs); local data: is inlined
-    if (/^https?:/i.test(inp.audio)) params.audio = inp.audio;
-    else {
-      if (inp.audio.length > MEDIA_INLINE_MAX) {
+    const hosted = /^https?:/i.test(inp.audio);
+    if (/^minimax\/music-cover$/i.test(model) && (hosted || nonEmpty(params.audio_url))) {
+      // MiniMax Cover takes a hosted source in audio_url. Keep the manual
+      // override used by saved graphs and avoid sending competing sources.
+      if (!nonEmpty(params.audio_url)) params.audio_url = inp.audio;
+      delete params.audio;
+    } else {
+      // Leave the generic Remix/inline-audio transport unchanged.
+      if (!hosted && inp.audio.length > MEDIA_INLINE_MAX) {
         throw new NanoodleError("source audio is too large to inline (~4 MB send limit) — use a shorter clip");
       }
       params.audio = inp.audio;
     }
-    return { audio: await ctx.audio(mdl(n), text, params) };
+    return { audio: await ctx.audio(model, text, params) };
   },
 
   async transcribe(n, inp, ctx) {
@@ -875,11 +922,13 @@ export const RUNNERS = {
     if (image) image = await fitImage(image, ctx, "source image");
     const extra = { ...(n.fields.modelOpts || {}) };
     if (mesh) extra.model_url = mesh; // the wire wins over a static modelOpts copy
-    const url = await ctx.video(model, mods.text ? prompt : "", {
+    const result = await ctx.video(model, mods.text ? prompt : "", {
       extra,
       mediaKind: "model3d",
+      wantAssets: true,
     }, image || null);
-    return { model: url };
+    if (typeof result === "string") return { model: result };
+    return { model: result.url, ...assetOutputs(result.assets, result.url, "model3d") };
   },
 
   // 🔌 Custom endpoint: POST to the graph's own URL. ctx.fetch so tests can point it at a mock.
@@ -904,6 +953,27 @@ export function vEditTakesImage(catalog, model) {
   const a = m.architecture || {};
   const mods = Array.isArray(a.input_modalities) ? a.input_modalities : String(a.modality || "").split("->")[0].split("+");
   return mods.includes("image") && mods.includes("video") && !mods.includes("text");
+}
+
+/**
+ * Does this video-edit model take a wired keyframe still? True when its catalog entry
+ * declares a `keyframes` array param (LTX-2.5 Shot Edit — the param is REQUIRED there:
+ * 1–10 {time, image_url} objects, one per edited frame). Catalog miss → true (the
+ * long-standing stance for wired media on this node: the wire was authored deliberately).
+ */
+export function vEditTakesKeyframes(catalog, model) {
+  const m = catItem(catalog, "video", model);
+  if (!m) return true;
+  const sp = m.supported_parameters || {};
+  const pp = sp.parameters || sp;
+  const kf = pp.keyframes;
+  return !!(kf && kf.type === "array");
+}
+
+/** The node's keyframe timestamp in seconds (fields.keyframeTime; default 0). */
+export function keyframeTimeOf(n) {
+  const t = Number(n && n.fields && n.fields.keyframeTime);
+  return Number.isFinite(t) && t > 0 ? t : 0;
 }
 
 function avatarNeedsPortrait(catalog, model) {
