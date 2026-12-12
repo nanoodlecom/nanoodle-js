@@ -28,10 +28,10 @@ async function main() {
     },
   });
 
-  // cheap, fast model for a smoke probe — override freely
+  // Use the same text model as the poster example.
   const text = await client.chat(
     [{ role: "user", content: prompt }],
-    "zai-org/glm-5.2",
+    "z-ai/glm-5.3-flash",
     { max_tokens: 60 },
     { onCost: ({ usd }) => { costUsd = usd; } },
   );
