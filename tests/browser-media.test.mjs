@@ -165,6 +165,24 @@ test("a one-microsecond codec rounding error preserves all frames, a skipped or 
 });
 
 
+test("a local animation restarts on completion and stays paused on user input", () => {
+  let plays = 0;
+  const video = Object.assign(new EventTarget(), {
+    loop:true, isConnected:true, getAttribute() { return "data:video/mp4;base64,AA=="; },
+    async play() { plays++; },
+  });
+  watchLocalVideo(video);
+  assert.equal(video.loop, false);
+  video.dispatchEvent(new Event("pause"));
+  assert.equal(plays, 0);
+  video.ended = true;
+  video.dispatchEvent(new Event("ended"));
+  assert.equal(plays, 1);
+  video.isConnected = false;
+  video.dispatchEvent(new Event("ended"));
+  assert.equal(plays, 1);
+});
+
 test("a stalled local preview retries once without replacing a newer result or reading remote media", async t => {
   const timer = t.mock.method(globalThis, "setTimeout", () => 43);
   t.mock.method(globalThis, "clearTimeout", () => {});

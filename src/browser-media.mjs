@@ -23,6 +23,14 @@ export async function mediaArrayBuffer(url, signal) {
  */
 export function watchLocalVideo(video) {
   const src = video?.getAttribute("src");
+  // WebKit can keep showing time zero when a local clip has native loop
+  // enabled. Starting again on "ended" also lets a viewer pause mid-cycle.
+  if (video?.loop && /^(blob:|data:video\/)/.test(src)) {
+    video.loop = false;
+    video.addEventListener("ended", () => {
+      if (video.isConnected && video.ended) video.play().catch(() => {});
+    });
+  }
   if (!src?.startsWith("blob:") || video.readyState || video.preload === "none") return;
   const pending = () => video.isConnected && video.getAttribute("src") === src && !video.readyState;
   const timer = setTimeout(retry, 3000);
