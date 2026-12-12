@@ -33,10 +33,18 @@ export function watchLocalVideo(video) {
   }
   // A blob can report HAVE_ENOUGH_DATA and even "playing" with a
   // zero-size picture. WebKit then ends it immediately at time zero.
-  const picture = () => video.videoWidth > 0 && video.videoHeight > 0;
+  // Conversely, WebKit can expose a nonzero size after a load error.
+  // Require HAVE_CURRENT_DATA as well before dropping the fallback.
+  const dimensions = () => video.videoWidth > 0 && video.videoHeight > 0;
+  const picture = () => !video.error && video.readyState >= 2 && dimensions();
   if (!src?.startsWith("blob:") || picture() || video.preload === "none") return;
   const pending = () => video.isConnected && video.getAttribute("src") === src && !picture();
-  const timer = setTimeout(retry, 3000);
+  const timer = setTimeout(() => {
+    // A paused, metadata-only preview can wait for Play. Keep watching
+    // for the first picture or an error without copying those bytes now.
+    if (video.paused && !video.error && video.readyState === 1 && dimensions()) return;
+    return retry();
+  }, 3000);
   function inspect() {
     if (picture()) stop();
     else if (video.readyState >= 2) retry();

@@ -816,7 +816,7 @@ function frameRangeValue(value, name) {
 async function extractIndexedFrames(inPath, dir, { n, stride, gap, start, end, fromEnd, onProgress, signal }) {
   if (onProgress) onProgress("reading frame timestamps…");
   const { stdout } = await runProc("ffprobe", [
-    "-v", "error", "-select_streams", "v:0", "-show_frames",
+    "-v", "error", "-select_streams", "V:0", "-show_frames",
     "-show_entries", "stream=time_base:frame=best_effort_timestamp", "-of", "json", inPath,
   ], { signal });
   let probe;
@@ -856,7 +856,7 @@ async function extractIndexedFrames(inPath, dir, { n, stride, gap, start, end, f
   const filter = selected.map(index => `eq(n,${index})`).join("+");
   if (onProgress) onProgress(`extracting ${selected.length} frames…`);
   await runProc("ffmpeg", [
-    "-y", "-i", inPath, "-map", "0:v:0", "-vf", `select='${filter}'`,
+    "-y", "-i", inPath, "-map", "0:V:0", "-vf", `select='${filter}'`,
     "-fps_mode", "passthrough", "-frames:v", String(selected.length), "-q:v", "2",
     "-start_number", "1", join(dir, "frame-%d.jpg"),
   ], { signal });
@@ -894,7 +894,7 @@ export async function extractVideoFrames(url, { count = 1, gap = 0.5, dir = "end
       });
     }
     const pr = await runProc("ffprobe", [
-      "-v", "error", "-select_streams", "v:0",
+      "-v", "error", "-select_streams", "V:0",
       "-show_entries", "stream=duration,avg_frame_rate", "-show_entries", "format=duration",
       "-of", "json", inPath,
     ], { signal });
@@ -913,11 +913,11 @@ export async function extractVideoFrames(url, { count = 1, gap = 0.5, dir = "end
     // selection). 1.5 frames at the probed rate; 0.1s when the rate is unreadable.
     const rate = String(v0.avg_frame_rate || "").split("/").map(Number);
     const fps = rate.length === 2 && rate[0] > 0 && rate[1] > 0 ? rate[0] / rate[1] : 0;
-    const EPS = fps > 0 ? Math.max(0.04, 1.5 / fps) : 0.1;
+    const EPS = fps > 0 ? 1.5 / fps : 0.1;
 
     const grab = async (t, framePath) => {
       await runProc("ffmpeg", [
-        "-y", "-ss", String(t), "-i", inPath, "-frames:v", "1", "-q:v", "2", framePath,
+        "-y", "-ss", String(t), "-i", inPath, "-map", "0:V:0", "-frames:v", "1", "-q:v", "2", framePath,
       ], { signal });
     };
     // Keep the legacy gap-only sampling for existing graphs.
@@ -937,7 +937,22 @@ export async function extractVideoFrames(url, { count = 1, gap = 0.5, dir = "end
         if (t <= 0) throw e;
         await grab(Math.max(0, t - 0.5), framePath);
       }
-      out["frame" + (i + 1)] = await dataUrlFromFile(framePath, "image/jpeg");
+      const bytes = await readFile(framePath).catch(error => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (!bytes?.length) {
+        // A muxer can report only the container duration, including an audio
+        // tail. FFmpeg may exit successfully without writing a picture.
+        // Count back from the actual final frame. For a forward seek past
+        // the end, repeat that picture to fill the remaining output ports.
+        const tail = Object.values(await extractIndexedFrames(inPath, dir, {
+          n: fromEnd && stepSec ? n - i : 1, gap: stepSec, start: 0, end: Infinity,
+          fromEnd: true, onProgress, signal,
+        }));
+        for (let j = 0; j < n - i; j++) out[`frame${i + j + 1}`] = tail[Math.min(j, tail.length - 1)];
+        break;
+      }
+      out["frame" + (i + 1)] = dataUrlFromBytes(bytes, "image/jpeg");
     }
     return out;
   });

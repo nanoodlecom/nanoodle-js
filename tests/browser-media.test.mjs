@@ -217,6 +217,8 @@ test("a stalled local preview retries once without replacing a newer result or r
   watchLocalVideo(ready);
   Object.assign(ready, { readyState:1, videoWidth:848, videoHeight:480 });
   ready.dispatchEvent(new Event("loadedmetadata"));
+  ready.readyState = 2;
+  ready.dispatchEvent(new Event("loadeddata"));
   ready.dispatchEvent(new Event("error"));
   const gone = preview();
   watchLocalVideo(gone);
@@ -262,6 +264,30 @@ test("a fully loaded zero-size MP4 that ends at zero resumes once from the same 
   assert.equal(video.src, reader.result);
   assert.equal(video.plays, 1);
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("stale dimensions after a blob error cannot suppress the local MP4 fallback", async t => {
+  const { fetch, readers, preview } = mockLocalPreview(t);
+  for (const metadata of [false, true]) {
+    const video = preview();
+    watchLocalVideo(video);
+    if (metadata) {
+      Object.assign(video, { readyState:1, videoWidth:848, videoHeight:480 });
+      video.dispatchEvent(new Event("loadedmetadata"));
+    }
+    Object.assign(video, { readyState:0, error:{ code:4 } });
+    video.dispatchEvent(new Event("error"));
+    // Some WebKit decoders expose a size after the request has failed.
+    Object.assign(video, { videoWidth:848, videoHeight:480 });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(readers.length, 1, "a size alone is not a decoded picture");
+    const { reader } = readers.shift();
+    reader.result = "data:video/mp4;base64,Y3V0";
+    reader.onload();
+    assert.equal(video.src, reader.result);
+    assert.equal(video.plays, 0);
+  }
+  assert.equal(fetch.mock.callCount(), 2);
 });
 
 test("a late picture wins over the fallback, and a paused preview stays paused", async t => {
