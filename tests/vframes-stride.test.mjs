@@ -14,7 +14,7 @@ import { MAX_FRAMES } from "../src/graph.mjs";
 
 const run = promisify(execFile);
 
-async function indexedVideo({ variable = false } = {}) {
+async function indexedVideo({ variable = false, fps = 24, longAudio = false, matroska = false } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "vf-"));
   try {
     for (let k = 0; k < 24; k++) {
@@ -22,11 +22,14 @@ async function indexedVideo({ variable = false } = {}) {
       for (let i = 0; i < rgba.length; i += 4) { rgba[i] = k * 10; rgba[i + 3] = 255; }
       await writeFile(join(dir, "f" + String(k).padStart(2, "0") + ".png"), await encodePngRgba(16, 16, rgba));
     }
-    const mp4 = join(dir, "v.mp4");
+    const mp4 = join(dir, matroska ? "v.mkv" : "v.mp4");
+    const audio = longAudio ? ["-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+      "-map", "0:v", "-map", "1:a", "-c:a", "aac"] : [];
     const timestamps = variable ? ["-vf", "setpts='if(lt(N,4),N*4,16+(N-4)*13)'", "-fps_mode", "vfr"] : [];
-    await run("ffmpeg", ["-y", "-loglevel", "error", "-framerate", variable ? "100" : "24", "-i", join(dir, "f%02d.png"),
-      ...timestamps, "-c:v", "mpeg4", "-pix_fmt", "yuv420p", "-q:v", "1", mp4]);
-    return "data:video/mp4;base64," + (await readFile(mp4)).toString("base64");
+    await run("ffmpeg", ["-y", "-loglevel", "error", "-framerate", variable ? "100" : String(fps), "-i", join(dir, "f%02d.png"),
+      ...audio, ...timestamps, "-c:v", "mpeg4", "-pix_fmt", "yuv420p", "-q:v", "1", "-threads", "1", mp4]);
+    const mime = matroska ? "video/x-matroska" : "video/mp4";
+    return "data:" + mime + ";base64," + (await readFile(mp4)).toString("base64");
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
@@ -47,6 +50,22 @@ const indices = async (output) => {
   for (const frame of Object.values(output)) result.push(nearIdx(await redOf(frame)));
   return result;
 };
+
+test("the hero ad ends with the last picture at low and high frame rates", async () => {
+  for (const fps of [20, 24, 60, 120]) {
+    const input = await indexedVideo({ fps });
+    assert.deepEqual(await indices(await extractVideoFrames(input)), [23], fps + " fps");
+  }
+});
+
+test("gap sampling counts from the picture even when the sound lasts longer", async () => {
+  for (const matroska of [false, true]) {
+    const input = await indexedVideo({ longAudio:true, matroska });
+    const take = options => extractVideoFrames(input, { count:3, ...options }).then(indices);
+    assert.deepEqual(await take({ gap:0.25 }), [23, 17, 11]);
+    assert.deepEqual(await take({ gap:0.5, dir:"start" }), [0, 12, 23]);
+  }
+});
 
 test("the frame cap is 48 now", () => {
   assert.equal(MAX_FRAMES, 48);

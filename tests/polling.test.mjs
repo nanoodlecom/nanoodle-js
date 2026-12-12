@@ -79,16 +79,23 @@ test("audio poll: transient GET failure skipped, then completed via s.data.url v
   assert.equal(result.get("Music").url, "https://cdn.example/deep.mp3");
 });
 
-test("audio poll: times out after timeouts.audio while the server stays pending", async (t) => {
+test("audio poll: times out after timeouts.audio while the server stays pending", { timeout: 10000 }, async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
   srv.script("POST /api/v1/audio/speech", { json: { runId: "a2", cost: 0.1 } });
-  srv.script("GET /api/tts/status", { json: { status: "pending" } });
+  // Advance the polling clock with each real request to the local server.
+  // A busy host can otherwise use up a 40 ms budget before the first GET.
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  srv.script("GET /api/tts/status", () => {
+    now += 1000;
+    return { json: { status: "pending" } };
+  });
 
   const wf = musicWf(srv);
-  wf.client.timeouts.audio = 40; // a handful of ~5ms polls then give up
-  await assert.rejects(wf.run({}), /audio timed out/);
-  assert.ok(srv.of("GET /api/tts/status").length >= 2); // it did keep polling until the deadline
+  wf.client.timeouts.audio = 4000;
+  await assert.rejects(wf.run({}), /audio timed out \(4s\)/);
+  assert.equal(srv.of("GET /api/tts/status").length, 4);
 });
 
 test("audio poll: completed with no url anywhere → 'completed but no audio url'", async (t) => {
