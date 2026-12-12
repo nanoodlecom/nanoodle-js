@@ -382,6 +382,25 @@ function modelRefSpec(model, ctx) {
   return { key, cap: cap != null ? cap : refMaxFor(model, m.pricing) };
 }
 
+/**
+ * Multi-view spec for a 3D model: {key, cap, min} or null. Catalog-driven
+ * like modelRefSpec — Tripo's line declares `images` (array, 2–4, "use
+ * instead of image_url", ordered front/left/back/right), Hyper3D declares
+ * `image_urls` (1–5). No catalog entry or no declared array param → null:
+ * for 3D we never guess a param name.
+ */
+function model3dViewSpec(model, ctx) {
+  const m = catItem(ctx && ctx.catalog, "model3d", model);
+  if (!m) return null;
+  const sp = m.supported_parameters || {}, pp = sp.parameters || sp;
+  const key = ["images", "image_urls"].find((k) => pp[k]?.type === "array");
+  if (!key) return null;
+  const d = pp[key];
+  const cap = Number.isSafeInteger(d.maxItems) ? d.maxItems : 4;
+  const min = Number.isSafeInteger(d.minItems) ? Math.max(1, d.minItems) : 2;
+  return cap >= Math.max(2, min) ? { key, cap, min } : null;
+}
+
 /** Attach wired refs to video opts under the model's real key, clamped to its cap (twin of the app runtimes: say so, never silently discard). */
 function applyRefs(opts, refs, n, ctx) {
   if (!refs.length) return;
@@ -905,7 +924,7 @@ export const RUNNERS = {
     const model = String((n.fields && n.fields.model) || "").trim() || MODEL3D_IMAGE_DEFAULT;
     const mods = model3dInputMods(ctx && ctx.catalog, model);
     const prompt = promptOf(n, inp);
-    let image = mods.image ? (inp.image || "") : "";
+    const image = mods.image ? (inp.image || "") : "";
     const mesh = mods.mesh ? (inp.model || "") : "";
     if (inp.image && !mods.image && ctx && ctx.progress) {
       ctx.progress("This model takes text only — the image wire stays, but this run ignores it.");
@@ -920,14 +939,43 @@ export const RUNNERS = {
     if (!mods.mesh && mods.image && !mods.text && !image) throw new NanoodleError("Connect an image first.");
     if (!mods.mesh && mods.text && !mods.image && !prompt) throw new NanoodleError("Add a prompt first.");
     if (!mods.mesh && mods.image && mods.text && !image && !prompt) throw new NanoodleError("Add a prompt or connect an image first.");
-    if (image) image = await fitImage(image, ctx, "source image");
     const extra = { ...(n.fields.modelOpts || {}) };
     if (mesh) extra.model_url = mesh; // the wire wins over a static modelOpts copy
+    // Multi-view (Edge Styles S4): image2… wires are ordered views for the
+    // models whose catalog declares an images/image_urls array. The array
+    // REPLACES the single image (the catalog's own "use instead of"
+    // wording; verified live on tripo3d/v2.5). Below the declared minimum
+    // or on a single-image model the extra wires are ignored, with a note.
+    let singleImage = image || null;
+    const views = collectPorts(inp, EDIT_IMG_RE);
+    if (!mesh && mods.image && views.length && !image) {
+      throw new NanoodleError("connect the first view to the image port before adding other views");
+    }
+    if (!mesh && mods.image && views.length > 1) {
+      const spec = model3dViewSpec(model, ctx);
+      if (spec && views.length >= spec.min) {
+        const fitted = [];
+        for (const v of views.slice(0, spec.cap)) fitted.push(await fitImage(v, ctx, "view image"));
+        guardRefsSize(fitted);
+        // Do not mix wired views with a stale input saved under another model.
+        for (const key of ["images", "image_urls", "imageDataUrl", "image_url"]) delete extra[key];
+        extra[spec.key] = fitted;
+        singleImage = null;
+        if (views.length > spec.cap && ctx?.progress) {
+          ctx.progress("dropped " + (views.length - spec.cap) + " view image(s) over this model's limit of " + spec.cap);
+        }
+      } else if (ctx?.progress) {
+        ctx.progress(spec
+          ? "this model needs at least " + spec.min + " views for multi-view — using the first image only"
+          : "extra view image(s) ignored — this model takes a single image");
+      }
+    }
+    if (singleImage) singleImage = await fitImage(singleImage, ctx, "source image");
     const result = await ctx.video(model, mods.text ? prompt : "", {
       extra,
       mediaKind: "model3d",
       wantAssets: true,
-    }, image || null);
+    }, singleImage);
     if (typeof result === "string") return { model: result };
     return { model: result.url, ...assetOutputs(result.assets, result.url, "model3d") };
   },
