@@ -117,6 +117,26 @@ on failure.
 - `--json` — quiet mode: skip the stderr progress lines (the JSON summary is printed either way)
 - `--env-file path` — load `NANOGPT_API_KEY` from a `.env`-style file (`--key` wins if both are set)
 
+### Check the spacing between pictures
+
+[Open the lighthouse example](https://nanoodle.com/#library=inspect-four-frames)
+and choose **Use sample**, then **Run**. You should see the dark tower, a wave,
+a paw at the switch and a beam of light. To try it in a terminal, save
+[inspect-four-frames.json](https://nanoodle.com/examples/library/inspect-four-frames.json)
+and [1-pixverse-multi-clip.mp4](https://nanoodle.com/examples/practice/1-pixverse-multi-clip.mp4)
+in one folder. Use the [current runner](#install) with FFmpeg and ffprobe.
+
+```bash
+npx nanoodle inspect inspect-four-frames.json
+npx nanoodle run inspect-four-frames.json --input take.video=@1-pixverse-multi-clip.mp4 --out ./stills
+```
+
+Look for four JPEGs in `stills`. In the inspection report, `frames.gap` is 2.5 seconds
+and `frames.stride` has no value. A stride counts frames and takes priority over
+the gap. To take four consecutive pictures, add `--set frames.stride=1` and change
+the output folder to `./close`. Now all four should show the dark tower.
+If the stride line is missing, follow the [source installation instructions](#install).
+
 ### Use the selected video settings
 
 For a graph that generates video, save [NanoGPT’s public video models](https://nano-gpt.com/api/v1/video-models) as `video-models.json`.

@@ -566,6 +566,25 @@ test("CLI keeps the sprite poster and saves the animation only when produced", a
   }
 });
 
+test('CLI inspect distinguishes a time gap from an explicit frame stride', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "nanoodle-cli-gap-"));
+  t.after(() => rm(cwd, { recursive:true, force:true }));
+  for (const stride of [undefined, "1", "60"]) {
+    const graph = { nodes:[
+      { id:"take", type:"vupload", fields:{} },
+      { id:"frames", type:"vframes", fields:{ frames:"4", gap:"2.5", dir:"start", stride } },
+    ], links:[{ from:{node:"take",port:"video"}, to:{node:"frames",port:"video"} }] };
+    await writeFile(join(cwd, "g.json"), JSON.stringify(graph));
+    const r = await runCli(["inspect", "g.json"], { cwd, env:{ NANOGPT_API_KEY:"" } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /frames\.gap\s+number\s+current: "2\.5"/);
+    const line = r.stdout.split("\n").find(s => s.trim().startsWith("frames.stride "));
+    assert.ok(line, r.stdout);
+    if (stride === undefined) assert.doesNotMatch(line, /current:/);
+    else assert.ok(line.includes('current: "' + stride + '"'), line);
+  }
+});
+
 test('CLI saves every actual frame and reserves other primary names first', async t => {
   if (spawnSync("ffmpeg", ["-version"], { stdio:"ignore" }).error) return t.skip("needs ffmpeg");
   const cwd = await mkdtemp(join(tmpdir(), "nanoodle-cli-frames-"));
