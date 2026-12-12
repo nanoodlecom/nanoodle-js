@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { Workflow, mediaFromFile, MediaRef } from "../src/index.mjs";
 import {
-  resizePlan, encodeWavMono, concatVideos, resizeCropImage, trimAudioToWav, MP4CAT,
+  resizePlan, encodeWavMono, concatVideos, resizeCropImage, trimAudioToWav, muxSoundtrack, MP4CAT,
 } from "../src/local-media.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -364,6 +364,48 @@ test("soundtrack: muxes wav onto video", async (t) => {
   assert.ok(out instanceof MediaRef);
   const bytes = await out.bytes();
   assert.ok(bytes.length > 500);
+});
+
+// lavfi fixtures: 30 purple frames at 25 fps with 1.75 s of old audio,
+// and a 0.32 s 440 Hz MP3 with encoder delay. Neither audio length
+// should change how many pictures survive the edit.
+for (const loop of [false, true]) {
+  test("soundtrack: keep every picture and a continuous audio clock, loop=" + loop, async t => {
+    if (skipWithoutFfmpeg(t)) return;
+    const url = await muxSoundtrack(await asDataUrl(media("picture.mp4"), "video/mp4"),
+      await asDataUrl(media("beat.mp3"), "audio/mpeg"), loop);
+    const input = Buffer.from(url.split(",")[1], "base64");
+    const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries",
+      "stream=duration,nb_frames:packet=stream_index,duration", "-of", "json", "pipe:0"], { input });
+    assert.equal(probe.status, 0, probe.stderr.toString());
+    const { streams: [video, audio], packets } = JSON.parse(probe.stdout);
+    assert.equal(+video.nb_frames, 30);
+    assert.ok(Math.abs(+audio.duration - 1.2) < 0.025, audio.duration);
+    const aac = packets.filter(p => p.stream_index === 1);
+    assert.ok(aac.length > 50 && aac.slice(1, -1).every(p => p.duration === 1024), "gap at MP3 seam");
+    const pcm = spawnSync("ffmpeg", ["-v", "error", "-i", "pipe:0", "-map", "0:a:0",
+      "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"], { input });
+    assert.equal(pcm.status, 0, pcm.stderr.toString());
+    const peak = start => {
+      let max = 0;
+      for (let i = start; i < start + 800; i++) max = Math.max(max, Math.abs(pcm.stdout.readInt16LE(i * 2)));
+      return max;
+    };
+    assert.ok(peak(800) > 500);
+    assert.ok(loop ? peak(8000) > 500 : peak(8000) < 5);
+  });
+}
+
+test("soundtrack: measure streamed Matroska without a duration header", async t => {
+  if (skipWithoutFfmpeg(t)) return;
+  const source = spawnSync("ffmpeg", ["-v", "error", "-i", media("picture.mp4"),
+    "-map", "0:v:0", "-c:v", "copy", "-f", "matroska", "pipe:1"]);
+  assert.equal(source.status, 0, source.stderr.toString());
+  const clip = "data:video/x-matroska;base64," + source.stdout.toString("base64");
+  const song = await asDataUrl(media("beat.mp3"), "audio/mpeg");
+  const url = await muxSoundtrack(clip, song, false);
+  const mp4 = MP4CAT.parseMp4(Buffer.from(url.split(",")[1], "base64"));
+  assert.equal(mp4.tracks.find(t => t.kind === "video").samples.length, 30);
 });
 
 /* ---------- no longer unsupported ---------- */
