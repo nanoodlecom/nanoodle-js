@@ -49,6 +49,9 @@ function mediaOutputKeys(node, out) {
       if (MEDIA_OUT_TYPES.has(p.type)) add(p.name);
     }
   }
+  if (node.type === "model3d") {
+    for (const k of Object.keys(out)) if (/^model\d+$/.test(k)) add(k);
+  }
   if (Array.isArray(out.images)) add("images");
   return keys;
 }

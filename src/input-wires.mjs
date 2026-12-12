@@ -21,6 +21,8 @@ export function competingInputIssues(links) {
 
 function canOmitOutput(node, port) {
   if (node.type === "endpoint" || node.type === "render3d" || node.type === "vframes") return true;
+  if (node.type === "model3d") return port !== "model";
+  if (["tvideo", "ivideo", "vedit"].includes(node.type)) return port !== "video";
   if (node.type === "sprite-stack-render") return port === "video";
   return port === "layers" && (node.type === "edit" || node.type === "inpaint");
 }
