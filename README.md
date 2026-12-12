@@ -5,7 +5,7 @@
 and re-run them here — same graph, same [NanoGPT](https://nano-gpt.com) API,
 your own key.
 
-Zero runtime dependencies. Library + CLI in one install.
+The library and CLI come in one npm install.
 
 Looking for Python? → **[nanoodle-py](https://github.com/nanoodlecom/nanoodle-py)**
 
@@ -35,7 +35,7 @@ agents.
 | | |
 |---|---|
 | **Package** | `nanoodle` on npm |
-| **Runtime** | Node 22.23.5+, 24.22.3+, or 26.13.1+ · built-in `fetch` · no deps |
+| **Runtime** | Node 22.23.5+, 24.22.3+, or 26.13.1+ · built-in `fetch` · sharp and libavif for local image decoding |
 | **Sibling** | [Python package](https://github.com/nanoodlecom/nanoodle-py) (same graphs, same semantics) |
 | **Editor** | [nanoodle.com](https://nanoodle.com) — wire nodes, hit 💾, download the graph |
 
@@ -77,16 +77,20 @@ Then run (calls NanoGPT and spends from your balance):
 export NANOGPT_API_KEY=...   # or --key K, or --env-file .env
 npx nanoodle run noodle-graph.json --input Text="a cozy ramen shop on a rainy night"
 npx nanoodle run graph.json --input n2.system=@style.txt --set n3.size=1k --out ./renders
+npx nanoodle run walk.json --input m.model=@character.glb --out ./sprites
 ```
 
 Media outputs are saved under `--out` (default `./noodle-out`, created only
-when there is media to save); a JSON run summary always goes to stdout,
-progress lines to stderr; exit code `0` on success, `1` on failure.
+when there is media to save). The JSON run summary goes to stdout, and
+progress lines go to stderr. A failed download or write reports an
+`output-save-failed` error and a null value for that output. The summary
+retains the run cost and other outputs. The CLI exits `0` on success or `1`
+on failure.
 
 - `--input k=@path` — read a file (media as media; `.txt` / `.md` / `.json` as text)
 - `--set k=v` — override a setting (`n3.model=flux-pro`)
 - `--out dir` — where media outputs land (default `./noodle-out`)
-- `--timeout ms` — overall run timeout
+- `--timeout ms` — deadline for the run and its media downloads, in decimal milliseconds from `0` to `2147483647`. Omit it or pass `0` to run without this deadline.
 - `--json` — quiet mode: skip the stderr progress lines (the JSON summary is printed either way)
 - `--env-file path` — load `NANOGPT_API_KEY` from a `.env`-style file (`--key` wins if both are set)
 
@@ -169,6 +173,8 @@ const result = await wf.run(
 Failures in lanes no output depends on only appear in `result.errors`.
 Unknown node types, missing required inputs, bad keys, and a missing API key
 all fail **before** anything is spent.
+The run and per-node `timeoutMs` settings accept milliseconds from `0` to
+`2147483647`. Omit the value or use `0` to leave that deadline unset.
 
 ### Gates (Decide said no)
 
@@ -272,10 +278,25 @@ decisions, joins, retries, and an existing gate.
 
 | runs | node types |
 |---|---|
-| local | text, upload (image/audio/video), mupload (3D .glb), choice, join, comment |
+| local | text, upload (image/audio/video), mupload (3D asset), choice, join, comment |
+| sprite rendering | slice-3d, sprite-stack-render |
 | local media† | resize, vframes, combine, soundtrack, trim, extractaudio |
 | NanoGPT | llm (incl. vision + audio input), image, edit, inpaint*, vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts, transcribe, cleanvoice§ |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
+
+`slice-3d` takes a `model` wire and an optional `paletteImage`. Connect a GLB from Idol Max Turbo’s default `model` output directly, including a rigged character. The slicer reads triangle meshes from GLB or self-contained glTF 2, and uncompressed Gaussian PLY splats (ASCII or binary little-endian). Auto up is Y for meshes and Z for splats.
+
+| Slice setting | Effect |
+| --- | --- |
+| `frames: 1` (default) | Slice the model in its rest pose. Set `clip` to an exact name to slice the first pose of that clip. |
+| `frames: 2` through `64` | Sample one complete animation cycle. Set `clip` to an exact name such as `"Walk"`, or leave it blank to use the first clip. The final sample falls just before the clip ends so the loop has no duplicate endpoint. |
+| `preset: "character"` | Use 80 layers of 128 × 128 pixels with source colors and an outline. Explicit `resolution`, `slices`, `palette` and `outline` fields override the preset. The general defaults are 48 layers at 48 × 48 pixels, 16 colors and an outline. |
+
+Wire `slice-3d.sheet` directly to `sprite-stack-render.sheet`. A single pose produces a transparent PNG atlas with square tiles ordered from ground at left to top at right. Multiple poses produce one animated PNG with a full atlas per pose. All poses use the same world-space bounds and ground height. The `layout` text includes the bounds, up axis, tile dimensions and, for animated sheets, the clip name, frame count, duration and sample times in seconds. The `image` output previews the first pose at 35° yaw.
+
+Sprite stack render controls yaw, pitch, layer spacing and scale. An animated sheet produces a fixed-yaw H.264 MP4 of the clip automatically. With `turntable` enabled, `duration`, `fps`, `yawStart` and `yawEnd` control the rotation while the poses loop at their recorded rate. A single-pose sheet also supports the turntable. Raising the pitch shows more of a flat object’s top surface. A higher resolution preserves more narrow details at oblique angles.
+
+Texture, palette and sheet inputs accept PNG, APNG, JPEG, GIF, WebP, AVIF, BMP, ICO and CUR. General animated images supply their first displayed frame. A normal npm install supplies the image decoders, and the browser and Node.js encode sprite videos in-process. [Open the prewired Slice 3D example](https://nanoodle.com/guide/examples/slice-3d).
 
 † `decide` asks a NanoGPT decision model one typed question (`POST /api/v1/decisions`): pick the best of the wired `img1…` images, choose a label, score on a scale, or yes/no. Text-only decisions need nothing extra; wired images are shrunk to the model's limits with ffmpeg. A yes/no gate that answers no is not a failure: that node settles as `gated`, everything downstream is `skipped` unbilled, and the run succeeds (see [Gates](#gates-decide-said-no)).
 
@@ -385,6 +406,15 @@ for a human to scan — `qrTerminal(invoice.uri)` is exported). Each API call
 pays at most once; graphs with several paid nodes produce one small invoice
 per node. Chat and image nodes are live-verified; async video/audio job
 polling under accountless mode is untested upstream.
+
+When a run stops, it waits for wallet callbacks it already entered while
+cancelling the rest of the work. Give wallet operations their own timeout.
+`result.payments` (including on `RunError.result`) records each attempted
+payment's ID, status and completion URLs, callback outcome, last stage, and
+whether a successful provider response redeemed it. A callback can return
+after showing a QR code, or throw after submitting a transfer, so its outcome
+alone cannot confirm payment. Check the original payment status before paying
+again. The CLI includes these records in its JSON summary for paid runs.
 
 Copy-paste scripts (CLI, QR callback, wallet stub, bare chat):
 [examples/x402/](examples/x402/).

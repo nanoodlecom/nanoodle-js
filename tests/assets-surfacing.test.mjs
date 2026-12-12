@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Workflow, NanoClient } from "../src/index.mjs";
 import { parseStatusAssets, assetOutputs } from "../src/client.mjs";
+import { wireIssue } from "../src/graph.mjs";
 import { startMockServer, mockOpts, PNG_DATA_URL } from "./harness/mock-server.mjs";
 
 // Edge Styles S1 — labeled-assets surfacing. Completed jobs return companion
@@ -188,4 +189,21 @@ test("client video(): the string contract is unchanged unless wantAssets is set"
   const rich = await client.video("microsoft/moge-3", "", { mediaKind: "model3d", wantAssets: true }, "https://cdn.example/in.png");
   assert.equal(rich.url, plain);
   assert.equal(rich.assets.length, 5);
+});
+
+test("additional meshes are valid wire sources, numbered from model2", () => {
+  const assets = parseStatusAssets({ output: { model3d_assets: [
+    { url: "https://cdn.example/primary.glb" },
+    { url: "https://cdn.example/preview.png", label: "point cloud preview" },
+    { url: "https://cdn.example/second.gltf" },
+    { url: "https://cdn.example/third.glb" },
+  ] } });
+  const roles = assetOutputs(assets, assets[0].url, "model3d");
+  assert.equal(roles.model2, assets[2].url);
+  assert.equal(roles.model3, assets[3].url);
+  assert.equal(roles.points, undefined);
+  const nodes = new Map([["m", { type: "model3d" }], ["r", { type: "render3d" }]]);
+  const check = port => wireIssue({ from: { node: "m", port }, to: { node: "r", port: "model" } }, nodes);
+  for (const port of ["model", "model2", "model10", "points"]) assert.equal(check(port), undefined);
+  for (const port of ["model0", "model1", "model02", "model-2"]) assert.equal(check(port)?.code, "invalid-source-port");
 });
