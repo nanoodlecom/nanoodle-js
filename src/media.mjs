@@ -1,4 +1,5 @@
 import { NanoodleError } from "./errors.mjs";
+import { enforceDeadline } from "./deadline.mjs";
 
 /** NanoGPT's edge rejects request bodies over ~4.5 MB; media rides inline as base64 (no upload endpoint). */
 export const MEDIA_INLINE_MAX = 4.4 * 1024 * 1024;
@@ -48,7 +49,7 @@ const EXT_MIME = {
   ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".opus": "audio/ogg",
   ".aac": "audio/aac", ".flac": "audio/flac", ".m4a": "audio/mp4",
   ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
-  ".glb": "model/gltf-binary", ".ply": "model/ply",
+  ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".ply": "model/ply",
   ".txt": "text/plain", ".json": "application/json",
 };
 
@@ -57,7 +58,7 @@ const MIME_EXT = {
   "audio/mpeg": "mp3", "audio/wav": "wav", "audio/ogg": "ogg", "audio/aac": "aac",
   "audio/flac": "flac", "audio/mp4": "m4a",
   "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
-  "model/gltf-binary": "glb", "model/ply": "ply", "application/ply": "ply", "application/x-ply": "ply",
+  "model/gltf-binary": "glb", "model/gltf+json": "gltf", "model/ply": "ply", "application/ply": "ply", "application/x-ply": "ply",
   "text/plain": "txt", "application/json": "json",
 };
 
@@ -135,6 +136,7 @@ export function dataUrlBytes(url) {
  */
 export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media" } = {}) {
   const checkAbort = () => {
+    enforceDeadline(signal);
     if (signal && signal.aborted) throw signal.reason || new NanoodleError("download aborted", { code: "aborted" });
   };
   for (let attempt = 1; attempt <= 3; attempt++) {
