@@ -25,6 +25,15 @@ test("conditional Decide workflow, including a fresh routing choice on retry", a
         case "/api/v1/chat/completions": {
           const id = models[payload.model];
           assert(id, "unexpected model");
+          if (id !== "n3") {
+            const writer = graph.nodes.find(n => n.id === id);
+            const request = graph.nodes.find(n => n.id === "n1").fields.text;
+            assert(writer.fields.system);
+            assert.deepEqual(payload.messages, [
+              { role: "system", content: writer.fields.system },
+              { role: "user", content: request + "\n\nPoint to cover\nn3" },
+            ]);
+          }
           calls.push(id);
           return Response.json({ choices: [{ message: { content: id } }], cost: usage.cost });
         }
