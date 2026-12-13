@@ -4,20 +4,45 @@
 // Leave the recorder available if a browser advertises a codec that stalls.
 const STALL_MS = 30000;
 
+export class MediaStallError extends Error {
+  constructor() {
+    super("The browser stopped processing the video. Keep this tab visible and try again with a shorter clip.");
+  }
+}
+
 // A platform codec can stop responding before it settles its promise. Abort
 // promptly on Stop and release listeners on success, failure or timeout.
-export async function waitForMedia(work, signal, timeout = STALL_MS) {
+export async function waitForMedia(work, signal, timeout = STALL_MS, progress) {
   let timer, abort;
   const limit = new Promise((_, reject) => {
     abort = () => reject(signal.reason);
     if (signal?.aborted) return abort();
     signal?.addEventListener("abort", abort, { once:true });
-    timer = setTimeout(() => reject(new Error("The browser stopped processing the video.")), timeout);
+    // A slow flush may still be delivering frames. Only expire an idle codec.
+    let last = progress?.();
+    function check() {
+      const count = progress?.();
+      if (count === last) return reject(new MediaStallError());
+      last = count;
+      timer = setTimeout(check, timeout);
+    }
+    timer = setTimeout(check, timeout);
   });
   try { return await Promise.race([work, limit]); }
   finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
+  }
+}
+
+// Yield while the codec drains. Do not wait for output before flush, since
+// codecs may hold a few frames internally until the end of the stream.
+async function waitForRoom(full, signal) {
+  const start = performance.now();
+  while (full()) {
+    if (performance.now() - start > STALL_MS) throw new MediaStallError();
+    await new Promise(resolve => setTimeout(resolve, 4));
+    signal?.throwIfAborted();
   }
 }
 
@@ -100,26 +125,22 @@ async function encodeShots(clips, buffers, writer, signal, progress) {
       }});
       try {
         decoder.configure(clip.config);
+        const full = () => !failure && (decoder.decodeQueueSize > 8 || encoder.encodeQueueSize > 8);
         for (const [index,s] of samples.entries()) {
           signal?.throwIfAborted();
           // Limit memory on long shots. Never keep decoded frames in JS.
-          const start = performance.now();
-          while (!failure && (decoder.decodeQueueSize > 8 || encoder.encodeQueueSize > 8)) {
-            if (performance.now() - start > STALL_MS) throw new Error("Video codec stalled");
-            await new Promise(resolve => setTimeout(resolve, 4));
-            signal?.throwIfAborted();
-          }
+          if (full()) await waitForRoom(full, signal);
           if (failure) throw failure;
           const ts = time(index + (s.cts - samples[0].cts) / ticks);
           decoder.decode(new EncodedVideoChunk({timestamp:ts, type:s.sync ? "key" : "delta",
             data:clip.bytes.subarray(s.offset, s.offset+s.size)}));
         }
-        await waitForMedia(decoder.flush(), signal);
+        await waitForMedia(decoder.flush(), signal, STALL_MS, () => shown);
         if (failure) throw failure;
         if (shown !== samples.length) throw new Error("Some frames did not decode");
       } finally { if (decoder.state !== "closed") decoder.close(); }
     }
-    await waitForMedia(encoder.flush(), signal);
+    await waitForMedia(encoder.flush(), signal, STALL_MS, () => output.length);
   } finally { if (encoder.state !== "closed") encoder.close(); }
   if (failure) throw failure;
   if (output.length !== frames || !description) throw new Error("Incomplete video");
@@ -161,8 +182,11 @@ async function encodeSound(clips, music, loop, duration, buffers, writer, signal
     encoder.configure(opus);
     // One 20 ms Opus packet per block. The final packet may contain padding.
     const pcm = new Float32Array(1920);
+    // A minute of audio is 3,000 packets. Submit at most 640 ms at a time.
+    const full = () => !failure && encoder.encodeQueueSize >= 32;
     for (let offset = 0; offset < mix.length; offset += 960) {
       signal?.throwIfAborted();
+      if (full()) await waitForRoom(full, signal);
       if (failure) throw failure;
       pcm.fill(0);
       for (let c = 0; c < 2; c++) mix.copyFromChannel(pcm.subarray(960*c,960*(c+1)), c, offset);
@@ -170,7 +194,7 @@ async function encodeSound(clips, music, loop, duration, buffers, writer, signal
         timestamp:offset * 1e6 / RATE, data:pcm });
       try { encoder.encode(data); } finally { data.close(); }
     }
-    await waitForMedia(encoder.flush(), signal);
+    await waitForMedia(encoder.flush(), signal, STALL_MS, () => samples.length);
   } finally { if (encoder.state !== "closed") encoder.close(); }
   if (failure) throw failure;
   if (preSkip == null || samples.length !== Math.ceil(mix.length / 960)) throw new Error("Incomplete audio");
