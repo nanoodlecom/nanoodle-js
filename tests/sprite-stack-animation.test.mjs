@@ -5,6 +5,7 @@ import { deriveSettings } from "../src/io.mjs";
 import { dataUrlBytes } from "../src/media.mjs";
 import { MP4CAT } from "../src/mp4cat.mjs";
 import { decodePngPixels } from "../src/png-decoder.mjs";
+import { collectPoses, poseReader } from "../src/sprite-poses.mjs";
 import { readStackApng } from "../src/sprite-sequence.mjs";
 import { asymmetricMesh, splatFixture } from "./fixtures/sprite-stack.mjs";
 
@@ -105,4 +106,71 @@ test("Character selects high-resolution source color settings and honors explici
   assert.equal(byName.slices.def, 39);
   assert.equal(byName.palette.def, "0");
   assert.equal(byName.frames.max, 64);
+});
+
+test("reusing freshly sliced poses preserves the full PNG and MP4, even across turntable loops", async () => {
+  const ctx = { spriteSession: {} };
+  const model = modelUrl(movingMesh());
+  const fields = { resolution: 16, slices: 8, frames: 4 };
+  const cached = await RUNNERS["slice-3d"]({ fields }, { model }, ctx);
+  const { sheet } = cached;
+  const sequence = readStackApng(dataUrlBytes(sheet).bytes);
+  assert.deepEqual(cached, await slice(model, fields));
+  assert.equal(typeof poseReader(ctx, sheet, sequence), "function");
+  assert.equal(poseReader({ spriteSession: {} }, sheet, sequence), undefined);
+  assert.equal(poseReader(ctx, sheet + "!", sequence), undefined);
+  for (const view of [{ yaw: 10 }, { turntable: true, duration: 2, fps: 6, yawStart: 20, yawEnd: 140 }]) {
+    const result = await RUNNERS["sprite-stack-render"]({ fields: view }, { sheet }, ctx);
+    assert.deepEqual(result, await render(sheet, view));
+  }
+
+  // A changed sheet must go through the regular decoder, even with the
+  // same dimensions and number of poses.
+  const other = (await slice(model, { ...fields, outline: false })).sheet;
+  assert.notEqual(other, sheet);
+  assert.deepEqual(await RUNNERS["sprite-stack-render"]({ fields: {} }, { sheet: other }, ctx),
+    await render(other, {}));
+  await RUNNERS["slice-3d"]({ fields: { ...fields, frames: 2 } }, { model }, ctx);
+  assert.equal(poseReader(ctx, sheet, sequence), undefined);
+});
+
+test("sparse poses preserve color and alpha, clear previous pixels and keep concurrent views separate", () => {
+  const ctx = { spriteSession: {} };
+  const pending = collectPoses(ctx);
+  const a = new Uint8ClampedArray([3, 1, 2, 42, 5, 4, 0, 0]);
+  const b = new Uint8ClampedArray([0, 0, 0, 0, 2, 4, 5, 255]);
+  pending.add(a.slice());
+  pending.add(b.slice());
+  pending.save("A");
+  const seq = { length: 2, width: 2, height: 1 };
+  const draw = poseReader(ctx, "A", seq);
+  const drawAgain = poseReader(ctx, "A", seq);
+  const first = draw(0);
+  assert.deepEqual(first, a);
+  assert.deepEqual(drawAgain(1), b);
+  assert.deepEqual(first, a);
+  assert.equal(draw(1), first);
+  assert.deepEqual(first, b);
+  assert.deepEqual(draw(0), a);
+});
+
+test("a dense animation or a large data URL falls back to the portable sheet", () => {
+  const ctx = { spriteSession: {} };
+  const seq = { length: 2, width: 8192, height: 64 };
+  const dense = new Uint8ClampedArray(seq.width * seq.height * 4).fill(255);
+  const over = collectPoses(ctx);
+  over.add(dense);
+  over.add(dense);
+  over.add(dense);
+  over.save("dense");
+  assert.equal(poseReader(ctx, "dense", { ...seq, length: 3 }), undefined);
+  const long = "x".repeat(1024 * 1024 + 1);
+  const many = collectPoses(ctx);
+  many.add(dense);
+  many.add(new Uint8ClampedArray(dense.length));
+  many.save(long);
+  assert.equal(poseReader(ctx, long, seq), undefined);
+  many.save("small");
+  assert.equal(typeof poseReader(ctx, "small", seq), "function");
+  assert.equal(collectPoses({}), undefined);
 });

@@ -5,6 +5,7 @@ import { MediaRef, bytesToDataUrl } from "./media.mjs";
 import { gaussianModel, trianglePoses } from "./sprite-model.mjs";
 import { CHARACTER_SLICE_DEFAULTS, expandModelBounds, slicePixels } from "./sprite-slices.mjs";
 import { readStackApng, writeStackApng } from "./sprite-sequence.mjs";
+import { collectPoses, poseReader } from "./sprite-poses.mjs";
 import { decodePngPixels } from "./png-decoder.mjs";
 
 function canvas(width, height) {
@@ -134,19 +135,25 @@ export async function slice3d(node, inp, ctx) {
   const first = slicePixels(firstModel, options, supplied, bounds);
   const sheet = { width: first.width, height: first.height, data: first.rgba };
   if (frames > 1) {
+    const pending = collectPoses(ctx);
     async function* pngFrames() {
+      pending?.add(first.rgba);
       yield encodePngRgba(first.width, first.height, first.rgba);
       for (let i = 1; i < frames; i++) {
         await check();
         const frame = slicePixels(poses.pose(i), options, supplied, bounds);
+        pending?.add(frame.rgba);
         yield encodePngRgba(frame.width, frame.height, frame.rgba);
       }
     }
     const animation = poses.animation;
     const encoded = await writeStackApng(frames, animation.duration / frames, pngFrames());
+    const url = bytesToDataUrl(encoded, "image/png");
+    const image = await frameUrl(softwareView(sheet, {})(35));
+    pending?.save(url);
     return {
-      sheet: bytesToDataUrl(encoded, "image/png"),
-      image: await frameUrl(softwareView(sheet, {})(35)),
+      sheet: url,
+      image,
       layout: JSON.stringify({ ...first.layout, animation }),
     };
   }
@@ -166,12 +173,13 @@ export async function slice3d(node, inp, ctx) {
 
 // Keep only the current decoded atlas. Long gait loops can reuse one pose for
 // several output frames, or skip poses when the turntable fps is lower.
-async function renderSequence(sequence, fields, yaw, signal) {
+async function renderSequence(sequence, fields, yaw, signal, readPose) {
   let previous = -1, draw;
   async function pose(index, angle) {
     if (previous !== index) {
-      const { w, h, rgba } = await decodePngPixels(sequence.png(index), { maxDim: 128, allowSpriteStrip: true });
-      draw = softwareView({ width: w, height: h, data: rgba }, fields);
+      const data = readPose ? readPose(index) :
+        (await decodePngPixels(sequence.png(index), { maxDim: 128, allowSpriteStrip: true })).rgba;
+      draw = softwareView({ width: sequence.width, height: sequence.height, data }, fields);
       previous = index;
     }
     return draw(angle);
@@ -197,7 +205,7 @@ export async function renderSpriteStack(node, inp, ctx) {
     bytes = await readMedia(inp.sheet, ctx);
   const yaw = number(fields, "yaw", 35, -3600, 3600);
   const sequence = readStackApng(bytes);
-  if (sequence) return renderSequence(sequence, fields, yaw, ctx?.signal);
+  if (sequence) return renderSequence(sequence, fields, yaw, ctx?.signal, poseReader(ctx, inp.sheet, sequence));
   if (typeof document === "undefined") {
     const { decodeSpriteBytes } = await import("./sprite-image.mjs");
     const sheet = await decodeSpriteBytes(bytes);
