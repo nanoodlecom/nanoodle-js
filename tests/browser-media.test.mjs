@@ -266,6 +266,46 @@ test("a fully loaded zero-size MP4 that ends at zero resumes once from the same 
   assert.equal(fetch.mock.callCount(), 1);
 });
 
+test("a local MP4 can fail at zero after a picture loads and Play starts", async t => {
+  const { fetch, readers, preview } = mockLocalPreview(t);
+  for (const cached of [false, true]) {
+    const video = preview();
+    if (!cached) watchLocalVideo(video);
+    Object.assign(video, { readyState:4, videoWidth:848, videoHeight:480 });
+    if (cached) watchLocalVideo(video);
+    else video.dispatchEvent(new Event("loadeddata"));
+    await video.play();
+    video.dispatchEvent(new Event("timeupdate")); // clock is still at zero
+    video.error = { code:2 };
+    video.dispatchEvent(new Event("error"));
+    video.dispatchEvent(new Event("error"));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(readers.length, 1, "retry the failed preview once");
+    const { reader } = readers.shift();
+    reader.result = "data:video/mp4;base64,Y3V0";
+    reader.onload();
+    assert.equal(video.src, reader.result);
+    assert.equal(video.plays, 2, "resume playback of the same bytes");
+  }
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test("a playing preview never restarts from zero after the clock advances", async t => {
+  const { fetch, preview } = mockLocalPreview(t);
+  for (const notified of [true, false]) {
+    const video = preview();
+    watchLocalVideo(video);
+    Object.assign(video, { readyState:4, videoWidth:848, videoHeight:480 });
+    video.dispatchEvent(new Event("loadeddata"));
+    await video.play();
+    video.currentTime = 0.25;
+    if (notified) video.dispatchEvent(new Event("timeupdate"));
+    video.error = { code:2 };
+    video.dispatchEvent(new Event("error"));
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
 test("stale dimensions after a blob error cannot suppress the local MP4 fallback", async t => {
   const { fetch, readers, preview } = mockLocalPreview(t);
   for (const metadata of [false, true]) {
