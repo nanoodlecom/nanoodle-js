@@ -12,8 +12,28 @@ async function nodeZlib() {
   return _zlib;
 }
 
+// The PNG decoder already has the bytes. Skip the asynchronous Blob read
+// for each pose of an animation, where WebKit can stall during playback.
+// Snapshot the input before returning and feed the codec in bounded chunks.
+function byteStream(bytes) {
+  const data = ArrayBuffer.isView(bytes)
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice()
+    : new Uint8Array(bytes).slice();
+  let offset = 0;
+  return new ReadableStream({
+    pull(controller) {
+      if (offset < data.length) {
+        const part = data.subarray(offset, offset + 65536);
+        offset += part.length;
+        controller.enqueue(part);
+      }
+      if (offset === data.length) controller.close();
+    },
+  });
+}
+
 async function pipeThrough(bytes, stream, maxOutputLength) {
-  const out = new Blob([bytes]).stream().pipeThrough(stream);
+  const out = byteStream(bytes).pipeThrough(stream);
   if (maxOutputLength === undefined) return new Uint8Array(await new Response(out).arrayBuffer());
   const reader = out.getReader();
   const data = new Uint8Array(maxOutputLength);
@@ -67,7 +87,7 @@ function gzipBodyStart(b) {
 async function streamInflateRawPartial(body) {
   const chunks = [];
   try {
-    const reader = new Blob([body]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+    const reader = byteStream(body).pipeThrough(new DecompressionStream("deflate-raw")).getReader();
     try {
       for (;;) {
         const { done, value } = await reader.read();

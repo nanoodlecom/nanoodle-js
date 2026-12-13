@@ -55,6 +55,34 @@ test("browser zlib path (Compression/DecompressionStream) interoperates with nod
   assert.deepEqual([...await streamZlib.gunzip(new Uint8Array(gzipSync(raw)))], [...raw]);
 });
 
+test("browser PNG frames inflate from memory even when Blob streams are unavailable", async t => {
+  const { streamZlib } = await import("../src/zlib.mjs");
+  const { deflateSync } = await import("node:zlib");
+  t.mock.method(Blob.prototype, "stream", () => { throw new Error("Blob stream unavailable"); });
+
+  // Store instead of compressing to force more than one input chunk. Keep
+  // bytes on each side of the frame to catch accidental whole-buffer reads.
+  const frame = Uint8Array.from({ length: 131073 }, (_, i) => i & 255);
+  const compressed = deflateSync(frame, { level: 0 });
+  const bytes = new Uint8Array(compressed.length + 4);
+  const slice = bytes.subarray(2, -2);
+  slice.set(compressed);
+  const pending = streamZlib.inflate(slice, frame.length);
+  bytes.fill(0);
+  assert.deepEqual(await pending, frame);
+  const buffer = new Uint8Array(compressed).buffer;
+  const whole = streamZlib.inflate(buffer, frame.length);
+  new Uint8Array(buffer).fill(0);
+  assert.deepEqual(await whole, frame);
+  slice.set(compressed);
+  assert.deepEqual(await streamZlib.inflate(new DataView(bytes.buffer, 2, slice.length), frame.length), frame);
+  await assert.rejects(() => streamZlib.inflate(compressed, frame.length - 1), /declared image size/);
+  const small = deflateSync(frame.subarray(0, 128));
+  for (let i = 0; i < 12; i++) {
+    assert.deepEqual(await streamZlib.inflate(small, 128), frame.subarray(0, 128));
+  }
+});
+
 test("browser lax-gunzip recovers a member with a corrupted CRC trailer", async () => {
   const { streamZlib, gunzipLax } = await import("../src/zlib.mjs");
   const { gzipSync } = await import("node:zlib");

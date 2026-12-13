@@ -35,11 +35,13 @@ export function watchLocalVideo(video) {
   // A blob can report HAVE_ENOUGH_DATA and even "playing" with a
   // zero-size picture. WebKit then ends it immediately at time zero.
   // Conversely, WebKit can expose a nonzero size after a load error.
-  // Require HAVE_CURRENT_DATA as well before dropping the fallback.
+  // Wait for both dimensions and HAVE_CURRENT_DATA.
   const dimensions = () => video.videoWidth > 0 && video.videoHeight > 0;
   const picture = () => !video.error && video.readyState >= 2 && dimensions();
-  if (!src?.startsWith("blob:") || picture() || video.preload === "none") return;
-  const pending = () => video.isConnected && video.getAttribute("src") === src && !picture();
+  if (!src?.startsWith("blob:") || video.preload === "none") return;
+  // A failure after genuine playback must not rewind the viewer.
+  const pending = () => video.isConnected && video.getAttribute("src") === src &&
+    video.currentTime === 0 && !picture();
   const timer = setTimeout(() => {
     // A paused, metadata-only preview can wait for Play. Keep watching
     // for the first picture or an error without copying those bytes now.
@@ -47,13 +49,19 @@ export function watchLocalVideo(video) {
     return retry();
   }, 3000);
   function inspect() {
-    if (picture()) stop();
-    else if (video.readyState >= 2) retry();
+    if (picture()) {
+      // WebKit can report a full-size picture and then fail at time zero
+      // on Play. Don't copy a healthy paused clip, but keep the error
+      // listener until the clock moves so the first Play can recover.
+      clearTimeout(timer);
+      if (video.currentTime > 0) stop();
+    } else if (video.readyState >= 2) retry();
   }
   function stop() {
     clearTimeout(timer);
     video.removeEventListener("loadedmetadata", inspect);
     video.removeEventListener("loadeddata", inspect);
+    video.removeEventListener("timeupdate", inspect);
     video.removeEventListener("error", retry);
   }
   async function retry() {
@@ -80,7 +88,9 @@ export function watchLocalVideo(video) {
   }
   video.addEventListener("loadedmetadata", inspect);
   video.addEventListener("loadeddata", inspect);
+  video.addEventListener("timeupdate", inspect);
   video.addEventListener("error", retry);
+  if (picture()) inspect();
 }
 
 // A paused video can report seeked and HAVE_ENOUGH_DATA while drawImage
