@@ -113,6 +113,150 @@ test("a stalled codec can time out or be stopped and never leaves an abort liste
   clean();
 });
 
+function installPlatform(t, values) {
+  for (const [name, value] of Object.entries(values)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    t.after(() => original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name]);
+    Object.defineProperty(globalThis, name, { value, configurable:true });
+  }
+}
+
+test("an encoder can keep flushing while it delivers packets, then time out if delivery stops", async t => {
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  const { signal } = new AbortController();
+  let packets = 0;
+  const task = waitForMedia(new Promise(() => {}), signal, 30, () => packets);
+  for (let i = 1; i <= 3; i++) {
+    packets++;
+    t.mock.timers.tick(30);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(getEventListeners(signal, "abort").length, 1);
+  }
+  t.mock.timers.tick(30);
+  await assert.rejects(task, /stopped processing/);
+  assert.equal(getEventListeners(signal, "abort").length, 0);
+});
+
+function installAudio(t, AudioEncoder) {
+  installPlatform(t, {
+    document:{ createElement:() => ({ canPlayType:() => "probably" }) },
+    VideoEncoder:class {}, VideoDecoder:class {}, OffscreenCanvas:class {},
+    AudioEncoder, AudioData:class { close() {} }, MediaRecorder:undefined,
+    OfflineAudioContext:class {
+      constructor(_, length) { this.length = length; }
+      createBufferSource() { return { connect() {}, start() {} }; }
+      async decodeAudioData() { return {}; }
+      async startRendering() { return { length:this.length, copyFromChannel() {} }; }
+    },
+  });
+}
+
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+
+test("a stalled soundtrack can resume from local bytes and bounds outstanding audio work", async t => {
+  let attempts = 0, peak = 0, closed = 0;
+  const bytes = await readFile(new URL("./fixtures/media/clipSilent.mp4", import.meta.url));
+  const silent = "data:video/mp4;base64," + bytes.toString("base64");
+  installAudio(t, class {
+    static async isConfigSupported() {
+      if (++attempts === 1) return new Promise(() => {});
+      return { supported:true };
+    }
+    encodeQueueSize = 0;
+    constructor({output}) { this.output = output; }
+    configure() {}
+    encode() {
+      peak = Math.max(peak, ++this.encodeQueueSize);
+      queueMicrotask(() => {
+        this.encodeQueueSize--;
+        this.output({ type:"key", byteLength:1, copyTo() {} },
+          { decoderConfig:{ description:new ArrayBuffer(19) } });
+      });
+    }
+    async flush() {}
+    close() { closed++; }
+  });
+  t.mock.method(globalThis, "fetch", assert.fail);
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  const result = tryTimedSoundtrack(silent, "data:audio/wav;base64,AA==", true);
+  await nextTurn();
+  t.mock.timers.tick(30000);
+  await nextTurn();
+  t.mock.timers.tick(100);
+  const url = await result;
+  try {
+    assert.equal(attempts, 2);
+    assert.equal(closed, 1);
+    assert(peak > 0 && peak <= 32);
+    const out = new Uint8Array(await resolveObjectURL(url).arrayBuffer());
+    const [video, audio] = MP4CAT.parseMp4(out).tracks;
+    assert.equal(video.samples.length, 25);
+    assert.equal(audio.samples.length, 50);
+    assert.equal(audio.samples.reduce((sum,s) => sum+s.dur, 0), audio.timescale);
+  } finally { if (url) URL.revokeObjectURL(url); }
+});
+
+test("Stop releases the audio encoder and source handles even when the queue never drains", async t => {
+  const ctl = new AbortController(), media = prepare();
+  let queued = 0, closed = 0;
+  installAudio(t, class {
+    static async isConfigSupported() { return { supported:true }; }
+    get encodeQueueSize() { return queued; }
+    configure() {}
+    encode() { queued++; }
+    async flush() { assert.fail("the queue should fill before flush"); }
+    close() { closed++; }
+  });
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  const job = combineBrowserVideos(clips, {
+    ...media, dedup:true, signal:ctl.signal, record:assert.fail,
+  });
+  await nextTurn();
+  assert.equal(queued, 32);
+  ctl.abort();
+  t.mock.timers.tick(4);
+  await assert.rejects(job, { name:"AbortError" });
+  assert.equal(closed, 1);
+  assert.deepEqual(media.released, clips);
+});
+
+test("a stalled join retries once without a recorder, supports Stop and preserves the recorder fallback", async t => {
+  let probes = 0;
+  installAudio(t, class {
+    static isConfigSupported() { probes++; return new Promise(() => {}); }
+  });
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  for (const mode of ["persistent", "cancel", "recorder"]) {
+    const ctl = new AbortController(), media = prepare(), messages = [];
+    probes = 0;
+    if (mode === "recorder") installPlatform(t, { MediaRecorder:class {} });
+    const job = combineBrowserVideos(clips, {
+      ...media, dedup:true, signal:ctl.signal,
+      onProgress(msg) { messages.push(msg); if (mode === "cancel") ctl.abort(); },
+      record() { return "recorded"; },
+    });
+    await nextTurn();
+    assert.equal(probes, 1);
+    t.mock.timers.tick(30000);
+    if (mode === "persistent") {
+      await nextTurn();
+      assert.equal(probes, 2);
+      t.mock.timers.tick(30000);
+      await assert.rejects(job, /stopped processing.*try again/i);
+    } else if (mode === "cancel") {
+      await assert.rejects(job, { name:"AbortError" });
+      assert.equal(probes, 1);
+    } else {
+      assert.equal(await job, "recorded");
+      assert.equal(probes, 1);
+    }
+    assert.equal(messages.filter(m => /retrying/.test(m)).length, mode === "recorder" ? 0 : 1);
+    assert.deepEqual(media.loaded, clips);
+    assert.deepEqual(media.released, clips);
+    assert.equal(getEventListeners(ctl.signal, "abort").length, 0);
+  }
+});
+
 test("a one-microsecond codec rounding error preserves all frames, a skipped or reordered frame fails", async t => {
   // Exercise the actual timestamp checks and MP4 writer without a hardware
   // encoder. Reuse the fixture's 25 samples twice at the train video's 24 fps.
@@ -148,11 +292,7 @@ test("a one-microsecond codec rounding error preserves all frames, a skipped or 
       }
     },
   };
-  for (const [name, value] of Object.entries(fake)) {
-    const original = Object.getOwnPropertyDescriptor(globalThis, name);
-    t.after(() => original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name]);
-    Object.defineProperty(globalThis, name, { value, configurable:true });
-  }
+  installPlatform(t, fake);
   for (offset of [-1, 0, 1]) {
     const joined = await editMp4Timeline(mp4, inputs);
     const [track] = MP4CAT.parseMp4(joined, true).tracks;

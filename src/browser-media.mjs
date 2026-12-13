@@ -3,7 +3,7 @@
 import { MAX_FRAMES } from "./graph.mjs";
 import { dataUrlBytes } from "./media.mjs";
 import { MP4CAT as mp4 } from "./mp4cat.mjs";
-import { editMp4Timeline, waitForMedia } from "./browser-mp4.mjs";
+import { editMp4Timeline, MediaStallError, waitForMedia } from "./browser-mp4.mjs";
 
 /** An uploaded data URL is already local. fetch(data:...) can violate connect-src. */
 export async function mediaArrayBuffer(url, signal) {
@@ -368,6 +368,31 @@ export async function recordCombinedVideo(clips, { mime, destination, buffers, d
 const localSource = src => /^(?:data|blob):/.test(src);
 const videoUrl = bytes => URL.createObjectURL(new Blob([bytes], { type:"video/mp4" }));
 
+// On browsers without a recorder, give a stalled codec one fresh attempt.
+// Reuse the local bytes. Never repeat a workflow step or download a clip.
+async function editLocalTimeline(inputs, options) {
+  try {
+    return await editMp4Timeline(mp4, inputs, options);
+  } catch (error) {
+    if (!(error instanceof MediaStallError) || globalThis.MediaRecorder || options.signal?.aborted) throw error;
+    options.onProgress?.("retrying the local edit…");
+    // A second probe may report the stalled codec as unsupported. Keep
+    // the original guidance instead of blaming a missing MediaRecorder.
+    try {
+      const bytes = await editMp4Timeline(mp4, inputs, options);
+      if (bytes) return bytes;
+    } catch (retryError) {
+      if (options.signal?.aborted || retryError?.name === "AbortError") throw retryError;
+    }
+    throw error;
+  }
+}
+
+function canRecordInstead(error, signal) {
+  if (signal?.aborted || error?.name === "AbortError") return false;
+  return !(error instanceof MediaStallError) || !!globalThis.MediaRecorder;
+}
+
 // A sandboxed player may only be allowed to play a provider URL with a
 // media element. Keep it on that path. Never refetch clips on fallback.
 export async function combineBrowserVideos(urls, { localize, record, dedup, onProgress, signal }) {
@@ -387,11 +412,11 @@ export async function combineBrowserVideos(urls, { localize, record, dedup, onPr
             onProgress?.("combining clips…");
             return videoUrl(mp4.concatMp4(inputs, { dedup:false }));
           }
-          const bytes = await editMp4Timeline(mp4, inputs, { dedup, onProgress, signal });
+          const bytes = await editLocalTimeline(inputs, { dedup, onProgress, signal });
           if (bytes) return videoUrl(bytes);
         }
       } catch (error) {
-        if (error?.name === "AbortError" || signal?.aborted) throw error;
+        if (!canRecordInstead(error, signal)) throw error;
         // Unsupported sample table or codec. The recorder may still play it.
       }
     }
@@ -407,10 +432,10 @@ export async function tryTimedSoundtrack(video, audio, loop, signal) {
     const input = new Uint8Array(await mediaArrayBuffer(video, signal));
     if (!mp4.isMp4(input)) return null;
     const music = new Uint8Array(await mediaArrayBuffer(audio, signal));
-    const bytes = await editMp4Timeline(mp4, [input], { music, loop, signal });
+    const bytes = await editLocalTimeline([input], { music, loop, signal });
     if (bytes) return videoUrl(bytes);
   } catch (error) {
-    if (error?.name === "AbortError" || signal?.aborted) throw error;
+    if (!canRecordInstead(error, signal)) throw error;
   }
   return null;
 }
