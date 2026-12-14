@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -39,6 +40,29 @@ test("errors/graph/io/client/x402 have no top-level node: imports", () => {
 test("local-media/share/zlib/nodes have no top-level node: imports (Phase D: local graphs run in-browser)", () => {
   for (const f of ["local-media.mjs", "browser-media.mjs", "browser-mp4.mjs", "share.mjs", "zlib.mjs", "nodes.mjs"]) {
     assert.deepEqual(topLevelNodeImports(src(f)), [], f);
+  }
+});
+
+test("browser compression never requests a Node module, even with a process shim", async () => {
+  // A caught import failure still triggers a browser security policy violation.
+  // Shadow process inside this module only and observe actual import attempts.
+  const requested = [];
+  const hook = registerHooks({
+    resolve(specifier, context, next) {
+      if (context.parentURL?.startsWith("data:") && specifier.startsWith("node:")) requested.push(specifier);
+      return next(specifier, context);
+    },
+  });
+  try {
+    for (const shim of ["undefined", "{ env: {} }", "{ browser: true, versions: { node: 'shim' } }"]) {
+      const code = "const process = " + shim + ";\n" + src("zlib.mjs");
+      const codec = await import("data:text/javascript," + encodeURIComponent(code));
+      const bytes = Uint8Array.from([3, 1, 4, 1, 5, 9]);
+      assert.deepEqual(await codec.inflate(await codec.deflate(bytes)), bytes);
+    }
+    assert.deepEqual(requested, []);
+  } finally {
+    hook.deregister();
   }
 });
 

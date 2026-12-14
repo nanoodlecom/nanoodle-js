@@ -6,6 +6,8 @@
 
 let _zlib; // undefined = untried, null = unavailable (browser)
 async function nodeZlib() {
+  // Browsers report a policy violation even when a blocked import is caught.
+  if (typeof process === "undefined" || !process?.versions?.node || process.browser) return null;
   if (_zlib === undefined) {
     try { _zlib = await import("node:zlib"); } catch { _zlib = null; }
   }
