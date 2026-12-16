@@ -25,7 +25,10 @@
 //               measure, gives the billing only as text it cannot read, uses a
 //               shape the estimator does not know, or carries a price
 //               component (a per-request fee, a surcharge) this estimate does
-//               not include. `guesses` says why.
+//               not include; or the request carries something the estimate
+//               cannot see (a modelOpts or extraJson key it does not price, a
+//               setting a wire replaces at run time, a model listed twice).
+//               `guesses` says why.
 // A guess is still priced so the editor chip stays useful. Where the catalog
 // bounds the unknown (a tier it does not list, a clip length it does not
 // state) that is the dearest figure it allows, a length its duration list
@@ -35,14 +38,18 @@
 // figure is a minimum charge) it is the figure without that part, and the run
 // can cost more. A guess is never `exact`. A
 // server that charges strangers should refuse guesses: pass { strict: true }
-// and they count as `unpriced` instead. Deny-by-default: a node is "catalog"
+// and they count as `unpriced` instead; strict also takes as a guess any
+// step that sends free-form settings (modelOpts or extraJson that is not
+// empty). Deny-by-default: a node is "catalog"
 // only when every price field that applies to its request was read by the
 // pricing path.
 
-import { REF_PORT_RE, EDIT_IMG_RE } from "./graph.mjs";
-import { pricingAdvertisesRefs } from "./catalog.mjs";
+import { REF_PORT_RE, EDIT_IMG_RE, isInputPort } from "./graph.mjs";
+import { catItem, pricingAdvertisesRefs, model3dInputMods } from "./catalog.mjs";
 import { cleanVoiceEstSeconds, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
+import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
+import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE } from "./client.mjs";
 
 const MODEL3D_DEFAULT_MODEL = "tripo3d/v2.5";
 
@@ -192,17 +199,23 @@ function videoLoraOn(fields) {
 // switch set to null or blank text is not a choice either. Both are priced as
 // an untouched switch, at the catalog default. The listed switch is off only
 // for false, "false", 0, "0", "off" or "no".
-// Kling names its audio switch "sound" (keep_original_sound keeps the source's).
-const AUDIO_SWITCH_RE = /audio|^sound$/i;
+// Kling names its audio switch "sound" (keep_original_sound keeps the source's);
+// generate_sound, with_sound and enable_sound ask for audio the same way.
+// A provider whose entry does not list one of those three may ignore it, so
+// nodeUnitUsd also prices the request as if they were not audio switches
+// (ctx.withoutSoundNames) and keeps the dearer figure.
+const AUDIO_SWITCH_RE = /audio|^(?:(?:generate|with|enable)_?)?sound$/i;
+const SOUND_NAME_RE = /^(?:generate|with|enable)_?sound$/i;
+const isSwitch = (d) => !!d && typeof d === "object" && (d.type === "switch" || d.type === "boolean");
 function videoAudioOn(fields, audioCtx) {
   const f = fields || {};
   const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
   const ctx = audioCtx || {}, pp = ctx.params || {}, dflt = ctx.defaults || {};
-  const isSwitch = (d) => !!d && typeof d === "object" && (d.type === "switch" || d.type === "boolean");
+  const audioKey = (k) => AUDIO_SWITCH_RE.test(k) && !/^(no|disable|without|mute)/i.test(k) && !(ctx.withoutSoundNames && SOUND_NAME_RE.test(k));
   let explicit = false;
   for (const k in opts) {
     if (opts[k] == null || (typeof opts[k] === "string" && opts[k].trim() === "")) continue;
-    if (AUDIO_SWITCH_RE.test(k) && !/^(no|disable|without|mute)/i.test(k)) {
+    if (audioKey(k)) {
       const val = opts[k];
       if (val === true || val === "true" || val === 1 || val === "1" || val === "on" || val === "yes") return true;
       if (isSwitch(pp[k])) {
@@ -222,7 +235,7 @@ function videoAudioOn(fields, audioCtx) {
     const d = pp[k];
     if (!d || typeof d !== "object") continue;
     if (d.type !== "switch" && d.type !== "boolean") continue;
-    if (!AUDIO_SWITCH_RE.test(k) || /^(no|disable|without|mute)/i.test(k)) continue;
+    if (!audioKey(k)) continue;
     const def = dflt[k] != null ? dflt[k] : d.default;
     return def === true || def === "true" || def === 1 || def === "1" || def === "on" || def === "yes";
   }
@@ -377,12 +390,8 @@ function videoFieldApplies(key, req) {
 const TIER_ALIASES = { std: "standard" };
 const TASK_WORD_RE = /(?:^|_)(?:text_to_video|image_to_video|reference_to_video|reference|video_edit|with_audio|without_audio)(?=_|$)/g;
 
-// Rate tables split by quality tier and by task: <tier>_per_second_by_resolution,
-// <tier>_<task>_per_second, rates_per_second.<tier>. The run uses the table for
-// its task and the tier its request selects: modelOpts first, else the
-// catalog's defaults (a select's value, or a switch named after the tier).
-// When the request does not single out one table, the dearest is a guess.
-function tieredRate(p, f, req, pickRate) {
+// The rate tables split by quality tier and by task, and the tier each one bills.
+function rateTables(p) {
   const named = [];
   for (const k of Object.keys(p)) {
     const m = /^(.+?)_per_second(?:_by_resolution)?$/.exec(k);
@@ -390,19 +399,38 @@ function tieredRate(p, f, req, pickRate) {
   }
   const nested = p.rates_per_second;
   if (nested && typeof nested === "object") for (const k of Object.keys(nested)) named.push({ key: "rates_per_second", name: k, table: () => nested[k] });
+  return named;
+}
+function tierOf(t) {
+  const word = t.name.replace(TASK_WORD_RE, "").replace(/^_+|_+$/g, "");
+  return TIER_ALIASES[word] || word;
+}
+const tierWord = (v) => typeof v === "string" ? TIER_ALIASES[v.toLowerCase()] || v.toLowerCase() : null;
+// Rate tables split by quality tier and by task: <tier>_per_second_by_resolution,
+// <tier>_<task>_per_second, rates_per_second.<tier>. The run uses the table for
+// its task and the tier its request selects: modelOpts first, else the
+// catalog's defaults (a select's value, or a switch named after the tier).
+// When the request does not single out one table, the dearest is a guess.
+// A value the request sends on the catalog's own tier setting (one whose
+// default names a tier) that names no tier has no price here: a guess.
+function tieredRate(p, f, req, pickRate) {
+  const named = rateTables(p);
   const tables = named.filter((t) => videoFieldApplies(t.name, req));
   if (!tables.length) return null;
   for (const t of named) t.table(); // read: the request decided about each table
-  const tierOf = (t) => {
-    const word = t.name.replace(TASK_WORD_RE, "").replace(/^_+|_+$/g, "");
-    return TIER_ALIASES[word] || word;
-  };
   const tiers = [...new Set(tables.map(tierOf))];
   let chosen = tiers.length === 1 ? tiers[0] : null;
   const sp = req.sp || {}, params = (sp.parameters && typeof sp.parameters === "object") ? sp.parameters : {};
   const paramDefaults = {};
   for (const [k, d] of Object.entries(params)) if (d && typeof d === "object" && d.default != null) paramDefaults[k] = d.default;
   const sources = [f.modelOpts || {}, { ...paramDefaults, ...(sp.defaults || {}), default_mode: p.default_mode, default_variant: p.default_variant }];
+  const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
+  for (const [k, v] of Object.entries(opts)) {
+    const dflt = tierWord(sources[1][k] ?? (k === "mode" ? p.default_mode : k === "variant" ? p.default_variant : undefined));
+    if (dflt && tiers.includes(dflt) && !tiers.includes(tierWord(v)) && (!isUnset(v) || sentAsWritten(v))) {
+      guess(typeof v === "string" ? `the catalog lists no price for "${v}"` : `the catalog lists no price for the ${k} the run sends`);
+    }
+  }
   for (const src of sources) {
     if (chosen) break;
     const hits = new Set();
@@ -694,7 +722,11 @@ function chatUnitUsd(pricing, inTok, outTok) {
   if (tier) { if (tier[1] != null) pin = tier[1] * 1000; if (tier[2] != null) pout = tier[2] * 1000; }
   return ((pin || 0) * tin + (pout || 0) * tout) / 1e6 + (request || 0);
 }
-function audioUnitUsd(pricing, chars, seconds) {
+// byLength: a per_minute price bills the whole minutes of the length (Music,
+// Speech and Remix make a clip that long). Elsewhere it stays one minute or
+// the minimum: a transcript's input and a cleaned recording are measured by
+// the provider, not sent.
+function audioUnitUsd(pricing, chars, seconds, byLength = false) {
   const p = pricing || {}, c = chars ?? EST.ttsChars;
   const secs = (seconds != null && isFinite(seconds)) ? seconds : EST.audioSeconds;
   if (p.per_thousand_chars != null) { let cost = _num(p.per_thousand_chars) * (c / 1000); if (p.per_generation != null) cost += _num(p.per_generation); return Math.max(cost, _num(p.minimum) || 0); }
@@ -706,25 +738,25 @@ function audioUnitUsd(pricing, chars, seconds) {
     const iv = _num(p.billing_interval_seconds) || 60;
     return Math.max(Math.ceil(secs / iv) * _num(p.per_billing_interval), _num(p.minimum) || 0);
   }
-  if (p.per_minute != null) return _num(p.per_minute) * Math.max(EST.sttMinutes, (_num(p.minimum_billable_seconds) ?? 0) / 60);
+  if (p.per_minute != null) return _num(p.per_minute) * Math.max(EST.sttMinutes, (_num(p.minimum_billable_seconds) ?? 0) / 60, byLength ? Math.ceil(secs / 60) : 0);
   return null;
 }
-// Seconds a per_second audio model is billed for: the node's duration clamped to
-// the model's advertised min/max_duration. null → audioUnitUsd uses EST.audioSeconds.
-// Only a length the runner sends counts (nodes.mjs audioParams): Music sends one
-// when the catalog gives min/max_duration, Remix only when it also bills per
-// second, and neither sends a blank, zero (isUnset) or non-numeric ("30s") one.
-function audioBilledSeconds(sp, fields, nodeType, pricing) {
-  const p = sp || {};
-  if (p.min_duration == null || p.max_duration == null) return null;
-  if (nodeType !== "music" && !(nodeType === "remix" && +((pricing || {}).per_second) > 0)) return null;
+// The length a Music or Remix step's own duration field sends (nodes.mjs
+// audioParams), or null when it sends none. The runner asks the catalog entry
+// first, with the same test as here: Music sends the length when
+// supported_parameters gives min_duration and max_duration, Remix only when the
+// model also bills per second, and both send it unchecked when the entry has no
+// supported_parameters (missing, or null, false, 0 or ""). Neither sends a
+// blank, zero (isUnset) or non-numeric ("30s") length. Asking whether the
+// model bills per second does not price that rate, so the look is untracked:
+// a per_second rate the pricing does not use stays a guess (pricedNode), as on Music.
+function audioSentLength(sp, fields, nodeType, pricing) {
+  if (nodeType !== "music" && nodeType !== "remix") return null;
+  const ranged = !!sp && sp.min_duration != null && sp.max_duration != null;
+  if (sp && !(ranged && (nodeType === "music" || +((untracked(pricing) || {}).per_second) > 0))) return null;
   const v = fields && fields.duration;
   const d = isUnset(v) ? NaN : Number(v);
-  if (!isFinite(d)) return null;
-  // A negative length still goes out; the provider may refuse it or bill its default.
-  if (d < 0) guess("the run sends a negative length, which the catalog does not price");
-  const lo = _num(p.min_duration), hi = _num(p.max_duration);
-  return Math.min(hi != null ? hi : d, Math.max(lo != null ? lo : d, d));
+  return isFinite(d) ? d : null;
 }
 // The song-count keys the runner drops from a Music or Remix request (nodes.mjs audioParams).
 const isSongCountKey = (k) => /^(number_of_songs|n|num_songs|song_count|generation_count|generation_count_parameter)$/i.test(k)
@@ -733,11 +765,16 @@ const isSongCountKey = (k) => /^(number_of_songs|n|num_songs|song_count|generati
 // the price by the count the request sends, else the catalog default, within
 // the catalog's range. `sent` is what the runner sends: a video step's
 // modelOpts, a Music/Speech/Remix step's extraJson.
+// The request key a per-sample price multiplies by. A catalog may instead
+// describe the count inline: num_samples: { min, max, default }.
+function multiplierParam(pricing) {
+  const p = pricing || {};
+  return typeof p.multiplier_parameter === "string" && p.multiplier_parameter ? p.multiplier_parameter
+    : (p.num_samples && typeof p.num_samples === "object" ? "num_samples" : null);
+}
 function sampleCount(pricing, model, sent) {
   const p = pricing || {};
-  // A catalog may instead describe the count inline: num_samples: { min, max, default }.
-  const param = typeof p.multiplier_parameter === "string" && p.multiplier_parameter ? p.multiplier_parameter
-    : (p.num_samples && typeof p.num_samples === "object" ? "num_samples" : null);
+  const param = multiplierParam(p);
   if (!param) return 1;
   const sp = model.supported_parameters || {};
   const spec = (p[param] && typeof p[param] === "object" && p[param]) || sp[param] || (sp.parameters || {})[param] || {};
@@ -752,6 +789,95 @@ function sampleCount(pricing, model, sent) {
   // A count outside the catalog's range may be refused or clamped by the provider: price the most it can bill.
   if (n < lo || (hi != null && n > hi)) { guess(`${param} ${n} is outside the catalog's range`); n = hi ?? Math.max(n, lo); }
   return n;
+}
+
+// Free-form settings go out as written, after the step's own: a video or 3D
+// step's modelOpts, an image step's modelOpts (less the keys imageModelOpts
+// keeps for the request itself), a Music, Speech or Remix step's extraJson
+// (less the song counts the runner drops). The pricing reads some of their keys
+// (a length, a resolution, an audio switch, a tier, a sample count). A key whose
+// name matches one of the patterns below makes the item a guess where it can
+// change the price: a model other than the step's (or a version of it), a count
+// of outputs, media (a link, an inline file, a list of them), a LoRA, another
+// name for a length or a size, or text in place of a char-priced prompt. In
+// loose mode a key under any other name is not read, and the catalog's price
+// stands. Names cannot list every key a provider bills by, so strict mode
+// leaves every step that sends free-form settings unpriced (sendsFreeForm).
+const snakeKey = (k) => String(k).replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/-/g, "_").toLowerCase();
+const OUTPUTS = "(?:images?|outputs?|videos?|samples?|generations?|results?|variations?|clips?|songs?|tracks?|audios?|candidates?)";
+// A cap on the outputs (max_images) counts too: a provider that makes a set bills each one it makes.
+const COUNT_KEY_RE = new RegExp(`^(?:n|num|count|number|samples|batch|batch_size|batch_count|copies|quantity|variations|generations|outputs)$`
+  + `|^(?:n|num|number|count|max)_(?:of_)?${OUTPUTS}(?:_per_(?:prompt|request|run))?$|^${OUTPUTS}_(?:count|num|per_(?:prompt|request|run))$`);
+const MODEL_ALIAS_RE = /^model_(?:version|id|name)$/;
+// A lower or upper bound on the length (min_duration, max_duration) can set the
+// length too, and so can an end time or a cap on the tokens an audio model makes.
+const LENGTH_KEY_RE = /(?:^|_)(?:duration|seconds|secs?|length|frames|frame_count)(?:_|$)|^(?:time|len|end_time|stop_time|max_(?:new_|output_)?tokens)$/;
+const NOT_LENGTH_KEY_RE = /per_second|fps|frames_per|step/;
+const isLengthKey = (k) => { const n = snakeKey(k); return LENGTH_KEY_RE.test(n) && !NOT_LENGTH_KEY_RE.test(n); };
+// The lengths a sent length may be read as. A number, or text a number can
+// hold, is that length. Other text, a list or true goes out as written, and a
+// provider may read it as any length: its leading number ("1000s" as 1000 s)
+// and a far length (FAR_SECONDS, or `far`) stand for those readings.
+const FAR_SECONDS = 86400;
+function lengthReadings(v, far = FAR_SECONDS) {
+  if (typeof v === "number") return [v];
+  if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return [Number(v)];
+  if (isUnset(v) && !sentAsWritten(v)) return [];
+  const lead = typeof v === "string" ? parseFloat(v) : NaN;
+  return [...(Number.isFinite(lead) ? [lead] : []), far];
+}
+const MEDIA_KEY_RE = /(?:^|_)(?:images?|videos?|audios?|refs?|references?|frames?|elements?|keyframes|urls?)(?:_|$)|(?:image|video|audio|data)_?url/;
+const TEXT_KEY_RE = /^(?:input|prompt|text|style|lyrics|script|transcript)$/;
+const IMAGE_SIZE_KEY_RE = /^(?:resolution|image_size|output_size|width|height|image_width|image_height|output_width|output_height|output_resolution|megapixels?|quality|image_quality|output_quality|aspect_ratio|aspect|scale|scale_factor|upscale|upscale_factor)$/;
+// An aspect ratio or a scale sets the size an image is made at, which matters only where sizes bill differently.
+const IMAGE_SHAPE_KEY_RE = /^(?:aspect_ratio|aspect|scale|scale_factor|upscale|upscale_factor)$/;
+const VIDEO_SIZE_KEY_RE = /^(?:size|video_size|image_size|output_size|width|height|megapixels?|output_resolution|target_resolution)$/;
+// A quality or an upscale may make the provider bill another resolution
+// (some entries even name their resolution setting "quality").
+const VIDEO_RES_KEY_RE = /^(?:quality|video_quality|video_resolution|upscale|upscale_factor|scale|scale_factor)$/;
+const LINK_RE = /^\s*(?:https?:|data:|blob:)/i;
+const isLink = (v) => typeof v === "string" && LINK_RE.test(v);
+// A value that carries media: a link or inline file, a list written as text, or a non-empty list or object.
+function carriesMedia(v) {
+  if (typeof v === "string") return LINK_RE.test(v) || /^\s*[[{]\s*[^\s\]}]/.test(v);
+  if (Array.isArray(v)) return v.length > 0;
+  return !!v && typeof v === "object" && Object.keys(v).length > 0;
+}
+function freeFormGuesses(opts, where, c) {
+  if (!opts || typeof opts !== "object") return;
+  for (const [k, v] of Object.entries(opts)) {
+    if (c.handled && c.handled.has(k)) continue;
+    const n = snakeKey(k);
+    if (k === "model") {
+      if ("model" in c && v !== c.model) guess(`the run sends the model ${where} names, not the step's`);
+      continue;
+    }
+    if (MODEL_ALIAS_RE.test(n)) {
+      if ((!isUnset(v) || sentAsWritten(v)) && v !== c.model) guess(`the run sends a model version from ${where}, which the estimate does not price`);
+      continue;
+    }
+    if (/lora/.test(n)) {
+      if (c.lora && (isLink(v) || (typeof v === "object" && carriesMedia(v))) && c.lora(k)) guess(`the run sends a LoRA from ${where}, which the estimate does not price`);
+      continue;
+    }
+    if (COUNT_KEY_RE.test(n) && k !== c.countParam) {
+      if (v != null && v !== "" && v !== 1 && v !== "1") guess(`the run sends a count of outputs from ${where}, which the estimate does not price`);
+      continue;
+    }
+    if (c.lengthMatters && isLengthKey(k)) {
+      if (!isUnset(v) || sentAsWritten(v)) guess(`the run sends a length from ${where} under another name, which the estimate does not price`);
+      continue;
+    }
+    if (c.sizeRe && c.sizeRe.test(n)) {
+      if ((!isUnset(v) || sentAsWritten(v)) && !(c.consumed && c.consumed(k, v))) guess(`the run sends a size or quality from ${where}, which the estimate does not price`);
+      continue;
+    }
+    if (c.media && (isLink(v) || (MEDIA_KEY_RE.test(n) && carriesMedia(v))) && c.media(k)) {
+      guess(`the run sends media from ${where}, which the estimate does not count`);
+      continue;
+    }
+    if (c.textMatters && TEXT_KEY_RE.test(n) && typeof v === "string" && v.trim()) guess(`the run sends text from ${where} in place of the prompt, which the estimate does not count`);
+  }
 }
 
 // The price of one image at the size the run sends. A per_image table keyed by
@@ -854,15 +980,58 @@ function model3dVariantPrice(model, fields) {
 // wired views are multiview, a wired or stored image is image, else text.
 // The quality part is the catalog default, or a modelOpts value naming one.
 // A model with no variants for that input falls back to per_run.
+// The runner sends views only as model3dInputs says; else the one image, and
+// that only to a model that takes images. Where that differs from what is
+// wired, the dearer of the two inputs is a guess. A wired input with no
+// variant of its own was priced as the run price (per_run, or the dearest
+// variant), so that price still stands where it is the dearer.
 function model3dInputPrice(model, node, graph) {
   const p = model.pricing || {}, by = p.per_run_by_variant;
   if (!by || typeof by !== "object") return null;
   const keys = Object.keys(by);
   if (!keys.some((k) => /^(?:text|image|multiview):/.test(k))) return null;
   const f = node.fields || {};
+  const { views, mods, viewsGo } = model3dInputs(model, node, graph);
+  const wired = views.size > 1 ? "multiview" : (views.size || String(f.image || "").trim()) ? "image" : "text";
+  const input = !mods.image || wired === "text" ? "text" : wired === "multiview" && viewsGo ? "multiview" : "image";
+  if (input === wired) return model3dInputTable(model, f, input);
+  const sent = model3dInputTable(model, f, input);
+  const asWired = quietly(() => model3dInputTable(model, f, wired));
+  if (asWired == null && sent != null) {
+    const runPrice = quietly(() => model3dOptionsPrice(model, f) ?? model3dRunPrice(p, false));
+    if (runPrice == null || runPrice === sent) return sent;
+    guess("the run does not send every wired input to this model");
+    return Math.max(sent, runPrice);
+  }
+  if (asWired == null || (sent != null && asWired <= sent)) return sent;
+  guess("the run does not send every wired input to this model");
+  return asWired;
+}
+// What the 3D runner does with the wired inputs (nodes.mjs model3d): a wired
+// mesh goes out only to a model that takes one, and replaces modelOpts'
+// model_url. The wired views go out as one list only to a model that takes
+// images and declares a view list they reach the minimum of, and not beside a
+// mesh; that list replaces every image key in modelOpts. Else one image goes
+// out and those modelOpts keys stay.
+function model3dInputs(model, node, graph) {
   const views = new Set();
-  for (const l of (graph && graph.links) || []) if (l.to && l.to.node === node.id && EDIT_IMG_RE.test(l.to.port)) views.add(l.to.port);
-  const input = views.size > 1 ? "multiview" : (views.size || String(f.image || "").trim()) ? "image" : "text";
+  let meshWired = false;
+  for (const l of (graph && graph.links) || []) if (l.to && l.to.node === node.id) {
+    if (EDIT_IMG_RE.test(l.to.port)) views.add(l.to.port);
+    if (l.to.port === "model") meshWired = true;
+  }
+  const mods = model3dInputMods({ model3d: [model] }, model.id);
+  const sp = model.supported_parameters || {}, pp = sp.parameters || sp;
+  const list = ["images", "image_urls"].map((k) => pp[k]).find((d) => d && d.type === "array");
+  const min = list && Number.isSafeInteger(list.minItems) ? Math.max(1, list.minItems) : 2;
+  const cap = list && Number.isSafeInteger(list.maxItems) ? list.maxItems : 4;
+  const meshGoes = mods.mesh && meshWired;
+  const viewsGo = mods.image && views.size > 1 && !!list && cap >= Math.max(2, min) && views.size >= min && !meshGoes;
+  return { views, mods, viewsGo, meshGoes };
+}
+function model3dInputTable(model, f, input) {
+  const p = model.pricing || {}, by = p.per_run_by_variant;
+  const keys = Object.keys(by);
   const rests = keys.filter((k) => k.startsWith(input + ":")).map((k) => k.slice(input.length + 1));
   if (!rests.length) return null;
   const def = String(p.default_variant || "");
@@ -1018,6 +1187,12 @@ function quietly(fn) {
   guesses = null;
   try { return fn(); } finally { guesses = saved; }
 }
+// The same, with the reasons the probe would have given for a guess.
+function probed(fn) {
+  const saved = guesses;
+  guesses = [];
+  try { return { v: fn(), why: guesses }; } finally { guesses = saved; }
+}
 
 // A modelOpts value goes out as written (client.video). One that is not text,
 // a number, null or false (a list, an object, true) is no setting (isUnset),
@@ -1155,7 +1330,20 @@ function nodeUnitUsd(node, catItem, graph) {
     const count = fixed > 1 ? fixed : Math.min(maxOut, asked);   // fixed>1 = the model dictates the count; fixed 1 falls through to the variations clamp
     // The size the run sends: the node's, else (blank or zero, isUnset) the runner's 1024x1024.
     const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
-    return imageUsd(pricing, isUnset(f.size) ? "1024x1024" : f.size, count, imageRefCount(node, m, graph), opts);
+    // A size or quality in modelOpts is priced only where it selects a variant
+    // table; an aspect ratio or a scale is no guess where every size bills alike.
+    const all = untracked(pricing) || {};
+    const size = isUnset(f.size) ? "1024x1024" : f.size, refs = imageRefCount(node, m, graph);
+    let sizesDiffer;
+    const sizeMatters = () => sizesDiffer ??= new Set([size, "512x512", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "4096x4096", "auto",
+      ...(all.per_image && typeof all.per_image === "object" ? Object.keys(all.per_image) : [])]
+      .map((s) => quietly(() => imageUsd(all, s, count, refs, opts)))).size > 1;
+    freeFormGuesses(imageModelOpts(f.modelOpts), "modelOpts", {
+      sizeRe: IMAGE_SIZE_KEY_RE, media: () => true,
+      consumed: (k, v) => (typeof v === "string" && Object.keys(all).some((t) => t !== "by_rendering_speed" && imageVariantSelected(all[t], { [k]: v }) === true))
+        || (IMAGE_SHAPE_KEY_RE.test(snakeKey(k)) && !sizeMatters()),
+    });
+    return imageUsd(pricing, size, count, refs, opts);
   }
   if (kind === "video") {
     const sp = m.supported_parameters || {}, pp = sp.parameters || sp;
@@ -1164,6 +1352,34 @@ function nodeUnitUsd(node, catItem, graph) {
     const refCount = (modelHasRefs && graph && Array.isArray(graph.links))
       ? graph.links.filter((l) => l.to && l.to.node === node.id && REF_PORT_RE.test(l.to.port)).length
       : 0;
+    // modelOpts goes out after the step's own settings (client.video). The length
+    // under the model's wire name (videoRequestFields), a resolution, an audio
+    // switch, a tier and the sample count are priced; see freeFormGuesses for the rest.
+    const lp = untracked(pricing) || {};
+    const dims0 = (sp.parameters && typeof sp.parameters === "object") ? sp.parameters : null;
+    const wiredPort = (port) => ((graph && graph.links) || []).some((l) => l.to && l.to.node === node.id && l.to.port === port);
+    // The step's aspect (or the catalog's default) goes out over a modelOpts copy under the same name (videoDims).
+    const dimsP = dims0 || {}, aP = dimsP.aspect_ratio || dimsP.orientation || dimsP.resolution_ratio;
+    const aWire = dimsP.aspect_ratio ? "aspect_ratio" : dimsP.orientation ? "orientation" : dimsP.resolution_ratio ? "resolution_ratio" : "aspect_ratio";
+    const aspect = isUnset(f.aspect) && aP && !isUnset(aP.default) ? aP.default : f.aspect;
+    const aspectGoes = (aP || (node.type !== "vedit" && node.type !== "lipsync")) && !isUnset(aspect);
+    // Keys that never go out as saved: the aspect and the resolution the step
+    // sends over a modelOpts copy (videoDims), wired reference images under the
+    // model's own key (applyRefs), and the background image or keyframes a
+    // video edit drops where its entry does not take them, or replaces with a
+    // wired one (nodes.mjs vedit).
+    const mediaGone = new Set([...(refCount > 0 ? [VIDEO_REFERENCE_KEYS.find((x) => x in pp) || "reference_images"] : []),
+      ...(node.type === "vedit" && (!pp.background_image || wiredPort("background")) ? ["background_image"] : []),
+      ...(node.type === "vedit" && (!(pp.keyframes && pp.keyframes.type === "array") || wiredPort("keyframe")) ? ["keyframes"] : [])]);
+    const replaced = new Set([...mediaGone, ...(aspectGoes ? [aWire] : []), ...(dimsP.resolution && !isUnset(f.resolution) ? ["resolution"] : [])]);
+    const freeForm = (lengthMatters) => freeFormGuesses(f.modelOpts, "modelOpts", {
+      model: id, countParam: multiplierParam(lp), lengthMatters, sizeRe: VIDEO_SIZE_KEY_RE,
+      handled: new Set([dims0 && !dims0.duration && dims0.seconds ? "seconds" : "duration",
+        ...(billingRule(lp) === FRAME_LIMIT_BILLING ? ["target_resolution"] : [])]),
+      media: (k) => !replaced.has(k),
+      // The LTX megapixel rate prices lora_url_1..3; a LoRA row on the node is priced already.
+      lora: (k) => !videoLoraOn(f) && Object.keys(lp).some((x) => /lora/i.test(x) && !(x === "hdr_or_lora_per_megapixel" && /^lora_url_[123]$/.test(k))),
+    });
     const mode = f.modelOpts?.mode ?? sp.defaults?.mode ?? pp.mode?.default ?? "auto";
     if (pricing?.duration_meter === "requested_whole_seconds" &&
         (pricing.text_to_video_per_duration || pricing.image_to_video_per_duration) &&
@@ -1184,6 +1400,7 @@ function nodeUnitUsd(node, catItem, graph) {
       const seconds = Number(isUnset(f.duration)
         ? pp.duration?.default ?? f.modelOpts?.duration ?? sp.defaults?.duration ?? pricing.default_duration
         : f.duration);
+      freeForm(true);
       return Number.isInteger(seconds) ? _num(rates?.[seconds]) : null;
     }
     const audioCtx = { params: (sp.parameters && typeof sp.parameters === "object") ? sp.parameters : {}, defaults: sp.defaults || {}, sp };
@@ -1233,6 +1450,47 @@ function nodeUnitUsd(node, catItem, graph) {
         guess(`the catalog bills a video edit as "${editBilling}"`);
       }
     }
+    // The length matters where a long clip, or a length another modelOpts key
+    // names (read every way it may be, lengthReadings), bills differently or is
+    // a length the catalog gives no price for (past a table of clip lengths).
+    const opts = f.modelOpts && typeof f.modelOpts === "object" ? f.modelOpts : {};
+    const longest = Math.max(300, (Number(quoteFields.duration) || 0) * 10);
+    const named = Object.entries(opts).filter(([k]) => isLengthKey(k))
+      .flatMap(([, v]) => lengthReadings(v, Math.max(FAR_SECONDS, longest))).filter((d) => d > 0);
+    const atLength = (d) => probed(() => videoUnitUsd(untracked(pricing), { ...quoteFields, duration: d }, refCount, audioCtx, node.type, stills.size, endFrame));
+    const asSent = u != null && isFinite(u) ? atLength(quoteFields.duration) : null;
+    freeForm(asSent != null && [longest, ...named].some((d) => {
+      const r = atLength(d);
+      return r.v !== u || r.why.some((w) => !asSent.why.includes(w));
+    }));
+    // A quality or an upscale goes out as written. Unless it names a tier the
+    // pricing reads, the provider may bill it as another resolution: where that
+    // changes the price, the dearer reading is priced, as a guess.
+    if (u != null && isFinite(u)) {
+      const tierNames = new Set(rateTables(lp).map(tierOf).filter(Boolean));
+      for (const [k, v] of Object.entries(opts)) {
+        if (!VIDEO_RES_KEY_RE.test(snakeKey(k)) || (isUnset(v) && !sentAsWritten(v)) || tierNames.has(tierWord(v))) continue;
+        const other = quietly(() => videoUnitUsd(untracked(pricing), { ...quoteFields, resolution: v }, refCount, audioCtx, node.type, stills.size, endFrame));
+        if (other === u) continue;
+        guess(`the run sends ${k} from modelOpts, which the provider may bill as another resolution`);
+        if (other != null && isFinite(other) && other > u) u = other;
+      }
+    }
+    // generate_sound, with_sound and enable_sound set on are priced with audio
+    // (videoAudioOn). A provider whose entry does not list the key may ignore
+    // it: where that bills differently, or the catalog cannot price that
+    // reading for sure, the dearer figure is a guess. Where the entry lists it,
+    // its reading stands unless reading the key as no switch at all bills more;
+    // the dearer figure is then a guess too.
+    const soundCtx = { ...audioCtx, withoutSoundNames: true };
+    const unlisted = Object.keys(opts).some((k) => SOUND_NAME_RE.test(k) && !isSwitch(audioCtx.params[k]));
+    if (u != null && isFinite(u) && (unlisted || quietly(() => videoAudioOn(f, soundCtx) !== videoAudioOn(f, audioCtx)))) {
+      const { v: other, why } = probed(() => videoUnitUsd(untracked(pricing), quoteFields, refCount, soundCtx, node.type, stills.size, endFrame));
+      if ((other !== u || (unlisted && why.length)) && (unlisted || !(other < u))) {
+        guess("the run sends a sound switch the provider may not read as the model's audio switch");
+        if (other != null && isFinite(other) && other > u) u = other;
+      }
+    }
     if (u != null && isFinite(u)) u *= sampleCount(pricing, m, f.modelOpts);
     // OpenJutsu's primary character/object image is the image port, not a refN.
     // Count only inputs that this runner forwards, not arbitrary stale ref wires.
@@ -1245,6 +1503,22 @@ function nodeUnitUsd(node, catItem, graph) {
   if (kind === "model3d") {
     const variant = model3dVariantPrice(m, f) ?? model3dInputPrice(m, node, graph) ?? model3dOptionsPrice(m, f);
     const perRun = model3dRunPrice(pricing, variant == null);   // the price of the default variant
+    // modelOpts goes out after the step's own settings (nodes.mjs model3d). Media
+    // there matters where the variants bill inputs differently, unless the views
+    // or the mesh the runner sends replace it.
+    const by = (untracked(pricing) || {}).per_run_by_variant;
+    const vals = by && typeof by === "object" ? Object.values(by).map(_num).filter((v) => v != null) : [];
+    const sends = model3dInputs(m, node, graph);
+    // With one price for every input and the run, media cannot change the price.
+    const onePrice = new Set([...vals, _num((untracked(pricing) || {}).per_run)].filter((v) => v != null)).size <= 1;
+    // The views the runner sends replace every image key, and a mesh it sends replaces model_url.
+    const replaced = new Set([...(sends.viewsGo ? ["images", "image_urls", "imageDataUrl", "image_url"] : []), ...(sends.meshGoes ? ["model_url"] : [])]);
+    freeFormGuesses(f.modelOpts, "modelOpts", {
+      model: id,
+      media: vals.length && Math.min(...vals) !== Math.max(...vals)
+        ? (k) => !replaced.has(k)
+        : onePrice ? () => false : null,
+    });
     return variant ?? perRun;
   }
   if (node.type === "decide" || node.type === "decide-branch") {
@@ -1279,29 +1553,89 @@ function nodeUnitUsd(node, catItem, graph) {
       return (u != null && isFinite(u)) ? u * sampleCount(pricing, m, null) : null;
     }
     const chars = node.type === "transcribe" ? undefined : ((f.prompt || "").length || EST.ttsChars);
-    let secs = audioBilledSeconds(m.supported_parameters, f, node.type, pricing);
-    // No length is sent (none set, or one the runner drops): the provider makes
-    // its own default length. Where the catalog states it, that is priced; else
-    // EST.audioSeconds, as a guess wherever the price depends on the length
-    // (the twin of assumedClipSeconds for video).
-    const statedSecs = _num(untracked(pricing || {}).default_duration) ?? _num((m.supported_parameters || {}).default_duration);
-    if (secs == null && node.type !== "transcribe" && statedSecs > 0) secs = statedSecs;
-    const u = audioUnitUsd(pricing, chars, secs);
-    if (secs == null && node.type !== "transcribe" && u != null && isFinite(u)) {
-      const longer = Math.max(EST.audioSeconds * 10, _num((m.supported_parameters || {}).max_duration) ?? 0);
-      if (quietly(() => audioUnitUsd(untracked(pricing), chars, longer)) !== u) {
-        guess(`the run sends no length and the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`);
-      }
-    }
-    // One track — the sent song count is clamped to 1 at run — but per-sample models bill each sample.
+    // extraJson goes out last, over the step's own settings (audioParams), and the
+    // runner then drops every song-count key from a Music or Remix request.
     let sent = null;
     if ((node.type === "music" || node.type === "tts" || node.type === "remix") && String(f.extraJson || "").trim()) {
       try { sent = JSON.parse(f.extraJson); } catch { sent = null; }   // the run refuses invalid JSON
-      // The runner drops every song-count key from a Music or Remix request (audioParams).
       if (sent && typeof sent === "object" && node.type !== "tts") {
         sent = Object.fromEntries(Object.entries(sent).filter(([k]) => !isSongCountKey(k)));
       }
     }
+    const sp = m.supported_parameters, raw = untracked(pricing) || {};
+    const longer = Math.max(EST.audioSeconds * 10, _num((sp || {}).max_duration) ?? 0);
+    let lengthMatters = false;
+    let u = null;
+    if (node.type === "transcribe") u = audioUnitUsd(pricing, chars, null);
+    else {
+      // The length the request carries: extraJson's, else the step's own.
+      const own = audioSentLength(sp, f, node.type, pricing);
+      const fromExtra = !!sent && typeof sent === "object" && Object.hasOwn(sent, "duration");
+      const out = fromExtra ? sent.duration : own;
+      // With no length sent the provider makes its own default length. Where the
+      // catalog states it, that is priced; else EST.audioSeconds (null here), as a
+      // guess wherever the price depends on the length (the twin of
+      // assumedClipSeconds for video).
+      const stated = _num(raw.default_duration) ?? _num((sp || {}).default_duration);
+      const dflt = stated > 0 ? stated : null;
+      // A sent length is billed within the catalog's min/max_duration.
+      const ranged = !!sp && sp.min_duration != null && sp.max_duration != null;
+      const lo = ranged ? _num(sp.min_duration) : null, hi = ranged ? _num(sp.max_duration) : null;
+      const billed = (d) => {
+        const s = typeof d === "number" && isFinite(d) ? Math.min(hi ?? d, Math.max(lo ?? d, d)) : NaN;
+        return s > 0 ? s : dflt;
+      };
+      // The length matters where any two lengths in play bill differently: a
+      // short and a long clip, the catalog's default, the estimate's own (null,
+      // EST.audioSeconds), the step's length, and every length the request
+      // sends, under any name, read every way it may be (lengthReadings). A
+      // minimum charge or a long billing interval can make the price flat over
+      // a short window and still change at the default or past the long clip.
+      const far = Math.max(FAR_SECONDS, longer * 10);
+      const inPlay = [1, longer, null, dflt, own, ...(out == null ? [] : lengthReadings(out, far)),
+        ...(sent && typeof sent === "object" ? Object.entries(sent).filter(([k]) => isLengthKey(k)).flatMap(([, v]) => lengthReadings(v, far)) : [])];
+      lengthMatters = new Set([...inPlay, ...inPlay.map(billed)].map((s) => quietly(() => audioUnitUsd(raw, chars, s, true)))).size > 1;
+      // Where the catalog cannot say which length is billed, every length the
+      // provider may bill is priced, and the dearest is the guess.
+      const lengths = [billed(out)];
+      if (typeof out === "number" && out < 0) {
+        // A negative length still goes out; the provider may refuse it or bill its default.
+        guess("the run sends a negative length, which the catalog does not price");
+        lengths.push(dflt);
+      }
+      if (out != null && typeof out !== "number") {
+        // extraJson text or a list goes out as written; it may be read as a length
+        // (text by its leading number) or ignored. The far reading is not priced.
+        if (lengthMatters) guess("the run sends a length from extraJson that is not a number, which the catalog does not price");
+        lengths.push(...lengthReadings(out, NaN).filter((s) => !Number.isNaN(s)).map(billed), dflt);
+      }
+      if (out != null && !ranged && lengthMatters) {
+        guess("the catalog lists no length for this model, so the provider may bill its own");
+        lengths.push(dflt);
+      }
+      if (fromExtra && out !== own && lengthMatters) {
+        guess("extraJson sets the length the run sends, in place of the step's own");
+        lengths.push(billed(own));
+      }
+      for (const s of new Set(lengths)) {
+        const v = audioUnitUsd(pricing, chars, s, true);
+        if (v != null && isFinite(v) && (u == null || v > u)) u = v;
+      }
+      if (dflt == null && lengths.includes(null) && u != null && lengthMatters) {
+        guess(out == null
+          ? `the run sends no length and the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`
+          : `the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`);
+      }
+    }
+    // Music models that take the text as prompt, or as style, never get an
+    // input (nor, taking style, a prompt): the client deletes those keys
+    // before sending (client.audio), so they cannot change the price.
+    const dropped = AUDIO_PROMPT_MODEL_RE.test(id) ? ["input"] : AUDIO_STYLE_MODEL_RE.test(id) ? ["input", "prompt"] : [];
+    freeFormGuesses(sent, "extraJson", {
+      model: id, countParam: multiplierParam(raw), handled: new Set(["duration", ...dropped]), lengthMatters,
+      textMatters: quietly(() => audioUnitUsd(raw, chars, null)) !== quietly(() => audioUnitUsd(raw, (chars || 0) * 10 + 1000, null)),
+    });
+    // One track — the sent song count is clamped to 1 at run — but per-sample models bill each sample.
     // With the count dropped, the provider bills its own default, which some catalogs do not name.
     return (u != null && isFinite(u)) ? u * sampleCount(pricing, m, sent) : null;
   }
@@ -1349,14 +1683,18 @@ function fieldApplies(node, model, graph) {
     const req = { nodeType: node.type, refOn, audioOn: videoAudioOn(f, audioCtx), loraOn: videoLoraOn(f), task,
       endFrame, transition: endFrame && p.transition_base_price_per_second != null,
       ownModeTable: !!(modeTable && typeof modeTable === "object" && modeTable.per_second != null) };
-    return (k) => videoFieldApplies(k, req);
+    // A sound switch the entry does not list may be ignored (nodeUnitUsd): fields for either audio reading apply.
+    const unlisted = Object.keys(opts).some((k) => SOUND_NAME_RE.test(k) && !isSwitch(audioCtx.params[k]));
+    const plainOn = unlisted ? quietly(() => videoAudioOn(f, { ...audioCtx, withoutSoundNames: true })) : req.audioOn;
+    return (k) => videoFieldApplies(k, req) || (plainOn !== req.audioOn && videoFieldApplies(k, { ...req, audioOn: plainOn }));
   }
   if (kind === "image") {
     const p = model.pricing || {};
     const usageBilled = /usage/i.test(String(p.billing || ""));
-    // A variant table applies only to a request whose modelOpts selects it.
+    // A variant table applies only to a request whose modelOpts selects it. A
+    // LoRA price applies when modelOpts or the node's LoRA rows (loraParams) send one.
     return (k) => imageVariantSelected(p[k], opts) ?? (/reference/i.test(k) ? node.type !== "image"
-      : /lora/i.test(k) ? optsMention(/lora/i)
+      : /lora/i.test(k) ? optsMention(/lora/i) || videoLoraOn(f)
       : /web_search/i.test(k) ? optsMention(/search/i)
       // Usage-billed models explain their per-image estimate with token rates.
       : /token|estimate_/i.test(k) ? !usageBilled
@@ -1401,6 +1739,72 @@ function pricedNode(node, model, graph) {
   } finally { guesses = null; }
 }
 
+// The runner reads the first catalog entry with a model's id (catalog.mjs
+// catItem), and so does the estimate. Where the catalog lists the id again with
+// another entry, which one the provider bills by is not known: each is priced,
+// and the dearest is a guess.
+function entryKey(e) {
+  try { return JSON.stringify(e); } catch { return e; }
+}
+function priceEntries(node, entries, graph) {
+  const first = pricedNode(node, entries[0], graph);
+  const seen = new Set([entryKey(entries[0])]);
+  const others = entries.slice(1).filter((e) => {
+    const k = entryKey(e);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  if (!others.length) return first;
+  const priced = [first, ...others.map((e) => pricedNode(node, e, graph))].filter((r) => r.usd != null && isFinite(r.usd) && r.usd >= 0);
+  const top = priced.length ? priced.reduce((a, b) => (b.usd > a.usd ? b : a)) : first;
+  return { usd: top.usd, guesses: [...new Set([...top.guesses, "the catalog lists this model more than once, with different entries"])] };
+}
+// The ids each step's runner looks its model up by (nodes.mjs): some checks read
+// the field as written, others the trimmed id the request sends. Where one finds
+// no entry, or another one, the run's catalog checks (a length, a resolution, a
+// reference or image limit) do not follow the entry priced here.
+const RUNNER_LOOKUPS = {
+  image: ["sent"], edit: ["field"], model3d: ["sent"],
+  tvideo: ["field", "sent"], ivideo: ["field", "sent"], vedit: ["field", "sent"], lipsync: ["field", "sent"],
+  music: ["field"], tts: ["field"], remix: ["field"],
+};
+// A wire into a setting replaces it at run time (workflow.mjs), so the value
+// saved on the node, which is what the estimate reads, may not be what goes
+// out. These are the settings the pricing reads. The prompt and the other text
+// a chat or decision model reads are left out: their length is a forecast
+// either way.
+const PRICED_SETTINGS = new Set(["model", "duration", "resolution", "size", "variations", "maxTokens",
+  "modelOpts", "extraJson", "loras", "loraUrl", "loraStrength", "mode", "branch", "inputVideoSeconds"]);
+function wiredSetting(node, graph) {
+  return ((graph && graph.links) || []).some((l) => l.to && l.to.node === node.id && PRICED_SETTINGS.has(l.to.port)
+    && (!isInputPort(node, l.to.port) || (node.type === "model3d" && l.to.port === "model" && l.from && l.from.port === "text")));
+}
+
+// Free-form settings (modelOpts, extraJson) go out as written, and no list of
+// key names can say which of them a provider bills by. So strict mode prices no
+// step that sends them, on any node type, whatever the keys. Whether a field is
+// empty is judged from its value alone: null, undefined, false, "", an object
+// with no own key or a list with no item; extraJson text is also empty when it
+// is blank or parses to {}. modelOpts text other than "" is not empty: a video
+// or 3D step sends it one character per key.
+const FREE_FORM_GUESS = "the step sends free-form settings (modelOpts or extraJson), which strict mode does not price";
+function emptyFreeForm(v, json) {
+  if (v == null || v === false || v === "") return true;
+  if (Array.isArray(v)) return v.length === 0;
+  if (typeof v === "object") return Reflect.ownKeys(v).length === 0;
+  if (!json || typeof v !== "string") return false;
+  if (v.trim() === "") return true;
+  try {
+    const o = JSON.parse(v);
+    return !!o && typeof o === "object" && !Array.isArray(o) && Reflect.ownKeys(o).length === 0;
+  } catch { return false; }
+}
+function sendsFreeForm(node) {
+  const f = (node && node.fields) || {};
+  return !emptyFreeForm(f.modelOpts, false) || !emptyFreeForm(f.extraJson, true);
+}
+
 /**
  * Forecast a graph's per-run cost from the public catalog.
  *
@@ -1408,7 +1812,9 @@ function pricedNode(node, model, graph) {
  * @param {{chat?:Array, decision?:Array, image?:Array, video?:Array, audio?:Array, model3d?:Array}} catalogs
  *        raw catalog arrays (as /api/v1/*-models return them, `.data`), indexed here by model id
  * @param {{strict?: boolean}} [opts]  strict: a guessed node is not priced; it counts
- *        as unpriced and adds nothing to usd (for servers that charge strangers)
+ *        as unpriced and adds nothing to usd (for servers that charge strangers).
+ *        Strict also takes as a guess a node whose modelOpts or extraJson is
+ *        not empty (see sendsFreeForm)
  * @returns {{usd:number, exact:boolean, priced:number, unpriced:number, guessed:number, items:Array}}
  *          usd = sum over priced billable nodes; exact = every priced node has a fixed
  *          catalog price (image, or a 3D model with one price); priced/unpriced =
@@ -1425,7 +1831,11 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
   for (const kind of ["chat", "decision", "image", "video", "audio", "model3d"]) {
     const arr = Array.isArray(catalogs[kind]) ? catalogs[kind] : [];
     const map = new Map();
-    for (const m of arr) if (m && m.id != null) map.set(String(m.id), m);
+    for (const m of arr) {
+      if (!m || m.id == null) continue;
+      const list = map.get(String(m.id));
+      if (list) list.push(m); else map.set(String(m.id), [m]);
+    }
     byKind[kind] = map;
   }
   let usd = 0, priced = 0, unpriced = 0, guessed = 0, exact = true;
@@ -1433,8 +1843,16 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
   for (const n of nodes) {
     const kind = PRICE_KIND[n.type]; if (!kind) continue;   // free/local node
     const id = pricedModelId(n);
-    const m = id ? byKind[kind].get(String(id)) : null;
-    const r = m ? pricedNode(n, m, graph) : { usd: null, guesses: [] };
+    const entries = id ? byKind[kind].get(String(id)) : null;
+    const m = entries ? entries[0] : null;
+    const r = m ? priceEntries(n, entries, graph) : { usd: null, guesses: [] };
+    const looks = RUNNER_LOOKUPS[n.type] || [];
+    if (m && looks.some((w) => catItem(catalogs, kind, w === "field" ? (n.fields || {}).model : id) !== m)) {
+      r.guesses = [...r.guesses, "the run's catalog checks find another entry for this model, or none"];
+    }
+    if (m && wiredSetting(n, graph)) r.guesses = [...r.guesses, "a wire sets this step's settings at run time, which the estimate does not know"];
+    // Strict mode only: free-form settings may hold any key a provider bills by.
+    if (strict && sendsFreeForm(n)) r.guesses = [...r.guesses, FREE_FORM_GUESS];
     const u = r.usd;
     const item = { nodeId: n.id, type: n.type, kind, model: id || null, usd: null, exact: false, basis: null };
     items.push(item);

@@ -216,7 +216,9 @@ test("pricing-3: a zero modelOpts duration is no length either", async () => {
   const absent = priced(base);
   for (const v of [...EMPTY, Infinity, -Infinity]) {
     const p = priced({ ...base, fields: { ...base.fields, modelOpts: { seconds: v } } });
-    assert.deepStrictEqual(p, absent, `modelOpts.seconds=${label(v)}`);
+    assert.deepStrictEqual(p.loose, absent.loose, `modelOpts.seconds=${label(v)}`);
+    // Strict mode prices no step that sends modelOpts.
+    assert.equal(p.strict.usd, null, `modelOpts.seconds=${label(v)}`);
   }
   // modelOpts goes out as written (client.video), so a list, an object or true
   // there is still sent. The catalog cannot say what the provider bills for it:
@@ -296,7 +298,10 @@ test("pricing-3: a video length that goes out as text other than a plain number 
   const opts = priced({ id: "v", type: "tvideo", fields: { model: "test/seconds-no-default", prompt: "x", modelOpts: { seconds: "8s" } } });
   assert.equal(opts.strict.usd, null);
   assert.ok(opts.loose.guesses.some((g) => reason.test(g)), opts.loose.guesses.join("; "));
-  assert.equal(priced({ id: "v", type: "tvideo", fields: { model: "test/seconds-no-default", prompt: "x", modelOpts: { seconds: "8" } } }).strict.basis, "catalog");
+  const eight = priced({ id: "v", type: "tvideo", fields: { model: "test/seconds-no-default", prompt: "x", modelOpts: { seconds: "8" } } });
+  assert.equal(eight.loose.basis, "catalog");
+  assert.ok(Math.abs(eight.loose.usd - 0.8) < 1e-9, `${eight.loose.usd}`);
+  assert.equal(eight.strict.usd, null);   // strict mode prices no step that sends modelOpts
   // A Music length goes out as a number; a negative one is not a length the catalog prices.
   for (const v of ["-5", -5, "-0.5"]) {
     const node = { id: "a", type: "music", fields: { model: "test/music-per-second", prompt: "x", duration: v } };
