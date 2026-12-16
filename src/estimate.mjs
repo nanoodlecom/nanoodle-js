@@ -15,10 +15,34 @@
 // Cost is only ever KNOWN after a run (the API reports it); this is the forecast
 // that lets a paid server quote a deposit that actually covers the call on the
 // very first request, instead of a flat guess.
+//
+// Each priced node also says how its number was found (`items[].basis`):
+//   "catalog" — the catalog's own price for exactly what the run will request
+//               (the size, resolution, duration, tier and inputs it sends);
+//   "guess"   — the estimator had to assume something: the catalog lists no
+//               price for the requested tier or length, does not say how long
+//               a clip the run makes, bills the length of an input it cannot
+//               measure, gives the billing only as text it cannot read, uses a
+//               shape the estimator does not know, or carries a price
+//               component (a per-request fee, a surcharge) this estimate does
+//               not include. `guesses` says why.
+// A guess is still priced so the editor chip stays useful. Where the catalog
+// bounds the unknown (a tier it does not list, a clip length it does not
+// state) that is the dearest figure it allows, a length its duration list
+// does not offer is priced at the next listed length up, and a fraction of a
+// second on a whole-second duration at the next whole second; where it does not (a price
+// field this estimator does not model, an input's length, a catalog whose only
+// figure is a minimum charge) it is the figure without that part, and the run
+// can cost more. A guess is never `exact`. A
+// server that charges strangers should refuse guesses: pass { strict: true }
+// and they count as `unpriced` instead. Deny-by-default: a node is "catalog"
+// only when every price field that applies to its request was read by the
+// pricing path.
 
-import { REF_PORT_RE } from "./graph.mjs";
+import { REF_PORT_RE, EDIT_IMG_RE } from "./graph.mjs";
 import { pricingAdvertisesRefs } from "./catalog.mjs";
 import { cleanVoiceEstSeconds, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
+import { isUnset } from "./unset.mjs";
 
 const MODEL3D_DEFAULT_MODEL = "tripo3d/v2.5";
 
@@ -55,19 +79,51 @@ const EST = { llmInTokens: 1000, llmOutTokens: 500, ttsChars: 600, audioSeconds:
 
 const _num = (x) => (x != null && isFinite(+x)) ? +x : null;
 
+// Why the node being priced is a guess. pricedNode starts a list for each
+// node; the helpers below add a reason whenever they have to fall back.
+// Pricing is synchronous, so one list at a time is enough.
+let guesses = null;
+function guess(why) { if (guesses && !guesses.includes(why)) guesses.push(why); }
+
+/** The entry of a tier map for `tier`: the exact key, else the same key in another case. */
+function tierEntry(map, tier) {
+  if (tier == null || tier === "") return undefined;
+  if (Object.hasOwn(map, tier)) return map[tier];
+  const lower = String(tier).toLowerCase();
+  const key = Object.keys(map).find((k) => k.toLowerCase() === lower);
+  return key === undefined ? undefined : map[key];
+}
+
+// The price for the tier the run requests (reqRes; defRes only when the run
+// requests none). A tier the map does not list is not priced from another
+// tier: the dearest entry is used and the node becomes a guess. A map with one
+// price for every tier needs no tier.
 function pickByRes(map, reqRes, defRes) {
   if (!map || typeof map !== "object") return null;
-  if (reqRes != null && _num(map[reqRes]) != null) return _num(map[reqRes]);
-  if (defRes != null && _num(map[defRes]) != null) return _num(map[defRes]);
+  const want = reqRes != null && reqRes !== "" ? reqRes : defRes;
+  const hit = _num(tierEntry(map, want));
+  if (hit != null) return hit;
   const vals = Object.values(map).map(_num).filter((v) => v != null);
-  return vals.length ? vals[0] : null;
+  if (!vals.length) return null;
+  const top = Math.max(...vals);
+  if (vals.some((v) => v !== top)) {
+    guess(want != null && want !== "" ? `the catalog lists no price for "${want}"` : "the catalog price depends on a tier the run does not choose");
+  }
+  return top;
 }
 function pickObjByRes(map, reqRes, defRes) {
   if (!map || typeof map !== "object") return null;
-  if (reqRes != null && map[reqRes] && typeof map[reqRes] === "object") return map[reqRes];
-  if (defRes != null && map[defRes] && typeof map[defRes] === "object") return map[defRes];
+  const want = reqRes != null && reqRes !== "" ? reqRes : defRes;
+  const hit = tierEntry(map, want);
+  if (hit && typeof hit === "object") return hit;
   const objs = Object.values(map).filter((v) => v && typeof v === "object");
-  return objs.length ? objs[0] : null;
+  if (!objs.length) return null;
+  if (objs.length > 1) {
+    guess(want != null && want !== "" ? `the catalog lists no price for "${want}"` : "the catalog price depends on a tier the run does not choose");
+  }
+  // The table with the dearest entry stands in for the one the catalog does not name.
+  const dearest = (o) => Math.max(-Infinity, ...Object.values(o).map(_num).filter((v) => v != null));
+  return objs.reduce((a, b) => (dearest(b) > dearest(a) ? b : a));
 }
 function pickDur(p, raw, fields) {
   const f = parseFloat(fields && fields.duration);
@@ -95,9 +151,16 @@ const billingRule = (p) => String(p.billing || "").trim().toLowerCase();
 const clampSeconds = (seconds, lo, hi) => Math.min(_num(hi) ?? seconds, Math.max(_num(lo) ?? seconds, seconds));
 function perSecondQuantity(pricing, seconds) {
   const p = pricing || {};
-  return (p.unit === "per_verified_source_second_plus_image" || WHOLE_SECOND_BILLING.has(billingRule(p)))
-    ? clampSeconds(Math.ceil(seconds), p.minimum_billable_duration, p.maximum_billable_duration)
-    : seconds;
+  if (p.unit === "per_verified_source_second_plus_image" || WHOLE_SECOND_BILLING.has(billingRule(p))) {
+    return clampSeconds(Math.ceil(seconds), p.minimum_billable_duration, p.maximum_billable_duration);
+  }
+  // Whatever the billing wording, a request shorter than the catalog's minimum
+  // billable (or shortest accepted) duration is priced at that minimum. Only
+  // the known contracts above round up or cap; elsewhere a longer request is
+  // priced as requested.
+  const floor = Math.max(...["minimum_billable_duration", "minimum_billable_seconds", "minimum_duration", "minimum_request_duration", "minimum_duration_seconds"]
+    .map((k) => _num(p[k]) ?? 0));
+  return Math.max(seconds, floor);
 }
 function frameLimitedBilling(pricing, fields, seconds) {
   const p = pricing || {}, f = fields || {}, opts = f.modelOpts || {};
@@ -124,24 +187,42 @@ function videoLoraOn(fields) {
 // default and only writes it once the user flips it; the generate-video body omits
 // it the same way. NanoGPT then bills that catalog default (42 models default on).
 // An explicit false stays on the silent tier. No param descriptor stays off.
+// Only the switch the catalog lists turns audio off: the provider ignores any
+// other audio-named key (Vidu Q4's reference_audios text, a stray note), and a
+// switch set to null or blank text is not a choice either. Both are priced as
+// an untouched switch, at the catalog default. The listed switch is off only
+// for false, "false", 0, "0", "off" or "no".
+// Kling names its audio switch "sound" (keep_original_sound keeps the source's).
+const AUDIO_SWITCH_RE = /audio|^sound$/i;
 function videoAudioOn(fields, audioCtx) {
   const f = fields || {};
   const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
+  const ctx = audioCtx || {}, pp = ctx.params || {}, dflt = ctx.defaults || {};
+  const isSwitch = (d) => !!d && typeof d === "object" && (d.type === "switch" || d.type === "boolean");
   let explicit = false;
   for (const k in opts) {
-    if (/audio/i.test(k) && !/^(no|disable|without|mute)/i.test(k)) {
-      explicit = true;
+    if (opts[k] == null || (typeof opts[k] === "string" && opts[k].trim() === "")) continue;
+    if (AUDIO_SWITCH_RE.test(k) && !/^(no|disable|without|mute)/i.test(k)) {
       const val = opts[k];
       if (val === true || val === "true" || val === 1 || val === "1" || val === "on" || val === "yes") return true;
+      if (isSwitch(pp[k])) {
+        // Only a plain off value turns the listed switch off. Anything else (a
+        // list, an object, 2, "maybe") goes out as written and the provider may
+        // read it as on: priced with audio, as a guess.
+        if (!(val === false || val === "false" || val === 0 || val === "0" || val === "off" || val === "no")) {
+          guess(`the catalog does not say how the provider reads the audio switch ${k} set to something other than on or off`);
+          return true;
+        }
+        explicit = true;
+      }
     }
   }
   if (explicit) return false;
-  const ctx = audioCtx || {}, pp = ctx.params || {}, dflt = ctx.defaults || {};
   for (const k of Object.keys(pp)) {
     const d = pp[k];
     if (!d || typeof d !== "object") continue;
     if (d.type !== "switch" && d.type !== "boolean") continue;
-    if (!/audio/i.test(k) || /^(no|disable|without|mute)/i.test(k)) continue;
+    if (!AUDIO_SWITCH_RE.test(k) || /^(no|disable|without|mute)/i.test(k)) continue;
     const def = dflt[k] != null ? dflt[k] : d.default;
     return def === true || def === "true" || def === 1 || def === "1" || def === "on" || def === "yes";
   }
@@ -152,7 +233,9 @@ function videoAudioOn(fields, audioCtx) {
 // maximum_seconds (an input limit) or the node's legacy five-second default as money.
 function inputVideoPriceFields(pricing, fields, source, measuredSeconds) {
   if (!pricing || pricing.unit !== "input_video_second") return fields;
-  const measured = _num(measuredSeconds), hint = _num(source && source.fields && source.fields.duration);
+  // A source length its own runner does not send (isUnset) is no hint: the source makes its default length.
+  const srcDur = source && source.fields && source.fields.duration;
+  const measured = _num(measuredSeconds), hint = isUnset(srcDur) ? null : _num(srcDur);
   const seconds = measured > 0 ? measured : (hint > 0 ? hint : null);
   return Object.assign({}, fields || {}, { inputVideoSeconds: seconds });
 }
@@ -171,14 +254,14 @@ function inputVideoSecondRate(pricing, fields, ctx) {
 // "any refs?") or a count of wired refN ports. audioCtx is
 // { params, defaults } from the catalog's supported_parameters — an untouched
 // switch uses that default instead of assuming audio off.
-function videoUnitUsd(pricing, fields, refWired, audioCtx) {
+function videoUnitUsd(pricing, fields, refWired, audioCtx, nodeType, imageInputs = 0, endFrame = false) {
   const p = pricing || {};
   const f = fields || {};
   const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
   const audioOn = videoAudioOn(f, audioCtx);
   const refCount = typeof refWired === "number" ? Math.max(0, refWired | 0) : (refWired ? 1 : 0);
   const refOn = refCount > 0 || /reference/i.test(String(opts.mode || ""));
-  let usd = videoBaseUsd(p, f, audioOn, refOn, audioCtx);
+  let usd = videoBaseUsd(p, f, audioOn, refOn, audioCtx, nodeType, endFrame);
   if (usd != null && isFinite(usd) && audioOn && p.audio_multiplier != null) usd *= (_num(p.audio_multiplier) ?? 1);
   // MiniMax H3 LoRA: each wired reference image/audio adds
   // pricing.lora.reference_image_or_audio ($0.02). This number is the quote,
@@ -194,9 +277,151 @@ function videoUnitUsd(pricing, fields, refWired, audioCtx) {
     const per = tier && _num(tier.reference_image_or_audio);
     if (per != null) usd += per * refCount;
   }
-  return usd;
+  // "multiplied by high_fps_multiplier unless fps is a number at or below high_fps_threshold"
+  if (usd != null && isFinite(usd) && p.high_fps_threshold != null && p.high_fps_multiplier != null) {
+    const fps = _num(opts.fps ?? opts.frames_per_second), limit = _num(p.high_fps_threshold);
+    if (!(fps != null && limit != null && fps <= limit)) usd *= _num(p.high_fps_multiplier) ?? 1;
+  }
+  if (usd != null && isFinite(usd)) usd += videoFeesUsd(p, refCount, imageInputs, refOn);
+  return videoMinimumUsd(p, f, usd);
 }
-function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx) {
+// Charges on top of the seconds: a fee per request (CopyCat), per input image
+// sent (Grok Imagine), per wired reference image (HeyGen), and per reference
+// beyond the ones the price includes (MiniMax H3).
+function videoFeesUsd(p, refCount, imageInputs, refOn) {
+  let fees = _num(p.fixed_per_request) || 0;
+  const refMode = refOn && p.reference_mode && typeof p.reference_mode === "object" ? p.reference_mode : null;
+  if (refMode && refCount > 0) fees += (_num(refMode.per_reference_image) || 0) * refCount;
+  if (p.image_input_fee != null) fees += (_num(p.image_input_fee) || 0) * (imageInputs + refCount);
+  if (refCount > 0) {
+    if (p.reference_image_price != null) fees += (_num(p.reference_image_price) || 0) * refCount;
+    if (p.extra_reference_image != null) {
+      fees += (_num(p.extra_reference_image) || 0) * Math.max(0, refCount - (_num(p.included_reference_images) ?? 0));
+    }
+  }
+  return fees;
+}
+// The catalog's minimum charge holds on every pricing shape.
+function videoMinimumUsd(p, f, usd) {
+  if (usd == null || !isFinite(usd)) return usd;
+  const byRes = p.minimum_price_by_resolution;
+  const resFloor = byRes && typeof byRes === "object" ? pickByRes(byRes, f.resolution, p.default_resolution) : null;
+  return Math.max(usd, _num(p.minimum) ?? 0, _num(p.minimum_price) ?? 0, resFloor ?? 0);
+}
+// A table's entry for a task, keyed "text_to_video" or "text-to-video".
+const taskEntry = (map, task) => map[task] ?? map[task.replace(/_/g, "-")];
+// The task a video request asks for, in the words catalogs key their rates by.
+function videoTask(nodeType, refOn) {
+  if (nodeType === "vedit") return "video_edit";
+  if (nodeType === "lipsync") return "lipsync";
+  if (nodeType === "ivideo") return "image_to_video";
+  return refOn ? "reference_to_video" : "text_to_video";
+}
+// Billing text by request mode (Wan 2.7, HappyHorse). "generated output
+// seconds" is what the per-second rate prices; "5 reference seconds plus
+// generated output seconds" bills five seconds more at that rate. A request
+// with reference images is billed as reference-to-video (the with-video entry
+// only when it sends a video). Other wording, a mode the table does not
+// mention, or modes that disagree are a guess; the dearest reading is priced.
+const MODE_BILLING_RE = /^(?:(\d+(?:\.\d+)?) reference seconds plus )?generated output seconds$/;
+function modeBillingSeconds(p, nodeType, refOn) {
+  const table = p.mode_billing;
+  if (!table || typeof table !== "object") return 0;
+  const task = videoTask(nodeType, refOn), sendsVideo = nodeType === "vedit" || nodeType === "lipsync";
+  const keys = Object.keys(table).filter((k) => {
+    const name = k.toLowerCase().replace(/-/g, "_");
+    if (!name.startsWith("reference_to_video")) return name === task;
+    return refOn && (sendsVideo || !/video$/.test(name.slice("reference_to_video".length)));
+  });
+  if (!keys.length) {
+    guess(`the catalog's mode_billing does not say how a ${task.replace(/_/g, " ")} request is billed`);
+    return 0;
+  }
+  const extras = [];
+  for (const k of keys) {
+    const m = MODE_BILLING_RE.exec(String(table[k]).trim().toLowerCase());
+    if (m) extras.push(m[1] ? +m[1] : 0);
+    else guess(`the catalog bills a ${k.replace(/_/g, " ")} request as "${table[k]}"`);
+  }
+  if (new Set(extras).size > 1) guess("the catalog bills the request's possible modes differently");
+  return extras.length ? Math.max(...extras) : 0;
+}
+
+// Whether a catalog price field can apply to this video request. A field for
+// an input the run does not send (a source or reference video, reference
+// images, a LoRA), a task it does not ask for, or an audio tier it does not
+// select cannot change its price; every other field can.
+function videoFieldApplies(key, req) {
+  const k = key.toLowerCase();
+  const sendsVideo = req.nodeType === "vedit" || req.nodeType === "lipsync";
+  // A field applies only if every condition its name states holds.
+  const rules = [
+    [/source_video|input_video|video_input|reference_video|video_reference/, sendsVideo],
+    [/without_audio/, !req.audioOn],
+    [/(?:^|_)with_audio|audio_(?:surcharge|addons|fee|multiplier)/, req.audioOn],
+    [/first_last_frame/, !!req.endFrame],
+    [/reference|(?:^|_)refs?(?:_|$)/, req.refOn],
+    [/^text_mode$|text_to_video/, req.task === "text_to_video"],
+    [/^image_mode$|image_to_video/, req.task === "image_to_video"],
+    [/lora/, req.loraOn],
+    [/edit|extend|motion_control|upscale|lipsync|dubbing/, sendsVideo],
+    [/transition/, sendsVideo || !!req.endFrame],   // PixVerse C1 bills start + end frame requests as transitions
+    // A request mode with its own table (Grok Imagine 1.5 text_mode) is not billed the top-level rates.
+    [/^per_second/, !req.ownModeTable],
+  ];
+  // A transition request (PixVerse C1) is billed its transition rates, not the other per-second tables.
+  if (req.transition && /per_second/.test(k) && !/transition/.test(k)) return false;
+  return rules.every(([re, ok]) => !re.test(k) || ok);
+}
+
+const TIER_ALIASES = { std: "standard" };
+const TASK_WORD_RE = /(?:^|_)(?:text_to_video|image_to_video|reference_to_video|reference|video_edit|with_audio|without_audio)(?=_|$)/g;
+
+// Rate tables split by quality tier and by task: <tier>_per_second_by_resolution,
+// <tier>_<task>_per_second, rates_per_second.<tier>. The run uses the table for
+// its task and the tier its request selects: modelOpts first, else the
+// catalog's defaults (a select's value, or a switch named after the tier).
+// When the request does not single out one table, the dearest is a guess.
+function tieredRate(p, f, req, pickRate) {
+  const named = [];
+  for (const k of Object.keys(p)) {
+    const m = /^(.+?)_per_second(?:_by_resolution)?$/.exec(k);
+    if (m && !/(?:^|_)(?:min|minimum|max|maximum)(?:_|$)/.test(m[1])) named.push({ key: k, name: m[1], table: () => p[k] });
+  }
+  const nested = p.rates_per_second;
+  if (nested && typeof nested === "object") for (const k of Object.keys(nested)) named.push({ key: "rates_per_second", name: k, table: () => nested[k] });
+  const tables = named.filter((t) => videoFieldApplies(t.name, req));
+  if (!tables.length) return null;
+  for (const t of named) t.table(); // read: the request decided about each table
+  const tierOf = (t) => {
+    const word = t.name.replace(TASK_WORD_RE, "").replace(/^_+|_+$/g, "");
+    return TIER_ALIASES[word] || word;
+  };
+  const tiers = [...new Set(tables.map(tierOf))];
+  let chosen = tiers.length === 1 ? tiers[0] : null;
+  const sp = req.sp || {}, params = (sp.parameters && typeof sp.parameters === "object") ? sp.parameters : {};
+  const paramDefaults = {};
+  for (const [k, d] of Object.entries(params)) if (d && typeof d === "object" && d.default != null) paramDefaults[k] = d.default;
+  const sources = [f.modelOpts || {}, { ...paramDefaults, ...(sp.defaults || {}), default_mode: p.default_mode, default_variant: p.default_variant }];
+  for (const src of sources) {
+    if (chosen) break;
+    const hits = new Set();
+    for (const [k, v] of Object.entries(src)) {
+      if (typeof v === "string" && tiers.includes(TIER_ALIASES[v.toLowerCase()] || v.toLowerCase())) hits.add(TIER_ALIASES[v.toLowerCase()] || v.toLowerCase());
+      if (typeof v === "boolean" && tiers.includes(k.toLowerCase())) {
+        if (v) hits.add(k.toLowerCase());
+        else if (tiers.length === 2) hits.add(tiers.find((t) => t !== k.toLowerCase()));
+      }
+    }
+    if (hits.size === 1) chosen = [...hits][0];
+  }
+  const picked = chosen ? tables.filter((t) => tierOf(t) === chosen) : tables;
+  if (picked.length !== 1) guess("the catalog has several rate tables and the request does not pick one");
+  const rates = picked.map((t) => { const tbl = t.table(); return tbl && typeof tbl === "object" ? pickRate(tbl) : _num(tbl); }).filter((v) => v != null);
+  return rates.length ? Math.max(...rates) : null;
+}
+
+function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx, nodeType, endFrame = false) {
   const p = pricing || {}, raw = (p.raw && typeof p.raw === "object") ? p.raw : {};
   const f = fields || {};
   const res = f.resolution, defRes = p.default_resolution ?? raw.defaultResolution;
@@ -207,10 +432,29 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx) {
   }
   const dur = pickDur(p, raw, f);
   const frameBill = frameLimitedBilling(p, f, dur);
-  const billDur = frameBill ? frameBill.seconds * frameBill.multiplier : perSecondQuantity(p, dur);
+  // A minimum only the pricing block gives (MiniMax H3 bills at least 5 s
+  // without a LoRA) holds on every per-second path below; the LoRA path keeps
+  // the LoRA block's own minimum, so it is not folded into perSecondQuantity.
+  let billDur = frameBill ? frameBill.seconds * frameBill.multiplier : perSecondQuantity(p, Math.max(dur, _num(p.min_duration) ?? 0));
+  // CopyCat Podcast: B-roll adds billable seconds.
+  if (p.b_roll_extra_seconds != null) {
+    const sp = (audioCtx && audioCtx.sp) || {}, opts = f.modelOpts || {};
+    const bRoll = opts.b_roll ?? (sp.defaults || {}).b_roll ?? ((sp.parameters || {}).b_roll || {}).default;
+    if (bRoll === true || bRoll === "true") billDur += _num(p.b_roll_extra_seconds) || 0;
+  }
+  // Wan 2.7: a reference request also bills reference seconds.
+  billDur += modeBillingSeconds(p, nodeType, refOn);
   const rp = (m) => pickByRes(m, frameBill ? frameBill.resolution : res, defRes);
+  const req = { nodeType, refOn, audioOn, loraOn: videoLoraOn(f), task: videoTask(nodeType, refOn), sp: audioCtx && audioCtx.sp };
   let v;
-  if ((v = rp(p.per_requested_second)) != null) return Math.max(v * dur, _num(p.minimum) || 0);
+  // PixVerse C1 bills a start + end frame request as a transition: the base
+  // rate × the resolution's multiplier × seconds, plus a flat fee with audio on.
+  if (endFrame && nodeType === "ivideo" && p.transition_base_price_per_second != null) {
+    const base = _num(p.transition_base_price_per_second);
+    const mult = p.transition_resolution_multipliers && typeof p.transition_resolution_multipliers === "object" ? rp(p.transition_resolution_multipliers) : 1;
+    if (base != null && mult != null) return base * mult * billDur + (audioOn ? _num(p.transition_audio_fee_per_video) || 0 : 0);
+  }
+  if ((v = rp(p.per_requested_second)) != null) return Math.max(v * billDur, _num(p.minimum) || 0);
   if (p.per_megapixel != null && p.megapixels_by_resolution) {
     const opts = f.modelOpts || {};
     const mp = rp(p.megapixels_by_resolution);
@@ -222,26 +466,90 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx) {
     if (mp != null && rate != null) return rate * Math.ceil(frames * mp);
     return null;
   }
+  // Rates listed per request mode (Grok Imagine 1.5: text_mode, reference_mode);
+  // the top-level rates then describe the remaining mode.
+  const modeTable = p[{ text_to_video: "text_mode", image_to_video: "image_mode", reference_to_video: "reference_mode" }[req.task]];
+  if (modeTable && typeof modeTable === "object" && modeTable.per_second != null) {
+    v = typeof modeTable.per_second === "object" ? rp(modeTable.per_second) : _num(modeTable.per_second);
+    if (v != null) return v * billDur;
+  }
+  // Rates by task and resolution: the request's own task table wins over a
+  // plain per-resolution table (Wan 3.0 lists both, keyed "text-to-video").
+  const modeTables = untracked(p).per_second_by_mode_and_resolution;
+  const ownTask = modeTables && typeof modeTables === "object" ? taskEntry(modeTables, req.task) : null;
+  if (ownTask && typeof ownTask === "object") {
+    void p.per_second_by_mode_and_resolution, p.per_second_by_resolution;   // read: the task's own table supersedes the plain one
+    if ((v = rp(ownTask)) != null) return v * billDur;
+  }
   if ((v = rp(p.per_second_by_resolution)) != null) return v * billDur;
   if ((v = rp(p.standard_prices_per_second)) != null) return v * billDur;
   if (p.per_second_by_mode) {
     const mm = p.per_second_by_mode;
     v = refOn ? (_num(mm.reference_to_video_image) ?? _num(mm.reference_to_video_video)) : null;
-    if (v == null) v = _num(mm.text_to_video) ?? pickByRes(mm);
+    // An edit that also sends references is still an edit: never below its own rate (Kling O1).
+    const own = _num(mm[req.task]);
+    if (v != null && own != null && (nodeType === "vedit" || nodeType === "lipsync")) v = Math.max(v, own);
+    if (v == null) v = own ?? _num(mm.text_to_video) ?? pickByRes(mm);
     if (v != null) return v * billDur;
   }
+  // A rate named for the other task (Veo 3.1: image_to_video_* beside
+  // text_to_video_per_second) is not this request's rate.
+  const otherTask = (k) => (nodeType === "tvideo" && /^image_to_video/.test(k) && p.text_to_video_per_second != null)
+    || (nodeType === "ivideo" && /^text_to_video/.test(k) && Object.keys(p).some((x) => /^image_to_video_.*per_second/.test(x)));
   if (audioOn) {
     for (const k of ["text_image_with_audio_per_second", "image_to_video_with_audio_per_second", "text_to_video_with_audio_per_second", "per_second_with_audio"]) {
+      if (otherTask(k)) continue;
       if (p[k] != null) { v = (typeof p[k] === "object") ? rp(p[k]) : _num(p[k]); if (v != null) return v * billDur; }
     }
   }
   for (const k of ["text_to_video_per_second", "text_image_without_audio_per_second", "image_to_video_without_audio_per_second", "per_second_without_audio"]) {
+    // An image-to-video request is billed its own rate when the catalog lists one (tieredRate below).
+    if (k === "text_to_video_per_second" && nodeType === "ivideo" && p.image_to_video_per_second != null) continue;
+    if (otherTask(k)) continue;
     if (p[k] != null) { v = (typeof p[k] === "object") ? rp(p[k]) : _num(p[k]); if (v != null) return v * billDur; }
   }
   if (p.base_price_per_second != null) { const m = p.resolution_multipliers ? (rp(p.resolution_multipliers) ?? 1) : 1; v = _num(p.base_price_per_second); if (v != null) return v * billDur * m; }
-  if (p.per_second != null) { v = _num(p.per_second); if (v != null) return v * billDur; }
-  if (p.per_duration) { const dk = String(Math.round(dur)); v = _num(p.per_duration[dk]) ?? _num(p.per_duration[String(dur)]) ?? pickByRes(p.per_duration); if (v != null) return v; }
-  if (p.without_audio != null || p.with_audio != null) { v = audioOn ? (_num(p.with_audio) ?? _num(p.without_audio)) : (_num(p.without_audio) ?? _num(p.with_audio)); if (v != null) return v; }
+  if (p.per_second != null) {
+    v = typeof p.per_second === "object" ? rp(p.per_second) : _num(p.per_second);
+    // Grok Imagine lists a dearer high-resolution rate without naming the
+    // resolutions it covers: only the lowest listed resolution is surely standard.
+    const high = _num(p.high_resolution_per_second);
+    if (v != null && high != null) {
+      const opts = req.sp && req.sp.parameters && req.sp.parameters.resolution;
+      const list = opts && Array.isArray(opts.options) ? opts.options.map((o) => String(o && o.value != null ? o.value : o)) : [];
+      if (!(list.length > 1 && res != null && String(res) === list[0])) {
+        if (high > v) guess("the catalog does not say which resolutions bill the high-resolution rate");
+        v = Math.max(v, high);
+      }
+    }
+    if (v != null) return v * billDur;
+  }
+  // Clip prices by duration key ("5s"), else the per-second rate.
+  if (p.prices_by_duration && typeof p.prices_by_duration === "object") {
+    const dk = String(Math.round(dur));
+    v = _num(p.prices_by_duration[dk + "s"]) ?? _num(p.prices_by_duration[dk]);
+    const rate = _num(p.price_per_second);   // the same tariff per second; the dearer reading wins
+    if (v != null) return Math.max(v, rate != null ? rate * billDur : 0);
+  }
+  if (p.per_duration) {
+    // Hailuo 2.3: image-to-video has its own clip prices.
+    const table = nodeType === "ivideo" && p.image_to_video_per_duration && typeof p.image_to_video_per_duration === "object" ? p.image_to_video_per_duration : p.per_duration;
+    const dk = String(Math.round(dur)); v = _num(table[dk]) ?? _num(table[String(dur)]) ?? pickByRes(table); if (v != null) return v;
+  }
+  if (p.without_audio != null || p.with_audio != null) {
+    const own = audioOn ? (p.with_audio ?? p.without_audio) : (p.without_audio ?? p.with_audio);
+    // Per-clip prices by resolution, then by duration (Wan 2.6 reference Flash).
+    if (own && typeof own === "object") { const inner = pickObjByRes(own, res, defRes); v = inner ? byDuration(inner, dur) : null; }
+    else v = _num(own);
+    if (v != null) return v;
+  }
+  if (p.per_duration_by_resolution && typeof p.per_duration_by_resolution === "object") {
+    // Per-clip prices by duration, then by resolution.
+    const byDur = p.per_duration_by_resolution, dk = String(Math.round(dur));
+    const inner = byDur[dk] && typeof byDur[dk] === "object" ? byDur[dk] : (guess(`the catalog lists no ${dk}-second price`), pickObjByRes(byDur));
+    v = inner ? rp(inner) : null;
+    if (v != null) return v;
+  }
   if (p.base_prices_by_resolution) {
     const dk = String(Math.round(dur));
     if (p.duration_overrides && p.duration_overrides[dk]) { v = rp(p.duration_overrides[dk]); if (v != null) return v; }
@@ -256,7 +564,14 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx) {
   if (p.per_video != null) { v = _num(p.per_video); if (v != null) return v; }
   if (p.per_target_megapixel_second != null) { const mp = _num(p.default_target_megapixels) || 1; v = _num(p.per_target_megapixel_second) * mp * billDur; return Math.max(v, _num(p.minimum_price) || 0); }
   if (p.per_frame_unit != null) { const fpu = _num(p.frames_per_unit) || 1; return (dur * EST.videoFps / fpu) * _num(p.per_frame_unit); }
-  if (p.base_price != null) { v = _num(p.base_price); if (v != null) return v; }
+  if (p.base_price != null) {
+    v = _num(p.base_price);
+    // Hunyuan Video: pro mode multiplies the price.
+    const pro = p.pro_multiplier != null && [f.modelOpts || {}, (req.sp && req.sp.defaults) || {}]
+      .map((o) => o.pro_mode ?? o.pro).find((x) => x != null);
+    if (v != null && (pro === true || pro === "true")) v *= _num(p.pro_multiplier) ?? 1;
+    if (v != null) return v;
+  }
   if (Object.keys(raw).length) {
     if (refOn) {
       if (raw.referenceToVideoPrices) { const inner = pickObjByRes(raw.referenceToVideoPrices, res, defRes); if (inner) { const dk = String(Math.round(dur)); v = _num(inner[dk]) ?? pickByRes(inner); if (v != null) return v; } }
@@ -282,9 +597,9 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx) {
       if (mp != null) return _num(raw.pricePerMegapixel) * mp * nf;
     }
   }
-  // MiniMax H3 with a LoRA URL. Without one, fall through: non-LoRA H3 stays
-  // on genericScanUsd (output_per_second × duration → 5s $0.65) and every
-  // other shape keeps its existing handler. A LoRA URL switches to
+  // MiniMax H3 with a LoRA URL. Without one, fall through: non-LoRA H3 is
+  // priced by its output_per_second rule below (× duration → 5s $0.65) and
+  // every other shape keeps its existing handler. A LoRA URL switches to
   // lora.text_or_image_per_second by resolution, or lora.reference_per_second
   // once refs are wired. The per-ref surcharge is added in videoUnitUsd.
   if (p.output_per_second != null && p.lora && typeof p.lora === "object" && videoLoraOn(f)) {
@@ -293,27 +608,91 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx) {
     v = (tbl && typeof tbl === "object") ? rp(tbl) : _num(tbl);
     if (v != null) return v * perSecondQuantity(L.billing ? L : p, clampSeconds(dur, L.min_duration, L.max_duration));
   }
-  return genericScanUsd(p, billDur);
+  // Rates by task and resolution (Gemini Omni, HeyGen): the table for this
+  // request's task, at the requested resolution.
+  if (p.per_second_by_mode_and_resolution && typeof p.per_second_by_mode_and_resolution === "object") {
+    const modes = p.per_second_by_mode_and_resolution, own = taskEntry(modes, req.task);
+    if (own && typeof own === "object") { v = rp(own); if (v != null) return v * billDur; }
+    guess(`the catalog lists no ${req.task.replace(/_/g, " ")} rate`);
+    const all = Object.values(modes).filter((m) => m && typeof m === "object").map(rp).filter((x) => x != null);
+    if (all.length) return Math.max(...all) * billDur;
+  }
+  if (p.per_video_by_mode && typeof p.per_video_by_mode === "object") {
+    v = _num(p.per_video_by_mode[req.task]);
+    if (v != null) return v;
+    v = pickByRes(p.per_video_by_mode);
+    if (v != null) return v;
+  }
+  // Audio and silent rates by resolution (Wan 2.6 Flash): the audio switch picks one.
+  const audioTable = audioOn ? p.with_audio_per_second_by_resolution : p.without_audio_per_second_by_resolution;
+  if (audioTable && typeof audioTable === "object") { v = rp(audioTable); if (v != null) return v * billDur; }
+  if ((v = _num(p.price_per_second)) != null) return v * billDur;
+  // MiniMax H3 without a LoRA: one output rate; wired references are priced in videoUnitUsd.
+  if ((v = _num(p.output_per_second)) != null) return v * billDur;
+  if ((v = tieredRate(p, f, req, rp)) != null) return v * billDur;
+  return genericScanUsd(p, billDur, frameBill ? frameBill.resolution : res);
+}
+// A per-clip price for the requested duration; the dearest clip is a guess.
+function byDuration(table, dur) {
+  if (table == null || typeof table !== "object") return _num(table);
+  const dk = String(Math.round(dur));
+  return _num(table[dk]) ?? _num(table[String(dur)]) ?? pickByRes(table, dk);
 }
 // Last resort so a never-seen pricing shape estimates SOMETHING rather than
-// blanking: the smallest per-second number scaled by duration, else the
-// smallest flat number.
-function genericScanUsd(p, dur) {
-  let perSec = null, flat = null;
-  (function walk(o, key) {
+// blanking. It is always a guess: the dearest per-second rate scaled by the
+// billed seconds, else the dearest flat price, never the cheapest number. It
+// cannot bound what an unknown shape bills on top, so it is not an upper
+// bound. Where the catalog's only figure is a minimum charge ("Output duration
+// and resolution determine pricing"), that minimum is a floor and the guess
+// says so. Strict callers get the node unpriced instead.
+// Where a table is keyed by resolution, only the requested resolution's entry
+// counts (an entry keyed "720p" is a per-second rate when its table's name
+// says so). Numbers that are not prices (durations, limits, counts) are skipped.
+const NOT_A_PRICE_RE = /^(?:default|supported|max|min(?!imum(?:_price)?$))|(?:^|_)(?:duration|seconds|frames|fps|steps?|count|tokens|bytes|width|height|megapixels|pixels|multipliers?|limits?|threshold|ratio|version|images|videos|outputs)(?:_|$)/i;
+const RES_KEY_RE = /^(?:\d{3,4}p|\d+(?:\.\d+)?k|\d+x\d+)$/i;
+function genericScanUsd(p, dur, res) {
+  guess("the catalog uses a pricing shape this estimator does not recognise");
+  let perSec = null, flat = null, onlyMinimums = true;
+  const note = (v, perSecond, path) => {
+    if (perSecond) perSec = Math.max(perSec ?? 0, v); else flat = Math.max(flat ?? 0, v);
+    if (!path.some((k) => /^minimum(?:_price)?$/i.test(k))) onlyMinimums = false;
+  };
+  (function walk(o, path) {
     if (o == null) return;
-    if (typeof o === "number") { if (o > 0 && o < 500) { if (/second|persec/i.test(key)) perSec = Math.min(perSec ?? Infinity, o); else flat = Math.min(flat ?? Infinity, o); } return; }
-    if (typeof o === "object") for (const k of Object.keys(o)) walk(o[k], k);
-  })(p, "");
+    if (typeof o === "number") {
+      // Skip anything under a key that names a limit, a duration or a count.
+      if (o > 0 && o < 500 && !path.some((k) => NOT_A_PRICE_RE.test(k))) note(o, path.some((k) => /second|persec/i.test(k)), path);
+      return;
+    }
+    if (typeof o !== "object") return;
+    const keys = Object.keys(o);
+    // A resolution-keyed table: only the requested tier, when it is listed.
+    const hasRes = res != null && keys.some((k) => RES_KEY_RE.test(k));
+    const own = hasRes ? keys.find((k) => k.toLowerCase() === String(res).toLowerCase()) : undefined;
+    for (const k of keys) if (own === undefined || k === own || !RES_KEY_RE.test(k)) walk(o[k], path.concat(k));
+  })(p, []);
+  if (onlyMinimums && (perSec != null || flat != null)) guess("the catalog gives only a minimum charge, so the run can cost more");
   if (perSec != null) return perSec * dur;
   if (flat != null) return flat;
   return null;
 }
+// Long prompts move the whole request to a dearer rate: above
+// highContextThresholdTokens input tokens, else above firstContextThresholdTokens.
+// Rates past a threshold are quoted per 1k tokens.
+const CONTEXT_TIERS = [
+  ["highContextThresholdTokens", "inputPer1kTokensAbove200k", "outputPer1kTokensAbove200k"],
+  ["firstContextThresholdTokens", "inputPer1kTokensAboveFirstThreshold", "outputPer1kTokensAboveFirstThreshold"],
+];
 function chatUnitUsd(pricing, inTok, outTok) {
   if (!pricing) return null;
-  const pin = _num(pricing.prompt), pout = _num(pricing.completion);   // $ per 1M tokens
-  if (pin == null && pout == null) return null;                        // omni "varies_by_modality" → unknown
-  return ((pin || 0) * (inTok ?? EST.llmInTokens) + (pout || 0) * (outTok ?? EST.llmOutTokens)) / 1e6;
+  let pin = _num(pricing.prompt), pout = _num(pricing.completion);     // $ per 1M tokens
+  const request = _num(pricing.request);                               // $ per call (search models)
+  if (pin == null && pout == null && request == null) return null;     // omni "varies_by_modality" → unknown
+  const tin = inTok ?? EST.llmInTokens, tout = outTok ?? EST.llmOutTokens;
+  const tiers = CONTEXT_TIERS.map(([t, i, o]) => [_num(pricing[t]), _num(pricing[i]), _num(pricing[o])]);
+  const tier = tiers.find(([threshold, i, o]) => threshold != null && tin > threshold && (i != null || o != null));
+  if (tier) { if (tier[1] != null) pin = tier[1] * 1000; if (tier[2] != null) pout = tier[2] * 1000; }
+  return ((pin || 0) * tin + (pout || 0) * tout) / 1e6 + (request || 0);
 }
 function audioUnitUsd(pricing, chars, seconds) {
   const p = pricing || {}, c = chars ?? EST.ttsChars;
@@ -327,23 +706,128 @@ function audioUnitUsd(pricing, chars, seconds) {
     const iv = _num(p.billing_interval_seconds) || 60;
     return Math.max(Math.ceil(secs / iv) * _num(p.per_billing_interval), _num(p.minimum) || 0);
   }
-  if (p.per_minute != null) return _num(p.per_minute) * EST.sttMinutes;
+  if (p.per_minute != null) return _num(p.per_minute) * Math.max(EST.sttMinutes, (_num(p.minimum_billable_seconds) ?? 0) / 60);
   return null;
 }
 // Seconds a per_second audio model is billed for: the node's duration clamped to
 // the model's advertised min/max_duration. null → audioUnitUsd uses EST.audioSeconds.
-function audioBilledSeconds(sp, fields) {
+// Only a length the runner sends counts (nodes.mjs audioParams): Music sends one
+// when the catalog gives min/max_duration, Remix only when it also bills per
+// second, and neither sends a blank, zero (isUnset) or non-numeric ("30s") one.
+function audioBilledSeconds(sp, fields, nodeType, pricing) {
   const p = sp || {};
   if (p.min_duration == null || p.max_duration == null) return null;
-  const d = parseFloat(fields && fields.duration);
+  if (nodeType !== "music" && !(nodeType === "remix" && +((pricing || {}).per_second) > 0)) return null;
+  const v = fields && fields.duration;
+  const d = isUnset(v) ? NaN : Number(v);
   if (!isFinite(d)) return null;
+  // A negative length still goes out; the provider may refuse it or bill its default.
+  if (d < 0) guess("the run sends a negative length, which the catalog does not price");
   const lo = _num(p.min_duration), hi = _num(p.max_duration);
   return Math.min(hi != null ? hi : d, Math.max(lo != null ? lo : d, d));
 }
-function imageUsd(pricing, size, count) {
-  const per = (pricing && pricing.per_image) || {};
-  const v = per[size] ?? per.square ?? per.square_hd ?? Object.values(per)[0];
-  return (v != null && isFinite(+v)) ? +v * (count || 1) : null;
+// The song-count keys the runner drops from a Music or Remix request (nodes.mjs audioParams).
+const isSongCountKey = (k) => /^(number_of_songs|n|num_songs|song_count|generation_count|generation_count_parameter)$/i.test(k)
+  || /generation_count|num_?songs|song_?count/i.test(k);
+// Models that bill per sample (Mirelo SFX: num_samples, default 2) multiply
+// the price by the count the request sends, else the catalog default, within
+// the catalog's range. `sent` is what the runner sends: a video step's
+// modelOpts, a Music/Speech/Remix step's extraJson.
+function sampleCount(pricing, model, sent) {
+  const p = pricing || {};
+  // A catalog may instead describe the count inline: num_samples: { min, max, default }.
+  const param = typeof p.multiplier_parameter === "string" && p.multiplier_parameter ? p.multiplier_parameter
+    : (p.num_samples && typeof p.num_samples === "object" ? "num_samples" : null);
+  if (!param) return 1;
+  const sp = model.supported_parameters || {};
+  const spec = (p[param] && typeof p[param] === "object" && p[param]) || sp[param] || (sp.parameters || {})[param] || {};
+  // Some catalogs give the range beside the parameter's name instead (Mureka: max_generations).
+  const named = sp.sample_count_parameter === param ? { min: sp.min_samples, max: sp.max_samples }
+    : sp.generation_count_parameter === param ? { max: sp.max_generations } : {};
+  const dflt = _num(p.multiplier_default) ?? _num(spec.default);
+  const lo = _num(p.multiplier_min) ?? _num(spec.min) ?? _num(named.min) ?? 1;
+  const hi = _num(p.multiplier_max) ?? _num(spec.max) ?? _num(named.max);
+  let n = _num(sent && Object.hasOwn(sent, param) ? sent[param] : null) ?? dflt;
+  if (n == null) { guess(`the catalog bills per ${param} but names no default`); n = hi ?? 1; }
+  // A count outside the catalog's range may be refused or clamped by the provider: price the most it can bill.
+  if (n < lo || (hi != null && n > hi)) { guess(`${param} ${n} is outside the catalog's range`); n = hi ?? Math.max(n, lo); }
+  return n;
+}
+
+// The price of one image at the size the run sends. A per_image table keyed by
+// some other naming ("1k", "auto", "16:9") does not say which entry that size
+// bills, so the dearest entry is a guess. One price for every size needs no size.
+function imagePrice(per, size) {
+  const hit = _num(tierEntry(per, size)) ?? _num(tierEntry(per, String(size).replace("x", "*")));
+  return hit != null ? hit : pickByRes(per, size);
+}
+// A nested pricing table for a variant of the model, which a request selects
+// through modelOpts: by the selector the table carries (FLUX 3.1 "fast" holds
+// flux31_speed: "fast"), or, for a table of options (nano-banana-3 modes), by
+// naming one of them. null when the field is not such a table.
+const VARIANT_INFO_RE = /^(?:legacy_model_id|unit|currency|note|billing|description)$/;
+function imageVariantSelected(v, opts) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const same = (a, b) => a != null && String(a).toLowerCase() === String(b).toLowerCase();
+  const selectors = Object.entries(v).filter(([k, x]) => typeof x === "string" && !VARIANT_INFO_RE.test(k));
+  if (selectors.length) return selectors.some(([k, x]) => same(o[k], x));
+  const names = Object.keys(v), vals = Object.values(v);
+  const options = names.length > 0 && vals.every((x) => x && typeof x === "object" && !Array.isArray(x)) && !names.some((k) => PRICE_WORD_RE.test(k));
+  if (!options) return null;
+  const named = Object.values(o).filter((x) => typeof x === "string");
+  return names.some((name) => named.some((x) => same(x, name)));
+}
+// A per-megapixel rate that the per_image table is built from (MOSS: every
+// WxH entry is the rate × its megapixels). It then prices the sizes the table
+// does not list, and a listed size is priced from the table. A rate the table
+// does not follow is something else, and stays unread (a guess).
+function megapixelRate(p, per) {
+  const raw = untracked(p), rate = _num(raw.per_megapixel);
+  if (rate == null || !(rate > 0)) return null;
+  const pixels = _num(raw.megapixel_pixels) || 1e6;
+  const sized = Object.entries(per).map(([k, x]) => [/^(\d+)\s*[x*]\s*(\d+)$/i.exec(k), _num(x)]).filter(([m, x]) => m && x != null);
+  if (!sized.length || !sized.every(([m, x]) => Math.abs(x - rate * (+m[1] * +m[2]) / pixels) <= Math.max(1e-6, x * 0.005))) return null;
+  return { rate: _num(p.per_megapixel), pixels: _num(p.megapixel_pixels) || 1e6 };
+}
+// count = images the request returns; refs = reference images it sends
+// (an edit's sources). A with-references price and a fee per reference beyond
+// the included ones apply per output image.
+function imageUsd(pricing, size, count, refs = 0, opts = {}) {
+  const p = pricing || {};
+  let per = (p.per_image && typeof p.per_image === "object") ? p.per_image : {};
+  // Ideogram: a rendering_speed in modelOpts picks its own table; unset, per_image applies.
+  const speeds = p.by_rendering_speed;
+  if (speeds && typeof speeds === "object" && opts.rendering_speed != null) {
+    const table = tierEntry(speeds, String(opts.rendering_speed));
+    if (table && typeof table === "object") per = table;
+    else guess(`the catalog lists no "${opts.rendering_speed}" rendering speed`);
+  }
+  // A variant modelOpts selects (FLUX 3.1 "fast", Recraft "pro") bills its own per_image table.
+  const all = untracked(p);
+  const variants = Object.keys(all).filter((k) => k !== "by_rendering_speed" && imageVariantSelected(all[k], opts));
+  if (variants.length > 1) guess("modelOpts selects more than one priced variant");
+  else if (variants.length === 1) {
+    const table = all[variants[0]].per_image;
+    if (table && typeof table === "object") per = p[variants[0]].per_image;
+    else guess(`the catalog does not price the "${variants[0]}" variant per image`);
+  }
+  // MOSS lists common sizes and bills any other size at its per-megapixel rate.
+  const mp = megapixelRate(p, per);
+  const wh = /^(\d+)\s*[x*]\s*(\d+)$/i.exec(String(size));
+  let v = mp != null && wh && _num(tierEntry(per, size)) == null && _num(tierEntry(per, String(size).replace("x", "*"))) == null
+    ? mp.rate * (+wh[1] * +wh[2]) / mp.pixels
+    : imagePrice(per, size);
+  if (v == null) return null;
+  if (refs > 0) {
+    const byRes = p.per_image_with_references_by_resolution, flat = _num(p.per_image_with_references);
+    const withRefs = byRes && typeof byRes === "object" ? imagePrice(byRes, size) ?? flat : flat;
+    if (withRefs != null) v = withRefs;
+    const extraByRes = p.extra_reference_image_per_output_by_resolution;
+    const extra = extraByRes && typeof extraByRes === "object" ? imagePrice(extraByRes, size) : _num(p.extra_reference_image_per_output);
+    if (extra != null) v += extra * Math.max(0, refs - (_num(p.included_reference_images) ?? 0));
+  }
+  return v * (count || 1);
 }
 
 // TRELLIS.2 publishes an explicit resolution tier and a 4K-texture surcharge
@@ -365,6 +849,62 @@ function model3dVariantPrice(model, fields) {
   return Object.hasOwn(by, key) ? _num(by[key]) : null;
 }
 
+// Variant tables keyed "<input>:<quality>" (Tripo P1: text:standard $0.48,
+// image:standard $0.60) are priced for the input the run sends: two or more
+// wired views are multiview, a wired or stored image is image, else text.
+// The quality part is the catalog default, or a modelOpts value naming one.
+// A model with no variants for that input falls back to per_run.
+function model3dInputPrice(model, node, graph) {
+  const p = model.pricing || {}, by = p.per_run_by_variant;
+  if (!by || typeof by !== "object") return null;
+  const keys = Object.keys(by);
+  if (!keys.some((k) => /^(?:text|image|multiview):/.test(k))) return null;
+  const f = node.fields || {};
+  const views = new Set();
+  for (const l of (graph && graph.links) || []) if (l.to && l.to.node === node.id && EDIT_IMG_RE.test(l.to.port)) views.add(l.to.port);
+  const input = views.size > 1 ? "multiview" : (views.size || String(f.image || "").trim()) ? "image" : "text";
+  const rests = keys.filter((k) => k.startsWith(input + ":")).map((k) => k.slice(input.length + 1));
+  if (!rests.length) return null;
+  const def = String(p.default_variant || "");
+  let rest = def.includes(":") ? def.slice(def.indexOf(":") + 1) : "";
+  const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
+  const named = [...new Set(Object.values(opts).filter((v) => typeof v === "string")
+    .map((v) => rests.find((r) => r.toLowerCase() === v.toLowerCase())).filter(Boolean))];
+  if (named.length === 1) rest = named[0];
+  const multiPart = rests.some((r) => r.includes(":"));
+  if (named.length <= 1 && !(multiPart && Object.keys(opts).length) && Object.hasOwn(by, `${input}:${rest}`)) return _num(by[`${input}:${rest}`]);
+  guess(`the catalog prices ${input} input by variants the request does not pin down`);
+  const vals = rests.map((r) => _num(by[`${input}:${r}`])).filter((v) => v != null);
+  return vals.length ? Math.max(...vals) : null;
+}
+
+// Other variant tables: with no modelOpts the run sends the catalog defaults
+// and per_run is their price. modelOpts may select a dearer variant this
+// estimator cannot map, so the dearest variant is a guess.
+function model3dOptionsPrice(model, f) {
+  const p = model.pricing || {}, by = p.per_run_by_variant;
+  if (!by || typeof by !== "object") return null;
+  const vals = Object.values(by).map(_num).filter((v) => v != null);
+  if (!vals.length || Math.min(...vals) === Math.max(...vals)) return null;
+  const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
+  if (!Object.keys(opts).length && _num(p.per_run) != null) return null;
+  guess("the catalog prices variants by options this estimator cannot map");
+  return Math.max(...vals, _num(p.per_run) ?? 0);
+}
+
+// per_run, which some catalogs restate as per_generation, or as per_request ×
+// requests_per_generation (Hyper3D). Restatements that disagree are a guess at
+// the dearest when this is the price used.
+function model3dRunPrice(pricing, used) {
+  const p = pricing || {};
+  const perRequest = _num(p.per_request);
+  const all = [_num(p.per_run), _num(p.per_generation), perRequest != null ? perRequest * (_num(p.requests_per_generation) ?? 1) : null]
+    .filter((x) => x != null);
+  if (!all.length) return null;
+  if (used && all.some((x) => Math.abs(x - all[0]) > 1e-12)) guess("the catalog gives this model more than one run price");
+  return Math.max(...all);
+}
+
 /** Which pricing kinds a graph touches — so a caller fetches only the catalogs it needs. */
 export function graphModelKinds(graph) {
   const kinds = new Set();
@@ -382,7 +922,9 @@ export function graphModelKinds(graph) {
 export function avatarAudioEstSeconds(src, srcText, measuredSecs) {
   if (!src) return null;
   const m = +measuredSecs; if (isFinite(m) && m > 0) return Math.max(1, Math.ceil(m - 1e-6));
-  const d = parseFloat(src.fields && src.fields.duration); if (isFinite(d) && d > 0) return Math.max(1, Math.ceil(d - 1e-6));
+  // A knob the source's runner does not send (isUnset: a list, true, 0) is no length.
+  const knob = src.fields && src.fields.duration;
+  const d = isUnset(knob) ? NaN : parseFloat(knob); if (isFinite(d) && d > 0) return Math.max(1, Math.ceil(d - 1e-6));
   if (src.type !== "tts") return null;
   const txt = String(srcText || (src.fields && src.fields.prompt) || "").trim();
   const secs = txt ? txt.split(/\s+/).length / 2.8 : EST.ttsChars / 15;
@@ -415,6 +957,19 @@ function lipsyncAudioSeconds(node, graph) {
 
 const VIDEO_REFERENCE_KEYS = ["reference_images", "reference_image_urls", "referenceImages"];
 
+// Whether the runner sends wired reference images to this model: the twin of
+// nodes.mjs modelRefSpec. It does when the catalog lists a reference-image
+// parameter, when the model's mode select offers a reference mode (Wan 2.7,
+// HappyHorse, HeyGen Avatar 6), or when its pricing prices references. The
+// estimate must use the same rule, or a reference the run sends goes unpriced.
+function videoModelTakesRefs(m) {
+  const sp = m.supported_parameters || {}, pp = sp.parameters || sp;
+  const modeOptions = pp.mode && pp.mode.options;
+  const referenceMode = Array.isArray(modeOptions) && modeOptions.some((o) =>
+    o && /^reference\b/i.test(String(o.value != null ? o.value : "")));
+  return VIDEO_REFERENCE_KEYS.some((k) => k in pp) || referenceMode || pricingAdvertisesRefs(untracked(m.pricing));
+}
+
 function hasAuthoredVideoRefs(options) {
   return VIDEO_REFERENCE_KEYS.some(key => {
     const value = options?.[key];
@@ -422,6 +977,167 @@ function hasAuthoredVideoRefs(options) {
     // Catalog fields can carry a list as text, including an empty JSON array.
     return typeof value === "string" && !/^\s*(?:\[\s*\])?\s*$/.test(value);
   });
+}
+
+// The clip length a video request is billed for when neither the request nor
+// the catalog states it: the run sends no duration, so the provider bills its
+// own default, which the catalog does not give. The longest length the catalog
+// lists or bills bounds it (with nothing listed, 5 s is assumed). null when it
+// is stated: a sent duration, a catalog default or fixed length, or one listed
+// length. `shortest` is the other end of the range, to see whether it matters.
+function assumedClipSeconds(pricing, fields, sp) {
+  const p = pricing || {}, raw = (p.raw && typeof p.raw === "object") ? p.raw : {};
+  if (!isUnset(fields.duration)) return null;
+  if (_num(p.default_duration ?? p.default_duration_seconds) > 0 || _num(raw.defaultDuration) > 0 || _num(p.fixed_duration_seconds) > 0) return null;
+  const dims = (sp && sp.parameters && typeof sp.parameters === "object") ? sp.parameters : {};
+  const dP = dims.duration || dims.seconds;
+  const options = dP && Array.isArray(dP.options) ? dP.options.map((o) => (o && typeof o === "object" ? o.value : o)) : [];
+  const pos = (xs) => xs.map(_num).filter((s) => s != null && s > 0);
+  const listed = pos([...(p.per_duration && typeof p.per_duration === "object" ? Object.keys(p.per_duration) : []),
+    ...(Array.isArray(p.supported_durations) ? p.supported_durations : []), ...options]);
+  const bounds = pos([dP && dP.max, p.maximum_billable_duration, p.max_duration]);
+  if (new Set(listed).size === 1 && !bounds.some((b) => b > listed[0])) return null;
+  const highs = [...listed, ...bounds], lows = pos([dP && dP.min, p.minimum_billable_duration, p.min_duration]);
+  const seconds = highs.length ? Math.max(...highs) : Math.max(5, ...lows);
+  const shortest = Math.min(...highs, ...lows, seconds);
+  return { seconds, shortest: shortest < seconds ? shortest : seconds / 2, listed: highs.length > 0 };
+}
+// Billing that follows the length of an input the run sends (a driving video,
+// a source clip, a voice track) rather than a length the request asks for.
+// input_video_second has its own contract: priced from the measured or
+// hinted source length, else unpriced (inputVideoPriceFields).
+const INPUT_LENGTH_UNIT_RE = /input|source|driving/i;
+const INPUT_LENGTH_BILLING_RE = /^(?:measured|verified|input (?:audio|video))\b|\(source length|source[- ]video seconds|measured source seconds/i;
+function billsInputLength(p) {
+  if (!p || p.unit === "input_video_second") return false;
+  return INPUT_LENGTH_UNIT_RE.test(String(p.unit || "")) || INPUT_LENGTH_BILLING_RE.test(billingRule(p));
+}
+// Run fn without recording guesses (a probe price, not the node's price).
+function quietly(fn) {
+  const saved = guesses;
+  guesses = null;
+  try { return fn(); } finally { guesses = saved; }
+}
+
+// A modelOpts value goes out as written (client.video). One that is not text,
+// a number, null or false (a list, an object, true) is no setting (isUnset),
+// yet it is still sent, and the catalog cannot say what the provider bills for it.
+const sentAsWritten = (v) => v != null && v !== false && typeof v !== "string" && typeof v !== "number";
+// A video length goes out as written (videoDims). The catalog prices a positive
+// number or plain decimal text ("5", "7.5") that a number can hold. Other text
+// ("5s", "-5", "0:0", "1e-9", "null", 400 digits) may be refused, read as another
+// length, or billed at the provider's default length, unless it is the
+// catalog's own spelling of a length (Luma and Veo 2 list "5s"; see
+// videoRequestFields).
+const plainSeconds = (v) => typeof v === "number" ? Number.isFinite(v) && v > 0
+  : typeof v === "string" && /^\d+(?:\.\d+)?$/.test(v.trim()) && Number.isFinite(Number(v));
+
+// The resolution and duration a video request sends (nodes.mjs videoDims):
+// fields.resolution only when the catalog lists a resolution parameter, else a
+// modelOpts copy, else nothing, and the provider bills its default. A blank
+// duration goes out as the duration parameter's default; a shorter one than
+// the parameter's minimum is priced at that minimum.
+function videoRequestFields(model, f, nodeType) {
+  const sp = model.supported_parameters || {}, pricing = model.pricing || {};
+  const dims = (sp.parameters && typeof sp.parameters === "object") ? sp.parameters : null;
+  const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
+  // The runner's own test (videoDims): a blank, false or zero dim is no dim. A
+  // duration of 0 is not sent, so the provider bills its default length; it
+  // must not be priced as the shortest length the catalog lists.
+  const blank = isUnset;
+  const out = { ...f };
+  let res;
+  if (!blank(f.resolution) && (!dims || dims.resolution)) {
+    res = f.resolution;
+    // Without a parameter list the run's catalog check cannot be mirrored.
+    if (!dims) guess("the catalog does not say whether the run sends the resolution");
+  } else if (!blank(opts.resolution)) res = opts.resolution;
+  else {
+    if (sentAsWritten(opts.resolution)) guess("the run sends a modelOpts resolution that is not text or a number");
+    const fromParams = dims && dims.resolution && dims.resolution.default;
+    const fromPricing = pricing.default_resolution ?? (pricing.raw && pricing.raw.defaultResolution);
+    res = !blank(fromParams) ? fromParams : !blank(sp.defaults && sp.defaults.resolution) ? sp.defaults.resolution : fromPricing;
+    if (!blank(fromParams) && !blank(fromPricing) && String(fromParams) !== String(fromPricing)) {
+      guess(`the catalog gives two default resolutions (${fromParams} and ${fromPricing})`);
+    }
+  }
+  out.resolution = blank(res) ? undefined : res;
+  const dP = dims && (dims.duration || dims.seconds);
+  // A video edit or avatar step sends the node's length only to a model that
+  // lists a duration parameter (videoDims). To any other model a modelOpts
+  // copy is what goes out, else the provider bills its own length or the
+  // input's. The node's figure then stands only as the author's hint of the
+  // input's length: still priced, so the editor's estimate follows it, but as
+  // a guess (lengthHint; nodeUnitUsd says so).
+  const hint = !dP && (nodeType === "vedit" || nodeType === "lipsync") && !blank(f.duration)
+    && untracked(pricing).unit !== "input_video_second" ? f.duration : undefined;
+  if (hint !== undefined) out.duration = undefined;
+  if (blank(f.duration) && dP && !blank(dP.default)) out.duration = dP.default;
+  // A node length that goes out (videoDims) but is neither a plain number of
+  // seconds (plainSeconds) nor a length the duration parameter itself lists or
+  // defaults to ("5s" on Luma) is priced as read below, as a guess. A listed
+  // choice that names no length ("auto") is a guess too.
+  const spelt = (v) => !!dP && [dP.default, ...(Array.isArray(dP.options) ? dP.options : [])]
+    .some((o) => o != null && String(o && typeof o === "object" ? o.value : o) === String(v)) && parseFloat(v) > 0 && isFinite(parseFloat(v));
+  const readable = (v) => plainSeconds(v) || spelt(v);
+  const soft = nodeType !== "vedit" && nodeType !== "lipsync";
+  if (!blank(f.duration) && (dP || soft) && !readable(f.duration)) guess("the catalog does not say how the provider reads a length that is not a plain number of seconds");
+  // No node duration and no parameter default: a modelOpts copy goes out
+  // instead (client.video), under the wire name the model lists (videoDims).
+  // It is held to the same rules as a node duration below.
+  const optsDur = opts[dims && !dims.duration && dims.seconds ? "seconds" : "duration"];
+  if (blank(out.duration) && !blank(optsDur)) {
+    out.duration = optsDur;
+    if (!readable(optsDur)) guess("the catalog does not say how the provider reads a length that is not a plain number of seconds");
+  } else if (blank(out.duration) && sentAsWritten(optsDur)) guess("the run sends a modelOpts length that is not text or a number");
+  out.lengthHint = blank(out.duration) && hint !== undefined;
+  if (out.lengthHint) out.duration = hint;
+  // Still no length: none goes out, and the length rules below do not apply.
+  if (blank(out.duration)) out.duration = undefined;
+  const lo = dP && _num(dP.min), d = parseFloat(out.duration);
+  if (lo != null && isFinite(d) && d < lo) out.duration = lo;
+  // A length the duration list does not offer is not known to bill as asked
+  // (Kling O1 runs 5 or 10 s and bills the larger of that and the request):
+  // the next listed length up is priced, or the requested one above the
+  // longest, as a guess. The list is the duration select's, else the one the
+  // pricing block gives (MiniMax Hailuo 2.3 Pro makes 5 s clips and has no
+  // duration parameter).
+  const fromSelect = dP && Array.isArray(dP.options)
+    ? dP.options.map((o) => _num(o && typeof o === "object" ? o.value : o)).filter((s) => s != null && s > 0) : [];
+  const listed = fromSelect.length ? fromSelect
+    : Array.isArray(pricing.supported_durations) ? pricing.supported_durations.map(_num).filter((s) => s != null && s > 0) : [];
+  const want = parseFloat(out.duration);
+  if (listed.length && isFinite(want) && !listed.includes(want)) {
+    const up = listed.filter((s) => s > want);
+    if (up.length) out.duration = Math.min(...up);
+    guess(`the catalog does not list a ${want}-second clip`);
+  }
+  // A duration parameter that takes whole seconds (type integer, or a whole
+  // step) does not take a fraction: the provider refuses it or bills the
+  // started second, so the next step up is priced, as a guess.
+  const stated = dP ? _num(dP.step) : null;
+  const step = !listed.length && dP ? (stated > 0 ? stated : dP.type === "integer" ? 1 : null) : null;
+  if (step != null && Number.isInteger(step) && step >= 1 && isFinite(want) && want > 0) {
+    const base = Number.isInteger(lo) ? lo : 0;
+    const up = base + Math.ceil((want - base) / step) * step;
+    if (up !== want) {
+      out.duration = up;
+      guess(step === 1 ? `the catalog takes whole seconds, not a ${want}-second clip` : `the catalog takes ${step}-second steps, not a ${want}-second clip`);
+    }
+  }
+  return out;
+}
+
+// Source images an Edit sends: image, image2, … (the first may come from an
+// input rather than a wire), capped at the model's max_input_images as the
+// runner caps them. Inpaint sends its one source; Image sends none.
+function imageRefCount(node, model, graph) {
+  if (node.type === "inpaint") return 1;
+  if (node.type !== "edit") return 0;
+  const ports = new Set(["image"]);
+  for (const l of (graph && graph.links) || []) if (l.to && l.to.node === node.id && EDIT_IMG_RE.test(l.to.port)) ports.add(l.to.port);
+  const mi = model.supported_parameters && model.supported_parameters.max_input_images;
+  return Math.min(ports.size, mi > 0 ? mi : 1);
 }
 
 // One node's USD/run from its chosen model + settings. `catItem` is the raw
@@ -434,13 +1150,16 @@ function nodeUnitUsd(node, catItem, graph) {
   const pricing = m.pricing, f = node.fields || {};
   if (kind === "image") {
     const sp = m.supported_parameters || {}, maxOut = sp.max_output_images || 1, fixed = sp.fixed_image_count || 0;
-    const count = fixed > 1 ? fixed : Math.min(maxOut, Math.max(1, parseInt(f.variations, 10) || 1));   // fixed>1 = the model dictates the count; fixed 1 falls through to the variations clamp
-    return imageUsd(pricing, f.size, count);
+    // Only the Image step asks for variations (n). Edit and Inpaint request one image: the runner sends n=1.
+    const asked = node.type === "image" ? Math.max(1, parseInt(f.variations, 10) || 1) : 1;
+    const count = fixed > 1 ? fixed : Math.min(maxOut, asked);   // fixed>1 = the model dictates the count; fixed 1 falls through to the variations clamp
+    // The size the run sends: the node's, else (blank or zero, isUnset) the runner's 1024x1024.
+    const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
+    return imageUsd(pricing, isUnset(f.size) ? "1024x1024" : f.size, count, imageRefCount(node, m, graph), opts);
   }
   if (kind === "video") {
     const sp = m.supported_parameters || {}, pp = sp.parameters || sp;
-    const modelHasRefs = VIDEO_REFERENCE_KEYS.some((k) => k in pp) ||
-      pricingAdvertisesRefs(pricing); // twin of modelRefSpec: refs the run WILL send must forecast at the ref tier
+    const modelHasRefs = videoModelTakesRefs(m); // refs the run WILL send must forecast at the ref tier
     // Count, not a boolean: H3 LoRA adds reference_image_or_audio once per wired refN port.
     const refCount = (modelHasRefs && graph && Array.isArray(graph.links))
       ? graph.links.filter((l) => l.to && l.to.node === node.id && REF_PORT_RE.test(l.to.port)).length
@@ -455,24 +1174,66 @@ function nodeUnitUsd(node, catItem, graph) {
       const image = node.type === "ivideo";
       if (mode !== "auto" && mode !== (image ? "image-to-video" : "text-to-video")) return null;
       const hasEndFrame = image && (graph?.links || []).some(l => l.to?.node === node.id && l.to.port === "endframe");
+      // Both image tables are considered: an end frame bills the first/last-frame one instead.
+      const imageRates = image ? pricing.image_to_video_per_duration : null;
       const rates = image
-        ? (hasEndFrame && pricing.first_last_frame_per_duration) || pricing.image_to_video_per_duration
+        ? (hasEndFrame && pricing.first_last_frame_per_duration) || imageRates
         : pricing.text_to_video_per_duration;
-      // The node-owned duration wins over modelOpts, just as on the wire.
-      const seconds = Number(f.duration == null || f.duration === ""
+      // The node-owned duration wins over modelOpts, just as on the wire. A
+      // blank, false or zero one (isUnset) is not sent, as in videoDims.
+      const seconds = Number(isUnset(f.duration)
         ? pp.duration?.default ?? f.modelOpts?.duration ?? sp.defaults?.duration ?? pricing.default_duration
         : f.duration);
       return Number.isInteger(seconds) ? _num(rates?.[seconds]) : null;
     }
-    const audioCtx = { params: (sp.parameters && typeof sp.parameters === "object") ? sp.parameters : {}, defaults: sp.defaults || {} };
+    const audioCtx = { params: (sp.parameters && typeof sp.parameters === "object") ? sp.parameters : {}, defaults: sp.defaults || {}, sp };
     const sourceLink = (graph?.links || []).find(l => l.to?.node === node.id && l.to.port === "video");
     const source = sourceLink && (graph.nodes || []).find(n => n.id === sourceLink.from.node);
-    let quoteFields = inputVideoPriceFields(pricing, f, source, null);
+    let quoteFields = inputVideoPriceFields(pricing, videoRequestFields(m, f, node.type), source, null);
     if (node.type === "lipsync") {
       const secs = lipsyncAudioSeconds(node, graph);
-      if (secs != null) quoteFields = { ...quoteFields, duration: avatarClampSecs(id, secs, pricing) };
+      if (secs != null) quoteFields = { ...quoteFields, duration: avatarClampSecs(id, secs, pricing), lengthHint: false };
     }
-    let u = videoUnitUsd(pricing, quoteFields, refCount, audioCtx);
+    if (quoteFields.lengthHint) guess("the run does not send this length to the model, which bills its own or the input's length");
+    // (A modelOpts duration is merged by videoRequestFields, under the same length rules.)
+    const assumed = assumedClipSeconds(untracked(pricing), quoteFields, sp);
+    if (assumed != null) quoteFields = { ...quoteFields, duration: assumed.seconds };
+    // Still images the request carries: Image→Video's start frame (wired or an input) and end frame.
+    const stills = new Set(node.type === "ivideo" ? ["image"] : []);
+    for (const l of graph?.links || []) if (l.to?.node === node.id && (l.to.port === "image" || l.to.port === "endframe")) stills.add(l.to.port);
+    const endFrame = stills.has("endframe");
+    let u = videoUnitUsd(pricing, quoteFields, refCount, audioCtx, node.type, stills.size, endFrame);
+    if (u != null && isFinite(u)) {
+      // An assumed length is a guess only when the price depends on it (a flat clip price does not).
+      const other = assumed != null && quietly(() => videoUnitUsd(untracked(pricing), { ...quoteFields, duration: assumed.shortest }, refCount, audioCtx, node.type, stills.size, endFrame));
+      if (assumed != null && other !== u) {
+        guess(`the catalog does not say how long a clip the provider makes by default, so ${assumed.seconds} s${assumed.listed ? ", the longest it lists," : ""} is priced`);
+      }
+      // Text/Image→Video sends a length even to a model whose catalog lists no
+      // duration parameter and no lengths (videoDims). The provider may ignore
+      // it and bill its own length, so where that changes the price it is a guess.
+      const dims = (sp.parameters && typeof sp.parameters === "object") ? sp.parameters : {};
+      if ((node.type === "tvideo" || node.type === "ivideo") && assumed == null && !isUnset(quoteFields.duration)
+          && !(dims.duration || dims.seconds) && !Array.isArray(untracked(pricing).supported_durations)) {
+        // The provider's own length is unknown, so any length that prices differently
+        // (its assumed default, or a much longer one) makes this a guess.
+        const own = assumedClipSeconds(untracked(pricing), { ...quoteFields, duration: undefined }, sp);
+        const at = (secs) => quietly(() => videoUnitUsd(untracked(pricing), { ...quoteFields, duration: secs }, refCount, audioCtx, node.type, stills.size, endFrame));
+        const longer = Math.max(300, (Number(quoteFields.duration) || 0) * 10);
+        if ((own != null && at(own.seconds) !== u) || at(longer) !== u) {
+          guess("the catalog lists no duration parameter for this model, so the provider may bill its own length");
+        }
+      }
+      if (billsInputLength(untracked(pricing))) guess("the catalog bills the length of an input the estimate cannot measure");
+      // How an edit is billed, given as text (Kling O1: "verified source-video
+      // seconds, ... at least the requested duration"). Text is not a price this
+      // estimate reads, so only plain output-second billing stays "catalog".
+      const editBilling = String(untracked(pricing).video_edit_billing ?? "").trim();
+      if (node.type === "vedit" && editBilling && !/^generated output seconds$/i.test(editBilling)) {
+        guess(`the catalog bills a video edit as "${editBilling}"`);
+      }
+    }
+    if (u != null && isFinite(u)) u *= sampleCount(pricing, m, f.modelOpts);
     // OpenJutsu's primary character/object image is the image port, not a refN.
     // Count only inputs that this runner forwards, not arbitrary stale ref wires.
     if (u != null && pricing?.unit === "per_verified_source_second_plus_image") {
@@ -481,7 +1242,11 @@ function nodeUnitUsd(node, catItem, graph) {
     }
     return (u != null && isFinite(u)) ? u : null;
   }
-  if (kind === "model3d") return model3dVariantPrice(m, f) ?? _num(pricing && pricing.per_run);
+  if (kind === "model3d") {
+    const variant = model3dVariantPrice(m, f) ?? model3dInputPrice(m, node, graph) ?? model3dOptionsPrice(m, f);
+    const perRun = model3dRunPrice(pricing, variant == null);   // the price of the default variant
+    return variant ?? perRun;
+  }
   if (node.type === "decide" || node.type === "decide-branch") {
     // input tokens only (twin of the editor's Decide estimate); pick asks twice (in order + reversed)
     const imgs = (graph && Array.isArray(graph.links))
@@ -495,7 +1260,12 @@ function nodeUnitUsd(node, catItem, graph) {
     const inTok = Math.max(200, Math.round(((f.system || "").length + (f.prompt || "").length) / 4) + 200);
     // An explicit maxTokens cap prices the output at the cap (D1 ruling);
     // absent, the default estimate applies — twin of nanoodle-py estimate.py.
-    const outTok = f.maxTokens && Number.isFinite(+f.maxTokens) ? Math.trunc(+f.maxTokens) : EST.llmOutTokens;
+    // A blank or zero cap is not sent (llmOpts), so it is no cap here either.
+    const outTok = !isUnset(f.maxTokens) && Number.isFinite(+f.maxTokens) ? Math.trunc(+f.maxTokens) : EST.llmOutTokens;
+    // A cap below one token ("0.5", "-5") still goes out, but no provider bills it
+    // as a cap: it refuses the request or ignores the cap. Such a node is unpriced,
+    // as a negative figure always is, never priced below its input.
+    if (outTok < 1) return null;
     return chatUnitUsd(pricing, inTok, outTok);
   }
   if (kind === "audio") {
@@ -506,14 +1276,129 @@ function nodeUnitUsd(node, catItem, graph) {
         : null;
       const src = link && Array.isArray(graph.nodes) ? graph.nodes.find((x) => x.id === link.from.node) : null;
       const u = audioUnitUsd(pricing, undefined, cleanVoiceEstSeconds(src && src.fields));
-      return (u != null && isFinite(u)) ? u : null;
+      return (u != null && isFinite(u)) ? u * sampleCount(pricing, m, null) : null;
     }
     const chars = node.type === "transcribe" ? undefined : ((f.prompt || "").length || EST.ttsChars);
-    const secs = audioBilledSeconds(m.supported_parameters, f);
+    let secs = audioBilledSeconds(m.supported_parameters, f, node.type, pricing);
+    // No length is sent (none set, or one the runner drops): the provider makes
+    // its own default length. Where the catalog states it, that is priced; else
+    // EST.audioSeconds, as a guess wherever the price depends on the length
+    // (the twin of assumedClipSeconds for video).
+    const statedSecs = _num(untracked(pricing || {}).default_duration) ?? _num((m.supported_parameters || {}).default_duration);
+    if (secs == null && node.type !== "transcribe" && statedSecs > 0) secs = statedSecs;
     const u = audioUnitUsd(pricing, chars, secs);
-    return (u != null && isFinite(u)) ? u : null;   // one track — the sent song count is clamped to 1 at run
+    if (secs == null && node.type !== "transcribe" && u != null && isFinite(u)) {
+      const longer = Math.max(EST.audioSeconds * 10, _num((m.supported_parameters || {}).max_duration) ?? 0);
+      if (quietly(() => audioUnitUsd(untracked(pricing), chars, longer)) !== u) {
+        guess(`the run sends no length and the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`);
+      }
+    }
+    // One track — the sent song count is clamped to 1 at run — but per-sample models bill each sample.
+    let sent = null;
+    if ((node.type === "music" || node.type === "tts" || node.type === "remix") && String(f.extraJson || "").trim()) {
+      try { sent = JSON.parse(f.extraJson); } catch { sent = null; }   // the run refuses invalid JSON
+      // The runner drops every song-count key from a Music or Remix request (audioParams).
+      if (sent && typeof sent === "object" && node.type !== "tts") {
+        sent = Object.fromEntries(Object.entries(sent).filter(([k]) => !isSongCountKey(k)));
+      }
+    }
+    // With the count dropped, the provider bills its own default, which some catalogs do not name.
+    return (u != null && isFinite(u)) ? u * sampleCount(pricing, m, sent) : null;
   }
   return null;
+}
+
+// Catalog fields that never add to a price: defaults and option lists the
+// request picks from, cached-input discounts, promotions, refundable holds,
+// price caps, and the limits a multiplier is clamped to.
+const INERT_FIELD_RE = /^(?:default|supported|cache|cached_)|^(?:promotion|rounding|reservation(?:_usd)?|maximum|max|included_reference_images|multiplier_(?:min|max)|pixels_per_megapixel)$/;
+// Words that make a field a price: rates, fees, surcharges, multipliers,
+// minimum charges and extra billed units. Other fields naming a duration, a
+// limit or a count (NOT_A_PRICE_RE) describe the request, not its price.
+const PRICE_WORD_RE = /price|per_|cost|rate|fee|surcharge|multiplier|^minimum$|^minimum_(?:price|charge|billable|per|request_duration|duration)|extra|usd|tariff/i;
+const priceLike = (v) => (typeof v === "number" ? v > 0
+  : v && typeof v === "object" ? Object.entries(v).some(([k, x]) => !NOT_A_PRICE_RE.test(k) && priceLike(x)) : false);
+const isPriceField = (k, v) => !INERT_FIELD_RE.test(k) && (PRICE_WORD_RE.test(k) || !NOT_A_PRICE_RE.test(k)) && priceLike(v);
+
+/** A pricing object that records which fields are read, so unread ones can be found. */
+const TRACKED = new WeakMap();   // proxy → the catalog's own pricing object
+function trackReads(pricing, read) {
+  if (!pricing || typeof pricing !== "object") return pricing;
+  const proxy = new Proxy(pricing, { get(t, k, r) { if (typeof k === "string") read.add(k); return Reflect.get(t, k, r); } });
+  TRACKED.set(proxy, pricing);
+  return proxy;
+}
+// Capability probes look at fields without pricing them, so they get the untracked object.
+const untracked = (pricing) => (pricing && TRACKED.get(pricing)) || pricing;
+
+// Whether a price field can apply to this node's request (see videoFieldApplies).
+function fieldApplies(node, model, graph) {
+  const kind = PRICE_KIND[node.type], f = node.fields || {};
+  const links = (graph && Array.isArray(graph.links)) ? graph.links : [];
+  const wired = (re) => links.some((l) => l.to && l.to.node === node.id && re.test(l.to.port));
+  const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
+  const optsMention = (re) => Object.keys(opts).some((k) => re.test(k) && opts[k] !== false && opts[k] !== "" && opts[k] != null);
+  if (kind === "video") {
+    const sp = model.supported_parameters || {};
+    const modelHasRefs = videoModelTakesRefs(model);
+    const refOn = (modelHasRefs && wired(REF_PORT_RE)) || /reference/i.test(String(opts.mode || ""));
+    const audioCtx = { params: (sp.parameters && typeof sp.parameters === "object") ? sp.parameters : {}, defaults: sp.defaults || {} };
+    const task = videoTask(node.type, refOn), p = model.pricing || {};
+    const modeTable = p[{ text_to_video: "text_mode", image_to_video: "image_mode", reference_to_video: "reference_mode" }[task]];
+    const endFrame = node.type === "ivideo" && wired(/^endframe$/);
+    const req = { nodeType: node.type, refOn, audioOn: videoAudioOn(f, audioCtx), loraOn: videoLoraOn(f), task,
+      endFrame, transition: endFrame && p.transition_base_price_per_second != null,
+      ownModeTable: !!(modeTable && typeof modeTable === "object" && modeTable.per_second != null) };
+    return (k) => videoFieldApplies(k, req);
+  }
+  if (kind === "image") {
+    const p = model.pricing || {};
+    const usageBilled = /usage/i.test(String(p.billing || ""));
+    // A variant table applies only to a request whose modelOpts selects it.
+    return (k) => imageVariantSelected(p[k], opts) ?? (/reference/i.test(k) ? node.type !== "image"
+      : /lora/i.test(k) ? optsMention(/lora/i)
+      : /web_search/i.test(k) ? optsMention(/search/i)
+      // Usage-billed models explain their per-image estimate with token rates.
+      : /token|estimate_/i.test(k) ? !usageBilled
+      : true);
+  }
+  if (kind === "audio") {
+    const p = model.pricing || {};
+    // per_minute beside per_second is the same rate in other units; keyterms are never sent.
+    return (k) => /keyterms/i.test(k) ? false : k === "per_minute" ? p.per_second == null : true;
+  }
+  if (kind === "model3d") return (k) => /pbr/i.test(k) ? optsMention(/pbr/i) : true;
+  if (kind === "chat" || kind === "decision") {
+    // The JavaScript runner never sends video to an LLM step.
+    return (k) => /video/i.test(k) ? false : /audio/i.test(k) ? wired(/^audio$/) : true;
+  }
+  return () => true;
+}
+
+// A promotion's standard rate is what the catalog's rate returns to; the
+// catalog's own rate is what a run is billed now.
+const promoReference = (p, k) => k === "standard_per_second" && p.promotion != null;
+
+/** Price one node and say whether it is a guess (see the note at the top of this file). */
+function pricedNode(node, model, graph) {
+  const read = new Set();
+  guesses = [];
+  let usd;
+  try {
+    usd = nodeUnitUsd(node, { ...model, pricing: trackReads(model.pricing, read) }, graph);
+    const p = model.pricing;
+    if (usd != null && isFinite(usd) && p && typeof p === "object") {
+      const applies = fieldApplies(node, model, graph);
+      for (const k of Object.keys(p)) {
+        if (!read.has(k) && !promoReference(p, k) && isPriceField(k, p[k]) && applies(k)) guess(`the catalog's ${k} is not part of this estimate`);
+      }
+      // A usage-billed model's per-image estimate leaves out what references add.
+      if (PRICE_KIND[node.type] === "image" && node.type !== "image" && /usage/i.test(String(p.billing || ""))) {
+        guess("the model bills actual usage, and the reference images add to it");
+      }
+    }
+    return { usd, guesses };
+  } finally { guesses = null; }
 }
 
 /**
@@ -522,11 +1407,19 @@ function nodeUnitUsd(node, catItem, graph) {
  * @param {{nodes:Array, links?:Array}} graph  a materialized graph (Workflow#graph)
  * @param {{chat?:Array, decision?:Array, image?:Array, video?:Array, audio?:Array, model3d?:Array}} catalogs
  *        raw catalog arrays (as /api/v1/*-models return them, `.data`), indexed here by model id
- * @returns {{usd:number, exact:boolean, priced:number, unpriced:number}}
- *          usd = sum over priced billable nodes; exact = every priced node was image
- *          (deterministic); priced/unpriced = billable node counts. unpriced>0 ⇒ usd is a lower bound.
+ * @param {{strict?: boolean}} [opts]  strict: a guessed node is not priced; it counts
+ *        as unpriced and adds nothing to usd (for servers that charge strangers)
+ * @returns {{usd:number, exact:boolean, priced:number, unpriced:number, guessed:number, items:Array}}
+ *          usd = sum over priced billable nodes; exact = every priced node has a fixed
+ *          catalog price (image, or a 3D model with one price); priced/unpriced =
+ *          billable node counts, unpriced>0 ⇒ usd is a lower bound; guessed = billable
+ *          nodes whose price is a guess (in strict mode they are also unpriced);
+ *          items = one line per billable node, in graph order:
+ *          { nodeId, type, kind, model, usd, exact, basis: "catalog"|"guess"|null, guesses? }
+ *          (usd and basis are null when the node could not be priced).
  */
-export function estimateGraphCost(graph, catalogs = {}) {
+export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
+  const strict = !!(opts && opts.strict);
   const nodes = (graph && Array.isArray(graph.nodes)) ? graph.nodes : [];
   const byKind = {};
   for (const kind of ["chat", "decision", "image", "video", "audio", "model3d"]) {
@@ -535,21 +1428,39 @@ export function estimateGraphCost(graph, catalogs = {}) {
     for (const m of arr) if (m && m.id != null) map.set(String(m.id), m);
     byKind[kind] = map;
   }
-  let usd = 0, priced = 0, unpriced = 0, exact = true;
+  let usd = 0, priced = 0, unpriced = 0, guessed = 0, exact = true;
+  const items = [];
   for (const n of nodes) {
     const kind = PRICE_KIND[n.type]; if (!kind) continue;   // free/local node
     const id = pricedModelId(n);
     const m = id ? byKind[kind].get(String(id)) : null;
-    const u = m ? nodeUnitUsd(n, m, graph) : null;
-    if (u == null || !isFinite(u)) { unpriced++; continue; }
+    const r = m ? pricedNode(n, m, graph) : { usd: null, guesses: [] };
+    const u = r.usd;
+    const item = { nodeId: n.id, type: n.type, kind, model: id || null, usd: null, exact: false, basis: null };
+    items.push(item);
+    // A negative figure (a negative maxTokens, say) is not a price: never subtract it.
+    if (u == null || !isFinite(u) || u < 0) { unpriced++; continue; }
+    if (r.guesses.length) {
+      item.basis = "guess";
+      item.guesses = r.guesses;
+      guessed++;
+      if (strict) { unpriced++; continue; }
+    } else item.basis = "catalog";
+    // A guess is never exact. Otherwise an image has a fixed price unless the
+    // model bills actual usage, and a 3D model when its variants cost the same
+    // or the request names one.
+    let nodeExact = false;
+    if (item.basis === "catalog") {
+      if (kind === "model3d") {
+        const by = m.pricing && m.pricing.per_run_by_variant;
+        const vals = by && typeof by === "object" ? Object.values(by).map(_num).filter((v) => v != null) : [];
+        nodeExact = !(vals.length && Math.min(...vals) !== Math.max(...vals) && model3dVariantPrice(m, n.fields) == null);
+      } else if (kind === "image") nodeExact = !/usage/i.test(String((m.pricing || {}).billing || ""));
+    }
+    item.usd = u;
+    item.exact = nodeExact;
     usd += u; priced++;
-    if (kind === "model3d") {
-      const by = m.pricing && m.pricing.per_run_by_variant;
-      if (by && typeof by === "object") {
-        const vals = Object.values(by).map(_num).filter((v) => v != null);
-        if (vals.length && Math.min(...vals) !== Math.max(...vals) && model3dVariantPrice(m, n.fields) == null) exact = false;
-      }
-    } else if (kind !== "image") exact = false;
+    if (!nodeExact) exact = false;
   }
-  return { usd, exact, priced, unpriced };
+  return { usd, exact, priced, unpriced, guessed, items };
 }

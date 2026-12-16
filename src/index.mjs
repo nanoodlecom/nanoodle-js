@@ -13,6 +13,6 @@ export { deriveInputs, deriveOutputs, deriveSettings, INPUT_SPECS, SETTING_SPECS
 export { estimateGraphCost, graphModelKinds } from "./estimate.mjs";
 // prompt length caps — a caller doing its own orchestration needs the same trim-and-say-so
 export { PROMPT_CAPS, promptCap, fitPromptText, isPromptTooLong, promptCapFromError } from "./prompt-caps.mjs";
-export { decodeShareUrl, decodeShareFragment, isShareRef } from "./share.mjs";
+export { decodeShareUrl, decodeShareFragment, isShareRef, shareFragmentOf } from "./share.mjs";
 export { parseNanoInvoice } from "./x402.mjs";
 export { qrTerminal, qrModules } from "./qr.mjs";

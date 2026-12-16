@@ -1,4 +1,5 @@
 import { imageModelOpts } from "./image-options.mjs";
+import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { abortReason, throwIfAborted } from "./deadline.mjs";
 import { b64ImageMime, bytesToDataUrl, dataUrlBytes, downloadMedia, sniffMime, MEDIA_INLINE_MAX } from "./media.mjs";
@@ -49,32 +50,53 @@ function paidResponseError(response, payment) {
 }
 
 /**
+ * A reported cost as money, or null when it is not one. A run can only spend,
+ * so a negative, NaN or infinite figure is unknown rather than a refund: added
+ * to the run total it would lower what a paid server charges while the total
+ * still looked exact. Blank strings and non-numbers (true, [0.1]) are not
+ * figures either, although Number() turns them into one, and neither is text
+ * that is not a plain decimal number ("0x10", "12abc"), of which Number() or
+ * parseFloat() would read a figure the provider never wrote. The pattern has
+ * one way to match each digit (the point is not optional between two digit
+ * runs), so a long string that fails is rejected in linear time.
+ */
+const DECIMAL_RE = /^\s*\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?\s*$/i;
+function reportedUsd(v) {
+  if (typeof v !== "number" && !(typeof v === "string" && DECIMAL_RE.test(v))) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/**
  * Cost extraction (mirrors the app's costFromJson). USD priority:
  * j.cost (>0) → x_nanogpt_pricing.(costUsd|cost|amount) → metadata.cost → j.cost even when 0.
- * Present-but-zero = known-free (kept); absent = unknown.
+ * Present-but-zero = known-free (kept); absent = unknown. A figure that is not
+ * a cost (see reportedUsd) counts as absent, so the next source is read.
  */
 export function costFromJson(j) {
   if (!j) return { usd: null, balance: null };
   const p = j.x_nanogpt_pricing;
-  const pUsd = p && (p.costUsd != null ? p.costUsd : p.cost != null ? p.cost : p.amount);
-  const mUsd = j.metadata && j.metadata.cost;
-  const usd = typeof j.cost === "number" && j.cost > 0 ? j.cost
-    : pUsd != null && isFinite(Number(pUsd)) ? Number(pUsd)
-    : mUsd != null && isFinite(Number(mUsd)) ? Number(mUsd)
-    : typeof j.cost === "number" ? j.cost
-    : null;
+  const pUsd = p ? reportedUsd(p.costUsd) ?? reportedUsd(p.cost) ?? reportedUsd(p.amount) : null;
+  const mUsd = j.metadata ? reportedUsd(j.metadata.cost) : null;
+  const jUsd = typeof j.cost === "number" ? reportedUsd(j.cost) : null;
+  const usd = jUsd != null && jUsd > 0 ? jUsd
+    : pUsd != null ? pUsd
+    : mUsd != null ? mUsd
+    : jUsd;
   const balance = typeof j.remainingBalance === "number" ? j.remainingBalance
     : p && typeof p.remainingBalance === "number" ? p.remainingBalance
     : null;
   return { usd, balance };
 }
 
-/** Header-borne cost/balance (binary audio path): x-cost / x-nano-cost, x-remaining-balance. */
+/**
+ * Header-borne cost/balance (binary audio path): x-cost / x-nano-cost, x-remaining-balance.
+ * An x-cost that is not a cost counts as absent, so x-nano-cost is read, as in costFromJson.
+ */
 export function costFromHeaders(r) {
   const g = (k) => (r && r.headers && r.headers.get ? r.headers.get(k) : null);
-  const c = parseFloat(g("x-cost") || g("x-nano-cost") || "");
   const b = parseFloat(g("x-remaining-balance") || "");
-  return { usd: isNaN(c) ? null : c, balance: isNaN(b) ? null : b };
+  return { usd: reportedUsd(g("x-cost")) ?? reportedUsd(g("x-nano-cost")), balance: isNaN(b) ? null : b };
 }
 
 /** JSON cost wins for usd; the x-remaining-balance header wins for balance. */
@@ -458,7 +480,8 @@ export class NanoClient {
    * carries any. Items with neither b64_json nor url drop out of both arrays. */
   async image({ prompt, model, size, imageDataUrl, maskDataUrl, extra, n = 1, multi = false, items = false }, io = {}) {
     const { onCost } = io;
-    const body = { model, size: size || "1024x1024", n, response_format: "b64_json" };
+    // A blank or zero size (isUnset: " ", "0") is no size: the default goes out, as the estimate prices it.
+    const body = { model, size: isUnset(size) ? "1024x1024" : size, n, response_format: "b64_json" };
     if (prompt) body.prompt = prompt; // omit when blank — upscalers run with no instruction
     if (imageDataUrl) body.imageDataUrl = imageDataUrl; // string OR array (edit multi-reference)
     if (maskDataUrl) body.maskDataUrl = maskDataUrl; // white = repaint

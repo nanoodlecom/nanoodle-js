@@ -1,5 +1,6 @@
 import { slice3d, renderSpriteStack } from "./sprite-stack.mjs";
 import { imageModelOpts } from "./image-options.mjs";
+import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { catItem, chatModelCan, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT } from "./catalog.mjs";
 import { IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE, optionalNode } from "./graph.mjs";
@@ -141,7 +142,8 @@ function llmOpts(n) {
   // maxTokens is opt-in (D1 ruling, 2026-11-18): absent by default, honored
   // exactly when the node sets it — twin of nanoodle-py _run_llm (truthy +
   // numeric → int(float(v)); non-numeric degrades gracefully, sends nothing).
-  if (f.maxTokens && Number.isFinite(+f.maxTokens)) o.max_tokens = Math.trunc(+f.maxTokens);
+  // A blank or zero cap (" ", "0") is no cap, as the estimate prices it (isUnset).
+  if (!isUnset(f.maxTokens) && Number.isFinite(+f.maxTokens)) o.max_tokens = Math.trunc(+f.maxTokens);
   if (f.format === "JSON") o.response_format = { type: "json_object" };
   if (f.reasoningEffort && f.reasoningEffort !== "default") o.reasoning_effort = f.reasoningEffort;
   if (f.showThinking === true || f.showThinking === "true") o.showThinking = true;
@@ -283,6 +285,9 @@ function airModelTakesNegative(model) {
   return /^(persona:|civitai:|runware:)/i.test(m) && airTakesNegative(m);
 }
 
+/** The size an image request sends: the node's, else 1024x1024 when it is blank or zero (isUnset), as the estimate prices it. */
+function imageSize(n) { return isUnset(n.fields.size) ? "1024x1024" : n.fields.size; }
+
 /** Per-call image extras: LoRA params + fixed seed (when numeric) + custom-civitai AIR. */
 function imgExtra(n) {
   const e = { ...imageModelOpts(n.fields.modelOpts), ...loraParams(n) };
@@ -333,12 +338,14 @@ function videoDims(n, ctx) {
   // Gallery: Omni v1 has duration+aspect only; leftover 720p/4k from v1.1 must not POST.
   // Matches play videoDimParams (pack.resolution / dimDefs) — including catalog-miss omit.
   const soft = n.type !== "vedit" && n.type !== "lipsync";
+  // An empty, false or zero dim (isUnset: 0, "0", " ", …) is no setting: it backfills the
+  // catalog default like a blank one, and never goes out. The estimate prices it the same way.
   let asp = f.aspect, dur = f.duration;
-  if ((asp == null || asp === "") && aP && aP.default != null) asp = aP.default;
-  if ((dur == null || dur === "") && dP && dP.default != null) dur = dP.default;
-  if (p.resolution && f.resolution != null && f.resolution !== "") out.resolution = f.resolution;
-  if ((aP || soft) && asp != null && asp !== "") out[aWire] = asp;
-  if ((dP || soft) && dur != null && dur !== "") out[dWire] = dur;
+  if (isUnset(asp) && aP && !isUnset(aP.default)) asp = aP.default;
+  if (isUnset(dur) && dP && !isUnset(dP.default)) dur = dP.default;
+  if (p.resolution && !isUnset(f.resolution)) out.resolution = f.resolution;
+  if ((aP || soft) && !isUnset(asp)) out[aWire] = asp;
+  if ((dP || soft) && !isUnset(dur)) out[dWire] = dur;
   return out;
 }
 
@@ -461,7 +468,8 @@ function audioParams(n, ctx) {
   if (n.type === "music") {
     if (nonEmpty(f.lyrics)) body.lyrics = f.lyrics;
     if (f.instrumental === true || f.instrumental === "true") body.instrumental = true;
-    if (nonEmpty(f.duration) && num(f.duration) != null && durOk) body.duration = num(f.duration);
+    // A zero or false length (isUnset) is no length: left out, as the estimate prices it.
+    if (!isUnset(f.duration) && num(f.duration) != null && durOk) body.duration = num(f.duration);
     if (nonEmpty(f.negative_prompt)) body.negative_prompt = f.negative_prompt;
     if (nonEmpty(f.seed) && num(f.seed) != null) body.seed = num(f.seed);
     putFormat(f.response_format);
@@ -472,7 +480,7 @@ function audioParams(n, ctx) {
     putFormat(f.response_format);
   } else if (n.type === "remix") {
     if (nonEmpty(f.lyrics)) body.lyrics = f.lyrics;
-    if (nonEmpty(f.duration) && num(f.duration) != null && secDurOk) body.duration = num(f.duration);
+    if (!isUnset(f.duration) && num(f.duration) != null && secDurOk) body.duration = num(f.duration);
     // Format is a remix knob only when the catalog lists output_format (Yue2 music-to-music).
     // A cover model with no such key must not receive a stale response_format.
     const of = sp && sp.output_format;
@@ -745,7 +753,7 @@ export const RUNNERS = {
     // conservative default; absent → unclamped) so we never bill for surplus images
     const catIt = catItem(ctx.catalog, "image", mdl(n));
     if (catIt) want = Math.min(want, (catIt.supported_parameters && catIt.supported_parameters.max_output_images) || 1);
-    const urls = await ctx.image({ prompt, model: mdl(n), size: n.fields.size || "1024x1024", extra: imgExtra(n), n: want, multi: true });
+    const urls = await ctx.image({ prompt, model: mdl(n), size: imageSize(n), extra: imgExtra(n), n: want, multi: true });
     const sel = Math.min(Math.max(0, parseInt(n.fields.sel, 10) || 0), urls.length - 1);
     return { image: urls[sel], images: urls };
   },
@@ -771,7 +779,7 @@ export const RUNNERS = {
     imgs = await Promise.all(imgs.map((u) => fitImage(u, ctx, "source image")));
     guardRefsSize(imgs);
     const src = imgs.length > 1 ? imgs : imgs[0]; // array → multi-image composite; string → single edit
-    return multiOut(await ctx.image({ prompt, model: mdl(n), size: n.fields.size || "1024x1024", imageDataUrl: src, extra: imgExtra(n), multi: true, items: true }));
+    return multiOut(await ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: src, extra: imgExtra(n), multi: true, items: true }));
   },
 
   async inpaint(n, inp, ctx) {
@@ -784,7 +792,7 @@ export const RUNNERS = {
     // ctx.maskToSource lets a browser host inject its canvas compositor (handles JPEG/WebP
     // sources the pure-PNG path can't, where ffmpeg isn't an option).
     const mask = await (ctx.maskToSource || maskToSource)(rawMask, source, mediaOpts(ctx));
-    return multiOut(await ctx.image({ prompt, model: mdl(n), size: n.fields.size || "1024x1024", imageDataUrl: source, maskDataUrl: mask, extra: imgExtra(n), multi: true, items: true }));
+    return multiOut(await ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: source, maskDataUrl: mask, extra: imgExtra(n), multi: true, items: true }));
   },
 
   async tvideo(n, inp, ctx) {

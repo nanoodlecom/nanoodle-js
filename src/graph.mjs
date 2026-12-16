@@ -314,8 +314,9 @@ export function topoSort(graph) {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const queue = graph.nodes.filter((n) => indeg.get(n.id) === 0).map((n) => n.id);
   const order = [];
-  while (queue.length) {
-    const id = queue.shift();
+  // Read the queue by index: shift() and includes() made large graphs quadratic.
+  for (let head = 0; head < queue.length; head++) {
+    const id = queue[head];
     order.push(byId.get(id));
     for (const next of outAdj.get(id)) {
       indeg.set(next, indeg.get(next) - 1);
@@ -323,7 +324,8 @@ export function topoSort(graph) {
     }
   }
   if (order.length !== graph.nodes.length) {
-    const cyclic = graph.nodes.filter((n) => !order.includes(n)).map((n) => `${displayName(n)} (${n.id})`);
+    const sorted = new Set(order);
+    const cyclic = graph.nodes.filter((n) => !sorted.has(n)).map((n) => `${displayName(n)} (${n.id})`);
     throw new NanoodleError("workflow has a cycle involving: " + cyclic.join(", "));
   }
   return order;

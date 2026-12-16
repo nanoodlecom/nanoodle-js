@@ -54,12 +54,14 @@ async function gunzipText(buf, what) {
    inside the graph itself still fails with the original error. Results carry
    `recovered: true` so callers can warn. */
 
-/** Index of the bracket closing text[i] (a "[" or "{"), string-aware; -1 when unbalanced. */
-function matchBracket(text, i) {
+/** Index of the bracket closing text[i] (a "[" or "{"), string-aware; -1 when unbalanced,
+ *  -2 when the scan budget ran out first. Every character scanned is taken from budget.left. */
+function matchBracket(text, i, budget) {
   const open = text[i];
   if (open !== "[" && open !== "{") return -1;
   let depth = 0, inStr = false;
   for (let j = i; j < text.length; j++) {
+    if (--budget.left < 0) return -2;
     const c = text[j];
     if (inStr) {
       if (c === "\\") j++;
@@ -71,9 +73,17 @@ function matchBracket(text, i) {
   return -1;
 }
 
+// Each occurrence of the key is tried in turn, and a damaged one can scan to
+// the end of the text. A link that repeats the key thousands of times would
+// then cost the square of its length (a 600-character link stalled a server
+// for seconds), so all attempts together may scan only this many times the
+// text. An honest damaged link needs one or two scans.
+const SALVAGE_SCANS = 4;
+
 /** Parse the value of `"key": …` out of possibly-damaged JSON text; null when no occurrence parses. */
 function extractJsonValue(text, key) {
   const needle = `"${key}"`;
+  const budget = { left: SALVAGE_SCANS * text.length + 1024 };
   for (let from = 0; ;) {
     const at = text.indexOf(needle, from);
     if (at === -1) return null;
@@ -83,7 +93,8 @@ function extractJsonValue(text, key) {
     if (text[j] !== ":") continue;
     j++;
     while (j < text.length && /\s/.test(text[j])) j++;
-    const end = matchBracket(text, j);
+    const end = matchBracket(text, j, budget);
+    if (end === -2) return null;
     if (end === -1) continue;
     try { return JSON.parse(text.slice(j, end + 1)); } catch { /* damaged here — try the next occurrence */ }
   }
@@ -103,12 +114,20 @@ const laxText = (bytes) => (bytes && bytes.length ? utf8.decode(bytes) : null);
  * Decode a share fragment ("#g=…", "g=…", "#a=…", …) to its graph.
  * Async since v0.4: gzip decoding goes through DecompressionStream in the
  * browser, which has no synchronous form.
+ * @param {string} fragment
+ * @param {{ salvage?: boolean }} [opts]  salvage:false decodes strictly: a payload
+ *   that is not valid gzip and JSON is refused instead of salvaged. A server that
+ *   reads links from strangers should pass it; damaged links are a feature for
+ *   people pasting their own links, not for anonymous input.
  * @returns {Promise<{ graph: object, kind: "g"|"j"|"a", app: { name?, lang?, hasFiles: boolean }|null, recovered?: true }>}
  *   `recovered: true` marks a damaged link whose graph was salvaged best-effort
  *   (nodes + links only — cosmetic editor state is dropped); warn the user and
  *   suggest re-copying the link.
  */
-export async function decodeShareFragment(fragment) {
+export async function decodeShareFragment(fragment, opts = {}) {
+  // Only true, or leaving the option out, salvages: a "false" or 0 read from
+  // a server's configuration must not quietly turn salvage back on.
+  const salvage = opts.salvage === undefined || opts.salvage === true;
   let f = String(fragment);
   if (f.startsWith("#")) f = f.slice(1);
   if (f.startsWith("ga=")) {
@@ -123,9 +142,10 @@ export async function decodeShareFragment(fragment) {
     if (text !== null) {
       try { return { graph: parseJson(text, "#g="), kind: "g", app: null }; }
       catch (e) { strictErr = e; }
-    } else {
+    } else if (salvage) {
       text = laxText(await gunzipLax(buf));
     }
+    if (!salvage) throw strictErr;
     const graph = salvageGraph(text);
     if (!graph) throw strictErr;
     return { graph, kind: "g", app: null, recovered: true };
@@ -134,6 +154,7 @@ export async function decodeShareFragment(fragment) {
     const text = utf8.decode(b64urlToBytes(f.slice(2), "#j="));
     try { return { graph: parseJson(text, "#j="), kind: "j", app: null }; }
     catch (e) {
+      if (!salvage) throw e;
       const graph = salvageGraph(text);
       if (!graph) throw e;
       return { graph, kind: "j", app: null, recovered: true };
@@ -147,7 +168,7 @@ export async function decodeShareFragment(fragment) {
     } else {
       const buf = b64urlToBytes(tag, "#a=");
       try { json = await gunzipText(buf, "#a="); }
-      catch (e) { strictErr = e; json = laxText(await gunzipLax(buf)); }
+      catch (e) { strictErr = e; if (salvage) json = laxText(await gunzipLax(buf)); }
     }
     if (!strictErr) {
       let payload;
@@ -168,10 +189,13 @@ export async function decodeShareFragment(fragment) {
         };
       }
     }
+    // A payload that parsed to null/false has no graph; there is no parse error to report.
+    const noGraph = () => strictErr || new NanoodleError("share link: #a= app payload has no graph in it");
+    if (!salvage) throw noGraph();
     // salvage: the app payload nests its graph — prefer the intact "graph" object, else its nodes/links
     const nested = json != null ? extractJsonValue(json, "graph") : null;
     const graph = nested && typeof nested === "object" && Array.isArray(nested.nodes) ? nested : salvageGraph(json);
-    if (!graph) throw strictErr;
+    if (!graph) throw noGraph();
     return { graph, kind: "a", app: { hasFiles: false }, recovered: true };
   }
   throw new NanoodleError(`share link: no #g=/#j=/#a= fragment found in "${fragment}"`);
@@ -183,6 +207,24 @@ function fragmentOf(url) {
 }
 
 /**
+ * The share fragment `decodeShareUrl` reads from `input` without any network
+ * request, or null when it would resolve `input` as a short link instead.
+ * This is the one fragment rule; a caller that must never fetch should test
+ * with it (or pass followShortLinks:false) rather than with its own pattern.
+ * A bare #g=/#j=/#a= fragment counts, and so does an http(s) URL whose FIRST
+ * "#" starts one: "…/x##g=…" and "…/x#y#g=…" are short links, not share links.
+ * @param {string} input
+ * @returns {string|null}
+ */
+export function shareFragmentOf(input) {
+  if (input == null) return null;
+  const s = String(input).trim();
+  if (!URL_RE.test(s)) return FRAG_RE.test(s) ? s : null;
+  const frag = fragmentOf(s);
+  return frag && FRAG_RE.test(frag) ? frag : null;
+}
+
+/**
  * Decode any nanoodle share reference — a full URL, a bare fragment, or a
  * shortener link (da.gd/TinyURL/…) whose redirect target carries the fragment.
  *
@@ -190,17 +232,31 @@ function fragmentOf(url) {
  * http(s) URLs trigger fetches, and those are redirect-header reads with no
  * credentials attached (the codec never sees an API key by construction).
  *
+ * A server decoding links from strangers should pass followShortLinks:false.
+ * Resolving a short link makes the caller's process request whatever URL the
+ * link names, and then follow its redirects, so the link is refused (code
+ * "short-link") before any request. salvage:false is passed on to
+ * decodeShareFragment.
+ *
  * @param {string} input
- * @param {{ fetch?: typeof fetch, maxHops?: number }} [opts]
+ * @param {{ fetch?: typeof fetch, maxHops?: number, followShortLinks?: boolean, salvage?: boolean }} [opts]
  * @returns {Promise<{ graph: object, kind: "g"|"j"|"a", app: object|null, url: string, recovered?: true }>}
  */
 export async function decodeShareUrl(input, opts = {}) {
   const s = String(input).trim();
-  if (!URL_RE.test(s)) return { ...(await decodeShareFragment(s)), url: s };
+  const decodeOpts = { salvage: opts.salvage };
+  if (!URL_RE.test(s)) return { ...(await decodeShareFragment(s, decodeOpts)), url: s };
 
   let url = s;
-  const frag = fragmentOf(url);
-  if (frag && FRAG_RE.test(frag)) return { ...(await decodeShareFragment(frag)), url };
+  const frag = shareFragmentOf(url);
+  if (frag) return { ...(await decodeShareFragment(frag, decodeOpts)), url };
+
+  // Only true, or leaving the option out, follows short links (as for salvage).
+  if (opts.followShortLinks !== undefined && opts.followShortLinks !== true) {
+    throw new NanoodleError(
+      "share link: this link has no #g=, #j= or #a= fragment right after its first \"#\", and short links " +
+      "are not followed here; pass the full share link instead", { code: "short-link" });
+  }
 
   // No fragment on the URL itself → treat it as a short link and follow
   // redirects by hand: fragments ride in the Location header, which automatic
@@ -218,8 +274,8 @@ export async function decodeShareUrl(input, opts = {}) {
         "open it in a browser and share the long nanoodle.com URL instead");
     }
     url = new URL(loc, url).href;
-    const hopFrag = fragmentOf(url);
-    if (hopFrag && FRAG_RE.test(hopFrag)) return { ...(await decodeShareFragment(hopFrag)), url };
+    const hopFrag = shareFragmentOf(url);
+    if (hopFrag) return { ...(await decodeShareFragment(hopFrag, decodeOpts)), url };
   }
   throw new NanoodleError(`share link: gave up after ${maxHops} redirects without finding a share fragment`);
 }
