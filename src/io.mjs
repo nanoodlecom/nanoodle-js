@@ -9,11 +9,57 @@ export { INPUT_SPECS, SETTING_SPECS };
 
 // Allocate the final key, not just a count of the unsuffixed name: an authored
 // "Out 2" can otherwise collide with the suffix generated for a second "Out".
-function uniqueKey(base, used, isReserved) {
-  let key = base;
-  for (let suffix = 2; used.has(key.toLowerCase()) || isReserved(key.toLowerCase()); suffix++) key = base + " " + suffix;
-  used.add(key.toLowerCase());
-  return key;
+//
+// Each key is the first of "Base", "Base 2", "Base 3", … that is not used yet
+// and not reserved for another owner. `reserved` maps a lowercase key to the
+// owner allowed to take it, or to null when nobody may. Trying the suffixes
+// one by one for every entry made a graph that repeats one name thousands of
+// times quadratic to load, so the allocator remembers, per lowercase name,
+// the first suffix that is neither used nor reserved at all. Keys reserved for
+// this owner are checked separately: there are at most a couple per owner.
+function keyAllocator(reserved) {
+  const used = new Set();
+  const next = new Map();
+  const owned = new Map();
+  for (const [key, owner] of reserved) {
+    if (owner == null) continue;
+    if (!owned.has(owner)) owned.set(owner, []);
+    owned.get(owner).push(key);
+  }
+  return (base, owner) => {
+    const lower = base.toLowerCase();
+    const candidate = (suffix) => (suffix === 1 ? base : base + " " + suffix);
+    let suffix = next.get(lower) || 1;
+    for (let key = candidate(suffix).toLowerCase(); used.has(key) || reserved.has(key); key = candidate(++suffix).toLowerCase());
+    next.set(lower, suffix);
+    for (const key of owned.get(owner) || []) {
+      if (used.has(key)) continue;
+      let s = key === lower ? 1 : null;
+      const tail = key.startsWith(lower + " ") ? key.slice(lower.length + 1) : "";
+      if (/^[1-9]\d*$/.test(tail) && String(Number(tail)) === tail && Number(tail) >= 2) s = Number(tail);
+      if (s != null && s < suffix && candidate(s).toLowerCase() === key) suffix = s;
+    }
+    const key = candidate(suffix);
+    used.add(key.toLowerCase());
+    return key;
+  };
+}
+
+/** Lookups for the wires of a graph, so per-node questions do not rescan every link. */
+function wireIndex(graph) {
+  const into = new Map(), from = new Map();
+  for (const l of graph.links) {
+    if (!into.has(l.to.node)) into.set(l.to.node, new Set());
+    into.get(l.to.node).add(l.to.port);
+    if (!from.has(l.from.node)) from.set(l.from.node, []);
+    from.get(l.from.node).push(l);
+  }
+  return {
+    fed: (id, port) => into.has(id) && into.get(id).has(port),
+    hasOutgoing: (id) => from.has(id),
+    /** The graph restricted to wires leaving `id`, for wiredFramesFloor. */
+    outgoing: (id) => ({ links: from.get(id) || [] }),
+  };
 }
 
 /* ============================== INPUTS ============================== */
@@ -26,7 +72,7 @@ export const MEDIA_INPUT_KINDS = new Set(["image", "audio", "video", "model3d", 
  * @returns [{ key, nodeId, field, kind, label, optional, def, options?, title }]
  */
 export function deriveInputs(graph, catalog = null) {
-  const fed = (id, port) => graph.links.some((l) => l.to.node === id && l.to.port === port);
+  const { fed } = wireIndex(graph);
   const entries = [];
   const mk = (n, field, label, kind, optional, specDef) => {
     const cur = n.fields[field];
@@ -99,14 +145,14 @@ export function deriveInputs(graph, catalog = null) {
   for (const { to } of graph.links) {
     if (to.node != null) reserve(`${to.node}.${to.port}`, null);
   }
-  const used = new Set();
+  const allocate = keyAllocator(reserved);
   for (const e of entries) {
     const nodeEntries = byNode.get(e.nodeId);
     const required = nodeEntries.filter((x) => !x.optional);
     const custom = (e._node.name || "").trim();
     const names = (required.length === 1 && required[0] === e) ||
                   (required.length === 0 && nodeEntries.length === 1);
-    e.key = uniqueKey(custom && names ? custom : e.label, used, key => reserved.has(key) && reserved.get(key) !== e);
+    e.key = allocate(custom && names ? custom : e.label, e);
   }
   for (const e of entries) delete e._node;
   return entries;
@@ -185,22 +231,28 @@ export function resolveInputKey(graph, inputs, userKey) {
 export function deriveOutputs(graph) {
   let ordered;
   try { ordered = topoSort(graph); } catch { ordered = graph.nodes; } // cyclic graphs still get keys; run() errors properly
+  const wires = wireIndex(graph);
   const sinks = ordered.filter((n) => {
     if (n.unknown) return false;
     const t = NODE_TYPES[n.type];
     if (!t.outputs || !t.outputs.length) return false;
-    return !graph.links.some((l) => l.from.node === n.id);
+    return !wires.hasOutgoing(n.id);
   });
-  const used = new Set();
+  // Every sink's id addresses it, so no other sink may take that id as its key.
+  const reserved = new Map();
+  for (const n of sinks) {
+    const id = String(n.id).toLowerCase();
+    reserved.set(id, reserved.has(id) && reserved.get(id) !== n.id ? null : n.id);
+  }
+  const allocate = keyAllocator(reserved);
   return sinks.map((n) => {
-    const aliases = new Set(sinks.filter(other => other.id !== n.id).map(other => other.id.toLowerCase()));
-    const key = uniqueKey(displayName(n), used, key => aliases.has(key));
+    const key = allocate(displayName(n), n.id);
     const t = NODE_TYPES[n.type];
     let ports = t.outputs.map((p) => ({ ...p }));
     // vframes grows frame1..frameN from max(fields.frames, wired floor) (mirrors browser)
     if (n.type === "vframes") {
       const authored = Math.max(1, Math.min(MAX_FRAMES, parseInt(n.fields && n.fields.frames, 10) || 1));
-      const count = Math.max(authored, wiredFramesFloor(graph, n.id));
+      const count = Math.max(authored, wiredFramesFloor(wires.outgoing(n.id), n.id));
       ports = [];
       for (let i = 1; i <= count; i++) ports.push({ name: "frame" + i, type: "image" });
     }
@@ -219,18 +271,19 @@ export function deriveOutputs(graph) {
  */
 export function deriveSettings(graph) {
   const out = [];
+  const wires = wireIndex(graph);
   for (const n of graph.nodes) {
     if (n.unknown) continue;
     const specs = SETTING_SPECS[n.type];
     if (!specs) continue;
     const preset = n.type === "slice-3d" && n.fields.preset === "character" ? CHARACTER_SLICE_DEFAULTS : {};
     for (const s of specs) {
-      if (graph.links.some((l) => l.to.node === n.id && l.to.port === s.f)) continue; // wired knob is decided upstream
+      if (wires.fed(n.id, s.f)) continue; // wired knob is decided upstream
       const cur = n.fields[s.f];
       const fallback = s.kind === "number" && preset[s.f] != null ? String(preset[s.f]) : preset[s.f] ?? s.def;
       // vframes frames is shape-affecting — never offer a floor below the highest wired frameK
       const min = (n.type === "vframes" && s.f === "frames")
-        ? Math.max(s.min || 1, wiredFramesFloor(graph, n.id))
+        ? Math.max(s.min || 1, wiredFramesFloor(wires.outgoing(n.id), n.id))
         : s.min;
       out.push({
         key: `${n.id}.${s.f}`, nodeId: n.id, field: s.f, kind: s.kind, label: s.label,

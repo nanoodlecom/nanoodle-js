@@ -386,7 +386,9 @@ export class Workflow {
       };
       const onCost = (c) => {
         if (!c || frozen(rec)) return;
-        if (c.usd != null) { rec.costUsd = (rec.costUsd || 0) + c.usd; cost.total += c.usd; }
+        // A host can report costs through its own ctx hooks, so the total checks
+        // them too: only a finite, non-negative figure is money spent.
+        if (typeof c.usd === "number" && Number.isFinite(c.usd) && c.usd >= 0) { rec.costUsd = (rec.costUsd || 0) + c.usd; cost.total += c.usd; }
         else cost.exact = false;
         if (c.balance != null) cost.balance = c.balance;
       };

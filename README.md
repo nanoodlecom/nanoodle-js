@@ -206,6 +206,24 @@ copy/paste) are recovered best-effort: the graph's nodes and wires are salvaged
 and a warning is printed. Only damage inside the graph itself makes a link
 unrecoverable.
 
+A server that decodes links sent by strangers should decode strictly and
+never resolve a short link, because resolving one makes the server request
+whatever URL the link names:
+
+```js
+import { decodeShareUrl, shareFragmentOf } from "nanoodle";
+
+shareFragmentOf(link);   // the #g=/#j=/#a= fragment read offline, or null for a short link
+await decodeShareUrl(link, { followShortLinks: false, salvage: false });
+```
+
+`followShortLinks: false` refuses a link without a share fragment (error code
+`short-link`) before any request. A link counts as a share link only when its
+first `#` starts the fragment, so `…/x##g=` and `…/x#y#g=` are short links.
+`salvage: false` refuses a damaged payload instead of salvaging it. Both
+options keep their permissive default only when left out or set to `true`; any
+other value (`"false"`, `0`, `null`) counts as `false`.
+
 ## Inputs, outputs, settings
 
 For the workflow created by `nanoodle init`, inspect `wf.inputs`,
@@ -487,7 +505,9 @@ token) with balance. **Every `run()` spends real money** — NanoGPT bills per
 generation.
 
 - `result.costUsd` — total of prices NanoGPT returned
-- `result.costExact` — `false` if any call omitted a price (total is then a floor)
+- `result.costExact` — `false` if any call omitted a price or reported one that is
+  not a cost (negative, NaN, infinite, or text that is not a plain decimal
+  number); the total is then a floor
 - `result.remainingBalance` — freshest balance the API reported
 - `result.nodes[nodeId].runId` — provider job ID for async video, 3D, and audio
   jobs, or `null`. Available on failures too through `RunError.result`; an
@@ -498,13 +518,94 @@ generation.
 NanoGPT catalog. Explicit whole-second contracts round up and apply their
 billable-duration bounds; P-Video Upscale also applies its documented frame cap
 and output-FPS rate. Fractional and unspecified per-second contracts preserve
-fractions. Flat, frame, and explicit billing-interval prices retain their own
-units. Audio/video estimates remain forecasts: the provider verifies source
+fractions where the duration parameter takes them. Flat, frame, and explicit
+billing-interval prices retain their own units. Audio/video estimates remain
+forecasts: the provider verifies source
 media duration, and actual generated duration and pricing can differ.
 Input-video-second pricing (such as LTX 2.5 Reframe) uses the wired source
 node's `fields.duration` as a seconds hint. With no positive source-duration hint,
 it counts that node as `unpriced`; the returned USD is only a subtotal. The
 estimator never downloads media to measure it.
+
+The estimate prices what the run sends. A video is priced at the resolution and
+duration it sends. With none set, that is the catalog's default tier, and a
+duration below the catalog's minimum billable duration (or the minimum its
+duration parameter or pricing block gives) is priced at that minimum.
+When the run sends no duration and the catalog states no default length, the
+provider's own default is unknown: the longest length the catalog lists is
+priced, as a guess. A length the model's duration list (its duration select,
+else the lengths its pricing block lists) does not offer is not known to bill
+as asked: the next listed length up is priced (the requested length above the
+longest), as a guess. A fraction of a second on a duration parameter that
+takes whole seconds is priced at the next whole second, as a guess. A
+`modelOpts` duration, which goes out when the node sets none, is held to the
+same rules. A wired reference image is priced
+whenever the runner sends it, including the reference seconds the catalog
+bills for that mode (Wan 2.7). A video edit whose catalog gives its billing as
+text (by the source video's length, say) is a guess. An Image→Video step with
+an end frame is priced at the catalog's start-to-end (transition) rates when it
+lists them. An image with no
+size is priced at the `1024x1024` the runner sends. An Edit is priced as the one
+image it requests, with the catalog's reference-image surcharges. A model the
+catalog bills per sample or per song is priced at the count the run sends, else
+the catalog's default. A Music or Remix step sends no song count, so where the
+catalog names no default the count is a guess at the most it allows. The
+catalog's minimum charge applies to every video pricing shape.
+
+A setting left empty is not set, for the run and the estimate alike. Empty
+means no value, a blank string, `false`, `0`, a string that reads as zero
+(`"0"`, `" 0 "`, `"00"`), or anything that is not text or a number (a list
+such as `[0]` or `["5"]`, an object, `true`, an infinite number). An empty
+video duration or aspect goes out as the
+catalog default, else not at all. An empty resolution, `maxTokens`, or Music
+or Remix length is left out, and an empty image size goes out as
+`1024x1024`. So a duration of `0` is priced as the provider's default length,
+not the shortest one. Other text in a video setting, such as `"5s"` or
+`"auto"`, goes out as written; a Music or Remix length that is not a number is
+left out. A video length that is not a plain number of seconds (`"5s"`, `"-5"`,
+digits too long for a number) is priced as a guess, unless the model's
+duration parameter lists it in that spelling (Luma lists `"5s"`). The one
+exception is a model metered by requested whole seconds: its length is read
+as a number, so `"4e0"` or `"0x4"` is priced as 4 seconds while the text is
+sent as written. A server that sells runs should refuse such spellings. A listed
+`"auto"` names no length, so it is a guess too, and so is a negative Music or
+Remix length. A `maxTokens` below 1 (`"0.5"`, `-5`) goes out as its whole-number
+part (`"0.5"` sends `0`), but no provider bills it as a cap, so that node is
+unpriced. A video's `modelOpts` length or resolution goes out as written when
+the node sends none, so one that is not text or a number is priced as a guess.
+An empty length is no hint either: an Avatar, Clean Voice or video edit step
+fed by a step with an empty length is priced as if the length were left out. Text→Video and Image→Video send their length even to a model whose
+catalog lists no duration parameter. That provider may bill its own length
+instead, so where the length changes the price the item is a guess. A Video
+Edit or Avatar step sends no length to such a model. Its length is priced only
+as a hint of the input's length, as a guess. A Music, Speech or Remix step
+that sends no length (Speech never does, and Remix only when the catalog bills
+by the second) is priced at the catalog's default length. Where the catalog
+states none, 30 seconds is priced, as a guess when the price depends on the
+length. A video's audio is off only when its `modelOpts` sets the catalog's
+own audio switch to `false`, `"false"`, `0`, `"0"`, `"off"` or `"no"`; an
+audio field on the node itself is not sent. A switch left empty, or another
+key with audio in its name, keeps the catalog default. Any other value on the
+switch goes out as written and may read as on, so it is priced with audio, as
+a guess.
+
+Each billable node also gets a line in `items`:
+`{ nodeId, type, kind, model, usd, exact, basis, guesses }`. `basis` is
+`"catalog"` when every price field that applies to the request was read from the
+catalog. It is `"guess"` when the catalog does not price exactly what the run
+sends. That covers a size or tier it does not list, a clip length that neither
+the request nor the catalog states, billing by the length of an input (a source
+video, a voice track) the estimator cannot measure, a pricing shape the estimator
+does not recognise, and a price field it does not model. `guesses` gives the
+reasons. Where the catalog bounds the unknown, a guess is priced at the dearest
+figure it allows: the dearest tier, or the longest clip it lists. Otherwise it is
+the figure without the unknown part, and the run can cost more; a catalog
+whose only figure is a minimum charge is priced at that minimum, and the guess
+says so. A guess is never
+`exact`, and `guessed` counts such nodes. Models billed on actual usage are never
+`exact`. `estimateGraphCost(graph, catalogs, { strict: true })` leaves guessed
+nodes out of `usd` and counts them as `unpriced`, for servers that hold a
+stranger's money against the forecast.
 
 Hosted media downloads (`MediaRef.bytes()` / `.save()` and media inputs) retry
 connection or response-body interruptions up to three total GET attempts. Final

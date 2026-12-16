@@ -13,10 +13,16 @@ const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-12
 
 test("Mirelo SFX 2.0 preserves fractional seconds in both audio and video catalogs", () => {
   for (const kind of ["video", "audio"]) {
-    const result = quote(kind, "mirelo-ai/sfx2.0", 1.2, { num_samples: 1 });
+    // One sample, asked for the way each step sends it: a video step sends its
+    // modelOpts, a Music step its extraJson (it never sends modelOpts).
+    const result = kind === "video" ? quote(kind, "mirelo-ai/sfx2.0", 1.2, { num_samples: 1 }) : estimateGraphCost({
+      nodes: [{ id: "n", type: "music", fields: { model: "mirelo-ai/sfx2.0", duration: 1.2, extraJson: '{"num_samples":1}' } }], links: [],
+    }, catalog);
     near(result.usd, 0.011 * 1.2); // one sample; quantity multiplier is outside this rounding regression
     assert.equal(result.exact, false);
   }
+  // A Music step's modelOpts are not sent, so the catalog's default of two samples is billed.
+  near(quote("audio", "mirelo-ai/sfx2.0", 1.2, { num_samples: 1 }).usd, 0.011 * 1.2 * 2);
 });
 
 test("audio isolation bills proportional source duration, retaining its minimum price", () => {
@@ -63,13 +69,23 @@ test("FlashVSR has no whole-second contract: preserve fractional forecast and ma
 });
 
 test("rounding mentioned only for references does not round MiniMax output or LoRA output", () => {
-  const m = catalog.video.find((m) => m.id === "minimax-h3");
-  const estimate = (fields) => estimateGraphCost({ nodes: [{ id: "n", type: "tvideo", fields: {
-    model: m.id, duration: 5.04, resolution: "480p", ...fields,
-  } }], links: [] }, { video: [m] });
+  // The duration select lists whole seconds 3-15 and the pricing block 5-15,
+  // and a length they do not list is priced at the next listed one as a guess
+  // (audit 2026-12-14). The rounding text is checked on a copy without either
+  // list, so 5.04 s still goes out.
+  const listed = catalog.video.find((m) => m.id === "minimax-h3");
+  const m = structuredClone(listed);
+  delete m.supported_parameters.parameters.duration;
+  delete m.pricing.supported_durations;
+  const estimate = (fields, model = m) => estimateGraphCost({ nodes: [{ id: "n", type: "tvideo", fields: {
+    model: model.id, duration: 5.04, resolution: "480p", ...fields,
+  } }], links: [] }, { video: [model] });
   // Existing generic fallback chooses its smallest per-second rate, without inventing an output rounding rule.
   near(estimate({}).usd, 0.14 * 5.04);
   near(estimate({ loraUrl: "https://cdn.example/lora" }).usd, 0.05 * 5.04);
+  const offList = estimate({}, listed);
+  near(offList.usd, 0.14 * 6);
+  assert.equal(offList.items[0].basis, "guess");
 });
 
 test("missing or invalid output FPS does not invent frame-cap quantities", () => {
