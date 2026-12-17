@@ -30,6 +30,36 @@ function warnGraph(msg) {
   if (typeof console !== "undefined" && console.warn) console.warn("[nanoodle]", msg);
 }
 
+/** Parse a saved graph, naming where it came from when the JSON is broken. */
+function parseGraphJson(text, where) {
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    // V8 quotes the start of the text in some messages; the file name says where instead.
+    const why = String(text).trim() === "" ? "it is empty"
+      : String(e.message).replace(/, ".*" is not valid JSON$/s, "");
+    throw new NanoodleError(`${where} is not valid JSON — ${why}`, { code: "invalid-json", cause: e });
+  }
+}
+
+/** A file-system failure reading a graph, in the caller's terms. Keeps the fs code. */
+function graphFileError(path, e) {
+  const code = e && e.code;
+  let message;
+  if (code === "ENOENT") {
+    message = `graph not found: ${path} (ENOENT)`;
+    // A share link pasted without its scheme reads as a file name.
+    if (/#(?:g|j|a)=/.test(String(path)) && !/^https?:/i.test(String(path))) {
+      message += " — to open a share link, include https:// at the start";
+    }
+  } else if (code === "EISDIR") {
+    message = `${path} is a folder — pass the noodle-graph.json file inside it (EISDIR)`;
+  } else {
+    message = `cannot read graph ${path} — ${e && e.message ? e.message : String(e)}`;
+  }
+  return new NanoodleError(message, { ...(code ? { code } : {}), cause: e });
+}
+
 /** Ports whose value is media a later node will fetch or inline. */
 const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|background|model)$|^(?:img|image|vid|clip|ref|frame)\d+$/;
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
@@ -265,12 +295,18 @@ export class Workflow {
       return Workflow.fromJSON(src, opts);
     }
     const { readFile } = await import("node:fs/promises");
-    return Workflow.fromJSON(await readFile(src, "utf8"), opts);
+    let text;
+    try {
+      text = await readFile(src, "utf8");
+    } catch (e) {
+      throw graphFileError(src, e);
+    }
+    return new Workflow(parseGraphJson(text, String(src)), opts);
   }
 
   /** Build from a parsed object or a JSON string. */
   static fromJSON(objOrString, opts = {}) {
-    const data = typeof objOrString === "string" ? JSON.parse(objOrString) : objOrString;
+    const data = typeof objOrString === "string" ? parseGraphJson(objOrString, "graph JSON") : objOrString;
     return new Workflow(data, opts);
   }
 
@@ -388,7 +424,7 @@ export class Workflow {
 
     // API key (or an x402 payment callback) required only when the graph actually calls NanoGPT
     if (!this.client.apiKey && !this.client.payment && hasNetwork) {
-      throw new NanoodleError("no API key — pass { apiKey } to Workflow.load/fromJSON, set NANOGPT_API_KEY, or pass { payment } for accountless x402 runs (this workflow calls the NanoGPT API)");
+      throw new NanoodleError("no API key — pass { apiKey } to Workflow.load/fromJSON, set NANOGPT_API_KEY, or pass { payment } for accountless x402 runs (this workflow calls the NanoGPT API)", { code: "no-key" });
     }
 
     // ---- execution ----
