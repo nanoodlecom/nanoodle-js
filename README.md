@@ -114,7 +114,7 @@ retains the run cost and other outputs. The CLI exits `0` on success or `1`
 on failure.
 
 - `--input k=@path` — read a file (media as media; `.txt` / `.md` / `.json` as text)
-- `--set k=v` — override a setting (`n3.model=flux-pro`)
+- `--set k=v` — override a setting (`n3.model=flux-pro`). Numbers, true/false flags and fixed option lists are checked before the run starts, so a typo like `n3.variations=4x` stops with an `invalid-setting` error instead of running with the saved value. `inspect` marks lists that depend on the model (image sizes, video lengths) as `suggested`.
 - `--out dir` — where media outputs land (default `./noodle-out`). When a Video to frames node is a final output, the CLI saves every extracted frame in order. `outputs` keeps the first image. For multiple frames, `frameFiles` lists their paths by output name.
 - `--timeout ms` — deadline for the run and its media downloads, in decimal milliseconds from `0` to `2147483647`. Omit it or pass `0` to run without this deadline.
 - `--json` — quiet mode: skip the stderr progress lines (the JSON summary is printed either way)

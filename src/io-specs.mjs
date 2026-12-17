@@ -18,6 +18,9 @@ export const INPUT_SPECS = {
 };
 
 // Option lists verbatim from play.html (SIZES line 897, DURATIONS line 3232).
+// Sizes, aspect ratios and durations depend on the chosen model ("2k", "8"…), so
+// those lists are suggestions (open: true), as are provider-defined reasoning efforts
+// and endpoint modes that may carry a route. Every other select accepts only its options.
 const SIZES = ["1024x1024", "1024x1536", "1536x1024", "auto"];
 const DURATIONS = ["5", "10"];
 
@@ -28,7 +31,7 @@ export const SETTING_SPECS = {
     { f: "temperature", label: "Temperature", kind: "number", def: "0.8" },
     { f: "maxTokens", label: "Max tokens", kind: "number" },
     { f: "format", label: "Output format", kind: "select", options: ["Text", "JSON"], def: "Text" },
-    { f: "reasoningEffort", label: "Reasoning effort", kind: "select", options: ["default", "low", "medium", "high"], def: "default" },
+    { f: "reasoningEffort", label: "Reasoning effort", kind: "select", options: ["default", "low", "medium", "high"], open: true, def: "default" },
     { f: "showThinking", label: "Show thinking", kind: "boolean" },
   ],
   vision: [
@@ -45,28 +48,28 @@ export const SETTING_SPECS = {
   ],
   image: [
     { f: "model", label: "Model", kind: "model" },
-    { f: "size", label: "Image size", kind: "select", options: SIZES, def: "1024x1024" },
+    { f: "size", label: "Image size", kind: "select", options: SIZES, open: true, def: "1024x1024" },
     { f: "variations", label: "Variations", kind: "number", def: "1" },
     { f: "seed", label: "Seed", kind: "number" },
   ],
   edit: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Edit instruction", kind: "textarea" },
-    { f: "size", label: "Image size", kind: "select", options: SIZES, def: "1024x1024" },
+    { f: "size", label: "Image size", kind: "select", options: SIZES, open: true, def: "1024x1024" },
     { f: "seed", label: "Seed", kind: "number" },
   ],
   tvideo: [
     { f: "model", label: "Model", kind: "model" },
     { f: "resolution", label: "Resolution", kind: "select", def: "" },
-    { f: "aspect", label: "Aspect ratio", kind: "select", options: ["16:9", "9:16", "1:1", "4:3", "3:4"], def: "16:9" },
-    { f: "duration", label: "Duration", kind: "select", options: DURATIONS, def: "5" },
+    { f: "aspect", label: "Aspect ratio", kind: "select", options: ["16:9", "9:16", "1:1", "4:3", "3:4"], open: true, def: "16:9" },
+    { f: "duration", label: "Duration", kind: "select", options: DURATIONS, open: true, def: "5" },
   ],
   ivideo: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Motion prompt", kind: "textarea" },
     { f: "resolution", label: "Resolution", kind: "select", def: "" },
-    { f: "aspect", label: "Aspect ratio", kind: "select", options: ["16:9", "9:16", "1:1", "4:3", "3:4"], def: "16:9" },
-    { f: "duration", label: "Duration", kind: "select", options: DURATIONS, def: "5" },
+    { f: "aspect", label: "Aspect ratio", kind: "select", options: ["16:9", "9:16", "1:1", "4:3", "3:4"], open: true, def: "16:9" },
+    { f: "duration", label: "Duration", kind: "select", options: DURATIONS, open: true, def: "5" },
   ],
   vedit: [
     { f: "model", label: "Model", kind: "model" },
@@ -110,14 +113,14 @@ export const SETTING_SPECS = {
   ],
   endpoint: [
     { f: "url", label: "URL", kind: "text", def: "http://127.0.0.1:8787/v1/chat/completions" },
-    { f: "mode", label: "Mode", kind: "select", options: ["chat", "image", "video", "audio", "json"], def: "chat" },
+    { f: "mode", label: "Mode", kind: "select", options: ["chat", "image", "video", "audio", "json"], open: true, def: "chat" },
     { f: "model", label: "Model", kind: "text", def: "local" },
     { f: "auth", label: "Authorization (optional)", kind: "text", def: "" },
   ],
   join: [{ f: "sep", label: "Separator (use \\n for a line break)", kind: "text", def: " " }],
   inpaint: [
     { f: "model", label: "Model", kind: "model" },
-    { f: "size", label: "Image size", kind: "select", options: SIZES, def: "1024x1024" },
+    { f: "size", label: "Image size", kind: "select", options: SIZES, open: true, def: "1024x1024" },
     { f: "seed", label: "Seed", kind: "number" },
   ],
   // local media knobs (play.html SETTING_SPECS) — shape-affecting fields for vframes/combine

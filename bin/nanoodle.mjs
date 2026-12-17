@@ -306,7 +306,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
     console.log("Settings:");
     for (const s of wf.settings) {
       const extras = [s.def != null && s.def !== "" ? `current: ${JSON.stringify(s.def)}` : null,
-        s.options ? `options: ${s.options.join(" | ")}` : null].filter(Boolean).join(", ");
+        s.options ? `${s.open ? "suggested" : "options"}: ${s.options.join(" | ")}` : null].filter(Boolean).join(", ");
       console.log(`  ${pad(s.key, 26)} ${pad(s.kind, 9)} ${extras}`);
     }
     if (!wf.settings.length) console.log("  (none)");

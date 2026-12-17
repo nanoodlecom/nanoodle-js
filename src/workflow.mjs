@@ -162,6 +162,35 @@ export class RunResult {
   }
 }
 
+const BOOLEAN_WORDS = new Map([
+  ["true", "true"], ["1", "true"], ["yes", "true"], ["on", "true"],
+  ["false", "false"], ["0", "false"], ["no", "false"], ["off", "false"],
+]);
+
+/**
+ * Why a setting override can't run as given, or null. Only what is knowable offline:
+ * a number that doesn't parse, a flag that isn't yes/no, and a value outside a closed
+ * option list. Model ids and model-dependent lists (sizes, durations) are left to the
+ * provider. The value the graph already stores is always accepted.
+ */
+function settingValueProblem(entry, value, node) {
+  if (value == null || (typeof value === "object" && !(value instanceof String))) return null;
+  const s = String(value).trim();
+  if (s === "" || s === String(node?.fields?.[entry.field] ?? "").trim()) return null;
+  const shown = JSON.stringify(String(value));
+  if (entry.kind === "number" && !Number.isFinite(Number(s))) {
+    return `setting "${entry.key}" expects a number — got ${shown}`;
+  }
+  if (entry.kind === "boolean" && !BOOLEAN_WORDS.has(s.toLowerCase())) {
+    return `setting "${entry.key}" expects true or false — got ${shown}`;
+  }
+  if (entry.kind === "select" && entry.options && !entry.open
+      && !entry.options.some((o) => o.toLowerCase() === s.toLowerCase())) {
+    return `setting "${entry.key}" expects one of ${entry.options.join(", ")} — got ${shown}`;
+  }
+  return null;
+}
+
 function isPlainObject(v) {
   if (v == null || typeof v !== "object") return false;
   const proto = Object.getPrototypeOf(v);
@@ -293,6 +322,7 @@ export class Workflow {
       inputAssignments.push({ entry, value });
     }
     const settingAssignments = [];
+    const settingProblems = [];
     for (const [key, value] of Object.entries(settings)) {
       const entry = resolveSettingKey(graph, this.settings, key);
       const target = graph.nodes.find((x) => x.id === entry.nodeId);
@@ -302,7 +332,15 @@ export class Workflow {
           `a locked node always runs with its stored fields, so settings can't override ${entry.nodeId}.${entry.field}`,
           { code: "locked" });
       }
+      // Check the value now: a runner drops a number it can't parse, so a typo would
+      // otherwise run (and bill) with the graph's own value instead.
+      const problem = settingValueProblem(entry, value, target);
+      if (problem) settingProblems.push(problem);
       settingAssignments.push({ entry, value });
+    }
+    if (settingProblems.length) {
+      throw new NanoodleError(settingProblems.length === 1 ? settingProblems[0]
+        : `${settingProblems.length} settings are invalid — ${settingProblems.join("; ")}`, { code: "invalid-setting" });
     }
 
     const order = topoSort(graph); // throws naming cyclic nodes
@@ -754,7 +792,15 @@ export class Workflow {
     if (typeof value === "object" && !(value instanceof String)) {
       throw new NanoodleError(`setting "${entry.key}" expects a scalar — got ${Array.isArray(value) ? "an array" : "an object"}`);
     }
-    return String(value);
+    const s = String(value);
+    if (s.trim() === "") return s;
+    // Runners read a flag as true only when it is true or "true".
+    if (entry.kind === "boolean") return BOOLEAN_WORDS.get(s.trim().toLowerCase()) ?? s;
+    // A closed select matches its options without regard to case ("json" → "JSON").
+    if (entry.kind === "select" && entry.options && !entry.open) {
+      return entry.options.find((o) => o.toLowerCase() === s.trim().toLowerCase()) ?? s;
+    }
+    return s;
   }
 
   _wrapValue(value, portType) {
