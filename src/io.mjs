@@ -289,6 +289,7 @@ export function deriveSettings(graph) {
         key: `${n.id}.${s.f}`, nodeId: n.id, field: s.f, kind: s.kind, label: s.label,
         def: cur != null && String(cur) !== "" ? cur : fallback,
         ...(s.options ? { options: [...s.options] } : {}),
+        ...(s.open ? { open: true } : {}),
         ...(min != null ? { min } : {}),
         ...(s.max != null ? { max: s.max } : {}),
         title: displayName(n),
