@@ -154,3 +154,40 @@ test("CLI: --version prints the package version and exits 0", async () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), `nanoodle ${pkg.version}`);
 });
+
+test("CLI: --env-file reads export, quotes, inline comments, CRLF and the last entry like dotenv", async () => {
+  const srv = await startMockServer();
+  try {
+    srv.script("POST /api/v1/chat/completions", chatJson("mock reply"));
+    const dir = await mkdtemp(join(tmpdir(), "nanoodle-envfile-"));
+    const graphPath = await writeGraph(dir);
+    const cases = [
+      ["export NANOGPT_API_KEY=sk-exported\n", "sk-exported"],
+      ["NANOGPT_API_KEY='sk-single' # my key\n", "sk-single"],
+      ["NANOGPT_API_KEY=sk-bare   # my key\n", "sk-bare"],
+      ['NANOGPT_API_KEY="sk-double # not a comment"\n', "sk-double # not a comment"],
+      ["NANOGPT_API_KEY=sk-crlf\r\nOTHER=1\r\n", "sk-crlf"],
+      ["NANOGPT_API_KEY=sk-old\n# NANOGPT_API_KEY=sk-commented\nNANOGPT_API_KEY=sk-new\n", "sk-new"],
+    ];
+    for (const [text, key] of cases) {
+      const envPath = join(dir, ".env");
+      await writeFile(envPath, text);
+      srv.requests.length = 0;
+      const r = await runCli(["run", graphPath, "--env-file", envPath, "--json"], cleanEnv({ NANOGPT_BASE_URL: srv.url }));
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(srv.requests[0].headers.authorization, "Bearer " + key, JSON.stringify(text));
+    }
+  } finally {
+    await srv.close();
+  }
+});
+
+test("CLI: --env-file with an empty NANOGPT_API_KEY says it is empty and never dials out", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nanoodle-envfile-"));
+  const graphPath = await writeGraph(dir);
+  const envPath = join(dir, ".env");
+  await writeFile(envPath, "NANOGPT_API_KEY=\n");
+  const r = await runCli(["run", graphPath, "--env-file", envPath], cleanEnv({ NANOGPT_BASE_URL: "http://127.0.0.1:9" }));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--env-file: NANOGPT_API_KEY is empty in /);
+});

@@ -118,7 +118,7 @@ on failure.
 - `--out dir` — where media outputs land (default `./noodle-out`). When a Video to frames node is a final output, the CLI saves every extracted frame in order. `outputs` keeps the first image. For multiple frames, `frameFiles` lists their paths by output name.
 - `--timeout ms` — deadline for the run and its media downloads, in decimal milliseconds from `0` to `2147483647`. Omit it or pass `0` to run without this deadline.
 - `--json` — quiet mode: skip the stderr progress lines (the JSON summary is printed either way)
-- `--env-file path` — load `NANOGPT_API_KEY` from a `.env`-style file (`--key` wins if both are set)
+- `--env-file path` — load `NANOGPT_API_KEY` from a `.env`-style file (`--key` wins if both are set). It reads the file like dotenv: `export`, single or double quotes and a trailing ` # comment` are allowed, and the last `NANOGPT_API_KEY` line wins
 
 ### Keep a step that another step uses
 
