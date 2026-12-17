@@ -30,6 +30,36 @@ function warnGraph(msg) {
   if (typeof console !== "undefined" && console.warn) console.warn("[nanoodle]", msg);
 }
 
+/** Parse a saved graph, naming where it came from when the JSON is broken. */
+function parseGraphJson(text, where) {
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    // V8 quotes the start of the text in some messages; the file name says where instead.
+    const why = String(text).trim() === "" ? "it is empty"
+      : String(e.message).replace(/, ".*" is not valid JSON$/s, "");
+    throw new NanoodleError(`${where} is not valid JSON — ${why}`, { code: "invalid-json", cause: e });
+  }
+}
+
+/** A file-system failure reading a graph, in the caller's terms. Keeps the fs code. */
+function graphFileError(path, e) {
+  const code = e && e.code;
+  let message;
+  if (code === "ENOENT") {
+    message = `graph not found: ${path} (ENOENT)`;
+    // A share link pasted without its scheme reads as a file name.
+    if (/#(?:g|j|a)=/.test(String(path)) && !/^https?:/i.test(String(path))) {
+      message += " — to open a share link, include https:// at the start";
+    }
+  } else if (code === "EISDIR") {
+    message = `${path} is a folder — pass the noodle-graph.json file inside it (EISDIR)`;
+  } else {
+    message = `cannot read graph ${path} — ${e && e.message ? e.message : String(e)}`;
+  }
+  return new NanoodleError(message, { ...(code ? { code } : {}), cause: e });
+}
+
 /** Ports whose value is media a later node will fetch or inline. */
 const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|background|model)$|^(?:img|image|vid|clip|ref|frame)\d+$/;
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
@@ -160,36 +190,6 @@ export class RunResult {
     if (g) throw new NanoodleError(`output "${g.key}" was skipped — the gate "${g.gateName}" answered no, so it never ran (see result.gated)`, { code: "gated" });
     throw new NanoodleError(`no output "${key}" — available outputs: ${Object.keys(this.outputs).map((k) => `"${k}"`).join(", ") || "(none)"}`);
   }
-}
-
-/** Parse a saved graph, naming where it came from when the JSON is broken. */
-function parseGraphJson(text, where) {
-  try {
-    return JSON.parse(text);
-  } catch (e) {
-    // V8 quotes the start of the text in some messages; the file name says where instead.
-    const why = String(text).trim() === "" ? "it is empty"
-      : String(e.message).replace(/, ".*" is not valid JSON$/s, "");
-    throw new NanoodleError(`${where} is not valid JSON — ${why}`, { code: "invalid-json", cause: e });
-  }
-}
-
-/** A file-system failure reading a graph, in the caller's terms. Keeps the fs code. */
-function graphFileError(path, e) {
-  const code = e && e.code;
-  let message;
-  if (code === "ENOENT") {
-    message = `graph not found: ${path} (ENOENT)`;
-    // A share link pasted without its scheme reads as a file name.
-    if (/#(?:g|j|a)=/.test(String(path)) && !/^https?:/i.test(String(path))) {
-      message += " — to open a share link, include https:// at the start";
-    }
-  } else if (code === "EISDIR") {
-    message = `${path} is a folder — pass the noodle-graph.json file inside it (EISDIR)`;
-  } else {
-    message = `cannot read graph ${path} — ${e && e.message ? e.message : String(e)}`;
-  }
-  return new NanoodleError(message, { ...(code ? { code } : {}), cause: e });
 }
 
 function isPlainObject(v) {
