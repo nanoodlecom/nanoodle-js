@@ -107,7 +107,9 @@ npx nanoodle run noodle-graph.json --input "Text=A ramen shop on a rainy night, 
 ```
 
 Media outputs are saved under `--out` (default `./noodle-out`, created when
-there is media to save or you use `--save-step`). The JSON run summary goes to stdout, and
+there is media to save or you use `--save-step`). A run never replaces a file that is already
+there: if `Image.png` exists from an earlier run, the new picture is saved as
+`Image_2.png`, and the summary's `outputs` gives the path it used. The JSON run summary goes to stdout, and
 progress lines go to stderr. A failed download or write reports an
 `output-save-failed` error and a null value for that output. The summary
 retains the run cost and other outputs. The CLI exits `0` on success or `1`
@@ -139,7 +141,7 @@ The runner reuses final media files and skips steps that didn’t run.
 
 Without `--out`, this option uses `./noodle-out`. If a step file already
 exists, the new one gets a number like `step-n2_2.txt`. Check `stepFiles`
-for the paths. Use a new folder to keep previous final outputs as well.
+for the paths.
 
 ### Check the spacing between pictures
 

@@ -542,11 +542,12 @@ test("CLI --pay JSON reports the original payment after a completion failure", a
 });
 
 test("CLI keeps the sprite poster and saves the animation only when produced", async t => {
-  const cwd = await mkdtemp(join(tmpdir(), "nanoodle-cli-sprites-"));
-  t.after(() => rm(cwd, { recursive:true, force:true }));
-  const path = join(cwd, "sprite.json");
   const sheet = await readFile(join(here, "fixtures/sprite-images/stack-animation.apng"));
   for (const animated of [true, false]) {
+    // A fresh folder per run: a second run into the same folder never replaces Walk.png.
+    const cwd = await mkdtemp(join(tmpdir(), "nanoodle-cli-sprites-"));
+    t.after(() => rm(cwd, { recursive:true, force:true }));
+    const path = join(cwd, "sprite.json");
     const image = Buffer.from(animated ? sheet : readStackApng(sheet).png(0)).toString("base64");
     await writeFile(path, JSON.stringify({
       nodes:[

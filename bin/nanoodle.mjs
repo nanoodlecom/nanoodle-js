@@ -409,10 +409,11 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
         if (savedNames.has(filename.toLowerCase())) continue;
         const path = join(dir, filename);
         try {
-          // A step ID may be arbitrary, and a previous run may be worth keeping.
-          await writeFile(path, data, step ? { flag: "wx", mode: 0o600 } : undefined);
+          // Never replace a file: an earlier run's output may have been paid for.
+          // A taken name gets the next number (Image_2.png), and the summary says which.
+          await writeFile(path, data, step ? { flag: "wx", mode: 0o600 } : { flag: "wx" });
         } catch (e) {
-          if (step && e.code === "EEXIST") continue;
+          if (e.code === "EEXIST") continue;
           throw e;
         }
         savedNames.add(filename.toLowerCase());
