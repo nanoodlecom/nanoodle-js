@@ -106,11 +106,30 @@ function parseTimeout(value) {
 
 const TEXT_EXT = new Set([".txt", ".md", ".json", ".csv", ".html", ".xml"]);
 
-async function resolveValue(v) {
+async function resolveValue(key, v) {
   if (!v.startsWith("@")) return v;
   const path = v.slice(1);
-  if (TEXT_EXT.has(extname(path).toLowerCase())) return await readFile(path, "utf8");
-  return mediaFromFile(path);
+  try {
+    if (TEXT_EXT.has(extname(path).toLowerCase())) return await readFile(path, "utf8");
+    return await mediaFromFile(path);
+  } catch (e) {
+    throw new NanoodleError(`--input "${key}": cannot read ${path} — ${fileProblem(e)}`, e?.code ? { code: e.code } : {});
+  }
+}
+
+function fileProblem(e) {
+  if (e?.code === "ENOENT") return "file not found (ENOENT)";
+  if (e?.code === "EISDIR") return "it is a folder (EISDIR)";
+  return e?.message || String(e);
+}
+
+// The library speaks to JavaScript callers. Say the same thing in terms of this CLI.
+function cliMessage(error) {
+  if (error?.code === "no-key") {
+    return "no API key — this workflow calls the NanoGPT API. Set NANOGPT_API_KEY, or pass --key K or " +
+      "--env-file path (get a key at https://nano-gpt.com), or use --pay for an accountless Nano invoice";
+  }
+  return error?.message || String(error);
 }
 
 // Inspect and Run stay offline until the graph or provider needs a request.
@@ -191,7 +210,7 @@ function printRunSummary(result, outputs, outputErrors = [], frameFiles = {}, ex
 }
 
 function reportUnstartedRun(error) {
-  const message = error?.message || String(error);
+  const message = cliMessage(error);
   const { code, nodeId, nodeType } = error ?? {};
   console.error("error: " + message);
   printRunSummary({
@@ -209,7 +228,7 @@ async function main() {
     console.log(`nanoodle ${pkg.version}`);
     process.exit(0);
   }
-  if (!cmd || cmd === "--help" || cmd === "-h") usage(cmd ? 0 : 1);
+  if (!cmd || cmd === "--help" || cmd === "-h" || cmd === "help") usage(cmd ? 0 : 1);
 
   if (cmd === "init") {
     const dest = argv[0] ?? "noodle-graph.json";
@@ -220,7 +239,9 @@ async function main() {
       await writeFile(dest, tpl, { flag: "wx" }); // never overwrite
     } catch (e) {
       if (e.code === "EEXIST") { console.error(`init: ${dest} already exists — not overwriting`); process.exit(1); }
-      throw e;
+      const why = e.code === "ENOENT" ? "its folder does not exist (ENOENT)" : fileProblem(e);
+      console.error(`init: cannot write ${dest} — ${why}`);
+      process.exit(1);
     }
     console.log(dest);
     console.error(`wrote ${dest} — starter graph (text → LLM prompt-writer → image)
@@ -229,7 +250,10 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
     return;
   }
 
-  if (cmd !== "run" && cmd !== "inspect") usage();
+  if (cmd !== "run" && cmd !== "inspect") {
+    console.error(`${cmd.startsWith("-") ? "unknown flag" : "unknown command"}: ${cmd} (commands: run, inspect, init)\n`);
+    usage();
+  }
 
   let graphPath = null, outDir = null, quiet = false, keyFlag = null, envFile = null, videoModels, timeoutMs, pay = false;
   const inputArgs = [], setArgs = [], stepIds = [];
@@ -327,7 +351,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
     const inputs = Object.create(null);
     for (const arg of inputArgs) {
       const [k, v] = parseKv(arg, "--input");
-      inputs[k] = await resolveValue(v);
+      inputs[k] = await resolveValue(k, v);
     }
     const settings = Object.create(null);
     for (const arg of setArgs) {
