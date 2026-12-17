@@ -91,3 +91,14 @@ test("a second Ctrl-C quits at once with 130 while a finished output is still do
   assert.equal(r.status, 130);
   assert.match(r.stderr, /SIGINT again — quitting without saving/);
 });
+
+test("a run that fails on its own prints the reason once and exits 1", async (t) => {
+  const { srv, cwd } = await setup(t);
+  srv.script("POST /api/generate-video", { status: 400, json: { error: { message: "bad prompt" } } });
+  const cli = startCli(t, ["run", "graph.json"], { cwd, env: { NANOGPT_BASE_URL: srv.url } });
+  const r = await cli.closed;
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^run failed — "Clip": /m);
+  assert.doesNotMatch(r.stderr, /run failed: run failed/);
+  assert.doesNotMatch(r.stderr, /was accepted by NanoGPT/, "no job was accepted");
+});
