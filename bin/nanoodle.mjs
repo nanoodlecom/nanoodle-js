@@ -154,16 +154,35 @@ async function videoCatalog(file) {
   return { video };
 }
 
+/**
+ * The NANOGPT_API_KEY value in .env text, read the way dotenv and Node's own
+ * --env-file read it: an optional `export`, single or double quotes, a ` #`
+ * comment after an unquoted value, CRLF line ends, and the last entry wins.
+ * Returns null when there is no entry and "" when it is empty.
+ */
+function envFileKey(text) {
+  let value = null;
+  for (const line of String(text).split(/\r?\n/)) {
+    const m = /^\s*(?:export\s+)?NANOGPT_API_KEY\s*=\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const raw = m[1].trim();
+    const quoted = /^(["'`])(.*?)\1/.exec(raw);
+    value = quoted ? quoted[2].trim() : raw.replace(/\s+#.*$/, "").trim();
+  }
+  return value;
+}
+
 async function loadWorkflow(graphPath, { keyFlag, envFile, pay, videoModels }) {
-  // key precedence: --key > --env-file > NANOGPT_API_KEY (same .env parsing as scripts/live-spot-check.mjs)
+  // key precedence: --key > --env-file > NANOGPT_API_KEY (.env syntax: see envFileKey)
   let apiKey = keyFlag ?? process.env.NANOGPT_API_KEY;
   if (envFile && keyFlag == null) {
     let envText;
     try { envText = await readFile(envFile, "utf8"); }
     catch (e) { throw new NanoodleError(`--env-file: cannot read ${envFile}: ${e.message}`, { code: e.code }); }
-    const m = envText.match(/^NANOGPT_API_KEY\s*=\s*"?([^"\n]+)"?/m);
-    if (!m) throw new NanoodleError(`--env-file: no NANOGPT_API_KEY entry in ${envFile}`);
-    apiKey = m[1].trim();
+    const found = envFileKey(envText);
+    if (found == null) throw new NanoodleError(`--env-file: no NANOGPT_API_KEY entry in ${envFile}`);
+    if (!found) throw new NanoodleError(`--env-file: NANOGPT_API_KEY is empty in ${envFile}`);
+    apiKey = found;
   }
 
   // --pay = accountless x402: the key (flag or env) is deliberately ignored, each paid call
