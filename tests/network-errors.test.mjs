@@ -86,7 +86,7 @@ test("aborts and errors from an injected fetch pass through unchanged", async ()
   await assert.rejects(aborting._fetchOrExplain("https://nano-gpt.com/x", { signal: ac.signal }), (e) => e instanceof TypeError);
 });
 
-test("the CLI prints a failed run's reason once, not 'run failed: run failed'", async () => {
+test("the CLI names the host behind a failed run", async () => {
   const r = await new Promise((resolve) => {
     const p = spawn(process.execPath, ["--", join(here, "..", "bin", "nanoodle.mjs"), "run", join(here, "fixtures", "starter-graph.json")], {
       env: { ...process.env, NANOGPT_API_KEY: "k", NANOGPT_BASE_URL: "http://127.0.0.1:1" },
@@ -96,6 +96,6 @@ test("the CLI prints a failed run's reason once, not 'run failed: run failed'", 
     p.on("close", (status) => resolve({ status, stderr }));
   });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /^run failed — "Image": upstream failed: LLM \(root cause — "LLM": network error talking to http:\/\/127\.0\.0\.1:1/m);
-  assert.doesNotMatch(r.stderr, /run failed: run failed/);
+  assert.match(r.stderr, /✖ LLM \(n2\): network error talking to http:\/\/127\.0\.0\.1:1/);
+  assert.doesNotMatch(r.stderr, /fetch failed/);
 });

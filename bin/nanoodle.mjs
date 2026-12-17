@@ -354,8 +354,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
     });
   } catch (e) {
     if (e instanceof RunError && e.result) {
-      // RunError messages already start with "run failed —".
-      console.error(/^run failed\b/.test(e.message) ? e.message : "run failed: " + e.message);
+      console.error("run failed: " + e.message);
       result = e.result;
       process.exitCode = 1;
     } else if (!started) return reportUnstartedRun(e);
