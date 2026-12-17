@@ -80,7 +80,8 @@ line, then run nanoodle inspect "$link". Links such as https://nanoodle.com/#g=
 need the entire value after the equals sign. Full #g=, #j= and #a= links decode
 locally. Short links need a lookup. For #library=, #field= and #example=, open
 the link in the editor and use Save to get the JSON file.
-Exit codes: 0 success, 1 failure.`;
+Exit codes: 0 success, 1 failure, 130 stopped with Ctrl-C (finished outputs and job ids are
+still reported; a second Ctrl-C quits at once).`;
 
 function usage(code = 1) {
   (code === 0 ? console.log : console.error)(HELP);
@@ -366,6 +367,24 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
   let result, steps;
   let started = false;
   let runStartedAt;
+  // Ctrl-C stops the run instead of killing the process: a job NanoGPT already
+  // accepted keeps running (and is billed) there, so its id must reach the summary,
+  // and outputs that already finished are still saved. A second Ctrl-C quits at once.
+  const stop = new AbortController();
+  let interrupted = null;
+  const onSignal = (sig) => {
+    if (interrupted) {
+      console.error(`${sig} again — quitting without saving`);
+      process.exit(130);
+    }
+    interrupted = sig;
+    console.error(`\n${sig}: stopping the run. Jobs already sent to NanoGPT keep running there and are billed;`
+      + " the summary lists their job ids. Finished outputs are still saved. Press Ctrl-C again to quit now.");
+    stop.abort(new NanoodleError(`run cancelled (${sig})`, { code: "cancelled" }));
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  const pollStatus = new Map();
   try {
     const inputs = Object.create(null);
     for (const arg of inputArgs) {
@@ -384,11 +403,18 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
     }
     runStartedAt = performance.now();
     result = await wf.run(inputs, {
-      settings, timeoutMs,
+      settings, timeoutMs, signal: stop.signal,
       onProgress: (e) => {
         if (e.type === "node-start") started = true;
         if (quiet) return;
         if (e.type === "node-start") console.error(`▶ ${e.name} (${e.nodeId})`);
+        // A long video or 3D job is otherwise silent for minutes, and its id is the
+        // only way to find it again if this process dies.
+        if (e.type === "node-run-id") console.error(`⧗ ${e.name} (${e.nodeId}) job ${e.runId} submitted`);
+        if (e.type === "poll" && e.status && pollStatus.get(e.nodeId) !== e.status) {
+          pollStatus.set(e.nodeId, e.status);
+          console.error(`⧗ ${e.name} (${e.nodeId}) ${e.status.toLowerCase()} after ${Math.round(e.elapsedMs / 1000)}s`);
+        }
         if (e.type === "node-done") console.error(`✔ ${e.name} (${e.nodeId}) ${e.ms}ms${e.costUsd != null ? ` $${e.costUsd}` : ""}`);
         if (e.type === "node-error") console.error(`✖ ${e.name} (${e.nodeId}): ${e.error}`);
         if (e.type === "node-gated") console.error(`⛔ ${e.name} (${e.nodeId}) gated: ${e.message}${e.costUsd != null ? ` $${e.costUsd}` : ""}`);
@@ -397,10 +423,16 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
     });
   } catch (e) {
     if (e instanceof RunError && e.result) {
-      console.error("run failed: " + e.message);
+      // RunError messages for a failed output already start with "run failed —".
+      console.error(interrupted ? "run stopped: " + e.message
+        : /^run failed\b/.test(e.message) ? e.message : "run failed: " + e.message);
       result = e.result;
       process.exitCode = 1;
-    } else if (!started) return reportUnstartedRun(e);
+    } else if (!started) {
+      reportUnstartedRun(e);
+      if (interrupted) process.exitCode = 130;
+      return;
+    }
     else throw e;
   }
 
@@ -509,6 +541,16 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
     const approx = result.costExact ? "" : "≥ ";
     console.error(`cost: ${approx}$${result.costUsd}${result.remainingBalance != null ? ` · balance: $${result.remainingBalance}` : ""}`);
   }
+  // Name every accepted job this process stopped waiting for (Ctrl-C or a deadline).
+  const stoppedCodes = new Set(["cancelled", "timeout", "aborted"]);
+  const errorCode = new Map(result.errors.map((e) => [e.nodeId, e.code]));
+  for (const [id, r] of Object.entries(result.nodes)) {
+    if (quiet || !r || r.runId == null || r.status === "done") continue;
+    if (interrupted || stoppedCodes.has(errorCode.get(id))) {
+      console.error(`job ${r.runId} (${id}) was accepted by NanoGPT and may still finish there; it is billed`);
+    }
+  }
+  if (interrupted) process.exitCode = 130;
 }
 
 main().catch((e) => { console.error("error: " + (e && e.message || e)); process.exit(1); });

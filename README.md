@@ -111,7 +111,11 @@ there is media to save or you use `--save-step`). The JSON run summary goes to s
 progress lines go to stderr. A failed download or write reports an
 `output-save-failed` error and a null value for that output. The summary
 retains the run cost and other outputs. The CLI exits `0` on success or `1`
-on failure.
+on failure. Video and 3D jobs print their job id on stderr as soon as NanoGPT accepts
+them. Ctrl-C stops the run without killing it: outputs that already finished
+are saved, the summary lists each accepted job's `runId` (those jobs keep
+running on NanoGPT and are billed), and the CLI exits `130`. A second Ctrl-C
+quits at once.
 
 - `--input k=@path` — read a file (media as media; `.txt` / `.md` / `.json` as text)
 - `--set k=v` — override a setting (`n3.model=flux-pro`). Numbers, true/false flags and fixed option lists are checked before the run starts, so a typo like `n3.variations=4x` stops with an `invalid-setting` error instead of running with the saved value. `inspect` marks lists that depend on the model (image sizes, video lengths) as `suggested`.
