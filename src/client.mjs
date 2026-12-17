@@ -12,6 +12,46 @@ export const AUDIO_PROMPT_MODEL_RE = /(?:^|\/)(?:prompt-to-song|generate-bgm)$|(
 export const AUDIO_STYLE_MODEL_RE = /yue2-3b\/(?:text|music)-to-music$/i;
 
 /** Map an HTTP failure to an actionable error (mirrors the app's httpRunError). Never leaks the key. */
+// Connection failures where the request never left this machine, and failures
+// on a connection that was already open, where a POST may have arrived.
+const NOT_DELIVERED = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
+const MAYBE_DELIVERED = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CLOSED", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
+const TLS_CODE = /CERT|SELF_SIGNED|UNABLE_TO_(?:GET|VERIFY)/;
+
+function envValue(name) {
+  try { return typeof process !== "undefined" && process.env ? process.env[name] : undefined; } catch { return undefined; }
+}
+
+/**
+ * Node's fetch reports every connection failure as TypeError("fetch failed") and
+ * keeps the reason on `cause`. Say which host, what went wrong and, where the code
+ * tells, whether the request could have arrived. Code "network"; `causeCode` keeps
+ * the system code.
+ */
+export function networkError(e, url) {
+  const cause = e && e.cause;
+  const code = (cause && typeof cause.code === "string" && cause.code) || "";
+  let origin = String(url);
+  try { origin = new URL(url).origin; } catch { /* keep the raw string */ }
+  let message;
+  if (NOT_DELIVERED.has(code) || TLS_CODE.test(code)) {
+    const why = code === "ENOTFOUND" || code === "EAI_AGAIN" ? `the host name did not resolve (${code})`
+      : code === "ECONNREFUSED" ? "the connection was refused (ECONNREFUSED)"
+      : code === "UND_ERR_CONNECT_TIMEOUT" ? "the connection timed out (UND_ERR_CONNECT_TIMEOUT)"
+      : TLS_CODE.test(code) ? `the TLS certificate was not accepted (${code}) — behind a proxy that inspects TLS, set NODE_EXTRA_CA_CERTS to its certificate`
+      : `the network is unreachable (${code})`;
+    message = `could not reach ${origin} — ${why}`;
+  } else {
+    const why = (cause && cause.message) || (e && e.message) || "fetch failed";
+    message = `network error talking to ${origin} — ${why}${code ? ` (${code})` : ""}`;
+    if (MAYBE_DELIVERED.has(code)) message += "; the request may have reached it";
+  }
+  if (!MAYBE_DELIVERED.has(code) && (envValue("HTTPS_PROXY") || envValue("https_proxy")) && !envValue("NODE_USE_ENV_PROXY")) {
+    message += ". HTTPS_PROXY is set, but Node's fetch uses it only when NODE_USE_ENV_PROXY=1";
+  }
+  return new NanoodleError(message, { code: "network", ...(code ? { causeCode: code } : {}), cause: e });
+}
+
 export function httpError(status, bodyText, headers) {
   if (status === 403 && (headers?.get?.("x-vercel-mitigated") === "challenge" ||
       (/^\s*<(?:!doctype\s+html\b|html\b)/i.test(bodyText) &&
@@ -270,7 +310,7 @@ export class NanoClient {
    */
   async _paidFetch(url, init, { signal, trackPayment } = {}) {
     throwIfAborted(signal);
-    const r = await this.fetch(url, init);
+    const r = await this._fetchOrExplain(url, init);
     if (r.status !== 402 || !this.payment || this.apiKey) return r;
     let body = null;
     try { body = await r.json(); } catch { /* fall through to the generic funds error */ }
@@ -428,8 +468,18 @@ export class NanoClient {
     }
   }
 
+  /** this.fetch, with a connection failure (not an abort) explained by networkError. */
+  async _fetchOrExplain(url, init) {
+    try {
+      return await this.fetch(url, init);
+    } catch (e) {
+      if ((init && init.signal && init.signal.aborted) || !(e instanceof TypeError)) throw e;
+      throw networkError(e, url);
+    }
+  }
+
   async _get(path, signal) {
-    return this.fetch(this.baseUrl + path, { headers: this._auth(), signal });
+    return this._fetchOrExplain(this.baseUrl + path, { headers: this._auth(), signal });
   }
 
   /** POST /api/v1/chat/completions (non-streaming). Returns the assistant text. */
