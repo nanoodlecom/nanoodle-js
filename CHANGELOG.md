@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.16.0 (unreleased)
+## 0.16.0 (2026-12-19)
 
 55 changes since 0.15.2.
 
