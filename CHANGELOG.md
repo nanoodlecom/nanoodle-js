@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.1 (2026-12-20)
+
+- Meshy T3 Preview estimates now use the catalog entry for the selected textures, rigging and animation. A static 4K model with PBR maps uses the same price as a static 2K model.
+
 ## 0.16.0 (2026-12-19)
 
 55 changes since 0.15.2.
