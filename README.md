@@ -658,6 +658,11 @@ object (`{}`). Any other `modelOpts` text is not empty: a video or 3D step
 sends it one character per key. An image step's own LoRA rows go out too, so a
 LoRA price in its catalog entry applies and the item is a guess.
 
+Meshy T3 Preview estimates use the catalog row for geometry alone, 2K/4K
+textures or 8K textures, combined with static, rigged or animated output.
+Quad topology and PBR maps share the selected tier's price. Strict mode
+still treats nonempty `modelOpts` as free-form settings.
+
 The run reads the first catalog entry with a model's id, and so does the
 estimate. Where the catalog lists the id again with another entry, each entry
 is priced and the dearest is a guess. Some of the runner's catalog checks look

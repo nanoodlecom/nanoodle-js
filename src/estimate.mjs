@@ -956,10 +956,38 @@ function imageUsd(pricing, size, count, refs = 0, opts = {}) {
   return v * (count || 1);
 }
 
-// TRELLIS.2 publishes an explicit resolution tier and a 4K-texture surcharge
-// tier. Keep this mapping scoped to its documented contract; arbitrary variant
-// labels on other models must not be guessed from unrelated option values.
+// Meshy T3 bills one of nine variants based on texture and motion.
+// Topology, polycount, PBR maps and export formats don't add to the price.
+// Keep unknown knobs on the conservative fallback in model3dOptionsPrice.
+const MESHY_T3_FIELDS = new Set([
+  "topology", "target_polycount", "auto_polycount", "should_texture", "texture_model",
+  "texture_resolution", "enable_pbr", "texture_prompt", "pose_mode", "target_formats",
+  "enable_rigging", "rigging_height_meters", "skeleton_template", "include_fingers",
+  "enable_animation", "animation_action_id", "enable_prompt_expansion",
+]);
+function meshyT3Price(model, opts) {
+  if (typeof opts !== "object" || Array.isArray(opts) || Object.keys(opts).some(k => !MESHY_T3_FIELDS.has(k))) return null;
+  const p = model.pricing || {}, by = p.per_run_by_variant;
+  if (!by || typeof by !== "object") return null;
+  const sp = model.supported_parameters || {};
+  const pick = k => Object.hasOwn(opts, k) ? opts[k] : sp.defaults?.[k] ?? sp.parameters?.[k]?.default;
+  const textured = pick("should_texture"), size = pick("texture_resolution");
+  const rig = pick("enable_rigging"), animation = pick("enable_animation");
+  if (![textured, rig, animation].every(v => typeof v === "boolean") || (animation && !rig)) return null;
+  if (textured && !["2k", "4k", "8k"].includes(size)) return null;
+  const surface = !textured ? "geometry" : size === "8k" ? "textured-8k" : "textured-2k-4k";
+  const key = surface + ":" + (animation ? "animated" : rig ? "rigged" : "static");
+  return Object.hasOwn(by, key) ? _num(by[key]) : null;
+}
+
+// Only interpret variant names for known contracts. TRELLIS.2 publishes an
+// explicit resolution tier and a 4K-texture surcharge tier.
 function model3dVariantPrice(model, fields) {
+  if (model.id === "meshy/t3-preview") {
+    const price = meshyT3Price(model, fields?.modelOpts ?? {});
+    if (price == null) guess("the catalog has no matching Meshy T3 texture and motion price");
+    return price;
+  }
   if (model.id !== "wavespeed-ai/trellis-2/image-to-3d") return null;
   const p = model.pricing || {}, by = p.per_run_by_variant;
   if (!by || typeof by !== "object") return null;
