@@ -1,7 +1,7 @@
 import { NanoodleError } from "./errors.mjs";
 import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { planBranches } from "./branches.mjs";
-import { competingInputIssues, staticCompetingInputIssues } from "./input-wires.mjs";
+import { COMPETING_INPUT_WIRES, competingInputIssues, staticCompetingInputIssues } from "./input-wires.mjs";
 
 /* Dynamic input-port families also used by the runners to collect their values. */
 export const IMG_PORT_RE = /^img\d*$/;      // llm vision references, decide candidates
@@ -67,6 +67,7 @@ export function wiredFramesFloor(graph, nodeId) {
 /**
  * Node-type registry (execution-relevant subset of the app's NODE_TYPES).
  * flags: local (pure logic / on-device media) | network (calls NanoGPT) | note.
+ * defaultModel: runs without a chosen model; every other network step needs one.
  * extraSourcePorts lists runtime outputs that are absent from the standard port list.
  * Local media: pure-JS first (MP4CAT / PCM-WAV / PNG); ffmpeg on PATH is the heavy fallback.
  */
@@ -89,7 +90,7 @@ export const NODE_TYPES = {
   decide:  { title: "Decide",          inputs: ["text"], outputs: [{ name: "text", type: "text" }, { name: "image", type: "image" }], extraSourcePorts: ["yes", "no", "decision"], network: true }, // img1… candidates (IMG_PORT_RE)
   tvideo:  { title: "Text→Video",      inputs: [], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
   ivideo:  { title: "Image→Video",     inputs: ["image", "endframe"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
-  model3d: { title: "3D model",        inputs: ["image", "model"], outputs: [{ name: "model", type: "model3d" }, { name: "depth", type: "image" }, { name: "normals", type: "image" }, { name: "mask", type: "image" }, { name: "points", type: "model3d" }, { name: "assets", type: "text" }], network: true },
+  model3d: { title: "3D model",        inputs: ["image", "model"], outputs: [{ name: "model", type: "model3d" }, { name: "depth", type: "image" }, { name: "normals", type: "image" }, { name: "mask", type: "image" }, { name: "points", type: "model3d" }, { name: "assets", type: "text" }], network: true, defaultModel: true },
   vedit:   { title: "Video edit",      inputs: ["video", "image", "keyframe", "background"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
   vframes: { title: "Video → frames",  inputs: ["video"], outputs: [{ name: "frame1", type: "image" }], local: true, framesOut: true }, // dynamic frame1..N
   render3d: { title: "Render 3D",      inputs: ["model"], outputs: [{ name: "image", type: "image" }, { name: "video", type: "video" }], local: true },
@@ -104,16 +105,21 @@ export const NODE_TYPES = {
   trim:    { title: "Trim audio",      inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], local: true },
   extractaudio: { title: "Extract audio", inputs: ["video"], outputs: [{ name: "audio", type: "audio" }], local: true },
   transcribe: { title: "Transcribe",   inputs: ["audio"], outputs: [{ name: "text", type: "text" }], network: true },
-  cleanvoice: { title: "Clean voice", inputs: ["audio", "video"], outputs: [{ name: "audio", type: "audio" }], network: true },
+  cleanvoice: { title: "Clean voice", inputs: ["audio", "video"], outputs: [{ name: "audio", type: "audio" }], network: true, defaultModel: true },
   // Custom URL — not a NanoGPT call, so `network` stays unset (no API key required).
   // Output port follows the selected route mode (see deriveOutputs / endpointOutPort).
   endpoint: { title: "Custom endpoint", inputs: ["text", "image", "audio", "video"], outputs: [{ name: "text", type: "text" }], extraSourcePorts: ["image", "audio", "video", "images"] },
   comment: { title: "Comment",         inputs: [], outputs: [], note: true, local: true },
 };
 
+/** The author's own name for a node, trimmed. "" when it has none. */
+export function nodeName(node) {
+  return typeof node.name === "string" ? node.name.trim() : "";
+}
+
 /** Display name: node.name (trimmed) → type title → type → "?". */
 export function displayName(node) {
-  const nm = (node.name || "").trim();
+  const nm = nodeName(node);
   if (nm) return nm;
   const t = NODE_TYPES[node.type];
   return (t && t.title) || node.type || "?";
@@ -142,6 +148,14 @@ export function isInputPort(node, port) {
   return t?.inputs?.includes(port) || DYNAMIC_INPUTS.get(node.type)?.some((re) => re.test(port));
 }
 
+/** Does this wire set a field of its target, rather than supply one of its data inputs? */
+export function isFieldWire(target, { from, to }) {
+  if (!isInputPort(target, to.port)) return true;
+  // The editor uses the same name for a mesh input and the model picker.
+  // A text/Choice wire selects a generator, a 3D output supplies geometry.
+  return target.type === "model3d" && to.port === "model" && from.port === "text";
+}
+
 /** Check the possible source ports without depending on what a particular run emits. */
 function isSourcePort(source, port) {
   const type = NODE_TYPES[source.type];
@@ -168,6 +182,10 @@ export function wireIssue({ from, to }, byId) {
   if (!source.unknown && !isSourcePort(source, from.port)) {
     return { code: "invalid-source-port", message: `${wire} uses undeclared source port "${from.port}" on ${displayName(source)}` };
   }
+  // Both decide how the run is planned, before any wire has delivered.
+  if (!target.unknown && (to.port === "onError" || (to.port === "branch" && target.type === "decide"))) {
+    return { code: "unsupported-target-port", message: `${wire} uses unsupported target port "${to.port}" — it has to be fixed in the graph and cannot come from a wire` };
+  }
   if (!target.unknown && !isTargetPort(target, to.port)) {
     return { code: "invalid-target-port", message: `${wire} uses undeclared target port "${to.port}" on ${displayName(target)}` };
   }
@@ -191,7 +209,7 @@ export function wireIssue({ from, to }, byId) {
 const MEDIA_FIELD_KEYS = ["image", "mask", "audio", "video"];
 const MEDIA_URL_RE = /^(data:|https?:)/i;
 
-function scrubMediaPlaceholders(n, warnings) {
+function scrubMediaPlaceholders(n, warn) {
   // mupload stores the .glb on fields.model. That key is an AI model id on every
   // other node, so it is only treated as media here.
   const keys = n.type === "mupload" ? MEDIA_FIELD_KEYS.concat(["model"]) : MEDIA_FIELD_KEYS;
@@ -208,11 +226,11 @@ function scrubMediaPlaceholders(n, warnings) {
       ? `"${v.length > 60 ? v.slice(0, 57) + "…" : v}"`
       : Array.isArray(v) ? "an array" : typeof v === "object" ? "an object" : `a ${typeof v}`;
     n.fields[k] = "";
-    warnings.push(
+    warn("media-placeholder",
       `node ${n.id} (${displayName(n)}): fields.${k} held ${shown} — not a data: or http(s) URL, so it was ` +
       `treated as empty. Leave media fields "" in the graph and supply the ${k} at run time ` +
       `(CLI: --input "<key>=@file", library: run({ "<key>": mediaFromFile(path) }), key from inspect/wf.inputs), ` +
-      `or inline a data: URL.`);
+      `or inline a data: URL.`, n.id);
   }
 }
 
@@ -229,40 +247,53 @@ export function assertNodeRecord(node, index) {
     issue = "has a missing or invalid id (expected a non-empty string or finite number)";
   } else if (!Object.hasOwn(node, "type") || !nonblankString(node.type)) {
     issue = "has a missing or invalid type (expected a non-empty string)";
+  } else if (node.fields != null && (typeof node.fields !== "object" || Array.isArray(node.fields))) {
+    issue = "has invalid fields (expected an object)";
   }
   if (issue) throw new NanoodleError(`node at position ${index + 1} ${issue}`, { code: "invalid-node-record" });
 }
 
 /**
  * Load raw parsed graph JSON into an executable graph (mirrors the app's applyGraphData):
+ * - a links value that is not an array is rejected; missing or null means no wires
  * - malformed node records are rejected with their position in the nodes array
  * - `audio` type aliases to `tts` (legacy saves)
  * - unknown node types are KEPT but flagged (`unknown: true`) + a warning; run() fails fast on them
  * - media fields that aren't a data:/http(s) URL (prose placeholders, file paths) are blanked + a warning
  * - links into music/tts port "text" migrate to "prompt"
  * - links with missing nodes or undeclared ports are kept with a warning so they can be repaired
- * @returns {{ nodes, links, warnings: string[] }}
+ * - a cycle is a warning, so that the graph can still be inspected; run() refuses it
+ * @returns {{ nodes, links, warnings: string[], issues: { code: string, message: string, nodeId?: string }[] }}
+ *   issues are the warnings with a code to branch on. A cycle is only there: hosts read `warnings`
+ *   as reasons of their own, and run() already refuses the graph for it.
  */
 export function materialize(data) {
   if (!data || typeof data !== "object" || !Array.isArray(data.nodes)) {
-    throw new NanoodleError("not a nanoodle graph: expected an object with a nodes array (the noodle-graph.json save)");
+    throw new NanoodleError("not a nanoodle graph: expected an object with a nodes array (the noodle-graph.json save)", { code: "invalid-graph" });
   }
-  const warnings = [];
+  // Treating a keyed or broken list as "no wires" would run, and bill, disconnected steps.
+  if (data.links != null && !Array.isArray(data.links)) {
+    throw new NanoodleError("not a nanoodle graph: links must be an array", { code: "invalid-graph" });
+  }
+  const issues = [];
+  const warn = (code, message, nodeId) => issues.push({ code, message, ...(nodeId == null ? {} : { nodeId }) });
   const nodes = [];
   const seenIds = new Set();
   for (const [index, raw] of data.nodes.entries()) {
     assertNodeRecord(raw, index);
     const id = String(raw.id);
-    if (seenIds.has(id)) throw new NanoodleError(`duplicate node id "${id}" — every node must have a unique id`);
+    if (seenIds.has(id)) throw new NanoodleError(`duplicate node id "${id}" — every node must have a unique id`, { code: "invalid-graph" });
     seenIds.add(id);
     const type = raw.type === "audio" ? "tts" : raw.type === "decide-branch" ? "decide" : raw.type;
-    const n = { id, type, name: raw.name, fields: { ...(raw.fields || {}) } };
+    // A numeric name is a name someone typed. Nothing else but text is one.
+    const name = Number.isFinite(raw.name) ? String(raw.name) : typeof raw.name === "string" ? raw.name : undefined;
+    const n = { id, type, name, fields: { ...(raw.fields || {}) } };
     if (raw.type === "decide-branch") n.fields.branch = true;
     if (!Object.hasOwn(NODE_TYPES, type)) {
       n.unknown = true;
-      warnings.push(`unknown node type "${raw.type}" (node ${n.id}) — kept, but running this workflow will fail; you may need a newer nanoodle library`);
+      warn("unknown-node-type", `unknown node type "${raw.type}" (node ${n.id}) — kept, but running this workflow will fail; you may need a newer nanoodle library`, n.id);
     } else {
-      scrubMediaPlaceholders(n, warnings);
+      scrubMediaPlaceholders(n, warn);
     }
     nodes.push(n);
   }
@@ -276,22 +307,23 @@ export function materialize(data) {
     if ((toNode?.type === "music" || toNode?.type === "tts") && to.port === "text") to.port = "prompt"; // legacy port migration
     const link = { id: l?.id, from, to };
     const issue = wireIssue(link, byId);
-    if (issue) warnings.push(issue.message);
+    if (issue) warn(issue.code, issue.message);
     else validLinks.push(link);
     links.push(link);
   }
-  if (competingInputIssues(validLinks).length) {
-    const validGraph = { nodes, links: validLinks };
-    try {
-      const order = topoSort(validGraph);
+  const validGraph = { nodes, links: validLinks };
+  try {
+    const order = topoSort(validGraph);
+    if (competingInputIssues(validLinks).length) {
       const branches = planBranches(validGraph, order.map(node => node.id));
-      warnings.push(...staticCompetingInputIssues(validGraph, order, branches));
-    } catch (error) {
-      if (!(error instanceof NanoodleError)) throw error;
-      // Invalid routing or cycles will be reported by run's graph preflight.
+      for (const message of staticCompetingInputIssues(validGraph, order, branches)) warn(COMPETING_INPUT_WIRES, message);
     }
+  } catch (error) {
+    if (!(error instanceof NanoodleError)) throw error;
+    // Invalid routing is reported by run's graph preflight.
+    if (error.code === "cycle") warn("cycle", error.message);
   }
-  return { nodes, links, warnings };
+  return { nodes, links, warnings: issues.filter((issue) => issue.code !== "cycle").map((issue) => issue.message), issues };
 }
 
 function normalizeEndpoint(endpoint) {
@@ -326,7 +358,7 @@ export function topoSort(graph) {
   if (order.length !== graph.nodes.length) {
     const sorted = new Set(order);
     const cyclic = graph.nodes.filter((n) => !sorted.has(n)).map((n) => `${displayName(n)} (${n.id})`);
-    throw new NanoodleError("workflow has a cycle involving: " + cyclic.join(", "));
+    throw new NanoodleError("workflow has a cycle involving: " + cyclic.join(", "), { code: "cycle" });
   }
   return order;
 }

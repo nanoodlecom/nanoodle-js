@@ -1,70 +1,66 @@
-import { imageModelOpts } from "./image-options.mjs";
-import { isUnset } from "./unset.mjs";
+import { resolveProviderMediaUrl } from "./content-url.mjs";
+import { costFromHeaders, costWithHeaders } from "./cost.mjs";
+import { abortReason, normalizeTimeoutMs, orAborted, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { abortReason, throwIfAborted } from "./deadline.mjs";
-import { b64ImageMime, bytesToDataUrl, dataUrlBytes, downloadMedia, sniffMime, MEDIA_INLINE_MAX } from "./media.mjs";
+import {
+  answerError, discard, fetchAtHome, isNode, isPassingStatus, networkError, neverSent, patientOptions, sleep,
+  SUBMIT_TIMEOUT_MS, withinLimit,
+} from "./http.mjs";
+import { imageModelOpts } from "./image-options.mjs";
+import { failureReason, jobStage, model3dStatusUrl, parseStatusAssets, statusOf } from "./job-status.mjs";
+import { b64ImageMime, bytesToDataUrl, dataUrlBytes, downloadMedia, isDataUrl, isJsonType, isPageType, mediaTypeOf, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
+import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, FIXED_SAMPLING_MODELS, ruleFor } from "./model-rules.mjs";
+import { stringifyInOrder } from "./ordered-json.mjs";
+import { isUnset } from "./unset.mjs";
+import { jsNumber, wiredText } from "./values.mjs";
+import { VERSION } from "./version.mjs";
 import { assertPaymentOption, parseNanoInvoice, looksLikeResult } from "./x402.mjs";
 
+// Long-standing import path of these helpers.
+export { costFromHeaders, costFromJson, costWithHeaders } from "./cost.mjs";
+export { httpError, networkError, neverSent, sleep } from "./http.mjs";
+export { assetOutputs, model3dStatusUrl, parseStatusAssets } from "./job-status.mjs";
+export { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE } from "./model-rules.mjs";
+export { resolveProviderMediaUrl } from "./content-url.mjs";
+
 const AUDIO_MIME = { mp3: "audio/mpeg", opus: "audio/ogg", aac: "audio/aac", flac: "audio/flac", wav: "audio/wav", pcm: "audio/wav" };
-// Native music endpoints use prompt for musical direction; lyrics remain separate.
-export const AUDIO_PROMPT_MODEL_RE = /(?:^|\/)(?:prompt-to-song|generate-bgm)$|(?:^|\/)mureka-ai\/[^/]+\/generate-song$|^minimax\/music-3$/i;
-// Yue2 catalogs take `style` + `lyrics` (+ `audio` for music-to-music), not OpenAI-style `input`.
-export const AUDIO_STYLE_MODEL_RE = /yue2-3b\/(?:text|music)-to-music$/i;
 
-/** Map an HTTP failure to an actionable error (mirrors the app's httpRunError). Never leaks the key. */
-// Connection failures where the request never left this machine, and failures
-// on a connection that was already open, where a POST may have arrived.
-const NOT_DELIVERED = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
-const MAYBE_DELIVERED = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CLOSED", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
-const TLS_CODE = /CERT|SELF_SIGNED|UNABLE_TO_(?:GET|VERIFY)/;
+/** Error statuses with which the provider refuses a request before doing any work for it. */
+const REFUSED_BEFORE_WORK = new Set([401, 402, 403, 404]);
 
-function envValue(name) {
-  try { return typeof process !== "undefined" && process.env ? process.env[name] : undefined; } catch { return undefined; }
+/** Status checks in a row that may fail, or name a stage nobody knows, before a job is given up. */
+const MAX_POLL_FAILURES = 60;
+
+/** How long to wait, in ms, by job kind and for a submit. 0 and Infinity are no limit. */
+function waitLimits(given) {
+  // video: no default deadline — NanoGPT jobs keep running server-side and long renders
+  // routinely exceed 10 min. Pass timeouts.video (ms) to cap a headless/CI run. Audio keeps
+  // a 5-min default (shorter jobs; still overridable). 3D stops at 25 min (the editor's
+  // MODEL3D_DEADLINE_MS); the job may still be running after that.
+  const limits = { video: Infinity, audio: 300000, model3d: 25 * 60 * 1000, submit: SUBMIT_TIMEOUT_MS };
+  for (const [name, value] of Object.entries(given || {})) {
+    if (value === undefined) continue;
+    limits[name] = value === Infinity ? value : normalizeTimeoutMs(value, `timeouts.${name}`) ?? Infinity;
+  }
+  return limits;
 }
 
-/**
- * Node's fetch reports every connection failure as TypeError("fetch failed") and
- * keeps the reason on `cause`. Say which host, what went wrong and, where the code
- * tells, whether the request could have arrived. Code "network"; `causeCode` keeps
- * the system code.
- */
-export function networkError(e, url) {
-  const cause = e && e.cause;
-  const code = (cause && typeof cause.code === "string" && cause.code) || "";
-  let origin = String(url);
-  try { origin = new URL(url).origin; } catch { /* keep the raw string */ }
-  let message;
-  if (NOT_DELIVERED.has(code) || TLS_CODE.test(code)) {
-    const why = code === "ENOTFOUND" || code === "EAI_AGAIN" ? `the host name did not resolve (${code})`
-      : code === "ECONNREFUSED" ? "the connection was refused (ECONNREFUSED)"
-      : code === "UND_ERR_CONNECT_TIMEOUT" ? "the connection timed out (UND_ERR_CONNECT_TIMEOUT)"
-      : TLS_CODE.test(code) ? `the TLS certificate was not accepted (${code}) — behind a proxy that inspects TLS, set NODE_EXTRA_CA_CERTS to its certificate`
-      : `the network is unreachable (${code})`;
-    message = `could not reach ${origin} — ${why}`;
-  } else {
-    const why = (cause && cause.message) || (e && e.message) || "fetch failed";
-    message = `network error talking to ${origin} — ${why}${code ? ` (${code})` : ""}`;
-    if (MAYBE_DELIVERED.has(code)) message += "; the request may have reached it";
-  }
-  if (!MAYBE_DELIVERED.has(code) && (envValue("HTTPS_PROXY") || envValue("https_proxy")) && !envValue("NODE_USE_ENV_PROXY")) {
-    message += ". HTTPS_PROXY is set, but Node's fetch uses it only when NODE_USE_ENV_PROXY=1";
-  }
-  return new NanoodleError(message, { code: "network", ...(code ? { causeCode: code } : {}), cause: e });
+/** The provider answered, and billed, but there is nothing usable in it. */
+const emptyResult = (message) => new NanoodleError(message, { code: "empty-result" });
+
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** Does this text take more bytes than a request body may have? Counting is only needed near the limit. */
+function overInlineMax(text) {
+  if (text.length > MEDIA_INLINE_MAX) return true;
+  return text.length * 3 > MEDIA_INLINE_MAX && new TextEncoder().encode(text).length > MEDIA_INLINE_MAX;
 }
 
-export function httpError(status, bodyText, headers) {
-  if (status === 403 && (headers?.get?.("x-vercel-mitigated") === "challenge" ||
-      (/^\s*<(?:!doctype\s+html\b|html\b)/i.test(bodyText) &&
-       /<title>\s*Vercel Security Checkpoint\s*<\/title>/i.test(bodyText)))) {
-    return new NanoodleError("NanoGPT's automated traffic protection challenged this request (HTTP 403).", { code: "blocked", status });
-  }
-  if (status === 401 || status === 403) {
-    return new NanoodleError(`API key rejected (HTTP ${status}) — check your NanoGPT key / NANOGPT_API_KEY`, { code: "auth", status });
-  }
-  if (status === 402 || /insufficient|balance|funds|not enough|payment required/i.test(String(bodyText || ""))) {
-    return new NanoodleError("out of balance — this run needs more credit. Top up at nano-gpt.com, then run again.", { code: "funds", status });
-  }
-  return new NanoodleError(status + ": " + String(bodyText).slice(0, 160), { code: "http", status });
+/** The text of a chat reply: a string, or the text parts of a list. Null when there is none. */
+function replyText(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return null;
+  return content.map((part) => (typeof part?.text === "string" ? part.text : "")).join("");
 }
 
 function notePaymentResponse(payment, response) {
@@ -90,195 +86,18 @@ function paidResponseError(response, payment) {
 }
 
 /**
- * A reported cost as money, or null when it is not one. A run can only spend,
- * so a negative, NaN or infinite figure is unknown rather than a refund: added
- * to the run total it would lower what a paid server charges while the total
- * still looked exact. Blank strings and non-numbers (true, [0.1]) are not
- * figures either, although Number() turns them into one, and neither is text
- * that is not a plain decimal number ("0x10", "12abc"), of which Number() or
- * parseFloat() would read a figure the provider never wrote. The pattern has
- * one way to match each digit (the point is not optional between two digit
- * runs), so a long string that fails is rejected in linear time.
+ * NanoGPT transport. Each call takes `io` hooks: onSend() just before a request that can bill
+ * leaves (it may return a function, called if the request turns out never to have left), onCost
+ * with what the answer said it cost, onPrice with a price in the headers while the rest is still
+ * under way (it may return a function, called right before the onCost that counts), onRunId and
+ * onPoll for jobs, and an abort `signal`.
+ * `baseUrl` and `fetch` are injectable (that's how the offline test harness runs);
+ * pollIntervals / timeouts are knobs in ms: per media kind, and `timeouts.submit` for how long a
+ * request that can bill may take to answer (0: no limit, for all of them). `maxPollFailures` is
+ * how many status checks in a row may fail before a job is given up.
  */
-const DECIMAL_RE = /^\s*\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?\s*$/i;
-function reportedUsd(v) {
-  if (typeof v !== "number" && !(typeof v === "string" && DECIMAL_RE.test(v))) return null;
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? n : null;
-}
-
-/**
- * Cost extraction (mirrors the app's costFromJson). USD priority:
- * j.cost (>0) → x_nanogpt_pricing.(costUsd|cost|amount) → metadata.cost → j.cost even when 0.
- * Present-but-zero = known-free (kept); absent = unknown. A figure that is not
- * a cost (see reportedUsd) counts as absent, so the next source is read.
- */
-export function costFromJson(j) {
-  if (!j) return { usd: null, balance: null };
-  const p = j.x_nanogpt_pricing;
-  const pUsd = p ? reportedUsd(p.costUsd) ?? reportedUsd(p.cost) ?? reportedUsd(p.amount) : null;
-  const mUsd = j.metadata ? reportedUsd(j.metadata.cost) : null;
-  const jUsd = typeof j.cost === "number" ? reportedUsd(j.cost) : null;
-  const usd = jUsd != null && jUsd > 0 ? jUsd
-    : pUsd != null ? pUsd
-    : mUsd != null ? mUsd
-    : jUsd;
-  const balance = typeof j.remainingBalance === "number" ? j.remainingBalance
-    : p && typeof p.remainingBalance === "number" ? p.remainingBalance
-    : null;
-  return { usd, balance };
-}
-
-/**
- * Header-borne cost/balance (binary audio path): x-cost / x-nano-cost, x-remaining-balance.
- * An x-cost that is not a cost counts as absent, so x-nano-cost is read, as in costFromJson.
- */
-export function costFromHeaders(r) {
-  const g = (k) => (r && r.headers && r.headers.get ? r.headers.get(k) : null);
-  const b = parseFloat(g("x-remaining-balance") || "");
-  return { usd: reportedUsd(g("x-cost")) ?? reportedUsd(g("x-nano-cost")), balance: isNaN(b) ? null : b };
-}
-
-/** JSON cost wins for usd; the x-remaining-balance header wins for balance. */
-export function costWithHeaders(j, r) {
-  const fromJson = costFromJson(j);
-  const fromHeaders = costFromHeaders(r);
-  return {
-    usd: fromJson.usd != null ? fromJson.usd : fromHeaders.usd,
-    balance: fromHeaders.balance != null ? fromHeaders.balance : fromJson.balance,
-  };
-}
-
-/** Account for a successful HTTP response even if its body cannot be decoded or used. */
-async function readBilledJson(response, onCost, useUsageCost = false) {
-  let body;
-  try {
-    body = await response.json();
-    return body;
-  } finally {
-    if (onCost) {
-      const usage = useUsageCost && typeof body?.usage?.cost === "number" ? body.usage.cost : null;
-      onCost(costWithHeaders(usage != null ? { ...body, cost: usage } : body, response));
-    }
-  }
-}
-
-function abortError(reason) {
-  return reason instanceof Error ? reason : new NanoodleError(reason ? String(reason) : "run aborted", { code: "aborted" });
-}
-
-/** Abortable sleep. */
-export function sleep(ms, signal) {
-  return new Promise((resolve, reject) => {
-    if (signal && signal.aborted) return reject(abortError(signal.reason));
-    const t = setTimeout(() => {
-      if (signal) signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    function onAbort() { clearTimeout(t); reject(abortError(signal.reason)); }
-    if (signal) signal.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-/**
- * NanoGPT transport. `baseUrl` and `fetch` are injectable (that's how the offline test harness runs);
- * pollIntervals / timeouts are per-media-kind knobs (ms).
- */
-/**
- * Model URL from a 3D status poll. A completed payload is 3D only when
- * output.kind is "3d" or output.format is "glb" — a bare video url is not a model.
- * Idol's model_url is only a point-cloud preview: its real Gaussian splat is
- * model_mesh.url. Other models retain model_url, model.url, video.url, videoUrls[0].
- */
-export function model3dStatusUrl(s, model) {
-  const out = (s && s.data && s.data.output) || (s && s.output) || {};
-  const kind = String(out.kind || "").toLowerCase();
-  const format = String(out.format || "").toLowerCase();
-  if (kind !== "3d" && format !== "glb") return "";
-  if (model === "speridlabs/idol") return (out.model_mesh && out.model_mesh.url) || "";
-  const list = Array.isArray(out.videoUrls) ? out.videoUrls : [];
-  const first = list.length ? list[0] : null;
-  const fromList = typeof first === "string" ? first : (first && first.url) || "";
-  return out.model_url || (out.model && out.model.url) || (out.video && out.video.url) || fromList || "";
-}
-
-/**
- * Labeled companion assets from a completed job's status payload (Edge Styles
- * S1). Providers return more than the primary output: MoGe-3 ships a depth map,
- * normals, a validity mask and a point cloud next to its GLB; LTX AlphaGen
- * ships an alpha matte and a ProRes cutout next to its video. They arrive as
- * `output.model3d_assets[]` / `output.processing_assets[]` — arrays of
- * {label, url, filename?, contentType?}. Until now every executor reduced the
- * payload to the primary URL and dropped the rest. Returns a normalized
- * [{label, url, kind}] list (kind: model3d | image | video | audio | file),
- * or [] when the payload carries no assets array.
- */
-export function parseStatusAssets(s) {
-  const out = (s && s.data && s.data.output) || (s && s.output) || {};
-  const raw = [];
-  if (Array.isArray(out.model3d_assets)) raw.push(...out.model3d_assets);
-  if (Array.isArray(out.processing_assets)) raw.push(...out.processing_assets);
-  const assets = [];
-  for (const a of raw) {
-    if (!a || typeof a.url !== "string" || !a.url) continue;
-    assets.push({ label: String(a.label || a.filename || ""), url: a.url, kind: assetKindOf(a) });
-  }
-  return assets;
-}
-
-function assetKindOf(a) {
-  const ct = String(a.contentType || "").toLowerCase();
-  if (ct.startsWith("image/")) return "image";
-  if (ct.startsWith("video/")) return "video";
-  if (ct.startsWith("audio/")) return "audio";
-  if (ct.includes("gltf") || ct.includes("model/")) return "model3d";
-  const path = String(a.url || "").split(/[?#]/)[0].toLowerCase();
-  if (/\.(glb|gltf|fbx|obj|stl|ply|usdz|3mf)$/.test(path)) return "model3d";
-  if (/\.(png|jpe?g|webp|gif|avif)$/.test(path)) return "image";
-  if (/\.(mp4|mov|webm|mkv)$/.test(path)) return "video";
-  if (/\.(mp3|wav|ogg|flac|m4a)$/.test(path)) return "audio";
-  return "file";
-}
-
-/**
- * Role outputs for a node's companion assets (Edge Styles S1). The `assets`
- * port always carries the full normalized list as JSON, so nothing is ever
- * dropped; canonical roles additionally surface as typed ports a graph can
- * wire directly. First match wins per role; the primary URL never reappears
- * as an extra model port. Returns {} when there are no assets.
- * mediaKind "model3d": depth / normals / mask (image), points (model3d),
- *   model2..N for further 3D assets beyond the primary.
- * mediaKind "video": matte / cutout (video).
- */
-export function assetOutputs(assets, primaryUrl, mediaKind) {
-  if (!assets || !assets.length) return {};
-  const out = { assets: JSON.stringify(assets) };
-  const taken = new Set();
-  const claim = (role, test) => {
-    const hit = assets.find((a) => !taken.has(a) && test(a));
-    if (hit) { taken.add(hit); out[role] = hit.url; }
-  };
-  const labelHas = (a, word) => a.label.toLowerCase().includes(word);
-  if (mediaKind === "model3d") {
-    claim("depth", (a) => a.kind === "image" && labelHas(a, "depth"));
-    claim("normals", (a) => a.kind === "image" && labelHas(a, "normal"));
-    claim("mask", (a) => a.kind === "image" && labelHas(a, "mask"));
-    claim("points", (a) => a.kind === "model3d" && (labelHas(a, "point") || /\.ply$/i.test(a.url.split(/[?#]/)[0])));
-    let n = 2;
-    for (const a of assets) {
-      if (a.kind !== "model3d" || taken.has(a) || a.url === primaryUrl) continue;
-      taken.add(a);
-      out["model" + n++] = a.url;
-    }
-  } else if (mediaKind === "video") {
-    claim("matte", (a) => a.kind === "video" && labelHas(a, "matte"));
-    claim("cutout", (a) => a.kind === "video" && a.url !== primaryUrl && (labelHas(a, "cutout") || labelHas(a, "alpha")));
-  }
-  return out;
-}
-
 export class NanoClient {
-  constructor({ apiKey, baseUrl = "https://nano-gpt.com", fetch = globalThis.fetch, pollIntervals = {}, timeouts = {}, payment } = {}) {
+  constructor({ apiKey, baseUrl = "https://nano-gpt.com", fetch = globalThis.fetch, pollIntervals = {}, timeouts = {}, maxPollFailures = MAX_POLL_FAILURES, payment } = {}) {
     // non-enumerable: console.log/util.inspect/JSON.stringify of a client (or a Workflow holding
     // one) must never print the key
     Object.defineProperty(this, "apiKey", { value: apiKey, writable: true, enumerable: false, configurable: true });
@@ -287,17 +106,28 @@ export class NanoClient {
     this.baseUrl = String(baseUrl).replace(/\/+$/, "");
     this.fetch = fetch;
     this.pollIntervals = { video: 5000, audio: 3000, x402: 3000, ...pollIntervals };
-    // video: no default deadline — NanoGPT jobs keep running server-side and long renders
-    // routinely exceed 10 min. Pass timeouts.video (ms) to cap a headless/CI run. Audio keeps
-    // a 5-min default (shorter jobs; still overridable). 3D stops at 25 min (the editor's
-    // MODEL3D_DEADLINE_MS); the job may still be running after that.
-    this.timeouts = { video: Infinity, audio: 300000, model3d: 25 * 60 * 1000, ...timeouts };
+    this.timeouts = waitLimits(timeouts);
+    this.submitTimeoutMs = this.timeouts.submit === Infinity ? null : this.timeouts.submit;
+    this.maxPollFailures = maxPollFailures;
+  }
+
+  /** Refuse a key that no request can carry. fetch would fail on it and quote it. */
+  _assertKey() {
+    if (this.apiKey && !/^[\x20-\x7e]*$/.test(String(this.apiKey).trim())) {
+      throw new NanoodleError("the API key holds a line break or a character that no key has — check your NanoGPT key / NANOGPT_API_KEY", { code: "auth" });
+    }
   }
 
   _auth() {
+    this._assertKey();
     if (this.apiKey) return { Authorization: "Bearer " + this.apiKey, "x-api-key": this.apiKey };
     if (this.payment) return { "x-x402": "true" }; // keyless: opt into accountless 402 invoices
     return {};
+  }
+
+  /** What every request to the provider carries. A browser sets its own user agent. */
+  _headers() {
+    return { ...this._auth(), ...(isNode() ? { "User-Agent": "nanoodle-js/" + VERSION } : {}) };
   }
 
   /**
@@ -307,21 +137,32 @@ export class NanoClient {
    * until the deposit is seen → return the replayed result, or re-send the
    * original request stamped with the settled payment id. Each API call pays
    * at most once; a second 402 after settling is an error, never a second send.
+   * `call.unsent` takes back onSend's count: nothing was billed.
    */
-  async _paidFetch(url, init, { signal, trackPayment } = {}) {
+  async _paidFetch(url, init, call) {
+    const { signal, limit, trackPayment } = call;
     throwIfAborted(signal);
-    const r = await this._fetchOrExplain(url, init);
-    if (r.status !== 402 || !this.payment || this.apiKey) return r;
+    call.unsent = call.onSend?.();
+    let r;
+    try {
+      r = await fetchAtHome(this.fetch, url, init, { onHandled: () => { call.handled = true; } });
+    } catch (e) {
+      if (neverSent(e?.cause) && !call.handled) call.unsent?.();
+      throw e;
+    }
+    if (r.status !== 402 || !this.payment || this.apiKey || call.handled) return r;
     let body = null;
     try { body = await r.json(); } catch { /* fall through to the generic funds error */ }
     const invoice = body && parseNanoInvoice(body, this.baseUrl);
     if (typeof invoice?.paymentId !== "string" || !invoice.paymentId || !invoice.completeUrl) {
+      call.unsent?.();
       throw new NanoodleError(
         "payment required, but the 402 response offered no usable Nano option" +
         (body ? " — " + JSON.stringify(body).slice(0, 200) : ""), { code: "x402", status: 402 });
     }
     throwIfAborted(signal);
     if (invoice.expiresAt && invoice.expiresAt <= Date.now()) {
+      call.unsent?.();
       throw new NanoodleError("payment window expired before payment (" + invoice.paymentId + ", to " + invoice.payTo + ") — request a fresh invoice",
         { code: "x402-expired", paymentId: invoice.paymentId, statusUrl: invoice.statusUrl, completeUrl: invoice.completeUrl, stage: "payment" });
     }
@@ -330,6 +171,8 @@ export class NanoClient {
       stage: "payment", status: "callback-pending", redeemed: false, httpStatus: null, requestId: null,
     };
     throwIfAborted(signal);
+    // From here on every ending has to name the payment, and paying takes as long as it takes.
+    limit.release();
     try {
       // Register before calling user code, which can synchronously cancel the run.
       let finish;
@@ -348,24 +191,9 @@ export class NanoClient {
       }
 
       throwIfAborted(signal);
-      payment.stage = "completion";
-      const result = await this._settle402(invoice, payment, signal);
-      if (result) {
-        payment.redeemed = true;
-        throwIfAborted(signal);
-        return result;
-      }
-
-      throwIfAborted(signal);
-      payment.stage = "replay";
-      payment.httpStatus = null;
-      payment.requestId = null;
-      const replay = await this.fetch(url, { ...init, headers: { ...init.headers, "x-x402-payment-id": invoice.paymentId } });
-      notePaymentResponse(payment, replay);
-      if (!replay.ok) throw paidResponseError(replay, payment);
-      payment.redeemed = true;
-      throwIfAborted(signal);
-      return replay;
+      const result = await orAborted(this._paidResult(url, init, invoice, payment, call), signal);
+      limit.resume();
+      return result;
     } catch (e) {
       if (e?.paymentId === payment.paymentId) throw e;
       if (signal?.aborted) {
@@ -376,14 +204,51 @@ export class NanoClient {
     }
   }
 
-  async _settle402(invoice, payment, signal) {
-    // The complete endpoint doubles as the poll: 402 = not seen on-chain yet.
+  /** After the wallet has paid: the answer that the payment bought. */
+  async _paidResult(url, init, invoice, payment, call) {
+    const { signal, limit } = call;
+    payment.stage = "completion";
+    const result = await this._settle402(invoice, payment, call, init.dispatcher);
+    if (result) {
+      payment.redeemed = true;
+      throwIfAborted(signal);
+      return result;
+    }
+
+    throwIfAborted(signal);
+    payment.stage = "replay";
+    payment.httpStatus = null;
+    payment.requestId = null;
+    limit.restart();
+    const replay = await fetchAtHome(this.fetch, url, { ...init, headers: { ...init.headers, "x-x402-payment-id": invoice.paymentId } });
+    notePaymentResponse(payment, replay);
+    if (!replay.ok) throw paidResponseError(replay, payment);
+    payment.redeemed = true;
+    throwIfAborted(signal);
+    return replay;
+  }
+
+  async _settle402(invoice, payment, { signal, limit }, dispatcher) {
+    // The complete endpoint doubles as the poll: 402 = not seen on-chain yet. It is asked for minutes
+    // while a person pays, so a check that fails for a passing reason is repeated, as for a job.
+    const { fetch } = this; // unbound: a browser's fetch refuses to be called as a method
+    let failed = 0;
     const deadline = invoice.expiresAt || Date.now() + 15 * 60 * 1000;
     while (true) {
       throwIfAborted(signal);
-      const cr = await this.fetch(invoice.completeUrl, {
-        method: "POST", headers: { "Content-Type": "application/json", "x-x402": "true" }, body: "{}", signal,
-      });
+      limit.restart(); // this call can carry the whole result, so it may take as long as a submit
+      let cr;
+      try {
+        cr = await fetch(invoice.completeUrl, {
+          method: "POST", headers: { "Content-Type": "application/json", "x-x402": "true" }, body: "{}", signal,
+          ...(dispatcher ? { dispatcher } : {}),
+        });
+      } catch (e) {
+        throwIfAborted(signal);
+        if (++failed >= this.maxPollFailures || Date.now() >= deadline) throw e;
+        await sleep(this.pollIntervals.x402, signal);
+        continue;
+      }
       notePaymentResponse(payment, cr);
       if (cr.ok) {
         const ct = ((cr.headers && cr.headers.get && cr.headers.get("content-type")) || "");
@@ -416,7 +281,13 @@ export class NanoClient {
         }
         return null;
       }
-      if (cr.status !== 402) throw paidResponseError(cr, payment);
+      if (cr.status !== 402) {
+        if (!isPassingStatus(cr.status) || ++failed >= this.maxPollFailures || Date.now() >= deadline) throw paidResponseError(cr, payment);
+        await discard(cr);
+        await sleep(this.pollIntervals.x402, signal);
+        continue;
+      }
+      failed = 0;
       await cr.text().catch(() => {}); // drain the "not verified yet" body
       if (Date.now() >= deadline) {
         throw paymentError(payment, "Payment window expired before the Nano deposit was detected.", "x402-expired");
@@ -425,87 +296,132 @@ export class NanoClient {
     }
   }
 
-  async _postJson(path, body, io) {
-    const payload = JSON.stringify(body);
-    if (payload.length > MEDIA_INLINE_MAX) {
-      throw new NanoodleError("request body is too large (~4 MB max) — nanoodle sends media inline as base64; use smaller/shorter media");
-    }
-    return this._paidFetch(this.baseUrl + path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...this._auth() },
-      body: payload,
-      signal: io.signal,
-    }, io);
+  /**
+   * One POST that can bill, sent once and never repeated. read(response) takes a good answer,
+   * within the same time limit.
+   */
+  async _submit(path, { headers, body }, io, read) {
+    const patience = await patientOptions(this.fetch);
+    return withinLimit(async (limit) => {
+      const call = { ...io, signal: limit.signal, limit };
+      const r = await this._paidFetch(this.baseUrl + path,
+        { method: "POST", headers: { ...headers, ...this._headers() }, body, signal: limit.signal, ...patience }, call);
+      if (r.ok) return read(r);
+      const cost = costFromHeaders(r);
+      if (cost.usd != null) io.onCost?.(cost);
+      // A refusal after a redirect to a result page is about that page. The POST itself was taken.
+      else if (REFUSED_BEFORE_WORK.has(r.status) && !call.handled) call.unsent?.();
+      throw await answerError(r, this.apiKey);
+    }, {
+      signal: io.signal, ms: this.submitTimeoutMs,
+      message: `no answer from ${this.baseUrl} within ${this.submitTimeoutMs / 1000}s — the request may have been billed`,
+    });
   }
 
-  async _pollJson(path, signal, remainingMs) {
-    const ac = new AbortController();
-    const onAbort = () => ac.abort(abortError(signal.reason));
-    if (signal) {
-      if (signal.aborted) onAbort();
-      else signal.addEventListener("abort", onAbort, { once: true });
+  async _postJson(path, body, io, read, { stringify = JSON.stringify } = {}) {
+    const payload = stringify(body);
+    if (overInlineMax(payload)) {
+      throw new NanoodleError("request body is too large (~4 MB max) — nanoodle sends media inline as base64; use smaller/shorter media", { code: "body-too-large" });
     }
-    const timer = Number.isFinite(remainingMs) ? setTimeout(() => ac.abort(
-      new NanoodleError("poll deadline reached", { code: "poll-timeout" })), Math.max(0, remainingMs)) : null;
-    let rejectAbort;
-    const aborted = new Promise((_, reject) => {
-      rejectAbort = () => reject(ac.signal.reason);
-      ac.signal.addEventListener("abort", rejectAbort, { once: true });
-      if (ac.signal.aborted) rejectAbort();
-    });
-    const work = Promise.resolve().then(async () => {
-      throwIfAborted(signal);
-      if (ac.signal.aborted) throw ac.signal.reason;
-      const r = await this._get(path, ac.signal);
-      if (!r.ok) throw httpError(r.status, await r.text(), r.headers);
-      return r.json();
-    });
-    try { return await Promise.race([work, aborted]); }
-    finally {
-      if (timer) clearTimeout(timer);
-      if (signal) signal.removeEventListener("abort", onAbort);
-      ac.signal.removeEventListener("abort", rejectAbort);
-    }
+    return this._submit(path, { headers: { "Content-Type": "application/json" }, body: payload }, io, read);
   }
 
-  /** this.fetch, with a connection failure (not an abort) explained by networkError. */
-  async _fetchOrExplain(url, init) {
+  /** The JSON object in a billed answer. Its price counts even when the body cannot be used. */
+  async _billedJson(r, { onCost, onPrice, signal }, { usageCost = false } = {}) {
+    let body;
+    // A price in the headers is known now, also when the caller stops waiting for the body.
+    const stated = costFromHeaders(r);
+    const counted = stated.usd != null ? onPrice?.(stated) : undefined;
     try {
-      return await this.fetch(url, init);
+      body = await r.json();
     } catch (e) {
-      if ((init && init.signal && init.signal.aborted) || !(e instanceof TypeError)) throw e;
-      throw networkError(e, url);
+      if (signal?.aborted) throw e;
+      if (e instanceof TypeError) throw networkError(e, this.baseUrl); // the body broke off
+      throw new NanoodleError(`the answer is not readable JSON (${e?.message ?? e})`, { code: "empty-result", cause: e });
+    } finally {
+      const usage = usageCost && typeof body?.usage?.cost === "number" ? body.usage.cost : null;
+      counted?.();
+      onCost?.(costWithHeaders(usage != null ? { ...body, cost: usage } : body, r));
     }
+    return isRecord(body) ? body : {};
   }
 
-  async _get(path, signal) {
-    return this._fetchOrExplain(this.baseUrl + path, { headers: this._auth(), signal });
+  /** One status check. Throws unless the answer is a JSON object. */
+  async _status(path, signal) {
+    const r = await fetchAtHome(this.fetch, this.baseUrl + path, { headers: this._headers(), signal });
+    if (!r.ok) throw await answerError(r, this.apiKey);
+    const s = await r.json();
+    if (!isRecord(s)) throw new NanoodleError("the status is not a JSON object");
+    return s;
+  }
+
+  /**
+   * Check a job until it has finished and return its last status. The job is paid for, so a check
+   * that fails for a passing reason, or is sent to another host, is only repeated later.
+   */
+  async _pollJob({ path, runId, label, every, cap, signal, report }) {
+    const t0 = Date.now();
+    const elapsed = () => Date.now() - t0;
+    const left = () => cap - elapsed();
+    const mayRun = `job ${runId} may still be running on NanoGPT's side`;
+    let failed = 0, unknown = 0;
+    while (true) {
+      await sleep(Math.min(every, Math.max(0, left())), signal);
+      if (left() <= 0) break;
+      let s;
+      try {
+        s = await withinLimit((limit) => this._status(path, limit.signal),
+          { signal, ms: Number.isFinite(cap) ? left() : null, message: "poll deadline reached" });
+      } catch (e) {
+        if (signal?.aborted) throw abortReason(signal);
+        if (left() <= 0) break;
+        if (typeof e?.status === "number" && !isPassingStatus(e.status)) throw e;
+        if (++failed < this.maxPollFailures) continue;
+        throw new NanoodleError(`${label}: ${failed} status checks in a row failed (${e?.message ?? e}) — ${mayRun}`, { code: "poll-timeout", cause: e });
+      }
+      failed = 0;
+      const status = statusOf(s), stage = jobStage(status);
+      report?.(status, elapsed(), s);
+      if (stage === "done") return s;
+      if (stage === "failed") throw new NanoodleError(`${label} failed: ${failureReason(s) || status}`, { code: "job-failed" });
+      unknown = stage === "unknown" ? unknown + 1 : 0;
+      if (unknown === this.maxPollFailures) {
+        throw new NanoodleError(`${label}: ${unknown} status checks in a row gave no known status (last: "${status}") — ${mayRun}`, { code: "poll-timeout" });
+      }
+    }
+    throw new NanoodleError(`${label} timed out (${Math.round(cap / 1000)}s) — ${mayRun}`, { code: "timeout" });
+  }
+
+  /** Run what follows an accepted submit, so that whatever goes wrong names the job. */
+  async _withJob(runId, signal, work) {
+    try {
+      return await work();
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      throw new NanoodleError(e?.message ? e.message : String(e), {
+        ...(e?.code ? { code: e.code } : {}), ...(e?.status ? { status: e.status } : {}), runId, cause: e,
+      });
+    }
   }
 
   /** POST /api/v1/chat/completions (non-streaming). Returns the assistant text. */
   async chat(messages, model, opts = {}, io = {}) {
-    const { onCost } = io;
     const body = { model, messages };
-    // Carbon has no sampling-temperature control; omit it rather than restoring a default.
-    if (model !== "google/gemini-4-carbon") body.temperature = opts.temperature != null && opts.temperature !== "" ? +opts.temperature : 0.8;
+    const adjustable = !FIXED_SAMPLING_MODELS.has(model);
+    if (adjustable) body.temperature = jsNumber(opts.temperature) ?? 0.8;
     if (opts.response_format) body.response_format = opts.response_format;
-    // Carbon's selected NanoGPT provider rejects explicit thinking controls (HTTP 400).
-    // Let the provider use its default rather than forwarding reasoning_effort.
-    if (model !== "google/gemini-4-carbon" && opts.reasoning_effort) body.reasoning_effort = opts.reasoning_effort;
+    if (adjustable && opts.reasoning_effort) body.reasoning_effort = opts.reasoning_effort;
     // max_tokens is the one token budget forwarded, and only when a runner
     // explicitly opts in via opts (the graph's maxTokens field, D1 ruling).
     // The legacy spellings (max_completion_tokens, max_output_tokens,
     // maxTokens) are never read here, so they can never leak into the body.
     if (opts.max_tokens != null) body.max_tokens = opts.max_tokens;
-    const r = await this._postJson("/api/v1/chat/completions", body, io);
-    if (!r.ok) throw httpError(r.status, await r.text(), r.headers);
-    const j = await readBilledJson(r, onCost);
-    const msg = (j.choices && j.choices[0] && j.choices[0].message) || {};
-    const txt = msg.content;
+    const j = await this._postJson("/api/v1/chat/completions", body, io, (r) => this._billedJson(r, io));
+    const msg = j.choices?.[0]?.message || {};
     // empty-string content is a billed-but-empty reply, not a protocol failure — return it
     // (showThinking can still surface msg.reasoning), matching the editor/play built-in parsers
-    if (txt == null) throw new NanoodleError("no text in response");
-    let out = typeof txt === "string" ? txt : txt.map((p) => p.text || "").join("");
+    let out = replyText(msg.content);
+    if (out == null) throw emptyResult("no text in response");
     if (opts.showThinking && msg.reasoning) {
       out = "```thinking\n" + msg.reasoning + "\n```\n\n" + out;
     }
@@ -514,13 +430,11 @@ export class NanoClient {
 
   /**
    * POST /api/v1/decisions (⚖️ Decide). Returns the JSON ({ answers, usage:{ input_tokens, output_tokens, cost } }).
-   * Decision models bill input tokens only; the real price rides usage.cost.
+   * Decision models bill input tokens only; the real price rides usage.cost. The labels go out in
+   * their author's order, because decision models lean on it.
    */
   async decide(body, io = {}) {
-    const { onCost } = io;
-    const r = await this._postJson("/api/v1/decisions", body, io);
-    if (!r.ok) throw httpError(r.status, await r.text(), r.headers);
-    return readBilledJson(r, onCost, true);
+    return this._postJson("/api/v1/decisions", body, io, (r) => this._billedJson(r, io, { usageCost: true }), { stringify: stringifyInOrder });
   }
 
   /** POST /v1/images/generations (NOTE: not /api/v1). Returns data: / https URL(s).
@@ -529,24 +443,23 @@ export class NanoClient {
    * { z_index, name, description, bounding_box } per item), or null when no item
    * carries any. Items with neither b64_json nor url drop out of both arrays. */
   async image({ prompt, model, size, imageDataUrl, maskDataUrl, extra, n = 1, multi = false, items = false }, io = {}) {
-    const { onCost } = io;
     // A blank or zero size (isUnset: " ", "0") is no size: the default goes out, as the estimate prices it.
     const body = { model, size: isUnset(size) ? "1024x1024" : size, n, response_format: "b64_json" };
     if (prompt) body.prompt = prompt; // omit when blank — upscalers run with no instruction
     if (imageDataUrl) body.imageDataUrl = imageDataUrl; // string OR array (edit multi-reference)
     if (maskDataUrl) body.maskDataUrl = maskDataUrl; // white = repaint
     Object.assign(body, imageModelOpts(extra));
-    const r = await this._postJson("/v1/images/generations", body, io);
-    if (!r.ok) throw httpError(r.status, await r.text(), r.headers);
-    const j = await readBilledJson(r, onCost);
-    const pairs = (j.data || [])
+    const j = await this._postJson("/v1/images/generations", body, io, (r) => this._billedJson(r, io));
+    // One unusable item does not lose the others, which are billed all the same.
+    const pairs = (Array.isArray(j.data) ? j.data : []).filter(isRecord)
       .map((d) => {
-        const url = d.b64_json ? "data:" + b64ImageMime(d.b64_json) + ";base64," + d.b64_json : d.url;
-        return url ? { url, layer: d.layer != null ? d.layer : null } : null;
+        const inline = typeof d.b64_json === "string" && d.b64_json;
+        const url = inline ? "data:" + b64ImageMime(inline) + ";base64," + inline : d.url;
+        return typeof url === "string" && url ? { url, layer: d.layer != null ? d.layer : null } : null;
       })
       .filter(Boolean);
     const urls = pairs.map((p) => p.url);
-    if (!urls.length) throw new NanoodleError("no image in response");
+    if (!urls.length) throw emptyResult("no image in response");
     if (!multi) return urls[0];
     if (items) {
       const layers = pairs.map((p) => p.layer);
@@ -561,7 +474,7 @@ export class NanoClient {
   // io.resume (a runId) skips the submit — and its charge — and goes straight to
   // polling: how a timed-out job is picked back up without paying twice.
   async video(model, prompt, opts = {}, imageDataUrl, io = {}) {
-    const { onCost, onPoll, onRunId, resume, signal } = io;
+    const { onPoll, onRunId, resume, signal } = io;
     const is3d = opts.mediaKind === "model3d";
     const body = { model };
     // 3D omits an empty prompt (image-only models). Video still sends a blank prompt.
@@ -592,61 +505,32 @@ export class NanoClient {
     if (opts.keyframes && opts.keyframes.length) body.keyframes = opts.keyframes; // wired keyframes win last (over any stored modelOpts copy)
     let runId = resume || null;
     if (!runId) {
-      const r = await this._postJson("/api/generate-video", body, io);
-      if (!r.ok) throw httpError(r.status, await r.text(), r.headers);
-      const j = await readBilledJson(r, onCost);
-      runId = j.runId || j.id;
-      if (!runId) throw new NanoodleError("no runId returned");
-      if (onRunId) onRunId(runId);
-    }
-
-    try {
-      const t0 = Date.now();
-      const videoCap = is3d ? this.timeouts.model3d : this.timeouts.video;
-      const pollEvery = is3d ? (this.pollIntervals.model3d || this.pollIntervals.video) : this.pollIntervals.video;
-      // Infinity/non-finite = wait forever (default). Finite ms = headless/CI cap.
-      while (!Number.isFinite(videoCap) || Date.now() - t0 < videoCap) {
-        await sleep(Number.isFinite(videoCap) ? Math.min(pollEvery, Math.max(0, videoCap - (Date.now() - t0))) : pollEvery, signal);
-        if (Number.isFinite(videoCap) && Date.now() - t0 >= videoCap) break;
-        let s;
-        try {
-          s = await this._pollJson("/api/video/status?requestId=" + encodeURIComponent(runId), signal, videoCap - (Date.now() - t0));
-        } catch (e) {
-          if (signal && signal.aborted) throw abortError(signal.reason);
-          if (e.code === "poll-timeout") break;
-          if (e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status)) throw e;
-          continue; // transient poll failure — keep polling until complete or optional cap
-        }
-        const st = String((s.data && s.data.status) || s.status || "").toUpperCase();
-        if (onPoll) onPoll({ status: st, elapsedMs: Date.now() - t0, runId });
-        if (st === "COMPLETED" || st === "SUCCEEDED") {
-          // S1: callers that ask (opts.wantAssets) get the payload's labeled
-          // companion assets alongside the primary URL; everyone else keeps
-          // the standing string contract.
-          if (is3d) {
-            const url = model3dStatusUrl(s, model);
-            if (!url) throw new NanoodleError("completed but no model url");
-            return opts.wantAssets ? { url, assets: parseStatusAssets(s) } : url;
-          }
-          const out = (s.data && s.data.output) || s.output || {};
-          const url = (out.video && out.video.url) || out.url || (Array.isArray(out.video) ? out.video[0] && out.video[0].url : null);
-          if (!url) throw new NanoodleError("completed but no video url");
-          return opts.wantAssets ? { url, assets: parseStatusAssets(s) } : url;
-        }
-        if (["FAILED", "ERROR", "CANCELED", "CANCELLED", "CONTENT_POLICY_VIOLATION"].includes(st)) {
-          const why = (s.data && s.data.error) || st;
-          throw new NanoodleError((is3d ? "3D failed: " : "video failed: ") + why, { code: "job-failed" });
-        }
-      }
-      const label = is3d ? "3D" : "video";
-      throw new NanoodleError(`${label} timed out (${Math.round(videoCap / 1000)}s) — the job may still be running on NanoGPT's side`, { code: "timeout" });
-    } catch (e) {
-      if (signal && signal.aborted) throw e;
-      throw new NanoodleError(e && e.message ? e.message : String(e), {
-        ...(e && e.code ? { code: e.code } : {}),
-        ...(e && e.status ? { status: e.status } : {}), runId, cause: e,
+      runId = await this._postJson("/api/generate-video", body, io, async (r) => {
+        const j = await this._billedJson(r, io);
+        if (!j.runId && !j.id) throw emptyResult("no runId returned");
+        const id = String(j.runId || j.id);
+        // Told here, where it still happens when the caller stopped waiting: the job is paid for.
+        if (onRunId) onRunId(id);
+        return id;
       });
     }
+
+    return this._withJob(runId, signal, async () => {
+      const s = await this._pollJob({
+        path: "/api/video/status?requestId=" + encodeURIComponent(runId), runId, signal,
+        label: is3d ? "3D" : "video",
+        every: is3d ? (this.pollIntervals.model3d || this.pollIntervals.video) : this.pollIntervals.video,
+        cap: is3d ? this.timeouts.model3d : this.timeouts.video, // Infinity = wait forever (the video default)
+        report: onPoll && ((status, elapsedMs) => onPoll({ status, elapsedMs, runId })),
+      });
+      const out = s.data?.output || s.output || {};
+      const url = is3d ? model3dStatusUrl(s, model)
+        : out.video?.url || out.url || (Array.isArray(out.video) ? out.video[0]?.url : null);
+      if (!url) throw emptyResult(is3d ? "completed but no model url" : "completed but no video url");
+      // S1: callers that ask (opts.wantAssets) get the payload's labeled companion assets alongside
+      // the primary URL; everyone else keeps the standing string contract.
+      return opts.wantAssets ? { url, assets: parseStatusAssets(s) } : url;
+    });
   }
 
   /**
@@ -656,12 +540,8 @@ export class NanoClient {
    * object) skips the submit + charge and resumes polling a prior run's job.
    */
   async audio(model, input, extra = {}, io = {}) {
-    const { onCost, onPoll, onRunId, resume, signal } = io;
-    if (resume) {
-      const url = await this._pollAudio(model, resume, { onPoll, signal });
-      if (!url) throw new NanoodleError("no audio url in response");
-      return url;
-    }
+    const { onPoll, onRunId, resume, signal } = io;
+    if (resume) return this._pollAudio(model, resume, { onPoll, signal });
     const body = Object.assign({ model, input }, extra);
     if (AUDIO_PROMPT_MODEL_RE.test(String(model || "").trim())) {
       if (body.prompt == null || String(body.prompt).trim() === "") body.prompt = input;
@@ -671,76 +551,66 @@ export class NanoClient {
       delete body.input;
       delete body.prompt;
     }
-    const r = await this._postJson("/api/v1/audio/speech", body, io);
-    if (!r.ok) throw httpError(r.status, await r.text(), r.headers);
-    const ct = (r.headers && r.headers.get && r.headers.get("content-type")) || "";
-    if (ct.includes("application/json")) {
-      const j = await readBilledJson(r, onCost);
-      let url = j.url || j.audioUrl || (j.data && j.data.url) || (j.data && j.data.audioUrl);
-      if (!url && (j.runId || j.id)) {
-        if (onRunId) onRunId(j);
-        url = await this._pollAudio(model, j, { onPoll, signal });
-      }
-      if (!url) throw new NanoodleError("no audio url in response");
-      return url;
+    const { url, job } = await this._postJson("/api/v1/audio/speech", body, io, async (r) => {
+      const answer = await this._readAudio(r, extra, io);
+      if (answer.job && onRunId) onRunId(answer.job); // also when the caller stopped waiting, as for video
+      return answer;
+    });
+    return url || this._pollAudio(model, job, { onPoll, signal });
+  }
+
+  /** A speech answer: { url } of the audio, which may be the answer itself, or the { job } that makes it. */
+  async _readAudio(r, extra, io) {
+    let mime = mediaTypeOf(r);
+    if (isJsonType(mime)) {
+      const j = await this._billedJson(r, io);
+      const url = j.url || j.audioUrl || j.data?.url || j.data?.audioUrl;
+      if (url) return { url };
+      if (!j.runId && !j.id) throw emptyResult("no audio url in response");
+      return { job: j };
     }
-    // binary body → the audio bytes; MIME from content-type, pinned from the requested format when generic
-    if (onCost) onCost(costFromHeaders(r));
-    const bytes = new Uint8Array(await r.arrayBuffer());
-    let mime = ct.split(";")[0].trim().toLowerCase();
-    if (!mime || mime === "application/octet-stream" || mime === "binary/octet-stream") {
-      mime = AUDIO_MIME[(extra && (extra.output_format || extra.response_format)) || "mp3"] || "audio/mpeg";
-    }
-    return bytesToDataUrl(bytes, mime);
+    if (io.onCost) io.onCost(costFromHeaders(r));
+    const bytes = new Uint8Array(await r.arrayBuffer().catch((e) => {
+      if (io.signal?.aborted || !(e instanceof TypeError)) throw e;
+      throw networkError(e, this.baseUrl); // the body broke off
+    }));
+    if (!bytes.length || isPageType(mime)) throw emptyResult(`no audio in response (${bytes.length ? mime : "empty"})`);
+    // Unnamed bytes have the format that was asked for.
+    if (!mime) mime = ruleFor(AUDIO_MIME, extra?.output_format || extra?.response_format || "mp3") || "audio/mpeg";
+    return { url: bytesToDataUrl(bytes, mime) };
   }
 
   async _pollAudio(model, j, { onPoll, signal } = {}) {
-    const runId = j.runId || j.id;
-    const qs = new URLSearchParams({ runId: String(runId), model });
+    const runId = String(j.runId || j.id);
+    const qs = new URLSearchParams({ runId, model });
     if (j.cost != null) qs.set("cost", String(j.cost)); // lets the server auto-refund on failure
     if (j.paymentSource) qs.set("paymentSource", String(j.paymentSource));
     if (j.isApiRequest != null) qs.set("isApiRequest", String(j.isApiRequest));
-    const t0 = Date.now();
-    while (Date.now() - t0 < this.timeouts.audio) {
-      await sleep(Math.min(this.pollIntervals.audio, Math.max(0, this.timeouts.audio - (Date.now() - t0))), signal);
-      if (Date.now() - t0 >= this.timeouts.audio) break;
-      let s;
-      try {
-        s = await this._pollJson("/api/tts/status?" + qs, signal, this.timeouts.audio - (Date.now() - t0));
-      } catch (e) {
-        if (signal && signal.aborted) throw abortError(signal.reason);
-        if (e.code === "poll-timeout") break;
-        if (e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status)) throw e;
-        continue;
-      }
-      const st = String(s.status || "").toLowerCase();
-      if (onPoll) onPoll({ status: st, elapsedMs: Date.now() - t0, runId, queuePosition: s.queuePosition });
-      if (st === "completed" || st === "succeeded") {
-        const url = s.audioUrl || s.url || (s.data && s.data.audioUrl) || (s.data && s.data.url);
-        if (!url) throw new NanoodleError("completed but no audio url");
-        return url;
-      }
-      if (["error", "failed", "canceled", "cancelled", "content_policy_violation"].includes(st)) {
-        throw new NanoodleError("audio failed: " + (s.error || s.message || st), { code: "job-failed" });
-      }
-    }
-    throw new NanoodleError(`audio timed out (${Math.round(this.timeouts.audio / 1000)}s) — the job may still be running on NanoGPT's side`, { code: "timeout" });
+    return this._withJob(runId, signal, async () => {
+      const s = await this._pollJob({
+        path: "/api/tts/status?" + qs, runId, signal, label: "audio",
+        every: this.pollIntervals.audio, cap: this.timeouts.audio,
+        report: onPoll && ((status, elapsedMs, { queuePosition }) => onPoll({ status: status.toLowerCase(), elapsedMs, runId, queuePosition })),
+      });
+      const url = s.audioUrl || s.url || s.data?.audioUrl || s.data?.url;
+      if (!url) throw emptyResult("completed but no audio url");
+      return url;
+    });
   }
 
   /** POST /api/v1/audio/transcriptions (multipart; the audio form field MUST be "file"). */
   async transcribe(model, audioUrl, language, io = {}) {
-    const { onCost, signal } = io;
     let bytes, mime;
-    if (/^data:/i.test(audioUrl)) {
+    if (isDataUrl(audioUrl)) {
       ({ bytes, mime } = dataUrlBytes(audioUrl));
     } else {
-      const downloaded = await downloadMedia(audioUrl, { fetch: this.fetch, signal, what: "the audio to transcribe" });
+      const downloaded = await downloadMedia(audioUrl, { fetch: this.fetch, signal: io.signal, what: "the audio to transcribe" });
       const r = downloaded.response;
       bytes = downloaded.bytes;
       mime = ((r.headers && r.headers.get && r.headers.get("content-type")) || "audio/mpeg").split(";")[0];
     }
-    if (bytes.length > 3.5 * 1024 * 1024) {
-      throw new NanoodleError("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip");
+    if (bytes.length > TRANSCRIBE_MAX_BYTES) {
+      throw new NanoodleError("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip", { code: "body-too-large" });
     }
     const ext = ((mime || "audio/mp3").split("/")[1] || "mp3").split(";")[0];
     const fd = new FormData();
@@ -748,14 +618,10 @@ export class NanoClient {
     fd.append("model", model);
     if (language) fd.append("language", language);
     // no explicit Content-Type — fetch sets the multipart boundary
-    const r = await this._paidFetch(this.baseUrl + "/api/v1/audio/transcriptions", { method: "POST", headers: this._auth(), body: fd, signal }, io);
-    if (!r.ok) throw httpError(r.status, await r.text(), r.headers);
-    const j = await readBilledJson(r, onCost);
-    const txt = j.transcription != null ? j.transcription
-      : j.text != null ? j.text
-      : j.data && (j.data.transcription != null ? j.data.transcription : j.data.text);
-    if (txt == null) throw new NanoodleError("no transcription in response");
-    return txt;
+    const j = await this._submit("/api/v1/audio/transcriptions", { body: fd }, io, (r) => this._billedJson(r, io));
+    const text = j.transcription ?? j.text ?? j.data?.transcription ?? j.data?.text;
+    if (text == null) throw emptyResult("no transcription in response");
+    return Array.isArray(text) ? text.join(",") : wiredText(text);
   }
 
   /**
@@ -764,208 +630,22 @@ export class NanoClient {
    */
   async fetchMediaDataUrl(url, { signal } = {}) {
     const { bytes, response: r } = await downloadMedia(url, { fetch: this.fetch, signal, what: "media to inline" });
-    const ct = (((r.headers && r.headers.get && r.headers.get("content-type")) || "").split(";")[0] || "").trim().toLowerCase();
-    const mime = ct && ct !== "application/octet-stream" && ct !== "binary/octet-stream" ? ct : undefined;
-    return bytesToDataUrl(bytes, mime); // sniffs magic bytes when the CDN's content-type is generic
+    return bytesToDataUrl(bytes, mediaTypeOf(r) || undefined); // sniffs magic bytes when the CDN's content-type is generic
   }
 
   /**
-   * Resolve a provider media URL before it is handed to another node or returned
-   * as a node output. Relative content paths (Grok Imagine's
-   * `/api/generate-video/content?...`) and the exact same-origin content paths
-   * in CONTENT_API_PATHS are joined onto `baseUrl` and fetched with the API key,
-   * redirects manual so the key is never forwarded to the file host. Any other
-   * same-origin `/api` or `/v1` URL, including a user-supplied upload URL, is
-   * refused and not fetched — a 200 from those paths must not be inlined with
-   * the caller's credentials. A redirect Location becomes the
-   * absolute file URL (presigned queries stay on that URL — the next provider
-   * needs them — and are never put in errors). A direct 200 is inlined as a
-   * data URL only when it fits MEDIA_INLINE_MAX; an over-cap clip must come
-   * back as a redirect URL rather than failing the inline budget.
+   * Make a provider media URL usable outside this client (see content-url.mjs). `runId` names the
+   * paid job in an error.
    */
-  async resolveContentUrl(url, { signal } = {}) {
+  async resolveContentUrl(url, { signal, runId } = {}) {
     return resolveProviderMediaUrl(url, {
-      baseUrl: this.baseUrl,
-      fetch: this.fetch,
-      authHeaders: this._auth(),
-      apiKey: this.apiKey,
-      signal,
+      baseUrl: this.baseUrl, fetch: this.fetch, authHeaders: this._headers(), apiKey: this.apiKey, signal, runId,
     });
   }
 
   /** Optional helper: POST /api/check-balance → { usd_balance }. */
   async checkBalance(signal) {
-    const r = await this._postJson("/api/check-balance", {}, { signal });
-    if (!r.ok) throw httpError(r.status, await r.text(), r.headers);
-    return r.json();
+    return this._postJson("/api/check-balance", {}, { signal }, (r) => r.json());
   }
 }
 
-/**
- * Exact content paths that return provider media. Credentials are sent only here.
- * A prefix (`/api/…`, `/v1/…`) is not enough: `/api/v1/models`, an upload URL, or
- * `/api/generate-video/content/extra` would otherwise be fetched with the key and
- * a 200 body inlined into the graph output.
- */
-const CONTENT_API_PATHS = new Set([
-  "/api/generate-video/content",
-  "/api/images/content",
-  "/v1/audio/content",
-]);
-
-function isContentApiPath(pathname) {
-  return CONTENT_API_PATHS.has(pathname);
-}
-
-/** Same-origin API surface. These are not fetched unless the path is allowlisted. */
-function isSameOriginApiPath(pathname) {
-  return pathname === "/api" || pathname.startsWith("/api/")
-    || pathname === "/v1" || pathname.startsWith("/v1/");
-}
-
-function refuseNonContentApi(pathname) {
-  if (!isSameOriginApiPath(pathname) || isContentApiPath(pathname)) return;
-  throw new NanoodleError("that URL is not a provider content file, so it was not fetched");
-}
-
-function apiBase(baseUrl) {
-  const base = String(baseUrl || "https://nano-gpt.com").replace(/\/+$/, "");
-  const origin = new URL(base + "/").origin;
-  return { base, origin };
-}
-
-/** Estimated data-URL length for `byteLength` raw bytes. Matches the inline cap's string check. */
-function dataUrlWouldExceed(byteLength, mime) {
-  const header = ("data:" + (mime || "application/octet-stream") + ";base64,").length;
-  return header + Math.ceil(Math.max(0, byteLength) / 3) * 4 > MEDIA_INLINE_MAX;
-}
-
-/** Drop the API key, bearer tokens, and query strings from text that may be shown. */
-function scrubSecrets(text, apiKey) {
-  let s = String(text || "");
-  if (apiKey && String(apiKey).length >= 4) s = s.split(String(apiKey)).join("[redacted]");
-  s = s.replace(/bearer\s+\S+/gi, "Bearer [redacted]");
-  s = s.replace(/[?#][^\s)"']*/g, "");
-  s = s.replace(/(?:X-Amz-[A-Za-z-]*|Signature|sig|token|api_key|apikey)\s*[:=]\s*\S+/gi, (m) => m.split(/[:=]/)[0] + "=[redacted]");
-  return s.replace(/\s+/g, " ").trim().slice(0, 160);
-}
-
-function authHeadersFor(url, origin, authHeaders) {
-  try {
-    if (new URL(url).origin !== origin) return {};
-  } catch {
-    return {};
-  }
-  return authHeaders ? { ...authHeaders } : {};
-}
-
-async function drainBody(r) {
-  try {
-    if (r && r.body && typeof r.body.cancel === "function") await r.body.cancel();
-    else if (r && typeof r.arrayBuffer === "function") await r.arrayBuffer();
-  } catch { /* already consumed, or the peer hung up */ }
-}
-
-function responseMime(r) {
-  const ct = ((r && r.headers && r.headers.get && r.headers.get("content-type")) || "").split(";")[0].trim().toLowerCase();
-  if (!ct || ct === "application/octet-stream" || ct === "binary/octet-stream") return "";
-  return ct;
-}
-
-/**
- * Resolve one provider media URL.
- * - data:, blob:, and ordinary http(s) URLs pass through (no fetch, no key).
- * - A path-absolute URL is joined onto the NanoGPT base. Non-API paths become
- *   that absolute URL and are not fetched (the next node can GET them).
- * - `/api` and `/v1` URLs (relative, or already on the API origin) are fetched
- *   with the key and `redirect: "manual"`. An off-origin or non-API Location is
- *   the fetchable file URL and is returned without downloading it — so a clip
- *   over the ~4.4 MB inline cap still chains. A 200 body is inlined only when
- *   the data URL fits MEDIA_INLINE_MAX.
- * Errors never include the API key or a presigned query string.
- */
-export async function resolveProviderMediaUrl(url, { baseUrl, fetch: fetchImpl, authHeaders, apiKey, signal } = {}) {
-  if (typeof url !== "string") return url;
-  const s = url.trim();
-  if (!s || /^(data:|blob:)/i.test(s)) return s;
-  const { base, origin } = apiBase(baseUrl);
-  let start;
-  try {
-    if (/^https?:/i.test(s)) {
-      const abs = new URL(s);
-      if (abs.origin !== origin) return s;
-      refuseNonContentApi(abs.pathname);
-      if (!isContentApiPath(abs.pathname)) return s;
-      start = abs;
-    } else if (s.startsWith("/") && !s.startsWith("//")) {
-      start = new URL(s, base + "/");
-      refuseNonContentApi(start.pathname);
-      if (!isContentApiPath(start.pathname)) return start.href;
-    } else {
-      return s;
-    }
-  } catch (e) {
-    // A refused /api or /v1 URL must not be swallowed as "leave it unchanged".
-    if (e && e.name === "NanoodleError") throw e;
-    return s;
-  }
-
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (!doFetch) throw new NanoodleError("couldn't fetch provider media: no fetch available");
-  let current = start.href;
-  for (let hop = 0; hop < 5; hop++) {
-    throwIfAborted(signal);
-    let r;
-    try {
-      r = await doFetch(current, {
-        method: "GET",
-        headers: authHeadersFor(current, origin, authHeaders),
-        redirect: "manual",
-        signal,
-      });
-    } catch (e) {
-      if (e && (e.name === "AbortError" || e.code === "aborted")) throw e;
-      if (signal && signal.aborted) throw e;
-      const detail = scrubSecrets(e && e.message, apiKey);
-      throw new NanoodleError("couldn't fetch provider media" + (detail ? " (" + detail + ")" : ""));
-    }
-    const status = r.status;
-    const loc = r.headers && r.headers.get && r.headers.get("location");
-    if (loc && (status === 0 || (status >= 300 && status < 400))) {
-      await drainBody(r);
-      let next;
-      try { next = new URL(loc, current); }
-      catch { throw new NanoodleError("provider media redirect had no usable location"); }
-      // File host or a non-API path: hand back the absolute URL. Do not fetch it
-      // (that would pull a multi-megabyte clip and might attach the key).
-      // A same-origin /api or /v1 hop that is not itself a content file is refused
-      // outright — its body must never be inlined with the caller's credentials.
-      if (next.origin === origin) refuseNonContentApi(next.pathname);
-      if (next.origin !== origin || !isContentApiPath(next.pathname)) return next.href;
-      current = next.href;
-      continue;
-    }
-    if (status >= 300 && status < 400) {
-      await drainBody(r);
-      throw new NanoodleError("provider media redirect had no location");
-    }
-    if (!r.ok) {
-      const raw = String(await r.text().catch(() => "")).slice(0, 500);
-      const snippet = scrubSecrets(raw, apiKey);
-      throw new NanoodleError("couldn't fetch provider media (HTTP " + status + ")" + (snippet ? ": " + snippet : ""));
-    }
-    const mimeHeader = responseMime(r);
-    const declared = Number(r.headers && r.headers.get && r.headers.get("content-length"));
-    if (Number.isFinite(declared) && declared >= 0 && dataUrlWouldExceed(declared, mimeHeader)) {
-      await drainBody(r);
-      throw new NanoodleError("provider media is too large to send inline (~4 MB max) and did not redirect to a fetchable file");
-    }
-    const bytes = new Uint8Array(await r.arrayBuffer());
-    const mime = mimeHeader || sniffMime(bytes);
-    if (dataUrlWouldExceed(bytes.length, mime)) {
-      throw new NanoodleError("provider media is too large to send inline (~4 MB max) and did not redirect to a fetchable file");
-    }
-    return bytesToDataUrl(bytes, mime);
-  }
-  throw new NanoodleError("provider media redirect did not resolve to a fetchable file");
-}

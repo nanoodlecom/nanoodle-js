@@ -108,7 +108,7 @@ test("same-origin /api URL and a second /api hop are followed; image and audio p
   assert.equal(await c.resolveContentUrl("/v1/audio/content?runId=a1"), presigned["/v1/audio/content"]);
 });
 
-test("200 body under the cap is inlined as a data URL; over the cap throws without secrets", async () => {
+test("a 200 body is inlined as a data URL, whatever its size: only a request body has a limit", async () => {
   const mp4 = Buffer.from([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
   const small = await client(async () => fakeRes({
     status: 200,
@@ -116,22 +116,14 @@ test("200 body under the cap is inlined as a data URL; over the cap throws witho
     body: mp4,
   })).resolveContentUrl(RELATIVE);
   assert.match(small, /^data:video\/mp4;base64,/);
-  assert.ok(small.length <= MEDIA_INLINE_MAX);
   assert.deepEqual(Buffer.from(dataUrlBytes(small).bytes), mp4);
 
-  await assert.rejects(
-    client(async () => fakeRes({
-      status: 200,
-      headers: { "content-type": "video/mp4", "content-length": "4900000" },
-      body: "not-inlined",
-    })).resolveContentUrl(RELATIVE),
-    (e) => {
-      assert.match(e.message, /too large to send inline/);
-      assert.match(e.message, /did not redirect/);
-      assertNoSecrets(e.message, ["grok1", "not-inlined"]);
-      return true;
-    },
-  );
+  const large = Buffer.alloc(4_900_000, 1);
+  const kept = await client(async () => fakeRes({
+    headers: { "content-type": "video/mp4", "content-length": String(large.length) }, body: large,
+  })).resolveContentUrl(RELATIVE);
+  assert.ok(kept.length > MEDIA_INLINE_MAX);
+  assert.ok(large.equals(dataUrlBytes(kept).bytes));
 });
 
 test("failed content fetch scrubs the API key and presigned query from the error", async () => {

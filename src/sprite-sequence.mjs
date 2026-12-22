@@ -1,7 +1,7 @@
 // A Nanoodle pose sequence is an ordinary APNG whose frames are full RGBA
 // sprite strips. Only the private nsTA marker opts a sheet into pose playback.
 import { NanoodleError } from "./errors.mjs";
-import { catBytes, crc32, pngChunk } from "./local-media.mjs";
+import { catBytes, crc32, pngChunk } from "./image-ops.mjs";
 
 const SIGNATURE = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
 const END = pngChunk("IEND", new Uint8Array());

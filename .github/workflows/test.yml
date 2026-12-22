@@ -98,6 +98,15 @@ jobs:
       # offline unit tests only — zero npm deps; the mock harness provides every
       # endpoint. NEVER add live NanoGPT calls here.
       - run: npm test
+      # The same cases run in nanoodle-py and nanoodle-rs. All of them use a local mock.
+      - name: Run the shared conformance kit
+        if: matrix.node == '24.22.3'
+        timeout-minutes: 20
+        run: |
+          node conformance/sync.mjs --check
+          node conformance/gen-nodes.mjs --check
+          NANOODLE_CHROME="$(command -v google-chrome || command -v chromium)" \
+            node conformance/run.mjs --cmd "node -- bin/nanoodle.mjs" --name js
 
   package:
     name: Pack tested npm distribution

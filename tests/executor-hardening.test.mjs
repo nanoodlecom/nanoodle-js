@@ -182,9 +182,10 @@ test("AbortSignal cancels local-media run", async (t) => {
     links: [{ from: { node: "v", port: "video" }, to: { node: "f", port: "video" } }],
   }, { apiKey: null });
   const ac = new AbortController();
-  setTimeout(() => ac.abort(new Error("user cancel")), 40);
+  // Cancel once the step works. A timer can lose to a fast machine.
+  const onProgress = (e) => { if (e.type === "node-start" && e.nodeId === "f") setTimeout(() => ac.abort(new Error("user cancel")), 1); };
   await assert.rejects(
-    () => wf.run({ Video: vid }, { signal: ac.signal }),
+    () => wf.run({ Video: vid }, { signal: ac.signal, onProgress }),
     /cancel|aborted|timed out/i);
 });
 

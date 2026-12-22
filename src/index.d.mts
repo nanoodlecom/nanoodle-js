@@ -1,0 +1,512 @@
+/**
+ * Types of `import … from "nanoodle"`. Written by hand: tests/types.test.mjs checks that the names
+ * match the module. Catalog rows and the internals of a graph are typed loosely on purpose.
+ */
+
+/* ---------- graph ---------- */
+
+/** The type of data a port carries. */
+export type PortType = "text" | "image" | "audio" | "video" | "model3d";
+
+export interface GraphNode {
+  id: string;
+  type: string;
+  name?: string;
+  fields: Record<string, any>;
+  /** This library does not know the node type. The graph loads; run() refuses it. */
+  unknown?: true;
+}
+
+export interface GraphLink {
+  id?: string | number;
+  from: { node: string | null; port: string };
+  to: { node: string | null; port: string };
+}
+
+export interface Graph {
+  nodes: GraphNode[];
+  links: GraphLink[];
+}
+
+export interface Port { name: string; type: PortType }
+
+export interface NodeType {
+  title: string;
+  inputs: string[];
+  outputs: Port[];
+  /** Runtime outputs that are absent from the standard list. */
+  extraSourcePorts?: string[];
+  /** Runs on this computer and costs nothing. */
+  local?: true;
+  /** Calls NanoGPT, which can cost money. */
+  network?: true;
+  note?: true;
+  defaultModel?: true;
+  framesOut?: true;
+}
+
+/** Raw model lists as the public NanoGPT catalog endpoints return them (`.data`). Never fetched by the library. */
+export interface Catalog {
+  chat?: any[];
+  image?: any[];
+  video?: any[];
+  audio?: any[];
+  model3d?: any[];
+  /** Read by estimateGraphCost only. */
+  decision?: any[];
+}
+
+/* ---------- inputs, outputs, settings ---------- */
+
+export type InputKind = "textarea" | "text" | "choice" | "image" | "audio" | "video" | "model3d";
+export type SettingKind = "model" | "number" | "select" | "boolean" | "textarea" | "text";
+
+export interface WorkflowInput {
+  /** The name to use in run({ [key]: value }) and in --input. */
+  key: string;
+  nodeId: string;
+  field: string;
+  kind: InputKind;
+  label: string;
+  optional: boolean;
+  /** The saved value, or the default. */
+  def?: string;
+  /** Choice only. */
+  options?: string[];
+  title: string;
+}
+
+export interface WorkflowOutput {
+  key: string;
+  nodeId: string;
+  type: string;
+  /** The first is the one that `outputs` holds. */
+  ports: Port[];
+}
+
+export interface WorkflowSetting {
+  /** "nodeId.field", for run(inputs, { settings: { [key]: value } }) and --set. */
+  key: string;
+  nodeId: string;
+  field: string;
+  kind: SettingKind;
+  label: string;
+  def?: any;
+  options?: string[];
+  /** The options are suggestions; other values are allowed. */
+  open?: true;
+  min?: number;
+  max?: number;
+  title: string;
+  /** The author locked this step. run() refuses to change it. */
+  locked?: true;
+}
+
+/** A file as mediaFromFile() reads it. */
+export interface MediaFile { data: Uint8Array; mime: string }
+
+/** Text, a data: or http(s) URL, bytes, a file, or a MediaRef from an earlier run. */
+export type InputValue = string | number | boolean | Uint8Array | ArrayBuffer | MediaFile | MediaRef | null | undefined;
+
+export type OutputValue = string | MediaRef;
+
+/* ---------- running ---------- */
+
+/**
+ * Stable words to branch on, shared with the Python and Rust executors. Other strings can occur, so
+ * keep a default case.
+ */
+export type ErrorCode =
+  | "no-key" | "auth" | "funds" | "blocked" | "http" | "network" | "download" | "redirect"
+  | "timeout" | "cancelled" | "aborted" | "job-failed" | "poll-timeout" | "empty-result"
+  | "no-model" | "missing-input" | "unknown-input" | "unknown-setting" | "ambiguous-name"
+  | "invalid-input" | "invalid-setting" | "invalid-timeout" | "locked" | "wired"
+  | "file-not-found" | "file-unreadable" | "invalid-json" | "invalid-graph" | "invalid-node-record"
+  | "unknown-node-type" | "cycle" | "missing-wire-node" | "invalid-source-port" | "invalid-target-port"
+  | "unsupported-target-port" | "competing-input-wires" | "decide-branch"
+  | "upstream-failed" | "inputs-skipped" | "gated" | "unsupported-model-input" | "body-too-large"
+  | "missing-tool" | "media-failed" | "output-save-failed" | "short-link" | "x402" | "x402-expired"
+  | (string & {});
+
+export type NodeStatus = "done" | "error" | "gated" | "skipped";
+
+export interface NodeRun {
+  status: NodeStatus;
+  /** Raw port values. Media are data: or http(s) URLs. */
+  out: Record<string, any> | null;
+  error?: string | null;
+  /** USD. null when no price was reported. */
+  costUsd: number | null;
+  ms?: number | null;
+  /** The provider's job id, also kept on a failure, so that a paid job can be traced. */
+  runId?: string | null;
+  /** Why a step was skipped: behind a closed gate, on a branch not taken, or failed with onError "skip". */
+  skipReason?: "gated" | "branch" | "error";
+  /** The Decide step that closed the gate. */
+  gatedBy?: string;
+  gate?: { yes: number | null; message: string };
+}
+
+export interface NodeError {
+  nodeId: string;
+  name: string;
+  code?: ErrorCode;
+  message: string;
+  /** Set for x402 payments. Check it before paying again. */
+  paymentId?: string;
+  statusUrl?: string | null;
+  completeUrl?: string | null;
+  stage?: string;
+  status?: number | null;
+  requestId?: string | null;
+}
+
+export interface GatedStep { nodeId: string; name: string; yes: number | null; message: string; skipped: string[] }
+export interface PromptTrim { nodeId: string; name: string; from: number; to: number; cap: number }
+/** `code` is "media-placeholder", "share-link-recovered", "input-dropped", "cycle", the code of a bad wire,
+ * or "download": a file beside the main result could not be collected. */
+export interface Warning { code: ErrorCode | "media-placeholder" | "share-link-recovered" | "input-dropped"; message: string; nodeId?: string }
+
+export interface PaymentRecord {
+  nodeId: string;
+  paymentId: string;
+  statusUrl: string | null;
+  completeUrl: string | null;
+  status: string;
+  redeemed: boolean;
+  [detail: string]: any;
+}
+
+export type ProgressEvent =
+  | { type: "node-start"; nodeId: string; name: string }
+  | { type: "node-progress"; nodeId: string; name: string; message: string }
+  /** A paid job was accepted. Keep the id: the job goes on even if this process ends. */
+  | { type: "node-run-id"; nodeId: string; name: string; runId: string }
+  | { type: "poll"; nodeId: string; name: string; status: string; elapsedMs: number; runId: string; queuePosition?: number }
+  | { type: "prompt-trimmed"; nodeId: string; name: string; from: number; to: number; cap: number }
+  | { type: "node-done"; nodeId: string; name: string; ms: number; costUsd: number | null }
+  | { type: "node-error"; nodeId: string; name: string; error: string; code?: ErrorCode }
+  | { type: "node-gated"; nodeId: string; name: string; message: string; yes: number | null; costUsd: number | null }
+  | { type: "node-skipped"; nodeId: string; name: string; reason: "gated" | "branch" | "error"; gatedBy?: string; error?: string; code?: ErrorCode };
+
+/** A Nano invoice of a 402 answer. */
+export interface NanoInvoice {
+  readonly scheme: "nano";
+  readonly paymentId: string | null;
+  readonly payTo: string;
+  /** Raw units as text (1 XNO = 10^30 raw). */
+  readonly amountRaw: string;
+  readonly amount: string | null;
+  readonly amountUsd: number | null;
+  readonly uri: string;
+  /** Milliseconds since 1970. */
+  readonly expiresAt: number | null;
+  readonly statusUrl: string | null;
+  readonly completeUrl: string | null;
+  readonly explorerUrl: string | null;
+  readonly description: string | null;
+  readonly requestHash: string | null;
+}
+
+export interface ClientOptions {
+  /** NanoGPT key. Sent to `baseUrl` only. */
+  apiKey?: string | null | undefined;
+  /** Default https://nano-gpt.com. */
+  baseUrl?: string | undefined;
+  fetch?: typeof fetch | undefined;
+  /** Milliseconds between two status checks, per kind of job. */
+  pollIntervals?: { video?: number; audio?: number; model3d?: number; x402?: number } | undefined;
+  /**
+   * Milliseconds. `submit` is how long a request that can bill may take to answer (default
+   * 1800000). The others are how long to wait for a job of that kind. 0 is no limit for each.
+   */
+  timeouts?: { submit?: number; video?: number; audio?: number; model3d?: number } | undefined;
+  /** Status checks in a row that may fail before a job is given up. Default 60. */
+  maxPollFailures?: number | undefined;
+  /** Pay per call without a key: sends the Nano payment from your own wallet. Never pass a seed. */
+  payment?: ((invoice: NanoInvoice) => unknown | Promise<unknown>) | undefined;
+}
+
+export interface WorkflowOptions extends ClientOptions {
+  /** NanoGPT key. Left out: the NANOGPT_API_KEY variable. null: no key. */
+  apiKey?: string | null | undefined;
+  /** What the models support. Without it nothing model-specific is checked before the run. */
+  catalog?: Catalog | null | undefined;
+  /** Do not print warnings. Read them from loadWarnings and the result. */
+  quiet?: boolean | undefined;
+}
+
+export interface RunOptions {
+  /** Overrides by "nodeId.field" key. A bad value is refused before anything is sent. */
+  settings?: Record<string, string | number | boolean | null | undefined> | undefined;
+  /** false: use the graph's fields as they are, without filling in defaults. */
+  defaults?: boolean | undefined;
+  /** Milliseconds for the whole run. 0 or left out: no limit. */
+  timeoutMs?: number | undefined;
+  signal?: AbortSignal | undefined;
+  /** Steps that work at the same time. Default 32. */
+  maxConcurrency?: number | undefined;
+  onProgress?: ((event: ProgressEvent) => unknown) | undefined;
+}
+
+/** The outcome of Workflow.run(). */
+export class RunResult {
+  constructor(parts: any);
+  /** By output key and also by node id. Text is a string, media a MediaRef. */
+  outputs: Record<string, OutputValue>;
+  nodes: Record<string, NodeRun>;
+  /** In graph order. */
+  errors: NodeError[];
+  gated: GatedStep[];
+  /** USD spent on NanoGPT, as far as it was reported. */
+  costUsd: number;
+  /** false: a request that can bill got no price back, so costUsd is a minimum. */
+  costExact: boolean;
+  remainingBalance: number | null;
+  payments: PaymentRecord[];
+  promptTrims: PromptTrim[];
+  /** What the run left out. */
+  warnings: Warning[];
+  /** An output by key or node id, in any letter case. Throws when there is none. */
+  get(key: string): OutputValue;
+}
+
+/** A saved graph, ready to inspect and run. */
+export class Workflow {
+  constructor(graph: object, options?: WorkflowOptions);
+  /** Load a noodle-graph.json file (Node only), a share link, or JSON text. */
+  static load(source: string | URL, options?: WorkflowOptions): Promise<Workflow>;
+  /** Build from a parsed graph or JSON text. */
+  static fromJSON(graph: object | string, options?: WorkflowOptions): Workflow;
+  graph: Graph;
+  catalog: Catalog | null;
+  client: NanoClient;
+  inputs: WorkflowInput[];
+  outputs: WorkflowOutput[];
+  settings: WorkflowSetting[];
+  /** Problems found on load, as text. A graph with any may be refused by run(). */
+  warnings: string[];
+  /** The same with codes, and also whether a damaged share link was recovered. */
+  loadWarnings: Warning[];
+  /**
+   * Run the whole graph. **Steps that call NanoGPT cost money.**
+   *
+   * Rejects with a NanoodleError before anything is sent when the run cannot succeed, and with a
+   * RunError, whose `result` holds what finished and what it cost, when an output failed or the run
+   * was stopped.
+   *
+   * @param inputs values by input key, or one bare value when exactly one input is required
+   */
+  run(inputs?: Record<string, InputValue> | InputValue, options?: RunOptions): Promise<RunResult>;
+}
+
+/* ---------- errors ---------- */
+
+/** Everything the library throws on purpose. */
+export class NanoodleError extends Error {
+  constructor(message: string, props?: Record<string, unknown>);
+  code?: ErrorCode;
+  /** The step to blame, when it is one. */
+  nodeId?: string;
+  /** HTTP status, for an answer from a server. */
+  status?: number;
+  cause?: unknown;
+}
+
+/** The graph has a node type this version does not know. */
+export class UnsupportedNodeError extends NanoodleError {
+  nodeType?: string;
+}
+
+/** The run started and an output failed, or it was stopped. */
+export class RunError extends NanoodleError {
+  constructor(message: string, result: RunResult, props?: Record<string, unknown>);
+  /** What finished, and what it cost. */
+  result: RunResult;
+}
+
+/* ---------- media ---------- */
+
+/** A media value: a data: or http(s) URL with its bytes one call away. Becomes its URL as text or in JSON. */
+export class MediaRef {
+  constructor(url: string, options?: { mime?: string; fetch?: typeof fetch });
+  url: string;
+  /** null until known. Hosted media may tell only when it is read. */
+  readonly mime: string | null;
+  toString(): string;
+  toJSON(): string;
+  bytes(options?: { signal?: AbortSignal }): Promise<Uint8Array>;
+  /** Write to disk (Node only). Adds an extension when there is none and returns the path. */
+  save(path: string): Promise<string>;
+}
+
+/** Read a file as a media input (Node only). */
+export function mediaFromFile(path: string | URL, mime?: string): Promise<MediaFile>;
+/** Longest data: URL, in characters, that goes into a request. */
+export const MEDIA_INLINE_MAX: number;
+/** A supplied media value as a data: or http(s) URL. Throws `invalid-input` or `body-too-large`. */
+export function coerceMediaInput(value: InputValue, what: string, options?: { enforceInlineMax?: boolean }): string;
+export function assertInlineMediaSize(url: string, what?: string): void;
+export function bytesToDataUrl(bytes: Uint8Array | ArrayBuffer | ArrayLike<number>, mime?: string): string;
+export function dataUrlBytes(url: string): { bytes: Uint8Array; mime: string };
+export function bytesToBase64(bytes: Uint8Array): string;
+export function base64ToBytes(base64: string): Uint8Array;
+/** The media type by the first bytes; "application/octet-stream" when unknown. */
+export function sniffMime(bytes: Uint8Array): string;
+export function b64ImageMime(base64: string): string;
+/** File extension without the dot. */
+export function extForMime(mime: string | null | undefined): string;
+
+/* ---------- the provider ---------- */
+
+/** Hooks of one call. */
+export interface CallHooks {
+  signal?: AbortSignal;
+  /** Just before a request that can bill leaves. May return a function, called if it never left. */
+  onSend?: () => (() => void) | void;
+  onCost?: (cost: Cost) => void;
+  onPoll?: (info: { status: string; elapsedMs: number; runId: string; queuePosition?: number }) => void;
+  /** The accepted job: an id for video and 3D, the submit answer for audio. */
+  onRunId?: (job: any) => void;
+  /** Go on with a job that was already paid for. */
+  resume?: any;
+}
+
+export interface Cost { usd: number | null; balance: number | null }
+
+/** The NanoGPT transport that Workflow uses. Calls to it can cost money. */
+export class NanoClient {
+  constructor(options?: ClientOptions);
+  apiKey: string | null | undefined;
+  baseUrl: string;
+  fetch: typeof fetch;
+  payment: ClientOptions["payment"] | null;
+  pollIntervals: Record<string, number>;
+  timeouts: Record<string, number>;
+  /** How long a request that can bill may take to answer. null is no limit. */
+  submitTimeoutMs: number | null;
+  maxPollFailures: number;
+  chat(messages: any[], model: string, options?: Record<string, any>, hooks?: CallHooks): Promise<string>;
+  decide(body: Record<string, any>, hooks?: CallHooks): Promise<any>;
+  image(request: {
+    prompt?: string; model: string; size?: string; imageDataUrl?: string | string[]; maskDataUrl?: string;
+    extra?: Record<string, any>; n?: number; multi?: boolean; items?: boolean;
+  }, hooks?: CallHooks): Promise<any>;
+  /** Submit a video or 3D job and wait for its link. */
+  video(model: string, prompt: string, options?: Record<string, any>, imageDataUrl?: string | null, hooks?: CallHooks): Promise<any>;
+  audio(model: string, input: string, extra?: Record<string, any>, hooks?: CallHooks): Promise<string>;
+  transcribe(model: string, audioUrl: string, language?: string, hooks?: CallHooks): Promise<string>;
+  fetchMediaDataUrl(url: string, options?: { signal?: AbortSignal }): Promise<string>;
+  resolveContentUrl(url: string, options?: { signal?: AbortSignal; runId?: string }): Promise<string>;
+  /** Free. */
+  checkBalance(signal?: AbortSignal): Promise<any>;
+}
+
+/** The Nano option of a 402 answer, or null. */
+export function parseNanoInvoice(body: any, baseUrl: string): NanoInvoice | null;
+/** A QR code as text for a terminal. */
+export function qrTerminal(text: string): string;
+/** A QR code as rows of modules; true is dark. */
+export function qrModules(text: string): boolean[][];
+
+/* ---------- cost estimates ---------- */
+
+export interface EstimateItem {
+  nodeId: string;
+  type: string;
+  kind: keyof Catalog;
+  model: string | null;
+  /** null when the step could not be priced. */
+  usd: number | null;
+  exact: boolean;
+  basis: "catalog" | "guess" | null;
+  guesses?: string[];
+}
+
+export interface Estimate {
+  /** The sum of the priced steps. A minimum when `unpriced` is above 0. */
+  usd: number;
+  exact: boolean;
+  priced: number;
+  unpriced: number;
+  guessed: number;
+  items: EstimateItem[];
+}
+
+/**
+ * What a run is likely to cost, from saved catalogs. Sends nothing.
+ * `strict`: a guessed step counts as unpriced, for servers that charge others.
+ */
+export function estimateGraphCost(graph: { nodes: any[]; links?: any[] }, catalogs?: Catalog, options?: { strict?: boolean }): Estimate;
+/** The catalogs a graph needs for an estimate. */
+export function graphModelKinds(graph: { nodes: any[] }): Set<keyof Catalog>;
+
+/* ---------- graphs for hosts with their own editor or runner ---------- */
+
+export const NODE_TYPES: Record<string, NodeType>;
+/** Most frames one Video to frames step takes. */
+export const MAX_FRAMES: number;
+/** Parsed JSON as a graph this library can run, with what is wrong with it. */
+export function materialize(data: any): Graph & { warnings: string[]; issues: Warning[] };
+/** Steps in the order of their wires. Throws `cycle`. */
+export function topoSort(graph: Graph): GraphNode[];
+export function displayName(node: { type: string; name?: string }): string;
+export function wiredFramesFloor(graph: { links: GraphLink[] }, nodeId: string): number;
+export function deriveInputs(graph: Graph, catalog?: Catalog | null): WorkflowInput[];
+export function deriveOutputs(graph: Graph): WorkflowOutput[];
+export function deriveSettings(graph: Graph): WorkflowSetting[];
+
+export interface FieldSpec {
+  f: string;
+  label: string;
+  kind: string;
+  def?: any;
+  options?: string[];
+  open?: boolean;
+  optional?: boolean;
+  min?: number;
+  max?: number;
+}
+export const INPUT_SPECS: Record<string, FieldSpec[]>;
+export const SETTING_SPECS: Record<string, FieldSpec[]>;
+/** Edit models whose picture ports have fixed roles, in port order. */
+export const IMG_INPUT_ROLES: Record<string, string[]>;
+
+export interface BranchPlan {
+  isRouted(id: string): boolean;
+  /** The wires that deliver, or null when the step's branch was not chosen. */
+  activeLinks(id: string, outFor: (id: string) => Record<string, any> | null | undefined): GraphLink[] | null;
+}
+/** How Decide steps route a graph, or null when none does. `order` is the ids in topological order. */
+export function planBranches(graph: Graph, order: string[]): BranchPlan | null;
+
+/* ---------- prompt limits ---------- */
+
+export const PROMPT_CAPS: { generated: string } & Record<string, any>;
+/** The longest prompt, in characters, that the node's model takes, or null when not known. */
+export function promptCap(node: { type: string; fields?: Record<string, any> }, options?: { catalog?: Catalog | null; learned?: Map<string, number> }): number | null;
+/** Cut text to a limit at the end of a sentence or word. */
+export function fitPromptText(text: string, cap: number): string;
+export function isPromptTooLong(message: unknown): boolean;
+export function promptCapFromError(message: unknown): number | null;
+
+/* ---------- share links ---------- */
+
+export interface SharedGraph {
+  graph: any;
+  /** Workflow link, uncompressed workflow link, or app link. */
+  kind: "g" | "j" | "a";
+  app: { name?: string; lang?: string; hasFiles: boolean } | null;
+  /** The link was damaged and only its steps and wires were saved. */
+  recovered?: true;
+}
+
+/** Decode "#g=…", "#j=…" or "#a=…" without a network request. `salvage: false` refuses a damaged link. */
+export function decodeShareFragment(fragment: string, options?: { salvage?: boolean }): Promise<SharedGraph>;
+/** Decode a share link. A short link is looked up unless `followShortLinks` is false. */
+export function decodeShareUrl(input: string, options?: {
+  fetch?: typeof fetch; maxHops?: number; followShortLinks?: boolean; salvage?: boolean;
+}): Promise<SharedGraph & { url: string }>;
+export function isShareRef(value: unknown): boolean;
+/** The part that decodes without a network request, or null for a short link. */
+export function shareFragmentOf(input: string | null | undefined): string | null;

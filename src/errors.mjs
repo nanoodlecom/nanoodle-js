@@ -30,3 +30,11 @@ export class RunError extends NanoodleError {
     this.result = result;
   }
 }
+
+/**
+ * The shared code for a file that could not be read. Which system error it was stays on the cause.
+ * The file is missing, or it is there and unusable: a folder, or no permission.
+ */
+export function fileErrorCode(e) {
+  return e?.code === "ENOENT" ? "file-not-found" : "file-unreadable";
+}

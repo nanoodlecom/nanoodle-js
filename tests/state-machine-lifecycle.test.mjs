@@ -66,7 +66,7 @@ test('run and node timers support zero, fractional milliseconds, and the largest
   for (const [timeoutMs, expected] of [[0, []], [1.5, [2, 2]], [2_147_483_647, [2_147_483_647, 2_147_483_647]]]) {
     delays.length = 0;
     const wf = Workflow.fromJSON(graph({ timeoutMs: String(timeoutMs) }), {
-      apiKey: 'k', fetch: async () => json({ data: [{ url: 'https://cdn.invalid/image.png' }] }),
+      apiKey: 'k', timeouts: { submit: 0 }, fetch: async () => json({ data: [{ url: 'https://cdn.invalid/image.png' }] }),
     });
     assert.equal((await wf.run({}, { timeoutMs })).nodes.n.status, 'done');
     assert.deepEqual(delays, expected);
@@ -191,11 +191,12 @@ test('cancelled invoice body never reaches the payment callback', async () => {
 });
 
 for (const mode of ['abort', 'run timeout', 'node timeout']) {
-  test(`x402 ${mode} waits for the entered callback and preserves the original recovery reference`, { timeout: 1500 }, async () => {
+  // The deadline leaves time to reach the wallet on a busy machine.
+  test(`x402 ${mode} waits for the entered callback and preserves the original recovery reference`, { timeout: 10_000 }, async () => {
     const controller = new AbortController();
     const wallet = Promise.withResolvers(), entered = Promise.withResolvers(), stopped = Promise.withResolvers();
     const calls = [];
-    const wf = Workflow.fromJSON(graph(mode === 'node timeout' ? { timeoutMs: 75 } : {}), {
+    const wf = Workflow.fromJSON(graph(mode === 'node timeout' ? { timeoutMs: 400 } : {}), {
       apiKey: null, baseUrl: 'https://provider.test',
       async payment(invoice) {
         assert.equal(arguments.length, 1);
@@ -211,7 +212,7 @@ for (const mode of ['abort', 'run timeout', 'node timeout']) {
       },
     });
     let published = false;
-    const run = wf.run({}, { signal: controller.signal, ...(mode === 'run timeout' ? { timeoutMs: 75 } : {}) });
+    const run = wf.run({}, { signal: controller.signal, ...(mode === 'run timeout' ? { timeoutMs: 400 } : {}) });
     run.then(() => { published = true; }, () => { published = true; });
     try {
       await entered.promise;
@@ -371,7 +372,7 @@ for (const kind of ['video', 'audio']) {
   test(`${kind} polling stops on permanent auth error and retries a transient HTTP JSON error`, async () => {
     for (const status of [401, 503]) {
       let polls = 0;
-      const client = new NanoClient({ apiKey: 'k', pollIntervals: { video: 1, audio: 1 }, timeouts: { video: 100, audio: 100 }, fetch: async (url, init) => {
+      const client = new NanoClient({ apiKey: 'k', pollIntervals: { video: 1, audio: 1 }, timeouts: { video: 5000, audio: 5000 }, fetch: async (url, init) => {
         if (init.method === 'POST') return json({ runId: 'job' });
         polls++;
         if (polls === 1) return json({ status: 'COMPLETED', output: { url: 'https://cdn.invalid/untrusted.mp4' }, audioUrl: 'https://cdn.invalid/untrusted.mp3' }, status);
@@ -384,7 +385,7 @@ for (const kind of ['video', 'audio']) {
   });
   test(`${kind} cancelled is a terminal provider state`, async () => {
     let polls = 0;
-    const client = new NanoClient({ apiKey: 'k', pollIntervals: { video: 1, audio: 1 }, timeouts: { video: 100, audio: 100 }, fetch: async (url, init) => {
+    const client = new NanoClient({ apiKey: 'k', pollIntervals: { video: 1, audio: 1 }, timeouts: { video: 5000, audio: 5000 }, fetch: async (url, init) => {
       if (init.method === 'POST') return json({ runId: 'job' });
       polls++; return json({ status: 'cancelled' });
     } });

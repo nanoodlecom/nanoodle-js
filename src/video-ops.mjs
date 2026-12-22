@@ -1,0 +1,432 @@
+/**
+ * Video: taking frames out, joining clips, replacing the sound, and the depth-shift loop. Matching
+ * MP4 files are joined here; everything else needs ffmpeg.
+ */
+import { breather, throwIfAborted } from "./deadline.mjs";
+import { NanoodleError } from "./errors.mjs";
+import { ffmpeg, ffprobe, h264Args, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
+import { MAX_FRAMES } from "./graph.mjs";
+import { encodePngRgba, loadPixels } from "./image-ops.mjs";
+import { bytesToDataUrl, mediaBytes } from "./media.mjs";
+import { MP4CAT } from "./mp4cat.mjs";
+import { jsNumber, wholeNumber } from "./values.mjs";
+
+const JPEG = "image/jpeg", MP4 = "video/mp4";
+const failed = (message) => new NanoodleError(message, { code: "media-failed" });
+const badSetting = (message) => new NanoodleError(message, { code: "invalid-setting" });
+const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
+
+const linkOf = (value) => String(value?.url ?? value);
+const inputFile = async (dir, name, url, io) => writeInput(dir, name, await mediaBytes(url, io), linkOf(url));
+const outputUrl = async (file, mime) => bytesToDataUrl(await readOutput(file), mime);
+
+/* ---------- vframes ---------- */
+
+const DEFAULT_GAP = 0.5;
+/** Up to this many frames, jumping to each one is cheaper than reading the whole clip. */
+const SEEK_FRAMES = 2;
+
+/** What a frame step asks for, checked. stride, start and end are undefined when not set. */
+export function frameRequest({ count, gap, dir, stride, startSec, endSec } = {}) {
+  const seconds = (value, name) => {
+    if (value == null || String(value).trim() === "") return undefined;
+    const n = jsNumber(value);
+    if (n == null || n < 0) throw badSetting(`${name} must be a non-negative time in seconds`);
+    return n;
+  };
+  const start = seconds(startSec, "startSec"), end = seconds(endSec, "endSec");
+  let step;
+  if (stride != null && String(stride).trim() !== "") {
+    step = jsNumber(stride);
+    if (!Number.isSafeInteger(step) || step < 1) throw badSetting("stride must be a positive integer");
+  }
+  if (end !== undefined && end < (start ?? 0)) throw badSetting("endSec must be at or after startSec");
+  return {
+    count: clamp(wholeNumber(count, 1), 1, MAX_FRAMES),
+    gap: Math.max(0, jsNumber(gap) ?? DEFAULT_GAP),
+    fromEnd: (dir || "end") === "end",
+    stride: step, start, end,
+  };
+}
+
+/**
+ * Every picture of a clip in display order as { ticks, time }: its timestamp, and seconds since the
+ * first picture. `tick` is the length of one tick in seconds.
+ */
+async function readFrameTimes(file, signal) {
+  const { streams, frames = [] } = await ffprobe(["-select_streams", "V:0", "-show_frames",
+    "-show_entries", "stream=time_base:frame=best_effort_timestamp"], file, { signal });
+  const [units, scale] = String(streams?.[0]?.time_base || "").split("/").map(Number);
+  const origin = frames[0]?.best_effort_timestamp;
+  if (!(units > 0 && scale > 0) || !Number.isSafeInteger(origin)) throw failed("video has no readable frame timestamps");
+  let previous = origin;
+  const times = frames.map(({ best_effort_timestamp: ticks }) => {
+    if (!Number.isSafeInteger(ticks) || ticks < previous) throw failed("video frame timestamps are missing or out of order");
+    previous = ticks;
+    return { ticks, time: (ticks - origin) * units / scale };
+  });
+  return { frames: times, tick: units / scale };
+}
+
+/** Frame numbers for a request with a range or a stride: real times decide, whatever the frame rate. */
+function framesInRange(frames, { count, stride, gap, start = 0, end = Infinity, fromEnd }) {
+  const inside = frames.map(({ time }, index) => ({ index, time })).filter(({ time }) => time + 1e-9 >= start && time <= end + 1e-9);
+  if (!inside.length) throw failed("no video frames in the requested time range");
+  if (fromEnd) inside.reverse();
+  const picked = [];
+  let last;
+  for (const [offset, { index, time }] of inside.entries()) {
+    if (stride ? offset % stride !== 0 : last !== undefined && Math.abs(time - last) + 1e-9 < gap) continue;
+    picked.push(index);
+    last = time;
+    if (picked.length === count) break;
+  }
+  return picked;
+}
+
+/** How long the picture lasts, and the times a request without a range asks for, in port order. */
+async function seekTimes(file, { count, gap, fromEnd }, signal) {
+  const { streams, format } = await ffprobe(["-select_streams", "V:0",
+    "-show_entries", "stream=duration,avg_frame_rate:format=duration,start_time"], file, { signal });
+  const stream = streams?.[0] ?? {};
+  // Prefer the VIDEO stream's duration: the container's includes the audio track, which routinely
+  // outlasts the last picture (-shortest muxes, padded AAC). Nothing is left to decode near THAT end.
+  const duration = Math.min(...[stream.duration, format?.duration].map(parseFloat).filter((d) => d > 0));
+  if (!Number.isFinite(duration)) throw failed("video has no readable duration");
+  // The last picture starts a full frame before the end, so step back by more than one frame:
+  // 1.5 at the stated rate, 0.1 s when there is none.
+  const [n, d] = String(stream.avg_frame_rate || "").split("/").map(Number);
+  const last = Math.max(0, duration - (n > 0 && d > 0 ? 1.5 * d / n : 0.1));
+  const times = Array.from({ length: count }, (_, i) => clamp(fromEnd ? last - i * gap : i * gap, 0, last));
+  return { times, startTime: parseFloat(format?.start_time) || 0 };
+}
+
+/** The frame that ffmpeg shows first after "-ss time": the first one at or after it. -1 when there is none. */
+function frameAt(frames, tick, time) {
+  const wanted = Math.round(time / tick);
+  let low = 0, high = frames.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (frames[middle].ticks < wanted) low = middle + 1; else high = middle;
+  }
+  return low < frames.length ? low : -1;
+}
+
+/**
+ * Frame numbers for times past which there is no picture: some files only state the length of their
+ * sound. Counting back, go on from the real last picture; forward, repeat it.
+ */
+function framesFromTail(frames, count, { gap, fromEnd }) {
+  if (!fromEnd || !gap) return Array(count).fill(frames.length - 1);
+  const picked = framesInRange(frames, { count, gap, fromEnd });
+  while (picked.length < count) picked.push(picked.at(-1));
+  return picked;
+}
+
+/** Save pictures by their number in one pass over the clip. A number may come up more than once. */
+async function saveFrames(file, dir, numbers, { onProgress, signal }) {
+  const wanted = [...new Set(numbers)].sort((a, b) => a - b);
+  onProgress?.(`extracting ${numbers.length} frames…`);
+  await ffmpeg(["-i", file, "-map", "0:V:0", "-vf", `select='${wanted.map((n) => `eq(n,${n})`).join("+")}'`,
+    "-fps_mode", "passthrough", "-frames:v", String(wanted.length), "-pix_fmt", "yuvj420p", "-q:v", "2",
+    "-start_number", "0", `${dir}/frame-%d.jpg`], { signal });
+  const urls = await Promise.all(wanted.map((_, i) => outputUrl(`${dir}/frame-${i}.jpg`, JPEG)));
+  return numbers.map((n) => urls[wanted.indexOf(n)]);
+}
+
+/** Jump to one time and save the picture there: its data: URL, or null when nothing is left to show. */
+async function grabFrame(file, dir, time, signal) {
+  const out = `${dir}/grab.jpg`;
+  const grab = (t) => ffmpeg(["-ss", String(t), "-i", file, "-map", "0:V:0",
+    // FFmpeg 8 needs an explicit JPEG format when a late seek has no picture to take one from.
+    "-frames:v", "1", "-pix_fmt", "yuvj420p", "-q:v", "2", out], { signal });
+  try {
+    await grab(time);
+  } catch (e) {
+    if (isFinal(e) || time <= 0) throw e;
+    // Reported durations can overshoot the last decodable frame: step back once before giving up.
+    await grab(Math.max(0, time - 0.5));
+  }
+  const bytes = await readOutput(out).catch((e) => {
+    if (e.code !== "ENOENT") throw e;
+  });
+  return bytes?.length ? bytesToDataUrl(bytes, JPEG) : null;
+}
+
+/** Take pictures out of a video: { frame1, frame2, … } as JPEG data: URLs. */
+export async function extractVideoFrames(url, { fetch, onProgress, signal, ...asked } = {}) {
+  throwIfAborted(signal);
+  const want = frameRequest(asked);
+  return withTemp(async (dir) => {
+    const file = await inputFile(dir, "video", url, { fetch, signal });
+    const publish = (urls) => Object.fromEntries(urls.map((frame, i) => [`frame${i + 1}`, frame]));
+    const readTimes = () => {
+      onProgress?.("reading frame timestamps…");
+      return readFrameTimes(file, signal);
+    };
+    if (want.stride !== undefined || want.start !== undefined || want.end !== undefined) {
+      const { frames } = await readTimes();
+      return publish(await saveFrames(file, dir, framesInRange(frames, want), { onProgress, signal }));
+    }
+
+    // Without a range the clip's stated length decides the times, as the app does it.
+    const { times, startTime } = await seekTimes(file, want, signal);
+    const grabbed = [];
+    if (times.length <= SEEK_FRAMES) {
+      for (const [i, time] of times.entries()) {
+        onProgress?.(`extracting frame ${i + 1}/${times.length}…`);
+        const frame = await grabFrame(file, `${dir}`, time, signal);
+        if (!frame) break;
+        grabbed.push(frame);
+      }
+      if (grabbed.length === times.length) return publish(grabbed);
+    }
+    const { frames, tick } = await readTimes();
+    const numbers = times.slice(grabbed.length).map((time) => frameAt(frames, tick, startTime + time));
+    const missing = numbers.indexOf(-1);
+    if (missing >= 0) numbers.splice(missing, Infinity, ...framesFromTail(frames, numbers.length - missing, want));
+    return publish([...grabbed, ...await saveFrames(file, dir, numbers, { onProgress, signal })]);
+  });
+}
+
+/* ---------- combine ---------- */
+
+/** Does a join leave out the first picture of each later clip? Yes unless the step says no. */
+export const dropsSeam = (dedup) => dedup == null || String(dedup).trim() === "" || /^(true|1)$/i.test(String(dedup).trim());
+
+/**
+ * Concatenate clips in order — same dispatcher shape as play.html concatVideos.
+ * Matching MP4s are copied when every frame stays. Trimming a seam means
+ * decoding the next keyframe before dropping it, so ffmpeg makes that edit.
+ */
+export async function concatVideos(urls, dedup = true, { fetch, onProgress, signal } = {}) {
+  if (!urls || urls.length < 2) throw new NanoodleError("wire at least two clips to combine", { code: "missing-input" });
+  throwIfAborted(signal);
+  const load = (i) => {
+    onProgress?.(`loading clip ${i + 1}/${urls.length}…`);
+    return mediaBytes(urls[i], { fetch, signal });
+  };
+  let clips = null;
+  if (!dedup) {
+    clips = [];
+    for (const i of urls.keys()) clips.push(await load(i));
+    const joined = copyJoin(clips);
+    if (joined) return bytesToDataUrl(joined, MP4);
+  }
+  return withTemp(async (dir) => {
+    const files = [];
+    for (const [i, url] of urls.entries()) {
+      // One clip in memory at a time; each is only fetched once.
+      files.push(await writeInput(dir, `clip${i + 1}`, clips?.[i] ?? await load(i), linkOf(url)));
+      if (clips) clips[i] = null;
+    }
+    onProgress?.("combining…");
+    return encodeJoin(files, dedup, dir, signal);
+  });
+}
+
+/** Join without encoding, or null when these clips need ffmpeg. */
+function copyJoin(clips) {
+  if (!clips.every((bytes) => MP4CAT.isMp4(bytes)) || !MP4CAT.mp4ParamsMatch(clips)) return null;
+  try { return MP4CAT.concatMp4(clips, { dedup: false }); }
+  catch { return null; } // tables this reader does not know
+}
+
+async function probeClip(file, signal) {
+  const { streams = [], format } = await ffprobe(["-show_entries",
+    "stream=codec_type,width,height,duration,avg_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation:format=duration",
+  ], file, { signal });
+  const v = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
+  if (!v?.width || !v.height) throw failed("clip has no video track");
+  const rotated = v.side_data_list?.some((s) => Math.abs(s.rotation) % 180 === 90);
+  const [width, height] = rotated ? [v.height, v.width] : [v.width, v.height];
+  const [n, d] = String(v.avg_frame_rate).split("/").map(Number);
+  return {
+    width, height,
+    duration: Number(v.duration) || Number(format?.duration),
+    frame: n > 0 && d > 0 ? d / n : 1 / 30,
+    audio: streams.some((s) => s.codec_type === "audio"),
+  };
+}
+
+const EVEN = "pad=ceil(iw/2)*2:ceil(ih/2)*2";
+const AAC = ["-c:a", "aac", "-b:a", "128k"];
+const FAST_H264 = { crf: 18, preset: "ultrafast" };
+
+// The concat demuxer can succeed with truncated audio when sample rates differ.
+// Decode each input on its own clock, then join equal-sized pictures and PCM.
+async function encodeJoin(files, dedup, dir, signal) {
+  const args = ["-filter_complex_threads", "1"], info = [];
+  for (const file of files) {
+    info.push(await probeClip(file, signal));
+    args.push("-threads", "2", "-i", file);
+  }
+  const w = info[0].width + (info[0].width % 2);
+  const h = info[0].height + (info[0].height % 2);
+  const audio = info.some((c) => c.audio);
+  const filters = [], parts = [];
+  for (const [i, c] of info.entries()) {
+    const skip = dedup && i > 0 && c.duration > c.frame;
+    filters.push(`[${i}:V:0]${skip ? "trim=start_frame=1," : ""}setpts=PTS-STARTPTS,` +
+      `scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2,` +
+      `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v${i}]`);
+    parts.push(`[v${i}]`);
+    if (audio) {
+      if (!Number.isFinite(c.duration) || c.duration <= 0) throw failed("clip has no readable duration");
+      const length = (c.duration - (skip ? c.frame : 0)).toFixed(6);
+      // A silent clip must still occupy its place on the audio timeline.
+      const src = c.audio
+        ? `[${i}:a:0]${skip ? "atrim=start=" + c.frame.toFixed(6) + "," : ""}asetpts=PTS-STARTPTS,` +
+          "aresample=48000,aformat=channel_layouts=stereo,apad"
+        : "anullsrc=r=48000:cl=stereo";
+      filters.push(`${src},atrim=duration=${length}[a${i}]`);
+      parts.push(`[a${i}]`);
+    }
+  }
+  filters.push(`${parts.join("")}concat=n=${info.length}:v=1:a=${audio ? 1 : 0}[v]${audio ? "[a]" : ""}`);
+  args.push("-filter_complex", filters.join(";"), "-map", "[v]");
+  // setpts drops the length of each picture. With one rate for all clips ffmpeg can fill it in;
+  // otherwise the last picture would get none and be lost, so give it its own.
+  const { frame } = info[0];
+  if (frame >= 1 / 240 && frame <= 1 && info.every((c) => c.frame === frame)) args.push("-r", String(1 / frame));
+  else args.push("-fps_mode", "vfr", "-bsf:v", `setts=duration=if(eq(NEXT_PTS\\,NOPTS)\\,${info.at(-1).frame}/TB\\,NEXT_PTS-PTS)`);
+  args.push(...await h264Args({ ...FAST_H264, width: w, height: h, fps: 1 / frame }, { signal }), "-threads", "4");
+  if (audio) args.push("-map", "[a]", ...AAC);
+  const out = `${dir}/out.mp4`;
+  await ffmpeg([...args, "-movflags", "+faststart", out], { signal });
+  return outputUrl(out, MP4);
+}
+
+/* ---------- soundtrack ---------- */
+
+// An old audio track may run past the last picture. Count only the video
+// stream, ignoring attached covers. Streaming Matroska can omit duration,
+// so take the last decoded time from a video-only null pass in that case.
+async function pictureDuration(file, signal) {
+  try {
+    const { streams } = await ffprobe(["-select_streams", "V:0", "-show_entries", "stream=duration"], file, { signal });
+    const duration = parseFloat(streams?.[0]?.duration);
+    if (duration > 0) return duration;
+  } catch (e) {
+    if (isFinal(e) && e.code !== "missing-tool") throw e;
+  }
+  const report = await ffmpeg(["-i", file, "-map", "0:V:0", "-fps_mode", "passthrough", "-f", "null", "-", "-progress", "pipe:1"], { signal });
+  const micros = Number([...report.matchAll(/^out_time_us=(\d+)/gm)].at(-1)?.[1]);
+  if (!(micros > 0)) throw failed("video has no readable duration");
+  return micros / 1e6;
+}
+
+/** Keep the complete picture. After the replacement track ends, loop or play silence. */
+export async function muxSoundtrack(videoUrl, audioUrl, loop = false, { fetch, onProgress, signal } = {}) {
+  return withTemp(async (dir) => {
+    onProgress?.("adding soundtrack…");
+    const video = await inputFile(dir, "video", videoUrl, { fetch, signal });
+    const audio = await inputFile(dir, "audio", audioUrl, { fetch, signal });
+    const out = `${dir}/out.mp4`;
+    const duration = String(await pictureDuration(video, signal));
+    // A repeated MP3 can include encoder delay in its timestamps on every
+    // pass. Count decoded samples instead so the AAC clock has no holes.
+    const clock = "asettb=1/sr,asetpts=N" + (loop ? "" : ",apad=whole_dur=" + duration);
+    const mux = (picture) => ffmpeg([
+      "-i", video, ...(loop ? ["-stream_loop", "-1"] : []), "-i", audio,
+      "-map", "0:V:0", "-map", "1:a:0", ...picture,
+      "-af", clock, ...AAC, "-t", duration, "-movflags", "+faststart", out,
+    ], { signal });
+    try {
+      await mux(["-c:v", "copy"]);
+    } catch (e) {
+      if (isFinal(e)) throw e;
+      if (/matches no streams/i.test(e.message)) throw failed("the audio input has no sound in it");
+      // MP4 cannot hold this picture format, so encode it.
+      const { width, height, frame } = await probeClip(video, signal);
+      const encoder = await h264Args({ ...FAST_H264, width, height, fps: 1 / frame }, { signal });
+      await mux(["-vf", `${EVEN},format=yuv420p`, ...encoder]);
+    }
+    return outputUrl(out, MP4);
+  });
+}
+
+/* ---------- depth shift (Edge Styles S6) ---------- */
+
+/** Rows [from, to) of a depth-shifted frame; see depthShiftFrame. */
+function shiftRows(out, src, depth, shiftX, shiftY, from, to) {
+  const { w, h, rgba } = src;
+  for (let y = from; y < to; y++) {
+    const line = Math.min(depth.h - 1, Math.floor(y * depth.h / h)) * depth.w;
+    for (let x = 0; x < w; x++) {
+      const di = (line + Math.min(depth.w - 1, Math.floor(x * depth.w / w))) * 4;
+      const lum = (depth.rgba[di] * 299 + depth.rgba[di + 1] * 587 + depth.rgba[di + 2] * 114) / 1000;
+      const d = (lum / 255) * 2 - 1;
+      const sx = clamp(x - d * shiftX, 0, w - 1), sy = clamp(y - d * shiftY, 0, h - 1);
+      const x0 = Math.floor(sx), y0 = Math.floor(sy), fx = sx - x0, fy = sy - y0;
+      const x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+      const i00 = (y0 * w + x0) * 4, i10 = (y0 * w + x1) * 4, i01 = (y1 * w + x0) * 4, i11 = (y1 * w + x1) * 4;
+      const o = (y * w + x) * 4;
+      for (let c = 0; c < 4; c++) {
+        out[o + c] = Math.round(rgba[i00 + c] * (1 - fx) * (1 - fy) + rgba[i10 + c] * fx * (1 - fy) +
+          rgba[i01 + c] * (1 - fx) * fy + rgba[i11 + c] * fx * fy);
+      }
+    }
+  }
+}
+
+/**
+ * One depth-shifted frame (pure): every output pixel samples the source
+ * offset by -(depthNorm × shift), where depthNorm is the depth map's
+ * luma mapped to [-1, 1] — bright (near) content travels the full shift,
+ * dark (far) content counter-travels, mid-gray stays. Bilinear sampling,
+ * edges clamp. A specified pixel loop (not ffmpeg's `displace` filter,
+ * whose measured gain is ~1.19× the map offset with a constant sampling
+ * bias — calibrated 2026-11-21) so "shiftX px" means exactly shiftX px
+ * and every surface porting this loop produces the same frames.
+ */
+export function depthShiftFrame(src, depth, shiftX, shiftY) {
+  const rgba = new Uint8ClampedArray(src.w * src.h * 4);
+  shiftRows(rgba, src, depth, shiftX, shiftY, 0, src.h);
+  return { w: src.w, h: src.h, rgba };
+}
+
+/** What a depth-shift step asks for. Frames, fps and shifts outside their limits are moved to them. */
+export function depthShiftPlan({ frames, fps, shiftX, shiftY } = {}) {
+  const plan = {
+    frames: clamp(Math.round(jsNumber(frames) || 24), 2, 240),
+    fps: clamp(Math.round(jsNumber(fps) || 24), 1, 60),
+    shiftX: clamp(jsNumber(shiftX) ?? 24, -512, 512),
+    shiftY: clamp(jsNumber(shiftY) ?? 0, -512, 512),
+  };
+  if (!plan.shiftX && !plan.shiftY) throw badSetting("depthshift needs a non-zero shiftX or shiftY");
+  return plan;
+}
+
+/**
+ * Depth-Slice Parallax: a seamless looping video where
+ * the virtual camera sways on a sine ramp and each pixel travels by its
+ * depth — near content sweeps ±shiftX/shiftY px while far content
+ * counter-sweeps. Frames are PNG-encoded per frame and muxed with
+ * ffmpeg, like the other local video nodes.
+ */
+export async function depthShiftVideo(imageUrl, depthUrl, opts = {}, { fetch, signal, onProgress } = {}) {
+  const { frames, fps, shiftX, shiftY } = depthShiftPlan(opts);
+  throwIfAborted(signal);
+  const breathe = breather(signal);
+  const src = await loadPixels(imageUrl, { fetch, signal }, breathe);
+  const depth = await loadPixels(depthUrl, { fetch, signal }, breathe);
+  return withTemp(async (dir) => {
+    const rgba = new Uint8ClampedArray(src.w * src.h * 4);
+    const band = Math.max(1, Math.ceil(65536 / src.w)); // rows between looks at the clock
+    for (let t = 0; t < frames; t++) {
+      // At two frames, sampling at 0 and π would return two stationary frames.
+      const s = frames === 2 ? (t ? -1 : 1) : Math.sin((t / frames) * Math.PI * 2);
+      for (let y = 0; y < src.h; y += band) {
+        await breathe();
+        shiftRows(rgba, src, depth, shiftX * s, shiftY * s, y, Math.min(src.h, y + band));
+      }
+      await writeInput(dir, "f" + String(t).padStart(4, "0"), await encodePngRgba(src.w, src.h, rgba));
+      if (t === 0 || t === frames - 1) onProgress?.(`rendering frame ${t + 1}/${frames}…`);
+    }
+    const encoder = await h264Args({ crf: 18, width: src.w, height: src.h, fps }, { signal });
+    const out = `${dir}/out.mp4`;
+    await ffmpeg(["-framerate", String(fps), "-i", `${dir}/f%04d.png`, "-vf", EVEN, ...encoder, "-pix_fmt", "yuv420p", out], { signal });
+    return outputUrl(out, MP4);
+  });
+}

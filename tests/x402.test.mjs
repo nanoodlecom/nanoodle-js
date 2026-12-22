@@ -188,7 +188,7 @@ function completeStub(completeRes, replayRes = () => jsonRes(402, fresh402())) {
     hits.complete++;
     return completeRes();
   };
-  const c = new NanoClient({ payment: async () => { hits.paid++; }, fetch, pollIntervals: { x402: 1 } });
+  const c = new NanoClient({ payment: async () => { hits.paid++; }, fetch, pollIntervals: { x402: 1 }, maxPollFailures: 3 });
   return { c, hits };
 }
 const rawRes = (status, contentType, text) => new Response(text, { status, headers: { "content-type": contentType } });
@@ -209,9 +209,69 @@ test("x402 chat: reports failed completion or replay after one payment", async (
       return true;
     });
     assert.equal(hits.paid, 1);
-    assert.equal(hits.complete, 1);
+    assert.equal(hits.complete, stage === "completion" ? 3 : 1, "a failed check is repeated");
     assert.equal(hits.rePost, Number(stage === "replay"));
   }
+});
+
+test("x402: a check that fails for a passing reason does not end the wait for the deposit", async () => {
+  for (const blip of [() => jsonRes(503, {}), () => jsonRes(429, {}), () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }); }]) {
+    const answers = [() => jsonRes(402, {}), blip, () => jsonRes(200, CHAT_OK)];
+    const { c, hits } = completeStub(() => answers.shift()());
+    assert.equal(await c.chat([{ role: "user", content: "hi" }], "m"), "paid hello");
+    assert.deepEqual([hits.paid, hits.complete, hits.posts], [1, 3, 1]);
+  }
+  const { c, hits } = completeStub(() => jsonRes(400, {}));
+  await assert.rejects(c.chat([{ role: "user", content: "hi" }], "m"), { code: "x402", status: 400 });
+  assert.equal(hits.complete, 1, "a refusal is final");
+});
+
+test("x402: works with a fetch that refuses to be called as a method, as a browser's does", async () => {
+  for (const settled of [CHAT_OK, { status: "completed" }]) {
+    let paid = 0;
+    const fetch = async function (url, init) {
+      if (this !== undefined) throw new TypeError("Illegal invocation");
+      if (url.includes("/complete/")) return jsonRes(200, settled);
+      return init.headers["x-x402-payment-id"] ? jsonRes(200, CHAT_OK) : jsonRes(402, fresh402());
+    };
+    const c = new NanoClient({ payment: async () => { paid++; }, fetch, pollIntervals: { x402: 1 } });
+    assert.equal(await c.chat([{ role: "user", content: "hi" }], "m"), "paid hello");
+    assert.equal(paid, 1);
+  }
+});
+
+test("x402: the submit limit ends a paid step whose fetch ignores its signal, and names the payment", async () => {
+  for (const silent of ["complete", "replay"]) {
+    let paid = 0;
+    const fetch = async (url, init) => {
+      if (url.includes("/complete/")) return silent === "complete" ? new Promise(() => {}) : jsonRes(200, { status: "completed" });
+      return init.headers["x-x402-payment-id"] ? new Promise(() => {}) : jsonRes(402, fresh402());
+    };
+    const c = new NanoClient({ payment: async () => { paid++; }, fetch, pollIntervals: { x402: 1 }, timeouts: { submit: 200 } });
+    await assert.rejects(c.chat([{ role: "user", content: "hi" }], "m"),
+      (e) => e.code === "timeout" && /^pay_/.test(e.paymentId) && /before paying again/.test(e.message));
+    assert.equal(paid, 1);
+  }
+});
+
+test("x402: a second submit is never made after a payment, whatever the answer says", async () => {
+  const { Workflow } = await import("../src/index.mjs");
+  let posts = 0, paid = 0;
+  const fetch = async (url) => {
+    if (url.includes("/complete/")) return new Response("<style>a{display:inline}</style>", { headers: { "content-type": "text/html" } });
+    posts++;
+    return jsonRes(402, fresh402());
+  };
+  const wire = (id, from, port) => ({ id, from: { node: from, port: "text" }, to: { node: "v", port } });
+  const wf = Workflow.fromJSON({
+    nodes: [
+      { id: "i", type: "text", fields: { text: "https://cdn.example/i.png" } }, { id: "a", type: "text", fields: { text: "data:audio/wav;base64,UklGRg==" } },
+      { id: "v", type: "lipsync", fields: { model: "m" } },
+    ],
+    links: [wire("1", "i", "image"), wire("2", "a", "audio")],
+  }, { apiKey: null, payment: async () => { paid++; }, fetch, quiet: true, pollIntervals: { x402: 1 } });
+  await assert.rejects(wf.run(), { code: "x402" });
+  assert.deepEqual([posts, paid], [1, 1]);
 });
 
 test("x402: text/plain settlement ack on complete → error, not a result; one payment, no re-POST", async () => {

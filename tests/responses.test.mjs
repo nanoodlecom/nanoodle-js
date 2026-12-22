@@ -111,7 +111,11 @@ for (const [kind, call] of [
         json: () => Promise.reject(parseError),
       }),
     });
-    await assert.rejects(call(client, { onCost: cost => events.push(cost) }), error => error === parseError);
+    await assert.rejects(call(client, { onCost: cost => events.push(cost) }), (error) => {
+      assert.equal(error.code, "empty-result");
+      assert.equal(error.cause, parseError);
+      return true;
+    });
     assert.deepEqual(events, [{ usd: 0.11, balance: 4.5 }]);
   });
 }

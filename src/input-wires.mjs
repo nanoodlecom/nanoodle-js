@@ -27,32 +27,42 @@ function canOmitOutput(node, port) {
   return port === "layers" && (node.type === "edit" || node.type === "inpaint");
 }
 
-/** Defer to the run when an upstream output or the consumer can be inactive. */
-export function staticCompetingInputIssues(graph, order, branches, fieldsFor = node => node.fields) {
-  const inbound = new Map(order.map(node => [node.id, []]));
-  const byId = new Map(order.map(node => [node.id, node]));
-  for (const link of graph.links) inbound.get(link.to.node)?.push(link);
-
-  const mayGate = new Set();
-  const steady = [];
+/**
+ * Steps a run may never reach, because a closed gate or an unchosen branch upstream can switch
+ * them off. The Decide that does the switching always runs, so it is not one of them.
+ */
+export function conditionalNodes(graph, order, branches, fieldsFor = node => node.fields) {
+  const inbound = linksBy("to", graph, order);
+  const conditional = new Set(), gates = new Set();
   for (const node of order) {
     const links = inbound.get(node.id);
-    if (links.some(link => mayGate.has(link.from.node))) {
-      mayGate.add(node.id);
+    if (branches?.isRouted(node.id) || links.some(({ from }) => gates.has(from.node) || conditional.has(from.node))) {
+      conditional.add(node.id);
       continue;
     }
-    if (node.type === "decide" && !isBranchDecider(node)) {
-      const fields = fieldsFor(node);
-      const canEnable = fields.gate === true || fields.gate === "true" || links.some(link => link.to.port === "gate");
-      const canBeYesNo = fields.mode === "yesno" || links.some(link => link.to.port === "mode");
-      if (canEnable && canBeYesNo) mayGate.add(node.id);
-    }
-    if (branches?.isRouted(node.id)) continue;
-    for (const link of links) {
-      const supplier = byId.get(link.from.node);
-      if (!supplier || supplier.unknown || fieldsFor(supplier).onError === "skip" || canOmitOutput(supplier, link.from.port)) continue;
-      steady.push(link);
-    }
+    if (node.type !== "decide" || isBranchDecider(node)) continue;
+    const fields = fieldsFor(node);
+    const canEnable = fields.gate === true || fields.gate === "true" || links.some(link => link.to.port === "gate");
+    const canBeYesNo = fields.mode === "yesno" || links.some(link => link.to.port === "mode");
+    if (canEnable && canBeYesNo) gates.add(node.id);
   }
-  return competingInputIssues(steady);
+  return conditional;
+}
+
+/** node id → the wires that arrive at it ("to") or leave it ("from"), in graph order. */
+export function linksBy(end, graph, nodes = graph.nodes) {
+  const byNode = new Map(nodes.map(node => [node.id, []]));
+  for (const link of graph.links) byNode.get(link[end].node)?.push(link);
+  return byNode;
+}
+
+/** Defer to the run when an upstream output or the consumer can be inactive. */
+export function staticCompetingInputIssues(graph, order, branches, fieldsFor = node => node.fields,
+  conditional = conditionalNodes(graph, order, branches, fieldsFor)) {
+  const byId = new Map(order.map(node => [node.id, node]));
+  return competingInputIssues(graph.links.filter(link => {
+    const supplier = byId.get(link.from.node);
+    return byId.has(link.to.node) && !conditional.has(link.to.node) && supplier && !supplier.unknown
+      && fieldsFor(supplier).onError !== "skip" && !canOmitOutput(supplier, link.from.port);
+  }));
 }

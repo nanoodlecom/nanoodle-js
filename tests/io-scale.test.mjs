@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Workflow, materialize, deriveInputs, deriveOutputs, deriveSettings, displayName, topoSort } from "../src/index.mjs";
+import { assertLinear } from "./harness/scale.mjs";
 
 // Audit 2026-12-14, intake-8. Loading a graph derived its input and output
 // keys by trying "Text", "Text 2", "Text 3", … for every node and by scanning
@@ -8,41 +9,50 @@ import { Workflow, materialize, deriveInputs, deriveOutputs, deriveSettings, dis
 // 14 s of synchronous CPU before a paid server could count its nodes. Loading
 // is now near-linear, and the keys are exactly the ones the old rule gave.
 
-const N = 7000;
-const timed = (label, graph, maxMs) => {
-  const t0 = performance.now();
-  new Workflow(graph, { quiet: true, apiKey: "" });
-  const ms = performance.now() - t0;
-  assert.ok(ms < maxMs, `${label}: loading ${graph.nodes.length} nodes took ${ms.toFixed(0)} ms`);
+const SMALL = 4000; // measured against 4 times as many
+const ids = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+
+const SHAPES = {
+  "text sinks": (n) => ({ nodes: ids(n, (i) => ({ id: String(i), type: "text" })), links: [] }),
+  "join sinks": (n) => ({ nodes: ids(n, (i) => ({ id: String(i), type: "join" })), links: [] }),
+  "llm nodes": (n) => ({ nodes: ids(n, (i) => ({ id: String(i), type: "llm" })), links: [] }),
+  // Half the ids squat on the suffixes the other half would be given.
+  "ids on suffixes": (n) => ({ nodes: [...ids(n / 2, (i) => ({ id: String(i), type: "text" })), ...ids(n / 2, (i) => ({ id: `Text ${i + 2}`, type: "text" }))], links: [] }),
+  // Names that differ only in case share one lowercase key sequence.
+  "case variants": (n) => ({
+    nodes: ids(n, (i) => ({ id: String(i), type: "text", name: [..."abcdefghijklm"].map((c, b) => ((i >> b) & 1 ? c.toUpperCase() : c)).join("") })),
+    links: [],
+  }),
+  // Wires: field overrides on every node, and vframes fan-out.
+  "text into join": (n) => ({
+    nodes: [...ids(n / 2, (i) => ({ id: "t" + i, type: "text" })), ...ids(n / 2, (i) => ({ id: "j" + i, type: "join" }))],
+    links: ids(n / 2, (i) => ({ from: { node: "t" + i, port: "text" }, to: { node: "j" + i, port: "a" } })),
+  }),
+  "vframes": (n) => ({
+    nodes: [...ids(n / 2, (i) => ({ id: "v" + i, type: "vframes" })), ...ids(n / 2, (i) => ({ id: "r" + i, type: "resize" }))],
+    links: ids(n / 2, (i) => ({ from: { node: "v" + i, port: "frame1" }, to: { node: "r" + i, port: "image" } })),
+  }),
 };
 
-test("large graphs load in near-linear time", () => {
-  const ids = (n, f) => Array.from({ length: n }, (_, i) => f(i));
-  timed("text sinks", { nodes: ids(N, (i) => ({ id: String(i), type: "text" })), links: [] }, 1500);
-  timed("join sinks", { nodes: ids(N, (i) => ({ id: String(i), type: "join" })), links: [] }, 1500);
-  timed("llm nodes", { nodes: ids(N, (i) => ({ id: String(i), type: "llm" })), links: [] }, 1500);
-  // Half the ids squat on the suffixes the other half would be given.
-  timed("ids on suffixes", { nodes: [...ids(N / 2, (i) => ({ id: String(i), type: "text" })), ...ids(N / 2, (i) => ({ id: `Text ${i + 2}`, type: "text" }))], links: [] }, 1500);
-  // Names that differ only in case share one lowercase key sequence.
-  timed("case variants", {
-    nodes: ids(N, (i) => ({ id: String(i), type: "text", name: [..."abcdefghijklm"].map((c, b) => ((i >> b) & 1 ? c.toUpperCase() : c)).join("") })),
-    links: [],
-  }, 1500);
-  // Wires: field overrides on every node, and vframes fan-out.
-  timed("text into join", {
-    nodes: [...ids(N / 2, (i) => ({ id: "t" + i, type: "text" })), ...ids(N / 2, (i) => ({ id: "j" + i, type: "join" }))],
-    links: ids(N / 2, (i) => ({ from: { node: "t" + i, port: "text" }, to: { node: "j" + i, port: "a" } })),
-  }, 1500);
-  timed("vframes", {
-    nodes: [...ids(N / 2, (i) => ({ id: "v" + i, type: "vframes" })), ...ids(N / 2, (i) => ({ id: "r" + i, type: "resize" }))],
-    links: ids(N / 2, (i) => ({ from: { node: "v" + i, port: "frame1" }, to: { node: "r" + i, port: "image" } })),
-  }, 1500);
-  // A cycle is reported, and naming its nodes stays cheap.
-  const cyc = { nodes: ids(N, (i) => ({ id: String(i), type: "join" })), links: [] };
-  for (let i = N / 2; i < N; i++) cyc.links.push({ from: { node: String(i), port: "text" }, to: { node: String(i + 1 < N ? i + 1 : N / 2), port: "a" } });
-  const t0 = performance.now();
-  assert.throws(() => topoSort(materialize(cyc)), /cycle/);
-  assert.ok(performance.now() - t0 < 1000);
+test("large graphs load in near-linear time", async () => {
+  for (const [label, shape] of Object.entries(SHAPES)) {
+    await assertLinear(label, SMALL, (n) => {
+      const graph = shape(n);
+      return () => new Workflow(graph, { quiet: true, apiKey: "" });
+    });
+  }
+});
+
+test("a cycle in a large graph is reported in near-linear time", async () => {
+  await assertLinear("cycle", SMALL, (n) => {
+    const nodes = ids(n, (i) => ({ id: String(i), type: "join" }));
+    const links = ids(n / 2, (k) => {
+      const i = n / 2 + k;
+      return { from: { node: String(i), port: "text" }, to: { node: String(i + 1 < n ? i + 1 : n / 2), port: "a" } };
+    });
+    const graph = materialize({ nodes, links });
+    return () => assert.throws(() => topoSort(graph), /cycle/);
+  });
 });
 
 /* ---- the keys are the old rule's keys ---- */

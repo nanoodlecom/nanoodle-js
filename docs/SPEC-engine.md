@@ -1,305 +1,318 @@
-# How the workflow runner executes a graph
+# How a run works
 
-Start with the [local greeting](SPEC-format.md#a-complete-local-example).
-It exercises loading, two inputs, one Join and a named output. If you
-only want to change its text, use [the small script](SPEC-io.md).
-For a model workflow, inspect the selected models and the inputs you
-will send before you run it.
+The JavaScript, Python and Rust executors run a workflow in the same way: the same requests, step statuses, outputs, cost and error codes. This page says what that way is. The [conformance kit](../conformance/README.md) checks it with about 1,500 cases. The [known differences](SPEC-report.md#known-differences) are listed in one place.
 
-## Execution order
+Three rules come before all others:
 
-1. **Load.** The runner reads the nodes and links, applies legacy aliases
-   and reports unknown operations or invalid wiring. Check the warnings.
-   A file can open even when it cannot run.
-2. **Plan.** The runner follows link dependencies. A cycle prevents a run.
-   A ready step can start without waiting for unrelated steps. In the
-   greeting, Join waits for both Text steps.
-3. **Resolve inputs.** A link supplies a named port or overrides a field
-   such as `prompt`. Two unconditional sources for the same input are an
-   error. If a route or optional output determines which source is active,
-   the runner checks the values that actually arrive.
-4. **Run.** An unavailable upstream result can block a dependent step.
-   Independent steps may still finish. A model call that completes before
-   a later error may already have cost credit. Check the recorded results
-   before retrying the entire graph.
-5. **Collect.** Final outputs come from steps with no outgoing links.
-   Look at `result.nodes` for intermediate values and skipped routes.
-   A closed Decide gate is a valid outcome. A failed final step can raise
-   `RunError` with partial results.
+1. **Money.** A run that is sure to fail sends nothing. A request that can bill is sent once. A result, a price or a job id that was paid for is never dropped.
+2. **Keys.** Your provider key goes to the provider address you set, and nowhere else.
+3. **Honest totals.** When a price is unknown, the report says so.
 
-### Local text and file inputs
+## Order
 
-- Text emits its saved or supplied `text`. Choice takes a selected line
-  from `options`, falling back to the first non-empty option. An empty
-  option list is an error.
-- Join takes `a` before `b`, skips empty inputs and uses `sep` between
-  the values. Omitting `sep` adds a space. An empty string joins the
-  values directly. A newline in the separator produces multiple lines.
-- Image, audio, video and 3D inputs pass a file to another step. A missing
-  required file needs a value. Mark a genuinely optional input with
-  `fields.optional`. Comments have no runtime output.
+1. **Load.** Read the file or link, apply [older spellings](SPEC-format.md#older-files), collect warnings.
+2. **Check.** Look for everything that is sure to fail. See [checks](#checks-before-a-run).
+3. **Run.** A step starts when all its wires have settled. It does not wait for unrelated steps.
+4. **Collect.** Steps without an outgoing wire are the outputs.
+5. **Save.** The command line writes files and prints the report.
+
+At most 32 steps work at the same time (`--max-concurrency`). A step that waits for another one does not count. A step that waits for a job at the provider does.
+
+Lists in the report follow the graph, not the clock. The order is topological: a step comes after the steps it depends on. Ties go breadth first, then by position in the file.
+
+## Checks before a run
+
+These stop the run with exit code 1, no request and a cost of 0. When one step is to blame, the error has its id.
+
+| Problem | Code |
+| --- | --- |
+| A load problem such as an unknown type, a loop or a bad wire | [the load codes](SPEC-format.md#what-the-loader-refuses) |
+| A name that fits no input or setting, or several | `unknown-input`, `unknown-setting`, `ambiguous-name` |
+| An input or setting that a wire supplies, or that belongs to a locked step | `wired`, `locked` |
+| A list or object where text belongs, or something that is not a file | `invalid-input` |
+| A setting that cannot be read or is out of range, `extraJson` that is not a JSON object, a LoRA link or CivitAI id that cannot work | `invalid-setting` |
+| A time limit that is not a number of milliseconds from 0 to 2147483647 | `invalid-timeout` |
+| A model step without a model | `no-model` |
+| Required text or media that is neither wired, saved nor supplied | `missing-input` |
+| A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
+| A picture or sound wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
+| No API key, and a step calls the provider | `no-key` |
+| A program that a step always needs is not installed | `missing-tool` |
+| `--out` cannot be written | `output-save-failed` |
+
+Not checked in advance, because the step may never run or the value is not known yet:
+
+- a step with `onError: "skip"`
+- a step behind a gate or on a route
+- a field that a wire supplies
+
+Such a step is checked when its turn comes. A missing key is an exception: it always stops the run.
+
+## Step statuses
+
+| Status | Meaning |
+| --- | --- |
+| `done` | It worked. |
+| `error` | It failed, or a step it depends on failed. |
+| `gated` | A Decide gate that answered no. It ran and may have cost money. |
+| `skipped` | It did not run, or it failed with `onError: "skip"`. `skipReason` says why: `gated`, `branch` or `error`. A comment is always `skipped`, without a reason. |
+
+### Failures
+
+- A failed step also fails the steps that depend on it, with the code `upstream-failed`. They send nothing.
+- Other lanes go on. A step that is already running is not stopped, so its result and price are kept.
+- The run fails when an output failed. A failure that no output depends on is only listed in `errors`.
+- The code of the run is the code of the first step that broke, not `upstream-failed`.
+
+With `onError: "skip"` on a step:
+
+- Its failure is listed in `errors`, but its status is `skipped`. Its price and job id are kept.
+- Its wires deliver nothing. Steps after it use their other inputs or their saved values.
+- A step whose every wire comes from such failures fails with `inputs-skipped`.
+- A run in which every output was lost this way fails. The run then has the code of the original failure.
+- It does not hide a time limit of the whole run, or Ctrl-C.
+- It does nothing on a Decide with `branch`, because both routes would be lost.
+
+Any other value of `onError` means nothing.
+
+### Gates and routes
+
+A `decide` step in yes/no mode can control what follows.
+
+| Switch | Answer yes (0.5 or more) | Answer no |
+| --- | --- | --- |
+| `gate: true` | Steps after it run. | The step is `gated`. Everything after it is `skipped` and costs nothing. |
+| `branch: true` | Steps wired to `yes` run. | Steps wired to `no` run. |
+
+- A closed gate is a result, not a failure. The run succeeds. The output it held back is `null`.
+- On a route, the chosen port passes on the text that was judged, or the answer when there was none. Steps on the other route are `skipped` with the reason `branch`.
+- A step after both routes runs with the one that was taken.
+- An answer that is not a probability between 0 and 1 fails the step. Neither route opens.
+- Only `true` and `"true"` switch `gate` on. `yes` and `no` ports need `branch: true`.
+- When both a real failure and a closed gate reach a step, it is an `error`.
+
+## Time limits
+
+| Limit | Default | Set with | Code |
+| --- | --- | --- | --- |
+| Whole run, with the download of results | none | `--timeout-ms` | `timeout` |
+| One step | none | the field `timeoutMs` | `timeout` |
+| Answer to one request that can bill, and to a custom endpoint | 30 minutes | `--submit-timeout-ms` | `timeout` |
+| Waiting for an audio job | 5 minutes | library option | `timeout` |
+| Waiting for a 3D job | 25 minutes | library option | `timeout` |
+| Waiting for a video job | see [known differences](SPEC-report.md#known-differences) | library option | `timeout` |
+
+`0` means no limit. The nearest limit counts. A step's own clock starts when the step gets its turn.
+
+A limit ends the waiting, not the work at the provider. What was sent may still be billed. Its job id stays in the report as `runId`.
+
+Ctrl-C and SIGTERM stop the run in the same way. Finished outputs are saved, the report is printed and the exit code is 130. A second Ctrl-C quits at once.
+
+## Cost
+
+`costUsd` is the sum of the prices that the provider reported, in US dollars. `costExact` is `false` when a request that can bill was sent and no price came back for it. The total is then a minimum.
+
+| What happened | `costExact` |
+| --- | --- |
+| No request was sent | stays `true` |
+| Every request came back with a price. Zero is a price. | stays `true` |
+| An answer without a price | `false` |
+| The connection broke after sending, or the time ran out | `false` |
+| The connection was refused, or the host name does not exist | stays `true` |
+| Status 401, 402, 403 or 404 without a price | stays `true`. The provider refuses these before any work. |
+| Any other error status without a price | `false` |
+| An error status with a price | the price is counted |
+| A custom endpoint, whatever happened | stays `true`. The numbers are about NanoGPT only. |
+
+The price of an answer is the first of these that is a finite number of zero or more:
+
+1. `usage.cost`, for `decide` only
+2. `cost` in the body, when it is above zero
+3. `costUsd`, `cost` or `amount` in the object `x_nanogpt_pricing`
+4. `metadata.cost`
+5. `cost` in the body, when it is zero
+6. the headers `x-cost`, `x-nano-cost`, and `x-nanogpt-pricing` (an object as JSON text)
+
+`remainingBalance` is the last balance that the provider reported.
+
+## Requests
+
+All paths are relative to the base URL, `https://nano-gpt.com` by default.
+
+| Steps | Request |
+| --- | --- |
+| `llm`, `vision` | `POST /api/v1/chat/completions` |
+| `decide` | `POST /api/v1/decisions` |
+| `image`, `edit`, `inpaint` | `POST /v1/images/generations` |
+| `tvideo`, `ivideo`, `vedit`, `lipsync`, `model3d` | `POST /api/generate-video`, then `GET /api/video/status` |
+| `music`, `remix`, `tts`, `cleanvoice` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
+| `transcribe` | `POST /api/v1/audio/transcriptions` as a form with a file |
+
+Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.17.0`, `nanoodle-py/0.10.0` or `nanoodle-rs/0.4.0`.
+
+### Sent once
+
+A request that can bill is never sent again, whatever goes wrong. There is one exception. When a `lipsync` request is rejected because its audio is too long, and no job was started, the audio is cut and the request is sent once more.
+
+These cost nothing and are repeated after status 408, 409, 425, 429 or 5xx or a lost connection:
+
+- a finished result and a hosted file to send: up to three tries
+- a status check: until 60 in a row have failed
+
+### Jobs
+
+Video, 3D and some audio answers name a job. The executor reports its id at once and asks for its status every 5 seconds, or every 3 for audio (`--poll-interval-ms`).
+
+- A check that fails, breaks off, is not JSON or is redirected to another origin counts as failed. A good one sets the count back to zero.
+- After 60 failed checks in a row, or 60 in a row with a status word that nobody knows, the step fails with `poll-timeout`. The message names the job. The job may still finish.
+- A check answered with another 4xx status, such as 401 or 404, ends the step at once.
+- A failed job has the code `job-failed` and the provider's reason. A finished job without a usable link has `empty-result`. Price and job id are kept in both cases.
+
+### Redirects and keys
+
+- A redirect within the provider's origin (scheme, host and port) is followed with the key. After a 307 or 308 the request keeps its method and body. After a 301, 302 or 303 it becomes a GET. Browsers do not say where a redirect leads, so there it is an error.
+- A redirect to another origin, also from http to https, is an error with the code `redirect`. Neither the key nor the request goes there.
+- A finished result at one of the provider's content paths is fetched with the key: `/api/generate-video/content`, `/api/images/content`, `/v1/audio/content` and `/v1/media/content`. If it leads to a file host, that link is the result, and the key does not go there.
+- Other API addresses in an answer are never fetched. The step fails with `download`.
+- Hosted files in your graph are fetched without the key.
+
+### Size
+
+A request body holds about 4.4 MiB, and an audio file to transcribe 3.5 MiB. A picture that is too large is made smaller. Anything else over the limit is refused with `body-too-large` before it is sent. Results have no size limit.
+
+### Empty lengths and sizes
+
+A length, size or token limit is empty when it is missing, blank, `false`, `0`, `"0"`, or not text or a number.
+
+| Setting | When empty |
+| --- | --- |
+| `size` of a picture | `1024x1024` is sent |
+| `duration`, `aspect` of a video | the default in the catalog, or nothing |
+| `resolution` of a video | nothing. The provider then picks one, which may cost more. |
+| `duration` of music or a remix, `maxTokens` | nothing |
+
+Without a catalog, `resolution` is never sent.
+
+## What each kind of step sends
+
+### Text
+
+- `llm` sends the system message, then the prompt with pictures in the order of their port numbers and one sound. Temperature is 0.8 unless set.
+- `maxTokens` goes out as `max_tokens`, cut to a whole number. `format: JSON` asks for a JSON object. `reasoningEffort` goes out unless it is `default`.
+- The answer is passed on exactly as it came. An empty answer is a result. A missing one is `empty-result`.
+- With `showThinking`, the model's thoughts stand before the answer in a fenced block.
+- `vision` sends one picture and a question, by default `Describe this image.`
+
+### Decide
+
+| `mode` | Needs | Result on `text` |
+| --- | --- | --- |
+| `pick` (default) | two or more pictures | `image 2`, for example. That picture is on the port `image`. |
+| `choose` | two or more lines in `options`, 255 at most | the chosen label |
+| `score` | two to ten lines in `levels`, worst first | a number from 1, with up to two decimals |
+| `yesno` | text, a picture or a question | `yes` or `no` |
+
+- `pick` asks twice, the second time in reverse order, and averages the answers. That is two prices.
+- Pictures are made smaller to fit the model's limits.
+- The port `decision` has the details as compact JSON: `mode`, `model`, `cost`, `rows`, and, depending on the mode, `yes`, `pick`, `score`, `levels` and `confidence`. `branch` is there only when the step branches.
+
+### Pictures
+
+- `image` sends model, prompt, size and the number of pictures (`variations`). `sel` picks the one on the port `image`, counted from 0. All of them are on `images`.
+- `edit` sends its pictures in port order. The order can carry meaning: for a try-on model, `image` is the person and `image2` the garment.
+- `inpaint` puts the mask on black at the size of the picture. White is repainted.
+- `modelOpts` adds the model's own keys. It cannot replace the model, prompt, size, count, picture or mask.
+
+### Video and 3D
+
+- `tvideo` and `vedit` send `ref1…` as references in port order.
+- `ivideo` sends `image` as the first picture. `endframe`, when wired, is always sent as the last one.
+- `vedit` sends the clip, and `keyframe` with `keyframeTime` in seconds. `background` must be a public `https` link, with MP4 output.
+- `lipsync` sends the sound and a portrait. Some models need no portrait. The catalog says which.
+- `model3d` sends a picture, a prompt or a mesh, depending on the model. Without a model it uses `tripo3d/v2.5`, which takes a picture only.
+
+### Sound
+
+- `music`, `remix` and `tts` send the settings that are filled in. `extraJson` is added last and can replace any of them, `model` too. Keys that order several songs are removed, because the step keeps one.
+- `cleanvoice` needs a public `http(s)` link. The provider cannot read an inline file.
+- `transcribe` sends the sound as a file. `language` is `auto` unless set.
+
+### Long prompts
+
+Some picture, video and sound models limit the length of a prompt. The executors know the limits that were measured, read those of sound models from the catalog, and learn one from a rejection for later runs of the same loaded workflow. A longer prompt is cut at the end of a sentence or word. `promptTrims` in the report lists each cut. A rejected request is not sent again.
+
+### Media that a model does not take
+
+| Wired media | What happens |
+| --- | --- |
+| The catalog says that the model cannot take this kind: a picture or sound for `llm`, `vision` or `decide`, a portrait for `lipsync`, a character image for `vedit`, a picture for `model3d` | Refused with `unsupported-model-input` before anything is paid |
+| Extras: references or a keyframe that the model does not list, pictures over its limit, a mesh for a model that builds from scratch | Left out, with the warning `input-dropped` |
+| The model is not in the catalog, or there is no catalog | Sent. References go out in the way that is known for the model family. |
+
+## Catalogs
+
+A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors never fetch one. Without it nothing that depends on a model is checked, and a model that is not in it is treated as unknown.
+
+The file is one of these:
+
+- one object with the lists you have: `{"chat": [...], "image": [...], "video": [...], "audio": [...], "model3d": [...]}`. Each list may also be a whole answer, `{"data": [...]}`.
+- a saved answer of `/api/v1/video-models`, or its `data` list.
+
+A file that is not JSON has the code `invalid-json`, one with another shape `invalid-input`.
+
+## Custom endpoints
+
+The `endpoint` step posts JSON to the `url` in the graph.
+
+- `https` works for any host. `http` works only for this computer, private network addresses and `.local` names. A user name or password in the URL is refused.
+- `auth` goes out as the `Authorization` header. `Bearer ` is added when it is a single word. The provider key is never sent.
+- Only a 307 or 308 within the same address is followed. Any other redirect is an error that names the target.
+- Relative links in the answer belong to the endpoint's address.
+- The step waits 30 minutes for an answer, like other requests. It is never sent twice.
+
+| `mode` | Sends | Reads |
+| --- | --- | --- |
+| `chat` | a chat request | `choices[0].message.content` |
+| `image` | `model`, `size`, `n`, `prompt`, `imageDataUrl` | `data[].b64_json` or `data[].url` |
+| `video` | `model`, `prompt`, `imageDataUrl`, `videoUrl` or `videoDataUrl` | `url`, `videoUrl` or `output.video.url` |
+| `audio` | `model`, `input`, `audioUrl` or `audioDataUrl` | `url`, `audioUrl` or the sound itself |
+| `json` | `text`, `image`, `video`, `audio` | text, or the whole answer as text |
+
+`mode` can also carry an address, as in `image · /v1/images`. A path is joined to the host in `url`.
 
 ## Local media
 
-Try [Join two shots](https://nanoodle.com/#library=join-two-shots) or
-[inspect four frames](https://nanoodle.com/#library=inspect-four-frames)
-before adding a model step. Install `ffmpeg` and `ffprobe` together on
-your `PATH`. Check both commands with `-version`. For a recipe with
-downloadable inputs, see the [local editing examples](https://nanoodle.com/examples/library/#topic-local-video-editing).
+### Programs that local steps need
 
-Node.js can resize supported PNGs and trim PCM WAV files directly.
-With `dedup: false` it can copy matching MP4 tracks when no rotation
-or format conversion is needed. Other formats and video edits use the
-FFmpeg tools. [See the local media code](../src/local-media.mjs).
+PNG pictures, PCM WAV sound and matching MP4 clips (`combine` with `dedup` off) need no other program. The sprite steps never do.
 
-| Operation | How to check the result |
+| Step | Always needs |
 | --- | --- |
-| `resize` | Try `fit` to keep the whole image, `fill` to cover a rectangle or `exact` to stretch it. Fit avoids enlarging a small source. |
-| `vframes` | Ask for 1–48 JPEGs. Look for `frame1`, `frame2` and so on. A wire to a higher numbered frame raises the requested count within that limit. A short range can return fewer images. |
-| `combine` | Wire at least two clips to `clip1`, `clip2` and so on. The legacy `vid1` family also works. Clips play in numeric order. Reusing a clip repeats it. Listen for audio in the last shot. |
-| `soundtrack` | Supply `video` and `audio`. Enable `loop` to repeat a short track over the picture. |
-| `trim` | Set `start` and `length` in seconds. A blank length defaults to 30 seconds. Check the first word and the end of the WAV. |
-| `extractaudio` | Supply a video. A blank length keeps the remaining audio after `start`. |
+| `extractaudio`, `soundtrack` | `ffmpeg` |
+| `vframes` | `ffmpeg`, `ffprobe` |
+| `combine` with `dedup` on, which is the default | `ffmpeg`, `ffprobe`, an H.264 encoder |
+| `depthshift` | `ffmpeg`, an H.264 encoder |
+| `render3d` | Chromium or Chrome. For a video also `ffmpeg` and an H.264 encoder. |
 
-For **Video → frames**, use `startSec` and `endSec` to restrict the
-inclusive time range, measured from the first video frame. Set `dir` to
-`start` or `end` to choose the direction. A positive integer `stride`
-selects every Nth displayed frame. Leave it blank to use `gap`, the
-minimum spacing in seconds. This distinction matters for variable frame
-rates.
+- Other formats need `ffmpeg` and `ffprobe` on `PATH`. A step that finds them missing fails with `missing-tool`.
+- Chromium is found on `PATH`, in Playwright's folder, or at the path in `NANOODLE_CHROME` or `CHROME_PATH`.
+- The H.264 encoder is `libx264` when ffmpeg has it, then OpenH264, then an encoder of the graphics card or system. Each is tried on a test picture first.
 
-For **Combine videos**, the default `dedup: true` trims the first frame
-of each later multi-frame shot at the join. Set it to `false` to keep
-every frame. With mixed inputs, the first shot determines the frame shape.
-A silent shot keeps its place on the timeline.
+### What the steps do
 
-### Local 3D and sprites
-
-- In the [walking fox](https://nanoodle.com/guide/examples/slice-3d),
-  Slice 3D produces a sheet, layout and preview. Pass the sheet to Sprite
-  stack render. Use the `Walk` and `Run` clips to compare the twelve
-  poses in each loop. The sprite encoder can make the video without a
-  separate FFmpeg installation.
-- Render 3D takes a 3D file directly. Try a still before a long turntable.
-  The headless renderer needs a local Chromium executable. Set
-  `NANOODLE_CHROME` if detection fails. A video also needs FFmpeg.
-  [Check the setup for your runner](https://nanoodle.com/guide/run-headless#what-runs-where).
-  A `model3d` step that generates a new model is a separate billed operation.
-
-### Other local image tools
-
-The JavaScript runner also has two local operations for use in scripts.
-`composite` combines at least two images with a layout, gap and background.
-`depthshift` uses an image and depth map to make a short loop. Check
-[the editor operations](https://nanoodle.com/guide/graph-format#node-types)
-when sharing a file with someone using another runner.
-
-## Model requests
-
-The table lists paths relative to the configured NanoGPT base URL
-(`https://nano-gpt.com` by default). Keep credentials in the runner's
-environment or client configuration. A step can use an upstream selection
-instead of its saved model ID. Check the effective request, including any
-catalog-dependent input roles, before running a graph from someone else.
-
-| Steps | Method and path |
+| Step | Behaviour |
 | --- | --- |
-| `llm`, `vision` | POST `/api/v1/chat/completions` |
-| `decide` | POST `/api/v1/decisions` |
-| `image`, `edit`, `inpaint` | POST `/v1/images/generations` |
-| `tvideo`, `ivideo`, `vedit`, `lipsync`, `model3d` | POST `/api/generate-video`, then GET `/api/video/status` using the request ID |
-| `music`, `tts`, `remix`, `cleanvoice` | POST `/api/v1/audio/speech`, then GET `/api/tts/status` for queued jobs |
-| `transcribe` | POST `/api/v1/audio/transcriptions` with multipart form data |
+| `resize` | `fit` keeps the shape and never enlarges. `fill` covers the box and cuts both sides equally. `exact` ignores the shape. A PNG stays a PNG. Other pictures become JPEG. At most 8192 pixels a side. |
+| `vframes` | 1 to 48 pictures. From the end, `frame1` is the last picture and each next one is earlier. `gap` is seconds between pictures. `stride` counts pictures instead and wins over `gap`. `startSec` and `endSec` are inclusive. A wire from `frame5` raises the count to 5. |
+| `combine` | Clips play in port order. The first clip sets the size. Others are fitted with black bars. `dedup` leaves out the first picture of each later clip. One clip with sound gives the whole video sound. |
+| `soundtrack` | Replaces the sound. The picture keeps its length. `loop` repeats a short sound. |
+| `trim`, `extractaudio` | 16 kHz mono WAV from `start`. A `trim` without a length takes 30 seconds, an `extractaudio` everything. |
+| `composite` | Two or more pictures, stacked (`over`), side by side (`row`) or in a grid (`grid`). |
+| `depthshift` | A seamless loop from a picture and its depth map. |
+| `slice-3d` | Layers of a GLB, a self-contained glTF or a Gaussian PLY as one strip, with a layout and a preview. With `frames` above 1, one strip per pose of the animation `clip`. |
+| `sprite-stack-render` | Draws the strip as a turned stack. An animated strip or `turntable` also gives a video. |
+| `render3d` | A picture or a turntable video of a GLB or a self-contained glTF. |
 
-The client supplies `Authorization: Bearer …` and `x-api-key` for normal
-key-authenticated NanoGPT requests. JSON payloads use `application/json`.
-Multipart uploads need the boundary generated by the HTTP library.
-An inline `data:` URL includes base64 overhead. The 4.4 MiB inline guard
-counts the encoded value. It is not a limit on a local-only video edit.
+The rotation that a camera stored in a picture or clip is applied, as in a browser. A file that cannot be read, a video without sound and a start past the end have the code `media-failed`.
 
-### Text, vision and decisions
-
-Chat sends a model and a list of messages. The default temperature is
-`0.8`. For `google/gemini-4-carbon` the runner omits temperature and
-reasoning effort. [See the request test](../tests/carbon-temperature.test.mjs).
-The system message is optional. The user message contains the prompt.
-For multimodal input it can contain text, `image_url` items ordered by
-image number and an `input_audio` item. That item's `data` is the base64
-payload without the data URL prefix, paired with its format. A wire to
-`llm.video` needs the browser player or editor.
-
-| Workflow setting | Chat request |
-| --- | --- |
-| `maxTokens` | `max_tokens` when set; a cap that is blank, zero, or not text or a number sends none |
-| `format` of `JSON` | `response_format.type` is `json_object` |
-| `reasoningEffort` | `reasoning_effort` when explicitly selected and supported |
-
-When you supply a catalog, the runner can skip unsupported image, audio
-or JSON options. [Check what reaches the model](../tests/catalog-gates.test.mjs).
-
-Read `choices[0].message.content`. Text parts of an array are joined.
-Missing or null content fails the step. An empty string can be returned
-as an empty answer. Check for text before passing it to the next step.
-[See the response tests](../tests/responses.test.mjs).
-Vision sends an image and a question.
-When `q` is omitted, the default is “Describe this image.”
-
-Decide can choose an image or label, score a candidate or answer Yes/No.
-A No on a gate marks the step `gated` and skips its downstream path.
-Branching uses `decide-branch` in the file. A valid answer activates
-exactly one route. An invalid answer cannot select either route.
-
-### Images, edits and masks
-
-The image request contains `model`, `size`, `n` and `response_format`
-(`b64_json`). A `size` that is blank, zero, or not text or a number sends `1024x1024`. The Image step's `variations` controls `n`. The runner
-can supply `prompt`, a numeric `seed` and model-specific options.
-Some upscalers accept a source image without an instruction. For a
-complete conversion that needs only a source image, see
-[trace a drawing into an SVG](vector-and-video-workflows.md).
-
-- Edit reads `image`, `image2` and later references in order. A single
-  input uses a string for `imageDataUrl`. Multiple inputs use an array.
-  Respect the model's role order. For a person and garment pair, the
-  person comes first.
-- Inpaint needs a source and a mask. White marks the area to repaint.
-  The runner prepares the mask against black at the source dimensions
-  before sending `maskDataUrl`.
-- Inspect the entries in `data`. They may include `b64_json` data or
-  URLs. The main image appears on `image`. Use `images` for the set and
-  check `layers` when the model returns separate layers. Verify the
-  actual file format when a provider rejects an input image.
-
-### Video and 3D models
-
-Supply a current video catalog when the graph relies on model-specific
-roles or parameter names. For example, a model can name its aspect
-setting `orientation` or its duration setting `seconds`. A catalog can
-also distinguish an audio-driven preset avatar from a model that needs
-a portrait. [See the catalog example](../README.md).
-
-A duration, aspect or resolution that is blank, `false` or zero (`0`,
-`"0"`), or that is not text or a number (a list such as `[0]`, an object,
-`true`), is not set. The runner sends the catalog default for a duration or
-aspect, or leaves it out.
-
-| Workflow input | Request behavior |
-| --- | --- |
-| Text→Video references | `ref1` and later images are ordered. The model can specify the array name and limit. |
-| Initial and final images | `imageDataUrl` carries the source. An accepted `endframe` supplies `last_image`. |
-| A clip to edit | A hosted file uses `videoUrl`. An inline clip uses `videoDataUrl`. |
-| A timed still | `keyframe` supplies a keyframe image with `keyframeTime` in seconds. Check that time against the source clip. |
-| A replacement background | Use the model's background input. A character reference or a keyframe has a different purpose. |
-| Avatar voice | A hosted file uses `audioUrl`. An inline file uses `audioDataUrl`. Check the model's portrait requirement. |
-| A mesh to process | A compatible `model3d` step sends the input model as `model_url`. A generator may instead accept a photo, prompt or both. |
-
-Follow a submitted job using the ID from the response. On completion,
-check that the desired asset is present. An image preview of a 3D job
-cannot replace the mesh. Additional files may appear on `assets` or
-individual ports such as `depth`, `normals` and `points`. Video jobs
-can also supply a matte or a cutout.
-
-### Songs, speech and transcripts
-
-Start with [Give a song a different arrangement](https://nanoodle.com/#field=remix-song).
-Keep the original source while you change the style. For
-[Change a song's style](https://nanoodle.com/#library=cover-version),
-trace the wire from the generated song to the cover. That workflow
-also transcribes both takes and compares the words.
-
-- Music and Speech take the text in `prompt`. The request usually
-  carries it as `input`. Some song models, including `minimax/music-3`,
-  expect `prompt`. Music can include lyrics, a duration, a seed,
-  `instrumental` or a negative prompt. A duration of zero, or one that is not text or a number, is not sent. Speech can include a voice,
-  speed and instructions.
-- Remix needs an audio input and a direction. For `minimax/music-cover`,
-  a hosted source uses `audio_url`. A saved `audio_url` in `extraJson`
-  takes precedence. Clear it if you want to follow the wire. A local
-  clip uses `audio` when there is no saved override. Check a model's
-  source requirements before using a local file.
-- Advanced audio settings in `extraJson` must parse as JSON. Music and
-  Remix remove song-count overrides because each step keeps one track.
-  Every other key goes out as written and replaces the step's own
-  setting of the same name, `model` and `duration` included, with
-  three exceptions. Remix sends the wired source as `audio` in place
-  of an `extraJson` one, and on `minimax/music-cover` with an
-  `audio_url` (see above) no `audio` goes out. A model that expects
-  `prompt` gets no `input`, and an `extraJson` `prompt` wins over the
-  step's text. The Yue2 style models get neither `input` nor `prompt`,
-  and an `extraJson` `style` wins over the step's text.
-- Clean voice needs a **hosted** audio or video file that the provider
-  can fetch. An inline upload cannot serve as that public link.
-- A response can contain audio bytes, a URL or a queued job ID. For
-  a queued track, follow the status request until the service supplies
-  the audio or reports an error.
-- Transcribe sends a multipart `file` and `model`, plus an optional
-  `language`. Keep audio below the runner's 3.5 MiB file limit.
-  Trim long clips locally or extract the relevant part of a video first.
-
-### Custom endpoints
-
-A Custom endpoint sends a POST to the graph's URL. Review the URL and
-any field or wire that can change the target. The NanoGPT key is not used
-for this request. The endpoint has its own optional `auth` field.
-The selected mode controls the request and result. See
-[the local endpoint guide](https://nanoodle.com/guide/custom-endpoint) before
-connecting a workflow to your own service.
-
-## Costs and errors
-
-Check `result.costUsd` with `result.costExact`. An explicit zero is a
-known cost. A missing price can make the total incomplete. Even a response
-with unusable content can carry a charge.
-
-When reading a model response, the runner checks these sources in order.
-
-1. A positive numeric `cost`. Decide can provide this through `usage.cost`.
-2. The first available `costUsd`, `cost` or `amount` in `x_nanogpt_pricing`.
-3. `metadata.cost`.
-4. A numeric `cost`, including zero.
-5. The `x-cost` or `x-nano-cost` response header.
-
-Only a finite figure of zero or more counts as a cost. A negative, NaN,
-infinite or blank figure, or text that is not a plain decimal number
-(`0x10`, `12abc`), is treated as missing, so the next source is read. That
-includes the headers: a bad `x-cost` falls through to `x-nano-cost`. If none
-is usable, the step's price is unknown and `costExact` is `false`. A
-negative figure is never subtracted from the total.
-
-The up-front estimate (`estimateGraphCost`) prices the request the run
-sends where it can read it; where it cannot, the item is a guess.
-`modelOpts` and `extraJson` keys go out as written, and the estimate
-reads only some of them, under the names its price rules read. Without
-`strict`, a key it does not read leaves the catalog's price standing.
-With `{ strict: true }`, a step of any node type whose `modelOpts` or
-`extraJson` is not empty is a guess and is left unpriced, whatever the
-keys. A field is empty when it is absent, `null`, `false`, `""`, an
-object with no key or a list with no item; `extraJson` text is also
-empty when it is blank or `{}`. A Video
-Edit or Avatar step that sends no length is priced at the catalog's
-default length, although the provider may bill the input's length. The
-[README](../README.md) lists what the estimate reads.
-
-For the remaining balance, `x-remaining-balance` takes precedence over
-`remainingBalance` in the JSON. A balance and the cost of a single step
-answer different questions.
-
-On an authentication or balance error, inspect the response before
-retrying. When a job reaches a deadline, it may still be running at the
-provider. Check the job ID and any recorded charges before submitting
-another request.
-
-## Deadlines
-
-`wf.run(inputs, { timeoutMs, signal })` accepts a run timeout in
-milliseconds and an abort signal. A node can also have `fields.timeoutMs`.
-By default, the client polls video every five seconds with no overall
-video limit, audio every three seconds for up to five minutes, and
-3D jobs for up to 25 minutes. Configure the applicable client timeouts
-for your environment. A run timeout can end the wait sooner.
-
-## Implementation and tests
-
-- [Workflow execution](../src/workflow.mjs) and [branch tests](../tests/decider-branches.test.mjs)
-- [Request assembly](../src/nodes.mjs), [client and polling](../src/client.mjs) and [request tests](../tests/payloads.test.mjs)
-- [Video and 3D assets](../tests/assets-surfacing.test.mjs), [sprite playback](../tests/sprite-video.test.mjs) and [local media tests](../tests/local-media.test.mjs)
+A step's time limit, the run's limit and Ctrl-C stop the programs that a step started.

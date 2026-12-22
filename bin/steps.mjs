@@ -8,7 +8,7 @@ export function selectSteps(graph, ids) {
   return Array.from(new Set(ids), id => {
     const node = graph.nodes.find(n => n.id === id);
     if (!node || !NODE_TYPES[node.type]?.outputs?.length) {
-      throw new NanoodleError(`--save-step: no step with output for ID "${id}". Check Nodes in inspect.`);
+      throw new NanoodleError(`--save-step: no step with output for ID "${id}". Check Nodes in inspect.`, { code: "invalid-input" });
     }
     return node;
   });

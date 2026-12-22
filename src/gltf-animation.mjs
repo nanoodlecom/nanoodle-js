@@ -1,3 +1,7 @@
+import { NanoodleError } from "./errors.mjs";
+
+const badSetting = (message) => new NanoodleError(message, { code: "invalid-setting" });
+
 // Sample each channel on its own keyframe timeline. glTF quaternions are xyzw.
 function unitRotation(values) {
   const length = Math.hypot(...values);
@@ -61,13 +65,13 @@ function sampleTrack(track, time) {
 
 export function prepareClip(json, accessor, clip, frames) {
   if (!Number.isInteger(frames) || frames < 1 || frames > 64)
-    throw new Error("Slice 3D requires an integer frame count from 1 to 64.");
+    throw badSetting("Slice 3D requires an integer frame count from 1 to 64.");
   if (!clip && frames === 1) return null;
   const clips = json.animations || [];
   const labels = clips.map((a, i) => a.name || "Animation " + (i + 1));
   const selected = clip ? labels.indexOf(clip) : 0;
   if (!clips[selected]) {
-    throw new Error(
+    throw badSetting(
       labels.length
         ? "Unknown glTF clip " + clip + ". Available clips: " + labels.join(", ")
         : "No animation clips in this model. Use one frame for the rest pose.",
@@ -103,7 +107,7 @@ export function prepareClip(json, accessor, clip, frames) {
   }
   if (!tracks.length) throw new Error("Selected glTF clip has no supported node animation channels.");
   const duration = end - start;
-  if (duration === 0 && frames > 1) throw new Error("This glTF clip has zero duration. Use one frame.");
+  if (duration === 0 && frames > 1) throw badSetting("This glTF clip has zero duration. Use one frame.");
   const times = Array.from({ length: frames }, (_, i) => start + (duration * i) / frames);
   return {
     info: { clip: labels[selected], frames, duration, times },

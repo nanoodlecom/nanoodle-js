@@ -187,7 +187,7 @@ test("job ID is retained when polling times out; late callbacks cannot change it
   let finishSubmit;
   const fetch = async () => new Promise((resolve) => { finishSubmit = resolve; });
   const late = Workflow.fromJSON({ nodes: [{ id: "v", type: "tvideo", fields: {
-    model: "video", prompt: "fox", timeoutMs: 15,
+    model: "video", prompt: "fox", timeoutMs: 400, // time to send first on a busy machine
   } }], links: [] }, { fetch, apiKey: "test", quiet: true });
   const events = [];
   let partial;

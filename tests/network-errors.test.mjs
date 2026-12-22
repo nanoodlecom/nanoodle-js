@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import process from "node:process";
 import { Workflow, NanoClient, RunError } from "../src/index.mjs";
 import { networkError } from "../src/client.mjs";
+import { fetchExplained } from "../src/http.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const LLM = {
@@ -81,9 +82,8 @@ test("aborts and errors from an injected fetch pass through unchanged", async ()
   await assert.rejects(client.chat([{ role: "user", content: "hi" }], "m"), (e) => e === mine);
   const ac = new AbortController();
   ac.abort();
-  const aborting = new NanoClient({ apiKey: "k", baseUrl: "https://nano-gpt.com",
-    fetch: async () => { throw new TypeError("fetch failed", { cause: new Error("aborted") }); } });
-  await assert.rejects(aborting._fetchOrExplain("https://nano-gpt.com/x", { signal: ac.signal }), (e) => e instanceof TypeError);
+  const aborting = async () => { throw new TypeError("fetch failed", { cause: new Error("aborted") }); };
+  await assert.rejects(fetchExplained(aborting, "https://nano-gpt.com/x", { signal: ac.signal }), (e) => e instanceof TypeError);
 });
 
 test("the CLI names the host behind a failed run", async () => {
@@ -96,6 +96,6 @@ test("the CLI names the host behind a failed run", async () => {
     p.on("close", (status) => resolve({ status, stderr }));
   });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /✖ LLM \(n2\): network error talking to http:\/\/127\.0\.0\.1:1/);
+  assert.match(r.stderr, /✖ LLM \(n2\): could not reach http:\/\/127\.0\.0\.1:1/);
   assert.doesNotMatch(r.stderr, /fetch failed/);
 });

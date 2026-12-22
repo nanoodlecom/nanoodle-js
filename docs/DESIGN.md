@@ -1,101 +1,109 @@
-# How the JavaScript runner works
+# How the JavaScript executor works
 
-Use this page to follow one example from the saved file to a result,
-or to find the code behind a step. For installation, start with the
-[README](../README.md).
+For people who change this package or build it into a program. How to use it is in the [README](../README.md). What all three executors must do is in the specs: [file format](SPEC-format.md), [inputs and settings](SPEC-io.md), [running](SPEC-engine.md), [command line and report](SPEC-report.md).
 
-## Follow the greeting
+## Follow one run
 
-Save [greeting.json](https://nanoodle.com/guide/greeting.json) in the
-directory where you will run these commands. You can also
-[copy the entire file](SPEC-format.md#a-complete-local-example). The
-example needs no key, model, browser or media tools.
+Save [greeting.json](https://nanoodle.com/guide/greeting.json), or copy it from [the format](SPEC-format.md#a-complete-local-example). It needs no key and costs nothing.
 
 ```bash
 npx nanoodle inspect greeting.json
 npx nanoodle run greeting.json --input "n2.text=reader!"
 ```
 
-The first command shows two inputs, one output and the separator setting.
-The second produces `Hello, reader!`. Run it again without `--input` to
-get the saved greeting.
-
-| Stage | What happens in this example | Implementation |
+| Stage | What happens | Code |
 | --- | --- | --- |
-| Load | Read two Text nodes, one Join and two links. Normalize IDs and check the ports. | [`graph.mjs`](../src/graph.mjs) |
-| Inspect | Expose `n1.text`, `n2.text` and `n3.sep`. Both Text nodes feed Join, so only Join is a final output. | [`io.mjs`](../src/io.mjs) |
-| Run | Apply the override to a copy. The two Text steps can run independently. Join waits for both. | [`workflow.mjs`](../src/workflow.mjs) |
-| Join | Read `a` and `b` in port order. Insert the saved comma and space. | [`nodes.mjs`](../src/nodes.mjs) |
-| Read | Use the output name `Greeting` or the node ID `n3`. | [Working example](SPEC-io.md) |
+| Load | Read the file or link, turn old forms into new ones, check the wires, collect warnings. | [`share.mjs`](../src/share.mjs), [`graph.mjs`](../src/graph.mjs) |
+| List | Work out inputs, outputs and settings: `n1.text`, `n2.text`, `n3.sep` and the output `Greeting`. | [`io.mjs`](../src/io.mjs), [`io-specs.mjs`](../src/io-specs.mjs) |
+| Prepare | Copy the graph, put the values in, and refuse what is certain to fail. | [`workflow.mjs`](../src/workflow.mjs), [`values.mjs`](../src/values.mjs), [`requirements.mjs`](../src/requirements.mjs) |
+| Run | Start each step when everything it depends on has settled, at most 32 at a time. | [`engine.mjs`](../src/engine.mjs), [`branches.mjs`](../src/branches.mjs) |
+| Work | One function per step type. Join puts the two words together here. | [`nodes.mjs`](../src/nodes.mjs) |
+| Result | Collect outputs, errors, cost and payments. | [`run-result.mjs`](../src/run-result.mjs) |
+| Report | Save files and print JSON (command line only). | [`bin/save.mjs`](../bin/save.mjs), [`bin/report.mjs`](../bin/report.mjs) |
 
-## Integrate the runner
+## Use it in a program
 
-Use the [Node.js entry](../src/index.mjs) for files, or the browser
-entry below for a page. The package uses ES modules. Check the
-[Node.js version range](../package.json) before installing. There are no
-required npm runtime dependencies. Some operations need an external decoder
-or renderer. See [local media](SPEC-engine.md#local-media).
+Node.js reads files, keys and graphs:
 
-- **Load.** Use `await Workflow.load("greeting.json")` for a local file.
-  Use `Workflow.fromJSON(data)` for an object or JSON string.
-- **Inspect.** Read `wf.warnings` before running. Each public input has
-  a `key`, `nodeId`, `field`, `label`, `kind`, `optional` and a default
-  (`def`). Choices also have `options`. Use `wf.settings` for configuration
-  and `wf.outputs` to find the final steps and their ports.
-- **Run.** `await wf.run(inputs, options)` accepts `settings`, `timeoutMs`,
-  `signal` and `onProgress` in its second argument. Keep the node ID with
-  each progress event because independent steps can finish in any order.
-- **Read.** `result.get("Greeting")` returns a string. A media value is a
-  [MediaRef](../src/media.mjs). Read `url` and `mime`, use `await ref.bytes()`
-  for the content or `await ref.save(path)` in Node.js. Use
-  `await mediaFromFile(path)` to supply your own input.
-- **Check cost.** Read `result.costUsd` with `result.costExact`. If the
-  latter is false, the sum covers only the charges the service reported.
-  `remainingBalance` is the last reported balance. A node's `runId` can
-  identify an accepted job if the wait ends early.
+```js
+import { Workflow } from "nanoodle";
 
-## What happened to a missing result?
-
-Read `result.nodes` by node ID. Each record has a status and, when
-available, the step's output ports in `out`.
-
-| Status | What to check |
-| --- | --- |
-| `done` | Read the actual port values. A step may have returned several files. |
-| `gated` | A Decide gate answered no. It ran and may have incurred a charge. Read `result.gated` for the reason. |
-| `skipped` | A comment, closed gate or inactive branch can leave a step unexecuted. A closed gate records its ID in `gatedBy`. |
-| `error` | Read `result.errors` and start with the first failing dependency. A later step may only be reporting an upstream failure. |
-
-A closed gate alone lets the run finish normally. Looking up an output the
-gate suppressed raises a `NanoodleError` with code `gated`.
-If a final step fails, catch `RunError` and inspect its `result` for partial
-outputs and charges. Invalid inputs or wiring can fail before a run even
-starts. See [execution order](SPEC-engine.md#execution-order).
-
-## Services and tests
-
-The greeting stays local. NanoGPT model calls need authorization, usually
-via `NANOGPT_API_KEY` in the runner environment. The optional payment
-callback can authorize a real payment. Custom endpoints use their own
-URL and credentials. Review the destination before sending private inputs.
-
-The [request tests](../tests/smoke.test.mjs) use a local server
-to inspect the actual request bodies without spending credit. To supply
-a test client, pass `baseUrl` and `fetch` as load options.
-Inspect [`client.mjs`](../src/client.mjs) for the transport and
-[the execution guide](SPEC-engine.md#model-requests) for the request paths.
-
-Run the documentation tests from a source checkout.
-
-```bash
-node --test tests/workflow-reference.test.mjs
+const wf = await Workflow.load("greeting.json");
+console.log(wf.inputs.map(input => input.key));
+const result = await wf.run({ "n2.text": "reader!" }, { settings: { "n3.sep": " — " } });
+console.log(result.get("Greeting"));
 ```
+
+It prints:
+
+```text
+[ 'Text', 'Text 2' ]
+Hello — reader!
+```
+
+`Workflow.load(source, options)` takes a path, a share link or JSON text. `Workflow.fromJSON(graph, options)` takes an object or JSON text and works in a browser too.
+
+### Load options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `apiKey` | the variable `NANOGPT_API_KEY` | Provider key. `null` means no key, and the variable is not read. |
+| `baseUrl` | `https://nano-gpt.com` | Provider address. The library does not read `NANOGPT_BASE_URL`; the command line does. |
+| `catalog` | none | `{ chat, image, video, audio, model3d }`, lists of [models](SPEC-engine.md#catalogs). Never downloaded for you. |
+| `payment` | none | Function that gets an invoice, for [paying per run](../README.md#no-account-at-all-pay-per-run-in-nano-x402). |
+| `fetch` | the built-in one | Your own `fetch`, for tests or proxies. |
+| `timeouts` | `submit` 1800000, `video` none, `audio` 300000, `model3d` 1500000 | Milliseconds. `submit` is for one request that can bill, the others for a whole job. |
+| `pollIntervals` | `video` and `model3d` 5000, `audio` and `x402` 3000 | Milliseconds between status checks. |
+| `maxPollFailures` | 60 | Status checks in a row that may fail before a job is given up. |
+| `quiet` | `false` | Do not print warnings. They are in `loadWarnings` and in the result. |
+
+### Run options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `settings` | none | Overrides by `nodeId.field`. |
+| `timeoutMs` | 0, no limit | For the whole run. |
+| `signal` | none | An `AbortSignal` that stops the run. |
+| `maxConcurrency` | 32 | Steps that work at the same time. |
+| `onProgress` | none | Function that gets [events](SPEC-report.md#progress-events). |
+| `defaults` | `true` | `false` uses the graph's fields as they are, without filling in defaults. |
+
+### The result
+
+| Key | Meaning |
+| --- | --- |
+| `get(name)` | One output, by name or step id. Throws when there is none. |
+| `outputs` | All outputs, by name and by step id. Text is a string, a file is a `MediaRef`. |
+| `nodes` | Every step: `status`, `out` (values by port), `error`, `costUsd`, `ms`, `runId`, `skipReason`, `gatedBy`, `gate`. |
+| `errors`, `gated`, `promptTrims`, `payments`, `warnings`, `costUsd`, `costExact`, `remainingBalance` | As in [the report](SPEC-report.md#the-run-report). |
+
+A `MediaRef` has `url`, `mime`, `await ref.bytes()` and `await ref.save(path)`. `save` adds an extension when the path has none and returns the path it used.
+
+### When it fails
+
+`run()` rejects in two ways:
+
+- `NanoodleError`: refused before anything was sent. Nothing was billed.
+- `RunError`: an output failed or the run was stopped. `error.result` has what finished, what it cost and the ids of jobs that are still going.
+
+Both have a `code` from [this list](SPEC-report.md#error-codes). `nodeId` names the step, when one is to blame.
+
+```js
+import { RunError } from "nanoodle";
+
+try {
+  await wf.run();
+} catch (error) {
+  if (error instanceof RunError) console.error(error.code, error.result.costUsd, error.result.nodes);
+  else console.error(error.code, error.message);
+}
+```
+
+All types are in [`index.d.mts`](../src/index.d.mts).
 
 ## Run the greeting in a browser
 
-Serve `greeting.json` next to your page. In a project with a bundler that
-resolves npm imports, use this as a JavaScript module. The only fetch is
-for the example file on your own site. Open the console to see the output.
+Import `nanoodle/browser` with a bundler and put `greeting.json` next to the page. The only request is for that file.
 
 ```js
 import { Workflow } from "nanoodle/browser";
@@ -107,37 +115,52 @@ const result = await wf.run({ "n2.text": "reader!" });
 console.log(result.get("Greeting"));
 ```
 
-The console should show `Hello, reader!`. The
-[browser entry](../src/browser.mjs) avoids Node.js imports when the
-module loads. In a browser, read user-selected files through the file
-picker, and offer a download for the output bytes. Filesystem helpers
-and the FFmpeg command-line fallback require Node.js.
+The console shows `Hello, reader!`. This entry loads no Node.js modules. Files on disk, ffmpeg and Chromium need Node.js. A key in a public page can be read by every visitor.
+
+## Files
+
+Source, by task:
+
+| Files in `src/` | Task |
+| --- | --- |
+| `index`, `browser`, `index.d.mts`, `browser.d.mts` | What the package exports, and its types |
+| `workflow`, `engine`, `branches`, `run-result`, `deadline` | Prepare a run, schedule steps, routes and gates, results, time limits |
+| `graph`, `input-wires`, `share`, `content-url` | Load graphs and links, check wires, decide which links may be fetched with the key |
+| `io`, `io-specs`, `values`, `unset` | Inputs, outputs, settings and how values are read |
+| `nodes`, `requirements`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
+| `decide`, `endpoint`, `cleanvoice`, `audio-params`, `air`, `lora`, `image-options` | Request details of single steps |
+| `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
+| `estimate` | [Price forecast](ESTIMATE.md) |
+| `media`, `local-media`, `image-ops`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
+| `render3d*`, `gltf-*`, `sprite-*` | Local 3D |
+| `browser-media`, `browser-mp4` | Media in the browser |
+
+`bin/nanoodle.mjs` is the command. `args` reads flags, `load` the key and the graph, `run` and `inspect` do the work, `save` writes files, `report` builds the JSON.
+
+[`model-rules.mjs`](../src/model-rules.mjs) holds data only. Python and Rust carry the same tables.
+
+## Money and keys in the code
+
+- `onSend` in [`client.mjs`](../src/client.mjs) runs just before a request that can bill leaves. From then on a missing price makes `costExact` false. A new paid request must go through it.
+- Nothing sends such a request twice. Only status checks and downloads are repeated.
+- [`http.mjs`](../src/http.mjs) follows redirects by hand, so that the key stays on the provider's address.
+- A job id is reported with `onRunId` before the first status check. It must survive every later failure.
+
+## Add a step type
+
+Do it in this order. An example for each place is the step type closest to yours.
+
+1. Write the behaviour into the specs: a row in [the node tables](SPEC-format.md#node-types-and-ports) (`npm test` checks it), its settings in [SPEC-io](SPEC-io.md#defaults-and-limits), and what it sends or makes in [SPEC-engine](SPEC-engine.md).
+2. `NODE_TYPES` in [`graph.mjs`](../src/graph.mjs): title, input and output ports, `local` or `network`. A numbered port family needs an entry in `DYNAMIC_INPUTS`. A field that is no setting but takes a wire goes into `EXTRA_WIRED_FIELDS`.
+3. `INPUT_SPECS` and `SETTING_SPECS` in [`io-specs.mjs`](../src/io-specs.mjs), with defaults and limits.
+4. [`requirements.mjs`](../src/requirements.mjs): what must be there. The check runs before anything is paid for.
+5. `STEPS` in [`nodes.mjs`](../src/nodes.mjs): `async type(n, inp, ctx)` returns values by port name. `n.fields` already has inputs, settings and wired fields. Call the provider only through `ctx`.
+6. When it costs money: `PRICE_KIND` in [`estimate.mjs`](../src/estimate.mjs), and the price rules if they are new.
+7. `REQUIRED`, `NEEDS` and `NEVER_WIRED` in `conformance/gen-nodes.mjs` where they apply. Then `node conformance/gen-nodes.mjs`.
+8. Conformance cases in `conformance/cases/`: the request it sends, the output, a missing input and a failure. [How to write one](../conformance/README.md#a-case).
+9. `node conformance/sync.mjs`, then the same step in the Python and Rust repos. See [AGENTS.md](../AGENTS.md#change-shared-behaviour).
+10. A test in `tests/`, a line in the [changelog](../CHANGELOG.md), and the editor's own table in [nanoodle](https://github.com/nanoodlecom/nanoodle) if people should be able to draw it.
 
 ## Replacing the browser executor
 
-The editor and exported apps still own their interface and orchestration.
-They delegate eligible model requests to a build of this library. Check
-the [bundle generator](https://github.com/nanoodlecom/nanoodle/blob/main/scripts/gen-js-engine.mjs),
-[editor tests](https://github.com/nanoodlecom/nanoodle/blob/main/scripts/check-njs-editor-delegation.mjs)
-and [player tests](https://github.com/nanoodlecom/nanoodle/blob/main/scripts/check-njs-delegation.mjs)
-when changing a request. Updating this package alone does not update a
-bundle already distributed in an app.
-
-<details>
-<summary>How browser support developed through July 2026</summary>
-
-These historical notes describe the rollout and options at the time.
-Use the current implementation and tests above for present behavior.
-
-| Phase | Goal | Status |
-|---|---|---|
-| **0** | Local media pure-JS path matching the browser (MP4CAT / PCM-WAV / PNG); ffmpeg soft fallback | Done (v0.3) |
-| **A** | Browser-ready **core surface**: no top-level `node:fs` in media; env-safe Workflow; `nanoodle/browser` export | Done (v0.3) |
-| **B** | **Payload parity harness**: same fixtures through play `RUNTIME_JS` and `Workflow.run` → identical NanoGPT bodies | Done (13 scenarios, literal compare — nanoodle `scripts/check-js-parity.mjs`) |
-| **C** | Close remaining fidelity gaps (inpaint mask composite onto black @ source size; `run({}, { defaults: false })` = play's fields-authoritative contract) | Done (v0.3–0.4) |
-| **D** | Split local-media so pure paths need no `node:child_process` / hard zlib at import time (env-adaptive zlib.mjs; PNG codec + share decode async & Buffer-free) | Done (v0.4) |
-| **E** | play export / `NoodleApp.runGraph` delegates network runs to the package (UI + orchestration stay in play; **default ON** — opt out with `?engine=play` / `njs_engine="0"`, force with `?engine=js`; bundle via nanoodle `scripts/gen-js-engine.mjs`). Per-run vetoes mirror the editor's (see Phase G) | Landed (default ON as of 2026-07-16) |
-| **F** | Editor `runGroup` delegates network runs to the package, same seam as play (UI + orchestration — groups, seed cache, retry reuse, poison-propagate, pending-job resume, demo — stay in index.html; **default ON** — opt out with `?engine=play` / `njs_engine="0"`, force with `?engine=js`). The editor lazy-loads `vendor/njs-engine.js` (emitted by nanoodle `scripts/gen-js-engine.mjs` alongside the play block) only when the flag is on, so the landing page carries none of its weight. Parity proof: nanoodle `scripts/check-njs-editor-delegation.mjs` | Landed (default ON as of 2026-07-16) |
-| **G** | Close the library fidelity gaps so every network type delegates on every surface, then retire the dual network runners (or keep the built-ins as the `?engine=play` escape hatch only). Landed: video ref key + cap resolution (`modelRefSpec`, tvideo + vedit), lipsync charged-aware trim-retry ladder (`ctx.trimAudio` browser hook), shim-side `blob:` → `data:` materialization. Remaining per-run vetoes, by design: image `variations>1` (this package stays permissive on a catalog miss — its documented contract and play's behavior — while the editor clamps to 1, so multi-variation runs stay built-in on both surfaces); wired tvideo/vedit refs in the **editor only** (editor is permissive-OFF on a catalog miss where this package and play are permissive-ON); pending jobs owned by the other engine. Dropping the built-in runners needs those asymmetries unified first | In progress (2026-07-16: all types delegate; dual runners still shipped) |
-
-</details>
+The editor and exported apps keep their own interface, and hand model requests to a build of this library. When you change a request, run these in the [nanoodle](https://github.com/nanoodlecom/nanoodle) repo: the [bundle generator](https://github.com/nanoodlecom/nanoodle/blob/main/scripts/gen-js-engine.mjs), the [editor test](https://github.com/nanoodlecom/nanoodle/blob/main/scripts/check-njs-editor-delegation.mjs) and the [player test](https://github.com/nanoodlecom/nanoodle/blob/main/scripts/check-njs-delegation.mjs). Apps that were exported earlier keep the build they have.

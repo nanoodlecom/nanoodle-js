@@ -1,5 +1,100 @@
 # Changelog
 
+## 0.17.0 (2026-12-22)
+
+### Changes you may notice
+- **A run that is certain to fail stops before anything is billed.** A step with no model, missing text or media, a Choice without options, a Pick with fewer than two images, a list or object given as text, a missing ffmpeg or Chromium and an unusable `--out` folder are all reported first. Steps behind a gate or branch, or with `onError: "skip"`, are not checked in advance.
+- **At most 32 steps work at once.** Pass `maxConcurrency` to `run()` to change it. There was no limit before.
+- **`costExact` is `false` only when a request that can bill was sent and no price came back.** A step that failed before sending no longer makes the total inexact. A custom endpoint is not NanoGPT spending, so it never does.
+- **Bad files are refused.** `links` that is not an array, two steps with one ID, or a file that is not UTF-8 is a load error. A byte-order mark is accepted.
+- A saved number that is not a number counts as unset (`"5abc"` was read as 5). A wired one is an `invalid-setting` error.
+- **The API key never follows a redirect to another origin.** Such a request fails with the code `redirect`. Redirects within the same origin are followed, except in browsers, which do not say where they lead. From http to https counts as another origin: use the https address.
+- **A picture wired to a model that cannot see, or sound to one that cannot hear, is refused before paying** when a catalog is given. LLM steps used to drop it and pay for an answer about nothing.
+- **A slow answer is waited for: 30 minutes, for the provider and for a custom endpoint.** Node gave up after five minutes and lost the paid answer. Set `timeouts.submit` to change it.
+- An error answer such as a 500 or 429 without a price makes `costExact` `false`, since the work may have been billed. A 401, 402, 403 or 404 does not. A price on an error answer is counted.
+- A job is given up after 60 status checks in a row that fail or name no known status. The code is `poll-timeout` and the message names the job. Set `maxPollFailures` to change it.
+- **A portrait, character image or 3D image wired to a model that the catalog says takes none is refused before paying.** It used to be left out, and the result was paid for without it. A leftover keyframe is still left out, now with a warning.
+- **Settings outside their limits are refused** with the code `invalid-setting`: more than 48 frames, a resize over 8192 pixels a side, a sprite pitch over 90 and so on. Where the value is saved or supplied, that happens before anything is billed.
+- **Links from a custom endpoint stay with that endpoint.** A relative link is joined to its address. It was read from NanoGPT with your key before, and a full NanoGPT link was too. A `file:` link is an error.
+- Local steps look for what they need before the run pays: `ffprobe`, and an H.264 encoder that works, not just `ffmpeg`.
+- A resized picture is no longer refused for its size in bytes. Steps that send a picture shrink it.
+- `extraJson` that is not a JSON object, an unusable LoRA link or CivitAI id, more than 10 score levels and more than 255 labels are reported before the run pays for anything.
+- A finished result is no longer refused for its size. Only requests have a limit, now counted in bytes.
+- `RunError.code` is the code of the step that failed first. An answer that cannot be read as JSON is a `NanoodleError` with the code `empty-result`, and the parser's error is its `cause`.
+- `errors` is in graph order, and each entry has a `code` when the cause is known, including `upstream-failed` and `inputs-skipped`.
+- Aborting with a plain `controller.abort()` reports the code `aborted` instead of a number. The original reason is the error's `cause`.
+- **The CLI exits 2 when the command is typed wrong**, with the reason and a short usage. It was 1. A run or graph that fails still exits 1.
+- **`nanoodle run` always prints the same report keys.** `contract`, `remainingBalance`, `payments`, `promptTrims`, `gated`, `warnings`, `runError` and `nodes` are there when the run was refused too, and a missing `nodeId`, `name`, `ms`, `costUsd` or `error` is `null`. Ctrl-C is the code `cancelled`.
+- **A missing file has the code `file-not-found`, a folder or an unreadable file `file-unreadable`**, in the report and on errors of `Workflow.load`. They were `ENOENT` and `EISDIR`, which are now on the error's `cause`.
+- **`--input k=@file` is read by what the input takes**, not by the file's name, and must be UTF-8 for text. `--set k=@file` reads the file too; it used to set the text `@file`. Write `@@` for a value that starts with `@`.
+- An API key in `--env-file` still wins over `NANOGPT_API_KEY`, now with a warning when the two differ. A blank key counts as none.
+- An output that could not be saved keeps its link or text in the report, as `url` or `text` of the error. That link can be signed, so treat the report like the result itself.
+- Results that arrived before `--timeout` ran out are written to disk. They used to be dropped.
+- An input or setting of a locked step is refused with the code `locked`. An input was `unknown-input`.
+- A wire into `onError`, or into `branch` of a Decide step, is reported on load and refused by `run()` with the code `unsupported-target-port`.
+- A cycle is reported in `loadWarnings` and by `inspect`, not in `warnings`. `run()` still refuses it.
+- An injected `fetch` gets `redirect: "manual"` on every provider request, not only when it reads a result.
+- A custom endpoint address that is not allowed is refused before anything is billed. A wired one is checked when it arrives.
+- An API key with a line break or a non-ASCII character is refused with the code `auth`, and is never printed.
+- Clips and pictures saved in the graph that are too large to send, and uploaded clips wired to Clean voice, are refused before anything is billed.
+- `timeouts.video`, `audio` and `model3d`: 0 means no limit. Bad values are refused with `invalid-timeout`.
+- Output file names are cut to 100 characters, and Windows device names such as `CON` get a leading `_`.
+- A Choice whose options come from another step can be left out of the inputs, and is checked when the options are known.
+- A blank value for a media input means no file. A required input keeps its saved one.
+- `quiet: true` silences the warning about a shortened prompt as well. It is in `result.promptTrims`.
+- A share link that cannot be decoded has the code `invalid-graph`, one that cannot be looked up `network`.
+
+### Added
+- TypeScript types for `nanoodle` and `nanoodle/browser`.
+- `nanoodle inspect --json`.
+- `--catalog` with lists for chat, image, video, audio and 3D models. `--video-models` still works.
+- `--api-key`, `--base-url`, `--timeout-ms`, `--submit-timeout-ms`, `--max-concurrency` and `--poll-interval-ms`. Every flag can be written as `--flag=value`.
+- `workflow.loadWarnings`: the warnings with codes, and also whether a damaged share link was recovered.
+- `nodeId` on an error about one step's input, setting or deadline.
+- `docs/SPEC-report.md` describes the command line, the report and all error codes for the JavaScript, Python and Rust versions, and lists where they differ. `docs/report.schema.json` is the report as a JSON Schema.
+- `AGENTS.md` for people and coding agents who change this package, and `docs/ESTIMATE.md` for price forecasts. The README is shorter.
+- The docs, the schema and this changelog are in the npm package. `nanoodle --help` ends with where they are.
+- `result.promptTrims`, `skipReason` on steps skipped by a gate or after failing, `ms` on failed steps, and `code` on `node-error` and `node-skipped` events.
+- `result.warnings`, with an `input-dropped` entry for each wired picture that a model does not take.
+- `timeouts.submit` and `maxPollFailures` on `Workflow` and `NanoClient`.
+- Prices in the `x-nanogpt-pricing` header.
+- Requests to the provider carry the User-Agent `nanoodle-js/VERSION`.
+- Stable codes on input, setting, media and preflight errors.
+- A 3D step that accepts text or an image takes an image as `nodeId.image`.
+
+### Fixed
+- **Lipsync sends its request again only when the provider refused it** (400, 413 or 422). A gateway timeout or a server error could start, and bill, a second job.
+- **x402 payment works with a browser's own `fetch`.** A busy or failed completion check is repeated until the invoice ends, instead of losing what was paid.
+- A companion file, or one of several pictures, that cannot be collected is left out with a `download` warning. It used to fail the paid step.
+- A price in the headers counts even when the run ends before the body does. A refusal after a 301, 302 or 303 on a submit makes `costExact` `false`.
+- A learned prompt limit is kept for the model that was asked.
+- Media steps work when the temporary folder's path has a `%`.
+- A crafted SVG answer or a very long endpoint address no longer takes the process hostage.
+- Combine, Soundtrack, Render 3D and Depth shift work with ffmpeg builds that have no libx264. OpenH264 and the platform's own encoder are tried too.
+- Photos are used the way the camera held them. Resize, masks, Decide and composites ignored the orientation of a JPEG or did so depending on the ffmpeg version.
+- Joining matching clips with `dedup: false` keeps picture and sound together. Each clip used to add to the delay.
+- Joining clips with different frame rates no longer drops the last picture.
+- A soundtrack can replace the sound of a video with an odd width or height.
+- Trim reads 64-bit float WAV files. The result was noise.
+- Resize and masks download a hosted picture once, so a link that works once is enough.
+- Taking many frames from a clip reads it once instead of once per frame. 48 frames of a one-minute 720p clip take 9 seconds of processor time instead of 31.
+- Work on large pictures no longer holds up other steps, and stops when the run does.
+- Local media errors have codes and no longer show temporary folder names.
+- A custom endpoint that is wired hosted audio in chat mode gets the sound itself instead of the link's text.
+- When one of the two orders of a Decide Pick fails, the cost of the other is still counted.
+- An async `onProgress` that rejects no longer ends the process.
+- The CLI gives the real reason for a skipped step instead of "gate undefined said no".
+- A finished result, and a hosted file to send, is fetched again after a passing error, up to three times. One 503 used to lose a paid result. If it still fails, the message names the job.
+- A 409 or 425 on a status check no longer ends a paid job.
+- One bad item in an image answer no longer loses the others.
+- The provider's reason for a failed job is shown wherever it is in the answer.
+- A 502 that mentions a "load balancer" is no longer reported as out of balance.
+- A web page or an empty answer is not saved as audio.
+- Choose sends labels that are numbers in your order.
+- Spaces around a model id no longer switch off its LoRA, catalog and prompt-limit rules.
+- A prompt cut to a model's limit does not end on half of an emoji.
+- Large graphs run, and resolve many inputs or settings, in time proportional to their size.
+
 ## 0.16.1 (2026-12-20)
 
 - Meshy T3 Preview estimates now use the catalog entry for the selected textures, rigging and animation. A static 4K model with PBR maps uses the same price as a static 2K model.

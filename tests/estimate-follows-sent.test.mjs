@@ -118,24 +118,19 @@ test("a model listed twice is priced from the entry the runner reads, and a diff
   }
 });
 
-test("a model id written with spaces is a guess where the runner's catalog checks then find no entry", async () => {
+test("a model id written with spaces is priced like the trimmed id, which the runner's catalog checks use too", async () => {
   const cats = { audio: [{ id: "x/no-range", supported_parameters: {}, pricing: { per_second: 0.01, default_duration: 45 } }] };
   const music = { id: "a", type: "music", fields: { model: "  x/no-range ", prompt: "x", duration: "300" } };
   const body = await sentBody(music, cats);
   assert.equal(body.model, "x/no-range");   // the request sends the trimmed id
-  assert.equal(body.duration, 300);          // but the length check looked up the id as written and found nothing
-  const p = priced(music, cats);
-  assert.equal(p.strict.usd, null);
-  assert.ok(has(p, /catalog checks/), p.loose.guesses.join("; "));
-  // A video step's resolution check does the same: the resolution is not sent and the provider bills its default.
+  assert.equal("duration" in body, false);   // and the length check finds its entry, which lists no range
+  near(priced(music, cats).strict.usd, 0.45);
+  // A video step's resolution check does the same.
   const video = { video: [{ id: "v/res", supported_parameters: { parameters: { resolution: { options: ["480p", "1080p"], default: "1080p" }, duration: { type: "integer" } } },
     pricing: { per_second_by_resolution: { "480p": 0.05, "1080p": 0.2 }, default_resolution: "1080p" } }] };
   const tv = { id: "v", type: "tvideo", fields: { model: " v/res", prompt: "x", resolution: "480p", duration: "5" } };
-  assert.equal("resolution" in await sentBody(tv, video), false);
-  assert.equal(priced(tv, video).strict.usd, null);
-  // Written without spaces, both are the catalog's price.
-  assert.equal(priced({ ...tv, fields: { ...tv.fields, model: "v/res" } }, video).strict.basis, "catalog");
-  assert.equal((await sentBody({ ...tv, fields: { ...tv.fields, model: "v/res" } }, video)).resolution, "480p");
+  assert.equal((await sentBody(tv, video)).resolution, "480p");
+  assert.equal(priced(tv, video).strict.basis, "catalog");
 });
 
 test("a length in extraJson replaces the step's own; a different one is a guess at the dearer of the two", async () => {
@@ -309,11 +304,10 @@ test("a 3D model priced by input is priced for the input the runner sends, not e
   const by = { "text:standard": 0.48, "image:standard": 0.6, "multiview:standard": 0.9 };
   const src = { id: "u", type: "upload", fields: { image: PNG_DATA_URL } };
   const wire = (...ports) => ports.map((p) => ({ from: { node: "u", port: "image" }, to: { node: "n", port: p } }));
-  // A model whose entry takes text only: the wired image stays home.
+  // A model whose entry takes text only: a run refuses the wired image, so nothing is sent.
   const textOnly = { model3d: [{ id: "m/text", modalities: ["text"], pricing: { per_run: 0.48, per_run_by_variant: by, default_variant: "text:standard" } }] };
   const t = { id: "n", type: "model3d", fields: { model: "m/text", prompt: "a chair" } };
-  const tb = await sentBody(t, textOnly, { image: PNG_DATA_URL });
-  assert.equal("imageDataUrl" in tb || "image_url" in tb, false);
+  assert.equal(await sentBody(t, textOnly, { image: PNG_DATA_URL }), null);
   const tp = priced(t, textOnly, wire("image"), [src]);
   assert.equal(tp.strict.usd, null);
   near(tp.loose.usd, 0.6);   // never below what was quoted for the wired image
@@ -574,10 +568,9 @@ test("a 3D input with no price of its own is still priced at least at the run pr
   assert.equal(views.strict.usd, null);
   assert.equal(views.loose.basis, "guess");
   near(views.loose.usd, 0.8);
-  // A model that takes text only: the views stay home, and the run price still stands.
+  // A model that takes text only: a run refuses the views, and the run price still stands.
   const textOnly = { model3d: [{ id: "m/rows", modalities: ["text"], pricing }] };
-  const tb = await sentBody(n, textOnly, { image: PNG_DATA_URL, image2: PNG_DATA_URL });
-  assert.equal("imageDataUrl" in tb || "images" in tb, false);
+  assert.equal(await sentBody(n, textOnly, { image: PNG_DATA_URL, image2: PNG_DATA_URL }), null);
   const text = priced(n, textOnly, wire("image", "image2"), [src]);
   assert.equal(text.strict.usd, null);
   near(text.loose.usd, 0.8);

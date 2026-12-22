@@ -44,12 +44,14 @@
 // only when every price field that applies to its request was read by the
 // pricing path.
 
+import { wholeNumber } from "./values.mjs";
 import { REF_PORT_RE, EDIT_IMG_RE, isInputPort } from "./graph.mjs";
 import { catItem, pricingAdvertisesRefs, model3dInputMods } from "./catalog.mjs";
 import { cleanVoiceEstSeconds, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
-import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE } from "./client.mjs";
+import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE } from "./model-rules.mjs";
+import { extraParams } from "./audio-params.mjs";
 
 const MODEL3D_DEFAULT_MODEL = "tripo3d/v2.5";
 
@@ -1354,7 +1356,7 @@ function nodeUnitUsd(node, catItem, graph) {
   if (kind === "image") {
     const sp = m.supported_parameters || {}, maxOut = sp.max_output_images || 1, fixed = sp.fixed_image_count || 0;
     // Only the Image step asks for variations (n). Edit and Inpaint request one image: the runner sends n=1.
-    const asked = node.type === "image" ? Math.max(1, parseInt(f.variations, 10) || 1) : 1;
+    const asked = node.type === "image" ? Math.max(1, wholeNumber(f.variations, 1)) : 1;
     const count = fixed > 1 ? fixed : Math.min(maxOut, asked);   // fixed>1 = the model dictates the count; fixed 1 falls through to the variations clamp
     // The size the run sends: the node's, else (blank or zero, isUnset) the runner's 1024x1024.
     const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
@@ -1584,9 +1586,9 @@ function nodeUnitUsd(node, catItem, graph) {
     // extraJson goes out last, over the step's own settings (audioParams), and the
     // runner then drops every song-count key from a Music or Remix request.
     let sent = null;
-    if ((node.type === "music" || node.type === "tts" || node.type === "remix") && String(f.extraJson || "").trim()) {
-      try { sent = JSON.parse(f.extraJson); } catch { sent = null; }   // the run refuses invalid JSON
-      if (sent && typeof sent === "object" && node.type !== "tts") {
+    if (node.type === "music" || node.type === "tts" || node.type === "remix") {
+      try { sent = extraParams(f); } catch { sent = null; }   // the run refuses it
+      if (sent && node.type !== "tts") {
         sent = Object.fromEntries(Object.entries(sent).filter(([k]) => !isSongCountKey(k)));
       }
     }
@@ -1788,15 +1790,10 @@ function priceEntries(node, entries, graph) {
   const top = priced.length ? priced.reduce((a, b) => (b.usd > a.usd ? b : a)) : first;
   return { usd: top.usd, guesses: [...new Set([...top.guesses, "the catalog lists this model more than once, with different entries"])] };
 }
-// The ids each step's runner looks its model up by (nodes.mjs): some checks read
-// the field as written, others the trimmed id the request sends. Where one finds
+// Steps whose runner looks the model up in the catalog (nodes.mjs). Where it finds
 // no entry, or another one, the run's catalog checks (a length, a resolution, a
 // reference or image limit) do not follow the entry priced here.
-const RUNNER_LOOKUPS = {
-  image: ["sent"], edit: ["field"], model3d: ["sent"],
-  tvideo: ["field", "sent"], ivideo: ["field", "sent"], vedit: ["field", "sent"], lipsync: ["field", "sent"],
-  music: ["field"], tts: ["field"], remix: ["field"],
-};
+const CHECKED_BY_CATALOG = new Set(["image", "edit", "model3d", "tvideo", "ivideo", "vedit", "lipsync", "music", "tts", "remix"]);
 // A wire into a setting replaces it at run time (workflow.mjs), so the value
 // saved on the node, which is what the estimate reads, may not be what goes
 // out. These are the settings the pricing reads. The prompt and the other text
@@ -1874,8 +1871,7 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
     const entries = id ? byKind[kind].get(String(id)) : null;
     const m = entries ? entries[0] : null;
     const r = m ? priceEntries(n, entries, graph) : { usd: null, guesses: [] };
-    const looks = RUNNER_LOOKUPS[n.type] || [];
-    if (m && looks.some((w) => catItem(catalogs, kind, w === "field" ? (n.fields || {}).model : id) !== m)) {
+    if (m && CHECKED_BY_CATALOG.has(n.type) && catItem(catalogs, kind, id) !== m) {
       r.guesses = [...r.guesses, "the run's catalog checks find another entry for this model, or none"];
     }
     if (m && wiredSetting(n, graph)) r.guesses = [...r.guesses, "a wire sets this step's settings at run time, which the estimate does not know"];

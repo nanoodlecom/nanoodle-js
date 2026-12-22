@@ -1,3 +1,5 @@
+import { NanoodleError } from "./errors.mjs";
+
 export const CHARACTER_SLICE_DEFAULTS = { resolution: 128, slices: 80, palette: 0, outline: true };
 
 // A clip uses one world-space grid across its poses so feet, scale and root
@@ -32,7 +34,7 @@ export function expandModelBounds(model, bounds = {
 // world-to-pixel scale in both directions; layer thickness is recorded separately.
 function gridFor({ min, max }, axis, size, layers) {
   const axes = { x: [1, 2, 0, -1], y: [0, 2, 1, 1], z: [0, 1, 2, -1] }[axis];
-  if (!axes) throw new Error("Up axis must be auto, x, y or z.");
+  if (!axes) throw new NanoodleError("Up axis must be auto, x, y or z.", { code: "invalid-setting" });
   const [u, v, h, sign] = axes;
   const span = Math.max(...min.map((n, i) => max[i] - n));
   if (!(span > 0) || !Number.isFinite(span)) throw new Error("Model bounds have no usable extent.");

@@ -3,11 +3,12 @@
  *   nanoodle run <graph.json> [--input k=v]... [--out dir]
  *   - media outputs saved under --out (default ./noodle-out, created only when needed)
  *   - JSON run summary ALWAYS on stdout; progress/log lines on stderr
- *   - exit 0 success / 1 failure
+ *   - exit 0 success / 1 failure / 2 wrong usage
  * Plus: --help with runnable examples, --version, init (starter-graph scaffold).
  * Fully offline — all network goes to the mock server via NANOGPT_BASE_URL.
  */
 import test from "node:test";
+import { createServer } from "node:http";
 import { readStackApng } from "../src/sprite-sequence.mjs";
 import { MP4CAT } from "../src/mp4cat.mjs";
 import assert from "node:assert/strict";
@@ -141,7 +142,9 @@ test("CLI contract: run with no --out saves media under ./noodle-out and prints 
   assert.equal(summary.outputs.Image, join("noodle-out", "Image.png"));
   assert.equal(summary.costUsd, 0.0212);
   assert.deepEqual(summary.errors, []);
-  assert.equal(Object.hasOwn(summary, "payments"), false);
+  assert.deepEqual(summary.payments, []);
+  assert.equal(summary.contract, 1);
+  assert.equal(summary.runError, null);
 
   // the media file really exists in the DEFAULT out dir, with the mock's PNG bytes
   const saved = await readFile(join(cwd, "noodle-out", "Image.png"));
@@ -225,19 +228,19 @@ test("CLI reports preflight failures as one zero-cost run summary", async (t) =>
   await Promise.all(Object.entries(files).map(([path, data]) => writeFile(join(cwd, path), JSON.stringify(data))));
   await writeFile(join(cwd, "malformed.json"), "{");
   const cases = [
-    { file: "missing.json", message: /ENOENT/, code: "ENOENT" },
+    { file: "missing.json", message: /ENOENT/, code: "file-not-found" },
     { file: "malformed.json", message: /malformed\.json is not valid JSON/, code: "invalid-json" },
     { file: "invalid-target.json", message: /undeclared target port "promtp"/, code: "invalid-target-port" },
     { file: "missing-source.json", message: /missing source node "source"/, code: "missing-wire-node" },
     { file: "missing-node-type.json", message: /node at position 2 has a missing or invalid type/, code: "invalid-node-record" },
     { file: "missing-node-id.json", message: /node at position 1 has a missing or invalid id/, code: "invalid-node-record" },
     { file: "null-node.json", message: /node at position 1 must be an object/, code: "invalid-node-record" },
-    { file: "required.json", message: /missing required input.*writer\.prompt/, json: false },
-    { file: "deadline.json", message: /node writer timeoutMs expects milliseconds/, code: "invalid-timeout" },
-    { file: "unknown.json", message: /unknown node type/, nodeId: "future", nodeType: "future-node" },
-    { file: "valid.json", args: ["--set", "missing.model=foo"], message: /unknown setting/ },
-    { file: "valid.json", args: ["--input", "writer.prompt=@missing.txt"], message: /missing\.txt/, code: "ENOENT" },
-    { file: "valid.json", args: ["--env-file", "missing.env"], message: /--env-file: cannot read missing\.env/, code: "ENOENT" },
+    { file: "required.json", message: /missing required input.*writer\.prompt/, code: "missing-input", nodeId: "writer", json: false },
+    { file: "deadline.json", message: /node writer timeoutMs expects milliseconds/, code: "invalid-timeout", nodeId: "writer" },
+    { file: "unknown.json", message: /unknown node type/, code: "unknown-node-type", nodeId: "future", nodeType: "future-node" },
+    { file: "valid.json", args: ["--set", "missing.model=foo"], message: /unknown setting/, code: "unknown-setting" },
+    { file: "valid.json", args: ["--input", "writer.prompt=@missing.txt"], message: /missing\.txt/, code: "file-not-found" },
+    { file: "valid.json", args: ["--env-file", "missing.env"], message: /--env-file: cannot read missing\.env/, code: "file-not-found" },
   ];
   for (const { file, args = [], message, code, nodeId, nodeType, json = true } of cases) {
     const r = await runCli(["run", file, ...args, ...(json ? ["--json"] : [])], {
@@ -245,14 +248,17 @@ test("CLI reports preflight failures as one zero-cost run summary", async (t) =>
     });
     assert.equal(r.status, 1, r.stderr);
     assert.match(r.stderr, message);
-    const { errors, ...summary } = JSON.parse(r.stdout);
+    const { errors, warnings, runError, ...summary } = JSON.parse(r.stdout);
     assert.deepEqual(summary, {
-      outputs: {}, costUsd: 0, costExact: true, remainingBalance: null, gated: [], nodes: {},
+      contract: 1, outputs: {}, costUsd: 0, costExact: true, remainingBalance: null,
+      gated: [], promptTrims: [], payments: [], nodes: {},
     });
+    assert.ok(Array.isArray(warnings));
+    assert.deepEqual(runError, { code, message: errors[0].message });
     assert.equal(errors.length, 1);
     assert.match(errors[0].message, message);
     assert.equal(errors[0].code, code);
-    assert.equal(errors[0].nodeId, nodeId);
+    assert.equal(errors[0].nodeId, nodeId ?? null);
     assert.equal(errors[0].nodeType, nodeType);
     assert.equal(srv.requests.length, 0);
   }
@@ -357,17 +363,28 @@ test("CLI retains the run summary and other outputs when a hosted media download
   assert.equal(error.nodeId, "remote");
   assert.match(error.message, /could not save output "Remote".*couldn't download media \(404\)/);
   assert.match(r.stderr, /could not save output "Remote"/);
-  assert.doesNotMatch(r.stdout + r.stderr, /fixture-signature/);
+  // The picture was paid for, so the report keeps its link. Messages and logs do not show it.
+  assert.equal(error.url, srv.url + "/media/missing?sig=fixture-signature");
+  assert.doesNotMatch(error.message + summary.runError.message + r.stderr, /fixture-signature/);
   assert.deepEqual(await readFile(join(cwd, summary.outputs.Inline)), Buffer.from(PNG_B64, "base64"));
   assert.deepEqual(srv.requests.map(req => req.method + " " + req.path), ["POST /v1/images/generations", "GET /media/missing"]);
 });
 
-test("CLI reports a failed output directory without losing the run summary", async (t) => {
+test("CLI reports an output directory lost during the run without losing the run summary", async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), "nanoodle-cli-output-error-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, "blocked"), "existing file");
+  // The folder is usable when the run starts. A folder that is not is refused before the run
+  // (cli-errors.test.mjs).
+  const service = createServer(async (req, res) => {
+    await writeFile(join(cwd, "blocked"), "existing file");
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ choices: [{ message: { content: "done" } }] }));
+  });
+  await new Promise((ready) => service.listen(0, "127.0.0.1", ready));
+  t.after(() => service.close());
   await writeFile(join(cwd, "graph.json"), JSON.stringify({
     nodes: [
+      { id: "service", type: "endpoint", name: "Service", fields: { url: `http://127.0.0.1:${service.address().port}/`, mode: "chat", prompt: "x" } },
       { id: "inline", type: "upload", name: "Inline", fields: { image: "data:image/png;base64," + PNG_B64 } },
       { id: "note", type: "text", name: "Note", fields: { text: "keep this output" } },
     ],
@@ -377,12 +394,14 @@ test("CLI reports a failed output directory without losing the run summary", asy
   });
   assert.equal(r.status, 1, r.stderr);
   const summary = JSON.parse(r.stdout);
-  assert.deepEqual(summary.outputs, { Inline: null, Note: "keep this output" });
+  assert.deepEqual(summary.outputs, { Service: "done", Inline: null, Note: "keep this output" });
   assert.equal(summary.nodes.inline.status, "done");
   assert.equal(summary.errors.length, 1);
   assert.equal(summary.errors[0].code, "output-save-failed");
   assert.equal(summary.errors[0].nodeId, "inline");
   assert.match(summary.errors[0].message, /could not save output "Inline"/);
+  assert.equal(summary.errors[0].url, "data:image/png;base64," + PNG_B64, "the picture itself is still in the report");
+  assert.equal(summary.runError.code, "output-save-failed");
   assert.equal(await readFile(join(cwd, "blocked"), "utf8"), "existing file");
 });
 
@@ -480,7 +499,7 @@ test("CLI rejects malformed or out-of-range --timeout before running the workflo
     const r = await runCli(["run", starterFixture, "--timeout", value, "--json"], {
       cwd, env: { NANOGPT_BASE_URL: srv.url },
     });
-    assert.equal(r.status, 1, JSON.stringify(value));
+    assert.equal(r.status, 2, JSON.stringify(value));
     assert.equal(r.stdout, "", JSON.stringify(value));
     assert.match(r.stderr, /--timeout expects milliseconds between 0 and 2147483647/);
     assert.equal(srv.requests.length, 0);
@@ -497,7 +516,7 @@ test("CLI reports a missing option value before another flag", async (t) => {
     const r = await runCli(["run", starterFixture, flag, "--json"], {
       cwd, env: { NANOGPT_BASE_URL: srv.url },
     });
-    assert.equal(r.status, 1, flag);
+    assert.equal(r.status, 2, flag);
     assert.equal(r.stdout, "", flag);
     assert.match(r.stderr, new RegExp(`${flag} expects a value`));
     assert.equal(srv.requests.length, 0);
@@ -749,12 +768,13 @@ test("--save-step keeps the image that Vision reviewed and reports a failed down
     assert.equal(r.status, Number(missing), r.stderr);
     const report = JSON.parse(r.stdout);
     assert.deepEqual(report.outputs, { Notes:"the light is on" });
-    assert.doesNotMatch(r.stdout + r.stderr, /private-fixture/);
+    assert.doesNotMatch(r.stderr + JSON.stringify(report.errors.map(e => e.message)), /private-fixture/);
     const path = report.stepFiles.paint.image;
     if (missing) {
       assert.equal(path, null);
       assert.equal(report.errors[0].nodeId, "paint");
       assert.equal(report.errors[0].code, "output-save-failed");
+      assert.equal(report.errors[0].url, url);
     } else {
       assert.equal(path, join("noodle-out", "step-paint.png"));
       assert.deepEqual(await readFile(join(cwd, path)), Buffer.from(PNG_B64, "base64"));

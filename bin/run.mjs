@@ -1,0 +1,132 @@
+/** nanoodle run: load, check, run, save, and always one JSON report on stdout. */
+import process from "node:process";
+import { startDeadline } from "../src/deadline.mjs";
+import { NanoodleError, RunError } from "../src/index.mjs";
+import { loadWorkflow } from "./load.mjs";
+import { cliMessage, print, refusedReport, runErrorOf, runReport } from "./report.mjs";
+import { assertWritable, saveResults } from "./save.mjs";
+import { selectSteps } from "./steps.mjs";
+import { readInputs, readSettings } from "./values.mjs";
+
+/**
+ * Ctrl-C stops the run instead of killing the process: a job NanoGPT already accepted keeps running
+ * (and is billed) there, so its id must reach the report, and outputs that already finished are
+ * still saved. A second Ctrl-C quits at once.
+ */
+function catchInterrupts() {
+  const controller = new AbortController();
+  const state = { signal: controller.signal, error: null };
+  const onSignal = (name) => {
+    if (state.error) {
+      console.error(`${name} again — quitting without saving`);
+      process.exit(130);
+    }
+    state.error = new NanoodleError(`run cancelled (${name})`, { code: "cancelled" });
+    console.error(`\n${name}: stopping the run. Jobs already sent to NanoGPT keep running there and are billed;`
+      + " the summary lists their job ids. Finished outputs are still saved. Press Ctrl-C again to quit now.");
+    controller.abort(state.error);
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  return state;
+}
+
+/** The work's outcome, or the interruption when that comes first. */
+function unlessInterrupted(work, { signal }) {
+  return Promise.race([work, new Promise((_, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  })]);
+}
+
+function skipExplanation({ reason, gatedBy, error }) {
+  if (reason === "error") return `after failing: ${error}`;
+  if (reason === "branch") return "— its branch was not chosen";
+  return `— gate ${gatedBy} said no`;
+}
+
+/** One stderr line per event worth telling a person about: a mark, the step, and what happened. */
+function progressLines(say) {
+  const pollStatus = new Map();
+  const cost = (usd) => (usd != null ? ` $${usd}` : "");
+  const lines = {
+    "node-start": () => ["▶", ""],
+    // A long video or 3D job is otherwise silent for minutes, and its id is the
+    // only way to find it again if this process dies.
+    "node-run-id": (e) => ["⧗", ` job ${e.runId} submitted`],
+    "node-progress": (e) => ["·", `: ${e.message}`],
+    "prompt-trimmed": (e) => ["✂", ` prompt trimmed ${e.from} → ${e.to} characters: the model takes at most ${e.cap}`],
+    poll: (e) => {
+      if (!e.status || pollStatus.get(e.nodeId) === e.status) return null;
+      pollStatus.set(e.nodeId, e.status);
+      return ["⧗", ` ${e.status.toLowerCase()} after ${Math.round(e.elapsedMs / 1000)}s`];
+    },
+    "node-done": (e) => ["✔", ` ${e.ms}ms${cost(e.costUsd)}`],
+    "node-error": (e) => ["✖", `: ${e.error}`],
+    "node-gated": (e) => ["⛔", ` gated: ${e.message}${cost(e.costUsd)}`],
+    "node-skipped": (e) => ["⤼", ` skipped ${skipExplanation(e)}`],
+  };
+  return (e) => {
+    const line = lines[e.type]?.(e);
+    if (line) say(`${line[0]} ${e.name} (${e.nodeId})${line[1]}`);
+  };
+}
+
+export async function runCommand(options) {
+  const say = options.json ? () => {} : (line) => console.error(line);
+  const interrupt = catchInterrupts();
+
+  let wf, steps, values;
+  const dir = options.out ?? "noodle-out";
+  const refuse = (error) => {
+    console.error("error: " + cliMessage(error));
+    print(refusedReport(error, wf));
+    process.exitCode = interrupt.error ? 130 : 1;
+  };
+  try {
+    wf = await unlessInterrupted(loadWorkflow(options), interrupt);
+    for (const { message } of wf.loadWarnings) say("warning: " + message);
+    values = { inputs: await readInputs(wf, options.inputs), settings: await readSettings(wf, options.settings) };
+    steps = selectSteps(wf.graph, options.steps);
+    if (options.out != null || steps.length || wf.outputs.some((o) => o.ports.some((p) => p.type !== "text"))) await assertWritable(dir);
+  } catch (e) {
+    refuse(e);
+    // The lookup of a short link may still be waiting for an answer.
+    if (interrupt.error) process.stdout.write("", () => process.exit(130));
+    return;
+  }
+
+  let result, failure = null;
+  const startedAt = performance.now();
+  try {
+    result = await wf.run(values.inputs, {
+      settings: values.settings, timeoutMs: options.timeoutMs, maxConcurrency: options.maxConcurrency,
+      signal: interrupt.signal, onProgress: progressLines(say),
+    });
+  } catch (e) {
+    if (!(e instanceof RunError && e.result)) return refuse(e);
+    ({ result } = failure = e);
+    // RunError messages for a failed output already start with "run failed —".
+    console.error(interrupt.error ? "run stopped: " + e.message
+      : /^run failed\b/.test(e.message) ? e.message : "run failed: " + e.message);
+  }
+
+  // Media outputs are downloaded only now, within what is left of the run's own time.
+  const saving = new AbortController();
+  const timer = options.timeoutMs > 0
+    ? startDeadline(saving, Math.max(0, options.timeoutMs - (performance.now() - startedAt)), `run timed out after ${options.timeoutMs}ms`)
+    : null;
+  const saved = await saveResults(wf, result, steps, { dir, signal: saving.signal, say });
+  clearTimeout(timer);
+
+  failure ??= interrupt.error ?? saved.errors[0] ?? null;
+  print(runReport(result, saved, { warnings: wf.loadWarnings, runError: failure && runErrorOf(failure) }));
+  process.exitCode = interrupt.error ? 130 : failure ? 1 : 0;
+
+  say(`cost: ${result.costExact ? "" : "≥ "}$${result.costUsd}${result.remainingBalance != null ? ` · balance: $${result.remainingBalance}` : ""}`);
+  // Name every accepted job this process stopped waiting for (Ctrl-C or a deadline).
+  const stopped = new Set(result.errors.filter((e) => ["cancelled", "timeout"].includes(e.code)).map((e) => e.nodeId));
+  for (const [id, rec] of Object.entries(result.nodes)) {
+    if (rec.runId == null || rec.status === "done" || !(interrupt.error || stopped.has(id))) continue;
+    say(`job ${rec.runId} (${id}) was accepted by NanoGPT and may still finish there; it is billed`);
+  }
+}
