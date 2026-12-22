@@ -14,8 +14,8 @@
  * API key: NANOGPT_API_KEY env var, --key <key>, or --env-file <path> (.env-style file).
  * Precedence: --key > --env-file > NANOGPT_API_KEY. NANOGPT_BASE_URL overrides the API host.
  */
-import { access, constants, mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, extname } from "node:path";
+import { access, constants, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { dirname, extname, join, resolve } from "node:path";
 import process from "node:process";
 import { MEDIA_INPUT_KINDS } from "../src/io.mjs";
 import { selectSteps, stepValues } from "./steps.mjs";
@@ -86,6 +86,26 @@ still reported; a second Ctrl-C quits at once).`;
 function usage(code = 1) {
   (code === 0 ? console.log : console.error)(HELP);
   process.exit(code);
+}
+
+function skipExplanation({ reason, gatedBy, error }) {
+  if (reason === "error") return `after failing: ${error}`;
+  if (reason === "branch") return "— its branch was not chosen";
+  return `— gate ${gatedBy} said no`;
+}
+
+/** Refuse an output folder that cannot be used while the run is still free. Creates nothing. */
+async function assertWritable(dir) {
+  for (let at = resolve(dir); ; at = dirname(at)) {
+    try {
+      if (!(await stat(at)).isDirectory()) throw Object.assign(new Error(`${at} is not a folder`), { code: "ENOTDIR" });
+      await access(at, constants.W_OK | constants.X_OK);
+      return;
+    } catch (e) {
+      if (e.code === "ENOENT" && dirname(at) !== at) continue; // it will be created inside its parent
+      throw new NanoodleError(`cannot save outputs in ${dir}: ${e.message}`, { code: "output-save-failed", cause: e });
+    }
+  }
 }
 
 function parseKv(arg, flag) {
@@ -401,6 +421,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
       await mkdir(dir, { recursive: true });
       await access(dir, constants.W_OK | constants.X_OK);
     }
+    if (outDir != null || wf.outputs.some((o) => o.ports.some((p) => p.type !== "text"))) await assertWritable(dir);
     runStartedAt = performance.now();
     result = await wf.run(inputs, {
       settings, timeoutMs, signal: stop.signal,
@@ -418,7 +439,7 @@ then: NANOGPT_API_KEY=... nanoodle run ${dest} --input Text="your idea"`);
         if (e.type === "node-done") console.error(`✔ ${e.name} (${e.nodeId}) ${e.ms}ms${e.costUsd != null ? ` $${e.costUsd}` : ""}`);
         if (e.type === "node-error") console.error(`✖ ${e.name} (${e.nodeId}): ${e.error}`);
         if (e.type === "node-gated") console.error(`⛔ ${e.name} (${e.nodeId}) gated: ${e.message}${e.costUsd != null ? ` $${e.costUsd}` : ""}`);
-        if (e.type === "node-skipped") console.error(`⤼ ${e.name} (${e.nodeId}) skipped — gate ${e.gatedBy} said no`);
+        if (e.type === "node-skipped") console.error(`⤼ ${e.name} (${e.nodeId}) skipped ${skipExplanation(e)}`);
       },
     });
   } catch (e) {
