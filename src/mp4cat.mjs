@@ -1,7 +1,8 @@
 /**
  * MP4 reader and writer shared by the CLI, editor, player and offline apps.
  * Copy compressed samples without decoding when the track settings match
- * and all frames should be kept. Indexed frame reads use the edit list.
+ * and all frames should be kept. The edit list says where a track starts:
+ * a picture track with B-frames and an AAC track both begin a little late.
  */
 const MP4CAT = (()=>{
 const fourcc = (dv, p) => String.fromCharCode(dv.getUint8(p), dv.getUint8(p+1), dv.getUint8(p+2), dv.getUint8(p+3));
@@ -36,7 +37,42 @@ function scanForBox(u8, type){
   return null;
 }
 
-// Parse one mp4 into { moovTimescale, tracks:[{kind, timescale, stsdRaw, samples:[{offset,size,dur,cts,sync}], width,height}] }
+// The part of a track that plays, in its own ticks: { start, end }, null without an edit list, or
+// { complex: true } for edits this file does not carry over (a pause before the track, cuts, speed).
+function readEdit(dv, trakBoxes, moovBoxes, timescale){
+  const edts = find(trakBoxes, "edts");
+  const list = edts && find(walk(dv, edts.body, edts.end), "elst");
+  if(!list) return null;
+  const v = dv.getUint8(list.body);
+  const mvhd = find(moovBoxes, "mvhd");
+  const movieScale = mvhd && dv.getUint32(mvhd.body + (dv.getUint8(mvhd.body) === 1 ? 20 : 12));
+  if(v > 1 || dv.getUint32(list.body + 4) !== 1 || !movieScale) return { complex: true };
+  const duration = v ? Number(dv.getBigUint64(list.body + 8)) : dv.getUint32(list.body + 8);
+  const start = v ? Number(dv.getBigInt64(list.body + 16)) : dv.getInt32(list.body + 12);
+  const rate = dv.getInt32(list.body + (v ? 24 : 16));
+  if(start < 0 || rate !== 65536 || !Number.isSafeInteger(duration) || !Number.isSafeInteger(start)) return { complex: true };
+  // Zero is how a file written in one go says "to the end".
+  return { start, end: duration ? start + duration * timescale / movieScale : Infinity };
+}
+function simpleEdit(track){
+  if(track.edit?.complex) throw new Error("complex MP4 edits are not supported");
+  return track.edit || { start: -Infinity, end: Infinity };
+}
+// Where a track starts playing, for a join that keeps every frame.
+function joinStart(track){
+  const { start, end } = simpleEdit(track);
+  if(track.kind === "video"){
+    let at = 0;
+    for(const s of track.samples){
+      const shown = at + s.cts;
+      if(shown < start || shown >= end) throw new Error("the MP4 hides some of its frames");
+      at += s.dur;
+    }
+  }
+  return Math.max(0, start);
+}
+
+// Parse one mp4 into { tracks:[{kind, timescale, stsdRaw, samples:[{offset,size,dur,cts,sync}], width, height, edit}] }
 function parseMp4(u8, indexed){
   // Array.map passes an index as its second argument. Only the exact-frame path opts in.
   indexed = indexed === true;
@@ -140,25 +176,11 @@ function parseMp4(u8, indexed){
     }
     if(samples.length !== sampleCount) throw new Error("sample count mismatch " + samples.length + "/" + sampleCount);
     tracks.push({ kind, timescale, stsdRaw, codecCfg, samples, width, height, channels, sampleRate, transformed });
+    const track = tracks.at(-1);
+    track.edit = readEdit(dv, tb, moovBoxes, timescale);
     if(indexed){
-      const track = tracks.at(-1);
-      track.editStart = -Infinity; track.editEnd = Infinity;
-      const edts = find(tb, "edts");
-      const edit = edts && find(walk(dv, edts.body, edts.end), "elst");
-      if(edit){
-        const v = dv.getUint8(edit.body);
-        if(v > 1 || dv.getUint32(edit.body + 4) !== 1) throw new Error("complex MP4 edits are not supported");
-        const mvhd = find(moovBoxes, "mvhd");
-        const movieScale = dv.getUint32(mvhd.body + (dv.getUint8(mvhd.body) === 1 ? 20 : 12));
-        const duration = v ? Number(dv.getBigUint64(edit.body + 8)) : dv.getUint32(edit.body + 8);
-        const start = v ? Number(dv.getBigInt64(edit.body + 16)) : dv.getInt32(edit.body + 12);
-        const rate = dv.getInt32(edit.body + (v ? 24 : 16));
-        if(start < 0 || rate !== 65536 || !movieScale || !Number.isSafeInteger(duration) || !Number.isSafeInteger(start)) {
-          throw new Error("complex MP4 edits are not supported");
-        }
-        track.editStart = start;
-        track.editEnd = start + duration * timescale / movieScale;
-      }
+      const { start, end } = simpleEdit(track);
+      track.editStart = start; track.editEnd = end;
       break;
     }
   }
@@ -179,6 +201,32 @@ function rle(values){ // -> [count,val] runs, returns entries array of Uint8Arra
   return runs;
 }
 
+// When the last picture or sound ends. With B-frames that is later than the sum of the lengths.
+function shownUntil(samples){
+  let at = 0, end = 0;
+  for(const s of samples){ end = Math.max(end, at + s.cts + s.dur); at += s.dur; }
+  return end;
+}
+const ticks = (samples) => samples.reduce((sum, s) => sum + s.dur, 0);
+
+// Start each clip's sound with its picture. Sound comes in packets that never end exactly where the
+// picture does, and each AAC clip begins with a silent one, so without this the delay grows with
+// every clip. Packets past the end of a picture go; a sound that ends early leaves a pause.
+function followPicture(sound, video){
+  let shown = 0, at = 0;
+  for(let i=0; i<sound.clips.length; i++){
+    if(i){
+      const wanted = Math.round(shown * sound.timescale / video.timescale) + sound.start - sound.clips[i].start;
+      const before = sound.clips[i-1].samples;
+      while(before.length > 1 && at - wanted > before.at(-1).dur / 2) at -= before.pop().dur;
+      const last = before.at(-1);
+      if(wanted - at > last.dur / 2){ last.dur += wanted - at; at = wanted; }
+    }
+    at += ticks(sound.clips[i].samples);
+    shown += ticks(video.clips[i].samples);
+  }
+}
+
 // Concatenate. buffers: array of Uint8Array (whole mp4 files). opts.dedup drops each later clip's first video sample.
 function concatMp4(buffers, opts){
   const dedup = !!(opts && opts.dedup);
@@ -190,20 +238,26 @@ function concatMp4(buffers, opts){
     const kind = base.tracks[ti].kind;
     if(kind !== "video" && kind !== "audio") continue;
     const outTs = base.tracks[ti].timescale;
-    const merged = { kind, timescale: outTs, stsdRaw: base.tracks[ti].stsdRaw, width: base.tracks[ti].width, height: base.tracks[ti].height, samples: [] };
+    const merged = { kind, timescale: outTs, stsdRaw: base.tracks[ti].stsdRaw, width: base.tracks[ti].width, height: base.tracks[ti].height,
+      start: joinStart(base.tracks[ti]), clips: [] };
     for(let ci=0; ci<parsed.length; ci++){
       const t = parsed[ci].tracks.find(x => x.kind === kind);
       if(!t){ throw new Error("clip "+ci+" missing "+kind+" track"); }
       const scale = outTs / t.timescale;
+      const start = Math.round(joinStart(t)*scale);
+      // Pictures of every clip are shown as late after decoding as those of the first.
+      const shift = kind==="video" ? merged.start - start : 0;
       let list = t.samples;
       if(dedup && kind==="video" && ci>0) list = list.slice(1);
-      for(const s of list){
-        merged.samples.push({ bufIdx: ci, offset: s.offset, size: s.size, dur: Math.round(s.dur*scale), cts: Math.round(s.cts*scale), sync: s.sync });
-      }
+      merged.clips.push({ start, samples: list.map(s => (
+        { bufIdx: ci, offset: s.offset, size: s.size, dur: Math.round(s.dur*scale), cts: Math.round(s.cts*scale) + shift, sync: s.sync })) });
     }
     outTracks.push(merged);
   }
 
+  const video = outTracks.find(t => t.kind === "video");
+  for(const t of outTracks) if(t !== video && video) followPicture(t, video);
+  for(const t of outTracks) t.samples = t.clips.flatMap(c => c.samples);
   return muxTracks(buffers, outTracks);
 }
 
@@ -242,8 +296,9 @@ function movieBox(outTracks, chunkShift) {
   const trakBoxes = [];
   let trackId = 1;
   for(const t of outTracks){
-    const totalTicks = t.samples.reduce((a,s)=>a+s.dur, 0);
-    const durMs = Math.round(totalTicks / t.timescale * mvTimescale);
+    const totalTicks = ticks(t.samples);
+    const start = t.start || 0;
+    const durMs = Math.round((start ? shownUntil(t.samples) - start : totalTicks) / t.timescale * mvTimescale);
     if(durMs > maxDurMs) maxDurMs = durMs;
 
     // stbl children
@@ -255,7 +310,7 @@ function movieBox(outTracks, chunkShift) {
     const children = [t.stsdRaw, stts];
     if(t.kind==="video"){
       const anyCts = t.samples.some(s=>s.cts!==0);
-      if(anyCts){ const cttsRuns = rle(t.samples.map(s=>s.cts)); children.push(fullbox("ctts", 0, 0, u32(cttsRuns.length), ...cttsRuns.map(r=>concat([u32(r[0]), u32(r[1]>>>0)])))); }
+      if(anyCts){ const cttsRuns = rle(t.samples.map(s=>s.cts)); children.push(fullbox("ctts", t.samples.some(s=>s.cts<0) ? 1 : 0, 0, u32(cttsRuns.length), ...cttsRuns.map(r=>concat([u32(r[0]), u32(r[1]>>>0)])))); }
       const syncIdx = []; t.samples.forEach((s,i)=>{ if(s.sync) syncIdx.push(i+1); });
       if(syncIdx.length && syncIdx.length !== t.samples.length) children.push(fullbox("stss", 0, 0, u32(syncIdx.length), ...syncIdx.map(u32)));
     }
@@ -284,7 +339,8 @@ function movieBox(outTracks, chunkShift) {
       u32(w<<16), u32(h<<16)
     ]);
     const tkhd = fullbox("tkhd", 0, 7, tkhdBody);
-    trakBoxes.push(box("trak", tkhd, mdia));
+    const edts = start ? [box("edts", fullbox("elst", 0, 0, u32(1), u32(durMs), u32(start), u32(0x00010000)))] : [];
+    trakBoxes.push(box("trak", tkhd, ...edts, mdia));
     trackId++;
   }
   const mvhd = fullbox("mvhd", 0, 0, u32(0), u32(0), u32(mvTimescale), u32(maxDurMs),
@@ -310,6 +366,7 @@ function mp4ParamsMatch(bufs){
       const auds = p.tracks.filter(t=>t.kind==="audio");
       if(vids.length !== 1 || vids[0].transformed) return null;
       if(auds.length > 1) return null;
+      [...vids, ...auds].forEach(joinStart);
       return { v: vids[0], a: auds[0] || null, na: auds.length };
     };
     const base = sig(ps[0]); if(!base) return false;
