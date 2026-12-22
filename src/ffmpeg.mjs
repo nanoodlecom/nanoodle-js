@@ -79,11 +79,11 @@ const TEMP_PATH = new RegExp(`[^\\s'"\\[]*${TEMP_PREFIX}[^/\\\\\\s'"]+[/\\\\]`, 
  * Run a program to its end and return what it printed. When the signal aborts or the time is up it
  * is killed, and the promise settles once it is gone, so its folder can be removed.
  */
-export async function runProgram(name, args, { signal, timeoutMs = PROGRAM_TIMEOUT_MS } = {}) {
+export async function runProgram(name, args, { signal, timeoutMs = PROGRAM_TIMEOUT_MS, cwd } = {}) {
   await builtins();
   throwIfAborted(signal);
   return new Promise((resolve, reject) => {
-    const child = cp.spawn(name, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = cp.spawn(name, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
     const out = [];
     let outBytes = 0, err = Buffer.alloc(0), stopped = null;
     const stop = (reason) => { stopped ??= reason; child.kill("SIGKILL"); };
@@ -121,14 +121,26 @@ export async function runProgram(name, args, { signal, timeoutMs = PROGRAM_TIMEO
   });
 }
 
+/**
+ * ffmpeg reads a % anywhere in the path of a picture as the place of a frame number. When the
+ * temporary folder has one in its own path, work inside it and name its files without the folder.
+ */
+function insideFolder(args) {
+  const [dir] = args.map((arg) => new RegExp(`^.*${TEMP_PREFIX}[^/\\\\]+(?=[/\\\\])`).exec(arg)?.[0]).filter(Boolean);
+  if (!dir?.includes("%")) return { args };
+  return { cwd: dir, args: args.map((arg) => (arg.startsWith(dir) ? arg.slice(dir.length + 1) : arg)) };
+}
+
 /** Run ffmpeg. Only errors are printed, so the message holds the cause and not the build banner. */
-export function ffmpeg(args, options) {
-  return runProgram("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], options);
+export function ffmpeg(given, options) {
+  const { args, cwd } = insideFolder(given);
+  return runProgram("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { ...options, cwd });
 }
 
 /** Ask ffprobe about a file: its JSON answer. */
-export async function ffprobe(args, file, options) {
-  const text = await runProgram("ffprobe", ["-v", "error", ...args, "-of", "json", file], options);
+export async function ffprobe(asked, file, options) {
+  const { args, cwd } = insideFolder([...asked, "-of", "json", file]);
+  const text = await runProgram("ffprobe", ["-v", "error", ...args], { ...options, cwd });
   try { return JSON.parse(text); }
   catch (e) { throw new NanoodleError("ffprobe gave no readable answer about this file", { code: "media-failed", cause: e }); }
 }
@@ -181,6 +193,7 @@ export async function h264Args(want = {}, { signal } = {}) {
   const file = await findProgram("ffmpeg");
   if (!file) throw missingProgram("ffmpeg");
   const key = `${file} ${(await fsp.stat(file)).mtimeMs}`; // a replaced ffmpeg is a new one
+  throwIfAborted(signal); // an abort during the lookup would not reach the listener below
   let search = searches.get(key);
   const forget = () => { if (searches.get(key) === search) searches.delete(key); };
   if (!search) {

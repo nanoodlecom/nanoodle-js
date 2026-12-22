@@ -422,7 +422,7 @@ export async function depthShiftVideo(imageUrl, depthUrl, opts = {}, { fetch, si
         shiftRows(rgba, src, depth, shiftX * s, shiftY * s, y, Math.min(src.h, y + band));
       }
       await writeInput(dir, "f" + String(t).padStart(4, "0"), await encodePngRgba(src.w, src.h, rgba));
-      onProgress?.({ frame: t + 1, frames });
+      if (t === 0 || t === frames - 1) onProgress?.(`rendering frame ${t + 1}/${frames}…`);
     }
     const encoder = await h264Args({ crf: 18, width: src.w, height: src.h, fps }, { signal });
     const out = `${dir}/out.mp4`;
