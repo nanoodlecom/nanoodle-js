@@ -38,7 +38,7 @@ async function tempDir(t) {
 
 test("an unknown command says so before the help text", async () => {
   const r = await runCli(["frobnicate"]);
-  assert.equal(r.status, 1);
+  assert.equal(r.status, 2);
   assert.match(r.stderr, /^unknown command: frobnicate \(commands: run, inspect, init\)/);
   assert.match(r.stderr, /usage:/);
   const flag = await runCli(["-v"]);
@@ -54,11 +54,11 @@ test("run and inspect name a missing graph, a folder, broken JSON and a schemele
   await writeFile(join(cwd, "empty.json"), "");
   await mkdir(join(cwd, "graphs"));
   const cases = [
-    ["missing.json", /^error: graph not found: missing\.json \(ENOENT\)$/m, "ENOENT"],
-    ["graphs", /^error: graphs is a folder — pass the noodle-graph\.json file inside it/m, "EISDIR"],
+    ["missing.json", /^error: graph not found: missing\.json \(ENOENT\)$/m, "file-not-found"],
+    ["graphs", /^error: graphs is a folder — pass the noodle-graph\.json file inside it/m, "file-unreadable"],
     ["broken.json", /^error: broken\.json is not valid JSON — .*line 3\b/m, "invalid-json"],
     ["empty.json", /^error: empty\.json is not valid JSON — it is empty$/m, "invalid-json"],
-    ["nanoodle.com/#g=abc", /graph not found: nanoodle\.com\/#g=abc \(ENOENT\) — to open a share link, include https:\/\//, "ENOENT"],
+    ["nanoodle.com/#g=abc", /graph not found: nanoodle\.com\/#g=abc \(ENOENT\) — to open a share link, include https:\/\//, "file-not-found"],
   ];
   for (const [file, message, code] of cases) {
     const inspect = await runCli(["inspect", file], { cwd });
@@ -104,7 +104,7 @@ test("Workflow.load and fromJSON report the file and keep a code to branch on", 
   const missing = join(cwd, "nope.json");
   await assert.rejects(Workflow.load(missing), (e) => {
     assert.ok(e instanceof NanoodleError);
-    assert.equal(e.code, "ENOENT");
+    assert.equal(e.code, "file-not-found");
     assert.equal(e.message, `graph not found: ${missing} (ENOENT)`);
     assert.equal(e.cause.code, "ENOENT");
     return true;
