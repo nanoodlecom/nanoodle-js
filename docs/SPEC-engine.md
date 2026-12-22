@@ -13,11 +13,14 @@ will send before you run it.
    A file can open even when it cannot run.
 2. **Plan.** The runner follows link dependencies. A cycle prevents a run.
    A ready step can start without waiting for unrelated steps. In the
-   greeting, Join waits for both Text steps.
+   greeting, Join waits for both Text steps. At most `maxConcurrency` steps
+   work at once, 32 by default. Waiting for another step does not count.
 3. **Resolve inputs.** A link supplies a named port or overrides a field
    such as `prompt`. Two unconditional sources for the same input are an
    error. If a route or optional output determines which source is active,
    the runner checks the values that actually arrive.
+   Any step that is certain to fail stops the run here, before a request is
+   sent. See [checks before a run](#checks-before-a-run).
 4. **Run.** An unavailable upstream result can block a dependent step.
    Independent steps may still finish. A model call that completes before
    a later error may already have cost credit. Check the recorded results
@@ -26,6 +29,35 @@ will send before you run it.
    Look at `result.nodes` for intermediate values and skipped routes.
    A closed Decide gate is a valid outcome. A failed final step can raise
    `RunError` with partial results.
+
+### Checks before a run
+
+These stop a run while it is still free. The error has a `code` and, when it
+concerns one step, a `nodeId`.
+
+| Problem | `code` |
+| --- | --- |
+| Unknown node type, or a cycle | `unknown-node-type`, `cycle` |
+| Input or setting name not found, or it fits several | `unknown-input`, `unknown-setting`, `ambiguous-name` |
+| A list or object where text belongs | `invalid-input` |
+| A setting that is not a number, choice or yes/no value it accepts | `invalid-setting` |
+| A model step with no model | `no-model` |
+| Required text or media that is neither wired nor saved, a Choice or Decide without enough options, a Pick with fewer than two images | `missing-input` |
+| A wired file the catalog says the model cannot take | `unsupported-model-input` |
+| No API key and no payment callback | `no-key` |
+| No ffmpeg or Chromium for a step that always needs it | `missing-tool` |
+
+A step is not checked in advance when it has `onError: "skip"`, or when a gate
+or branch before it may switch it off. A field supplied by a wire is checked
+when its value arrives.
+
+### Values in fields
+
+Text fields hold text. A number or yes/no value becomes its JavaScript
+spelling, so `0` is `"0"`. A list or object that arrives by wire becomes compact
+JSON. Number fields accept JavaScript number syntax with spaces around it. A
+blank or unusable saved number counts as unset. An unusable number from a
+caller or a wire is an `invalid-setting` error.
 
 ### Local text and file inputs
 
@@ -248,8 +280,14 @@ connecting a workflow to your own service.
 ## Costs and errors
 
 Check `result.costUsd` with `result.costExact`. An explicit zero is a
-known cost. A missing price can make the total incomplete. Even a response
-with unusable content can carry a charge.
+known cost. `costExact` is `false` when a request that can bill was sent and no
+price came back for it. A failure before anything was sent leaves it `true`.
+Even a response with unusable content can carry a charge.
+
+`result.errors` follows graph order, whichever step failed first. Each entry has
+`nodeId`, `name`, `message` and a `code` when the cause is known. A step stopped by
+an earlier failure has `upstream-failed`. A step whose every input was skipped has
+`inputs-skipped`. `result.nodes[id].skipReason` is `gated`, `branch` or `error`.
 
 When reading a model response, the runner checks these sources in order.
 
@@ -292,7 +330,8 @@ another request.
 ## Deadlines
 
 `wf.run(inputs, { timeoutMs, signal })` accepts a run timeout in
-milliseconds and an abort signal. A node can also have `fields.timeoutMs`.
+milliseconds and an abort signal. `0` or no value means no limit. The error's
+`code` is `timeout`, or `aborted` unless the signal's reason has its own code. A node can also have `fields.timeoutMs`.
 By default, the client polls video every five seconds with no overall
 video limit, audio every three seconds for up to five minutes, and
 3D jobs for up to 25 minutes. Configure the applicable client timeouts
@@ -300,6 +339,6 @@ for your environment. A run timeout can end the wait sooner.
 
 ## Implementation and tests
 
-- [Workflow execution](../src/workflow.mjs) and [branch tests](../tests/decider-branches.test.mjs)
+- [Loading and checks](../src/workflow.mjs), [step requirements](../src/requirements.mjs), [execution](../src/engine.mjs) and [branch tests](../tests/decider-branches.test.mjs)
 - [Request assembly](../src/nodes.mjs), [client and polling](../src/client.mjs) and [request tests](../tests/payloads.test.mjs)
 - [Video and 3D assets](../tests/assets-surfacing.test.mjs), [sprite playback](../tests/sprite-video.test.mjs) and [local media tests](../tests/local-media.test.mjs)

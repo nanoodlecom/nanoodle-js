@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.17.0 (unreleased)
+
+### Changes you may notice
+- **A run that is certain to fail stops before anything is billed.** A step with no model, missing text or media, a Choice without options, a Pick with fewer than two images, a list or object given as text, a missing ffmpeg or Chromium and an unusable `--out` folder are all reported first. Steps behind a gate or branch, or with `onError: "skip"`, are not checked in advance.
+- **At most 32 steps work at once.** Pass `maxConcurrency` to `run()` to change it. There was no limit before.
+- **`costExact` is `false` only when a request that can bill was sent and no price came back.** A step that failed before sending no longer makes the total inexact. A custom endpoint call that timed out or lost its connection now does.
+- **Bad files are refused.** `links` that is not an array, two steps with one ID, or a file that is not UTF-8 is a load error. A byte-order mark is accepted.
+- A saved number that is not a number counts as unset (`"5abc"` was read as 5). A wired one is an `invalid-setting` error.
+- `errors` is in graph order, and each entry has a `code` when the cause is known, including `upstream-failed` and `inputs-skipped`.
+- Aborting with a plain `controller.abort()` reports the code `aborted` instead of a number. The original reason is the error's `cause`.
+
+### Added
+- `result.promptTrims`, `skipReason` on steps skipped by a gate or after failing, `ms` on failed steps, and `code` on `node-error` and `node-skipped` events.
+- Stable codes on input, setting, media and preflight errors.
+- A 3D step that accepts text or an image takes an image as `nodeId.image`.
+
+### Fixed
+- When one of the two orders of a Decide Pick fails, the cost of the other is still counted.
+- An async `onProgress` that rejects no longer ends the process.
+- The CLI gives the real reason for a skipped step instead of "gate undefined said no".
+- Large graphs run, and resolve many inputs or settings, in time proportional to their size.
+
 ## 0.16.1 (2026-12-20)
 
 - Meshy T3 Preview estimates now use the catalog entry for the selected textures, rigging and animation. A static 4K model with PBR maps uses the same price as a static 2K model.

@@ -290,8 +290,18 @@ const result = await wf.run(
 `run()` rejects with `RunError` when an output (sink) node fails —
 `err.result` still has partial results, per-node statuses, and cost so far.
 Failures in lanes no output depends on only appear in `result.errors`.
-Unknown node types, missing required inputs, bad keys, and a missing API key
-all fail **before** anything is spent.
+A run that is certain to fail is refused with a `NanoodleError` **before**
+anything is sent: unknown node types, bad keys or values, a step with no model,
+missing text or media, a Choice with no options, a missing API key, a missing
+ffmpeg. Steps that a gate, a branch or `onError: "skip"` may leave out are not
+checked in advance. `err.code` is a stable word to branch on, such as
+`missing-input`, `no-model` or `invalid-setting`, and `err.nodeId` names the step.
+
+`result.errors` lists failures in graph order as `{ nodeId, name, code, message }`.
+`costExact` is `false` when a request that can bill was sent and no price came
+back for it, so the total is then a minimum.
+
+At most 32 steps work at once. Pass `maxConcurrency` to `run()` to change that.
 The run and per-node `timeoutMs` settings accept milliseconds from `0` to
 `2147483647`. Omit the value or use `0` to leave that deadline unset.
 
@@ -329,8 +339,8 @@ Three optional keys inside a node's `fields` (saved with the graph, no format ch
   node whose **every** input was skipped fails with "all inputs were skipped
   after failing", and the run still fails if a non-skipped output fails or if
   every output was skipped. A run-level abort is never skipped.
-  A network node that started but was skipped, timed out or aborted without
-  reporting a price makes `result.costExact` false. Once a node is finalized
+  A step that was skipped, timed out or aborted after sending a request that
+  can bill, and heard no price, makes `result.costExact` false. Once a node is finalized
   (and once the run settles), late cost, progress or output callbacks from a
   runner that ignored its abort signal are ignored, so `result.nodes` and the
   cost totals don't change afterwards.
@@ -356,7 +366,8 @@ upstream LLM, so there's nothing for a caller to shorten. So `run()`:
 1. **trims** a prompt over the cap, at a sentence boundary (never mid-word,
    never below 70% of the cap), rather than sending a request certain to fail;
 2. **reports** every trim — a `prompt-trimmed` progress event
-   (`{ nodeId, name, from, to, cap }`) and a process warning. Never silent;
+   (`{ nodeId, name, from, to, cap }`), an entry in `result.promptTrims` and a
+   process warning. Never silent;
 3. **learns** a cap from a live 400 and keeps it on the `Workflow` instance, so
    a retry of an unknown or newly-added model trims up front instead of failing
    again.

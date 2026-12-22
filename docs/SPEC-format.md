@@ -42,7 +42,8 @@ uses one space. [Change these values for one run](SPEC-io.md) or
   to strings. Use `fields` for settings and `name` for an optional display name.
 - **Wires.** Use `links` for connections. Each end identifies a `node` by ID
   and a `port` by name. Omit `links` for independent steps. Two unconditional
-  sources cannot both feed the same input. A wire to a field such as `prompt`
+  sources cannot both feed the same input. A `links` value that is not an array,
+  or two steps with the same ID, is a load error (`invalid-graph`). A wire to a field such as `prompt`
   overrides its typed value during the run.
 - **Layout.** Use `v: 1` for the current file format. `x`, `y`, `w` and
   `sizes` store the position and dimensions of a card. `view` stores the
