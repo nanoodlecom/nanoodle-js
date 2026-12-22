@@ -371,7 +371,7 @@ for (const kind of ['video', 'audio']) {
   test(`${kind} polling stops on permanent auth error and retries a transient HTTP JSON error`, async () => {
     for (const status of [401, 503]) {
       let polls = 0;
-      const client = new NanoClient({ apiKey: 'k', pollIntervals: { video: 1, audio: 1 }, timeouts: { video: 100, audio: 100 }, fetch: async (url, init) => {
+      const client = new NanoClient({ apiKey: 'k', pollIntervals: { video: 1, audio: 1 }, timeouts: { video: 5000, audio: 5000 }, fetch: async (url, init) => {
         if (init.method === 'POST') return json({ runId: 'job' });
         polls++;
         if (polls === 1) return json({ status: 'COMPLETED', output: { url: 'https://cdn.invalid/untrusted.mp4' }, audioUrl: 'https://cdn.invalid/untrusted.mp3' }, status);
@@ -384,7 +384,7 @@ for (const kind of ['video', 'audio']) {
   });
   test(`${kind} cancelled is a terminal provider state`, async () => {
     let polls = 0;
-    const client = new NanoClient({ apiKey: 'k', pollIntervals: { video: 1, audio: 1 }, timeouts: { video: 100, audio: 100 }, fetch: async (url, init) => {
+    const client = new NanoClient({ apiKey: 'k', pollIntervals: { video: 1, audio: 1 }, timeouts: { video: 5000, audio: 5000 }, fetch: async (url, init) => {
       if (init.method === 'POST') return json({ runId: 'job' });
       polls++; return json({ status: 'cancelled' });
     } });

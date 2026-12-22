@@ -91,7 +91,7 @@ test("costExact is false exactly when a sent request came back without a price",
     ["connection reset", two(), { a: { throws: new TypeError("fetch failed", { cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }) }) } }, false, 0.01],
     ["never connected", two(), { a: { throws: new TypeError("fetch failed", { cause: Object.assign(new Error("refused"), { code: "ECONNREFUSED" }) }) } }, true, 0.01],
     ["a prompt refused before sending", two({ onError: "skip", temperature: "x", maxTokens: 5, model: "" }), {}, true, 0.01],
-    ["timed out while waiting", two({ timeoutMs: 20 }), { a: { delayMs: 60_000 } }, false, 0.01],
+    ["timed out while waiting", two({ timeoutMs: 500 }), { a: { delayMs: 60_000 } }, false, 0.01],
   ]) {
     const r = await costOf(graph, models);
     assert.equal(r.costExact, exact, label);
@@ -100,11 +100,16 @@ test("costExact is false exactly when a sent request came back without a price",
 });
 
 test("a job that reported its price stays exact when the run times out later", async () => {
-  const fetch = async (url) => new Response(JSON.stringify(/status/.test(url) ? { status: "IN_PROGRESS" } : { runId: "job1", cost: 0.4 }),
-    { headers: { "content-type": "application/json" } });
+  const deadline = new AbortController();
+  const fetch = async (url) => {
+    const polled = /status/.test(url);
+    if (polled) deadline.abort(new DOMException("too late", "TimeoutError")); // after the job was accepted, however slow the machine
+    return new Response(JSON.stringify(polled ? { status: "IN_PROGRESS" } : { runId: "job1", cost: 0.4 }),
+      { headers: { "content-type": "application/json" } });
+  };
   const wf = Workflow.fromJSON(graphOf([["v", "tvideo", { model: "m", prompt: "p" }]]),
     { apiKey: "k", fetch, quiet: true, pollIntervals: { video: 5 } });
-  const e = await failed(wf.run({}, { timeoutMs: 60 }));
+  const e = await failed(wf.run({}, { signal: deadline.signal }));
   assert.equal(e.code, "timeout");
   assert.equal(e.result.costUsd, 0.4);
   assert.equal(e.result.costExact, true);

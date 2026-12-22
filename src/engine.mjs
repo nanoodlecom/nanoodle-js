@@ -426,7 +426,7 @@ class GraphRun {
     // fields.onError:"skip" — a failed (or timed-out) node is recorded and skipped; its
     // dependents see undefined ports. A run-level abort/timeout is never skipped.
     if (this.fields.get(n.id).onError === "skip" && !isBranchDecider(n) && !this.signal.aborted) {
-      rec.skippedOnError = true; // older name for skipReason "error"
+      rec.skippedOnError = true; // older name for skipReason "error"; nanoodle-mcp bills by it
       rec.out = {};
       this.skip(step, "error", { error: message, ...code });
       return;
