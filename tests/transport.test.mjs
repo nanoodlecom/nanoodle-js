@@ -120,7 +120,8 @@ test("requests share a connection, and a POST whose connection drops is not sent
 
 test("a submit that takes too long ends with code timeout, unknown cost and no second request", async (t) => {
   const srv = await serve(t, () => {});
-  const e = await failure(load(LLM, srv, { timeouts: { submit: 60 } }).run());
+  // Long enough for the request to arrive on a busy machine: it is counted below.
+  const e = await failure(load(LLM, srv, { timeouts: { submit: 1000 } }).run());
   assert.equal(e.code, "timeout");
   assert.match(e.message, /may have been billed/);
   assert.equal(e.result.costExact, false);
