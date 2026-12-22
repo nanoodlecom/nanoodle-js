@@ -397,5 +397,49 @@
     },
     "routes": [{"method": "POST", "path": "^/api/v1/decisions$", "json": {"answers": {"answer": {"type": "noul", "noul": 1}}}}],
     "expect": {"statuses": {"n": "done"}, "costUsd": 0, "costExact": false}
+  },
+  {
+    "name": "answers-that-are-no-object",
+    "note": "an answer that cannot be used is an empty result that was paid for",
+    "graph": {
+      "nodes": [
+        { "id": "text", "type": "decide", "name": "text", "fields": { "model": "text", "mode": "yesno", "question": "ok?" } },
+        { "id": "number", "type": "decide", "name": "number", "fields": { "model": "number", "mode": "yesno", "question": "ok?" } },
+        { "id": "list", "type": "decide", "name": "list", "fields": { "model": "list", "mode": "yesno", "question": "ok?" } },
+        { "id": "empty", "type": "decide", "name": "empty", "fields": { "model": "empty", "mode": "yesno", "question": "ok?" } }
+      ],
+      "links": []
+    },
+    "routes": [
+      { "path": "^/api/v1/decisions$", "match": "\"model\": ?\"text\"", "json": { "answers": { "answer": "yes" }, "usage": { "cost": 0.1 } } },
+      { "path": "^/api/v1/decisions$", "match": "\"model\": ?\"number\"", "json": { "answers": { "answer": 1 }, "usage": { "cost": 0.1 } } },
+      {
+        "path": "^/api/v1/decisions$",
+        "match": "\"model\": ?\"list\"",
+        "json": { "answers": { "answer": [{ "type": "noul", "noul": 1 }] }, "usage": { "cost": 0.1 } }
+      },
+      { "path": "^/api/v1/decisions$", "match": "\"model\": ?\"empty\"", "json": { "answers": { "answer": {} }, "usage": { "cost": 0.1 } } }
+    ],
+    "expect": {
+      "exit": 1,
+      "errors": [
+        { "nodeId": "text", "code": "empty-result" },
+        { "nodeId": "number", "code": "empty-result" },
+        { "nodeId": "list", "code": "empty-result" },
+        { "nodeId": "empty", "code": "empty-result" }
+      ],
+      "costUsd": 0.4,
+      "costExact": true
+    }
+  },
+  {
+    "name": "branch-without-an-answer",
+    "note": "with branch on, no route can be chosen",
+    "graph": {
+      "nodes": [{ "id": "d", "type": "decide", "name": "Out", "fields": { "model": "m", "mode": "yesno", "question": "ok?", "branch": true } }],
+      "links": []
+    },
+    "routes": [{ "path": "^/api/v1/decisions$", "json": { "answers": { "answer": "yes" }, "usage": { "cost": 0.1 } } }],
+    "expect": { "exit": 1, "errors": [{ "nodeId": "d", "code": "decide-branch" }], "costUsd": 0.1, "costExact": true }
   }
 ]

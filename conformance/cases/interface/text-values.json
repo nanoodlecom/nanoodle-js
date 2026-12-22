@@ -243,5 +243,12 @@
     "graph": {"nodes": [{"id": "t", "type": "text", "name": "Out", "fields": {}}], "links": []},
     "inputs": {"Out": "007"},
     "expect": {"outputs": {"Out": "007"}}
+  },
+  {
+    "name": "half-a-character",
+    "note": "a lone surrogate goes out as an escape",
+    "graphText": "{\"nodes\":[{\"id\":\"w\",\"type\":\"llm\",\"name\":\"Out\",\"fields\":{\"model\":\"m\",\"prompt\":\"a \\ud83d b\"}}],\"links\":[]}",
+    "routes": [{ "path": "^/api/v1/chat/completions$", "json": { "choices": [{ "message": { "content": "ok" } }], "cost": 0.1 } }],
+    "expect": { "outputs": { "Out": "ok" }, "requests": [{ "bodyText": { "$re": "a \\\\u[dD]83[dD] b" } }] }
   }
 ]

@@ -48,5 +48,88 @@
     "routes": [{"path": "/chat/completions$", "match": "\"m1\"", "hang": true}],
     "expect": {"exit": 130, "runError": "cancelled", "statuses": {"a": "error"}, "costExact": false},
     "killAfterMs": 20000
+  },
+  {
+    "name": "a-hosted-result-that-does-not-arrive",
+    "note": "after Ctrl-C a hosted result gets a few more seconds; then its link is in the report",
+    "interrupt": { "requests": 2, "delayMs": 2000 },
+    "killAfterMs": 45000,
+    "graph": {
+      "nodes": [
+        { "id": "i", "type": "image", "name": "Pic", "fields": { "model": "m1", "prompt": "p" } },
+        { "id": "b", "type": "llm", "name": "B", "fields": { "model": "m2", "prompt": "x" } }
+      ],
+      "links": []
+    },
+    "routes": [
+      { "method": "POST", "path": "^/v1/images/generations$", "json": { "data": [{ "url": "{{other}}/pic.png?sig=s3cret" }], "cost": 0.3 } },
+      { "path": "^/api/v1/chat/completions$", "hang": true },
+      { "origin": "other", "path": "^/pic\\.png", "hang": true }
+    ],
+    "expect": {
+      "exit": 130,
+      "runError": "cancelled",
+      "statuses": { "i": "done", "b": "error" },
+      "outputs": { "Pic": null },
+      "costUsd": 0.3,
+      "costExact": false,
+      "errors": [{ "nodeId": "b", "code": "cancelled" }, { "nodeId": "i", "code": "output-save-failed", "url": "{{other}}/pic.png?sig=s3cret" }],
+      "elapsedMs": { "max": 30000 }
+    }
+  },
+  {
+    "name": "a-second-ctrl-c",
+    "note": "a second Ctrl-C ends at once: with a full report or with none, never with one that says less",
+    "interrupt": [{ "requests": 2, "delayMs": 2000 }, { "requests": 3, "delayMs": 200 }],
+    "killAfterMs": 45000,
+    "graph": {
+      "nodes": [
+        { "id": "i", "type": "image", "name": "Pic", "fields": { "model": "m1", "prompt": "p" } },
+        { "id": "b", "type": "llm", "name": "B", "fields": { "model": "m2", "prompt": "x" } }
+      ],
+      "links": []
+    },
+    "routes": [
+      { "method": "POST", "path": "^/v1/images/generations$", "json": { "data": [{ "url": "{{other}}/pic.png?sig=s3cret" }], "cost": 0.3 } },
+      { "path": "^/api/v1/chat/completions$", "hang": true },
+      { "origin": "other", "path": "^/pic\\.png", "hang": true }
+    ],
+    "expect": { "exit": 130, "stdout": "optional", "costUsd": 0.3, "costExact": false, "statuses": { "i": "done", "b": "error" } }
+  },
+  {
+    "name": "hangup",
+    "note": "SIGHUP, as when a terminal closes, stops the run like Ctrl-C",
+    "interrupt": { "requests": 1, "delayMs": 500, "signal": "SIGHUP" },
+    "killAfterMs": 30000,
+    "graph": { "nodes": [{ "id": "b", "type": "llm", "name": "B", "fields": { "model": "m2", "prompt": "x" } }], "links": [] },
+    "routes": [{ "path": "^/api/v1/chat/completions$", "hang": true }],
+    "expect": { "exit": 130, "runError": "cancelled", "errors": [{ "nodeId": "b", "code": "cancelled" }], "costUsd": 0, "costExact": false }
+  },
+  {
+    "name": "quit",
+    "note": "so does SIGQUIT",
+    "interrupt": { "requests": 1, "delayMs": 500, "signal": "SIGQUIT" },
+    "killAfterMs": 30000,
+    "graph": { "nodes": [{ "id": "b", "type": "llm", "name": "B", "fields": { "model": "m2", "prompt": "x" } }], "links": [] },
+    "routes": [{ "path": "^/api/v1/chat/completions$", "hang": true }],
+    "expect": { "exit": 130, "runError": "cancelled", "errors": [{ "nodeId": "b", "code": "cancelled" }], "costUsd": 0, "costExact": false }
+  },
+  {
+    "name": "terminate",
+    "note": "and SIGTERM",
+    "interrupt": { "requests": 1, "delayMs": 500, "signal": "SIGTERM" },
+    "killAfterMs": 30000,
+    "graph": { "nodes": [{ "id": "b", "type": "llm", "name": "B", "fields": { "model": "m2", "prompt": "x" } }], "links": [] },
+    "routes": [{ "path": "^/api/v1/chat/completions$", "hang": true }],
+    "expect": { "exit": 130, "runError": "cancelled", "errors": [{ "nodeId": "b", "code": "cancelled" }], "costUsd": 0, "costExact": false }
+  },
+  {
+    "name": "ignored-hangup",
+    "note": "a run started with SIGHUP ignored, as nohup does, goes on",
+    "ignoreHangup": true,
+    "interrupt": { "requests": 1, "delayMs": 500, "signal": "SIGHUP" },
+    "graph": { "nodes": [{ "id": "b", "type": "llm", "name": "B", "fields": { "model": "m2", "prompt": "x" } }], "links": [] },
+    "routes": [{ "path": "^/api/v1/chat/completions$", "delayMs": 3000, "json": { "choices": [{ "message": { "content": "ok" } }], "cost": 0.1 } }],
+    "expect": { "outputs": { "B": "ok" }, "costUsd": 0.1, "costExact": true }
   }
 ]

@@ -645,5 +645,110 @@
       "errors": [{"nodeId": "a", "code": "invalid-setting"}],
       "requests": []
     }
+  },
+  {
+    "name": "nothing-arrives-number",
+    "note": "a wire that brings nothing leaves the stored number, read as if there were no wire",
+    "graph": {
+      "nodes": [
+        { "id": "x", "type": "llm", "fields": { "model": "bad", "prompt": "x", "onError": "skip" } },
+        { "id": "t", "type": "text", "fields": { "text": "hi" } },
+        { "id": "w", "type": "llm", "name": "Out", "fields": { "model": "m", "temperature": "0.3" } }
+      ],
+      "links": [
+        { "id": "1", "from": { "node": "x", "port": "text" }, "to": { "node": "w", "port": "temperature" } },
+        { "id": "2", "from": { "node": "t", "port": "text" }, "to": { "node": "w", "port": "prompt" } }
+      ]
+    },
+    "routes": [
+      { "path": "^/api/v1/chat/completions$", "match": "\"bad\"", "status": 404, "json": { "error": "no" } },
+      { "path": "^/api/v1/chat/completions$", "json": { "choices": [{ "message": { "content": "ok" } }], "cost": 0.1 } }
+    ],
+    "expect": {
+      "exit": 0,
+      "statuses": { "x": "skipped", "w": "done" },
+      "outputs": { "Out": "ok" },
+      "requests": [{ "body": { "model": "bad" } }, { "body": { "model": "m", "temperature": 0.3 } }]
+    }
+  },
+  {
+    "name": "nothing-arrives-bad-number",
+    "note": "a stored number that cannot be read counts as unset then",
+    "graph": {
+      "nodes": [
+        { "id": "x", "type": "llm", "fields": { "model": "bad", "prompt": "x", "onError": "skip" } },
+        { "id": "t", "type": "text", "fields": { "text": "hi" } },
+        { "id": "w", "type": "llm", "name": "Out", "fields": { "model": "m", "temperature": "warm" } }
+      ],
+      "links": [
+        { "id": "1", "from": { "node": "x", "port": "text" }, "to": { "node": "w", "port": "temperature" } },
+        { "id": "2", "from": { "node": "t", "port": "text" }, "to": { "node": "w", "port": "prompt" } }
+      ]
+    },
+    "routes": [
+      { "path": "^/api/v1/chat/completions$", "match": "\"bad\"", "status": 404, "json": { "error": "no" } },
+      { "path": "^/api/v1/chat/completions$", "json": { "choices": [{ "message": { "content": "ok" } }], "cost": 0.1 } }
+    ],
+    "expect": {
+      "exit": 0,
+      "statuses": { "x": "skipped", "w": "done" },
+      "outputs": { "Out": "ok" },
+      "requests": [{ "body": { "model": "bad" } }, { "body": { "model": "m", "temperature": 0.8 } }]
+    }
+  },
+  {
+    "name": "nothing-arrives-bad-text",
+    "note": "so does a stored object where text belongs",
+    "graph": {
+      "nodes": [
+        { "id": "x", "type": "llm", "fields": { "model": "bad", "prompt": "x", "onError": "skip" } },
+        { "id": "t", "type": "text", "fields": { "text": "hi" } },
+        { "id": "w", "type": "llm", "name": "Out", "fields": { "model": "m", "system": { "a": 1 } } }
+      ],
+      "links": [
+        { "id": "1", "from": { "node": "x", "port": "text" }, "to": { "node": "w", "port": "system" } },
+        { "id": "2", "from": { "node": "t", "port": "text" }, "to": { "node": "w", "port": "prompt" } }
+      ]
+    },
+    "routes": [
+      { "path": "^/api/v1/chat/completions$", "match": "\"bad\"", "status": 404, "json": { "error": "no" } },
+      { "path": "^/api/v1/chat/completions$", "json": { "choices": [{ "message": { "content": "ok" } }], "cost": 0.1 } }
+    ],
+    "expect": {
+      "exit": 0,
+      "statuses": { "x": "skipped", "w": "done" },
+      "outputs": { "Out": "ok" },
+      "requests": [{ "body": { "model": "bad" } }, { "body": { "model": "m", "temperature": 0.8 } }]
+    }
+  },
+  {
+    "name": "nothing-arrives-text",
+    "note": "stored text stays",
+    "graph": {
+      "nodes": [
+        { "id": "x", "type": "llm", "fields": { "model": "bad", "prompt": "x", "onError": "skip" } },
+        { "id": "t", "type": "text", "fields": { "text": "hi" } },
+        { "id": "w", "type": "llm", "name": "Out", "fields": { "model": "m", "system": "Be brief." } }
+      ],
+      "links": [
+        { "id": "1", "from": { "node": "x", "port": "text" }, "to": { "node": "w", "port": "system" } },
+        { "id": "2", "from": { "node": "t", "port": "text" }, "to": { "node": "w", "port": "prompt" } }
+      ]
+    },
+    "routes": [
+      { "path": "^/api/v1/chat/completions$", "match": "\"bad\"", "status": 404, "json": { "error": "no" } },
+      { "path": "^/api/v1/chat/completions$", "json": { "choices": [{ "message": { "content": "ok" } }], "cost": 0.1 } }
+    ],
+    "expect": {
+      "exit": 0,
+      "statuses": { "x": "skipped", "w": "done" },
+      "outputs": { "Out": "ok" },
+      "requests": [
+        { "body": { "model": "bad" } },
+        {
+          "body": { "model": "m", "temperature": 0.8, "messages": [{ "role": "system", "content": "Be brief." }, { "role": "user", "content": "hi" }] }
+        }
+      ]
+    }
   }
 ]

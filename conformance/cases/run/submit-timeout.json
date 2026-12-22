@@ -110,5 +110,88 @@
       "costExact": false,
       "requestCount": 2
     }
+  },
+  {
+    "name": "answer-that-trickles-in",
+    "note": "the limit covers the whole answer: something always arrives, but the end does not",
+    "submitTimeoutMs": 3000,
+    "killAfterMs": 45000,
+    "graph": { "nodes": [{ "id": "w", "type": "llm", "name": "Out", "fields": { "model": "m", "prompt": "hi" } }], "links": [] },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/api/v1/chat/completions$",
+        "drip": 500,
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "expect": {
+      "exit": 1,
+      "errors": [{ "nodeId": "w", "code": "timeout", "message": { "$re": "may have been billed" } }],
+      "costUsd": 0,
+      "costExact": false,
+      "requestCount": 1
+    }
+  },
+  {
+    "name": "endpoint-that-trickles-in",
+    "note": "the same for a custom endpoint",
+    "submitTimeoutMs": 3000,
+    "killAfterMs": 45000,
+    "graph": { "nodes": [{ "id": "e", "type": "endpoint", "name": "Out", "fields": { "url": "{{other}}/x", "prompt": "p", "mode": "chat" } }], "links": [] },
+    "routes": [
+      {
+        "origin": "other",
+        "path": "^/x$",
+        "drip": 500,
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "expect": { "exit": 1, "errors": [{ "nodeId": "e", "code": "timeout" }], "costUsd": 0, "costExact": true, "requestCount": 1 }
+  },
+  {
+    "name": "a-timed-out-step-sends-nothing-more",
+    "note": "a redirect that arrives after the step has ended is not followed",
+    "graph": {
+      "nodes": [
+        { "id": "a", "type": "llm", "name": "Late", "fields": { "model": "m1", "prompt": "x", "timeoutMs": 3000 } },
+        { "id": "b", "type": "llm", "name": "Out", "fields": { "model": "m2", "prompt": "x" } }
+      ],
+      "links": []
+    },
+    "routes": [
+      { "path": "^/api/v1/chat/completions$", "match": "\"m1\"", "delayMs": 5000, "status": 307, "redirect": "/moved" },
+      {
+        "path": "^/api/v1/chat/completions$",
+        "match": "\"m2\"",
+        "delayMs": 8000,
+        "json": { "choices": [{ "message": { "content": "ok" } }], "cost": 0.1 }
+      },
+      { "path": "^/moved$", "json": { "choices": [{ "message": { "content": "no" } }] } }
+    ],
+    "expect": {
+      "exit": 1,
+      "statuses": { "a": "error", "b": "done" },
+      "errors": [{ "nodeId": "a", "code": "timeout" }],
+      "costUsd": 0.1,
+      "costExact": false,
+      "requests": [{ "body": { "model": "m1" } }, { "body": { "model": "m2" } }]
+    }
   }
 ]
