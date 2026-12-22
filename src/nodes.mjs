@@ -566,7 +566,7 @@ const STEPS = {
           // a hosted song's CDN may refuse byte downloads (browser CORS) — surface the model's
           // cap and the way out instead of a bare "Failed to fetch"
           if (/^https?:/i.test(inp.audio)) {
-            throw new NanoodleError("This avatar model accepts about " + Math.round(trimSec) + "s of audio, but the source track can't be downloaded to trim (the provider's audio CDN blocks it). Shorten it at the source — e.g. set the Music node's length to " + Math.round(trimSec) + "s or less — or use a Speech node (its audio can be trimmed).", { code: "download", cause: e });
+            throw new NanoodleError("This avatar model accepts about " + Math.round(trimSec) + "s of audio, but the source track can't be downloaded to trim (the provider's audio CDN blocks it). Shorten it at the source — e.g. set the Music node's length to " + Math.round(trimSec) + "s or less — or use a Speech node (its audio can be trimmed).", { code: "download", url: inp.audio, cause: e });
           }
           throw e;
         }
