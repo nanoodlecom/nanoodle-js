@@ -1,5 +1,6 @@
 import { NanoodleError } from "./errors.mjs";
-import { enforceDeadline } from "./deadline.mjs";
+import { throwIfAborted } from "./deadline.mjs";
+import { retryGet } from "./http.mjs";
 
 /** NanoGPT's edge rejects request bodies over ~4.5 MB; media rides inline as base64 (no upload endpoint). */
 export const MEDIA_INLINE_MAX = 4.4 * 1024 * 1024;
@@ -116,10 +117,31 @@ export function bytesToDataUrl(bytes, mime) {
   return "data:" + (mime || sniffMime(u8)) + ";base64," + bytesToBase64(u8);
 }
 
+/** A data: URL, in any letter case. */
+export function isDataUrl(value) {
+  return typeof value === "string" && /^data:/i.test(value);
+}
+
+/** The media type an answer declares, "" when it names none or only says "binary". */
+export function mediaTypeOf(response) {
+  const type = (response?.headers?.get?.("content-type") || "").split(";")[0].trim().toLowerCase();
+  return type === "application/octet-stream" || type === "binary/octet-stream" ? "" : type;
+}
+
+/** application/json and its relatives, but not model/gltf+json, which is a file. */
+export function isJsonType(type) {
+  return /^(?:application|text)\/(?:[\w.+-]+\+)?json$/.test(type);
+}
+
+/** What a server sends when it has no file to give: a web page or a message. */
+export function isPageType(type) {
+  return type === "text/html" || type === "application/xhtml+xml" || isJsonType(type);
+}
+
 /** Decode a data: URL into { bytes, mime }. */
 export function dataUrlBytes(url) {
   const comma = url.indexOf(",");
-  if (!url.startsWith("data:") || comma < 0) throw new NanoodleError("not a data: URL");
+  if (!isDataUrl(url) || comma < 0) throw new NanoodleError("not a data: URL");
   const head = url.slice(5, comma);
   const mime = (head.split(";")[0] || "application/octet-stream") || "application/octet-stream";
   const body = url.slice(comma + 1);
@@ -130,44 +152,24 @@ export function dataUrlBytes(url) {
 }
 
 /**
- * Internal hosted-media GET. Retry connection/body interruptions from scratch,
- * never generation POSTs. Keep errors redacted even when fetch includes a signed
- * URL in its exception. HTTP rejections and deliberate cancellation are final.
+ * Internal hosted-media GET, without credentials. A busy host, a lost connection or a cut-off body
+ * is tried again from scratch. Errors have code "download" and stay redacted even when fetch puts a
+ * signed URL in its exception.
  */
 export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media" } = {}) {
-  const checkAbort = () => {
-    enforceDeadline(signal);
-    if (signal && signal.aborted) throw signal.reason || new NanoodleError("download aborted", { code: "aborted" });
-  };
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    checkAbort();
-    try {
-      if (typeof fetchFn !== "function") throw new NanoodleError("can't download media: no fetch available");
-      const r = await fetchFn(url, { signal }); // CDN: no credentials or API auth headers
-      if (!r.ok) throw new NanoodleError(`couldn't download ${what} (${r.status}): ${redactUrl(url)}`, { status: r.status });
-      const bytes = new Uint8Array(await r.arrayBuffer());
-      checkAbort();
-      return { bytes, response: r };
-    } catch (e) {
-      checkAbort();
-      if (e && (e.name === "AbortError" || e.code === "aborted")) throw e;
-      if (e instanceof NanoodleError) throw e;
-      if (attempt === 3) throw new NanoodleError(`couldn't download ${what}: ${redactUrl(url)}`, { code: "download", attempts: attempt });
-    }
-    // Short, bounded backoff; cancellation also interrupts the retry delay.
-    await new Promise((resolve, reject) => {
-      const done = () => { if (signal) signal.removeEventListener("abort", cancel); resolve(); };
-      const timer = setTimeout(done, 100 * attempt);
-      const cancel = () => {
-        clearTimeout(timer);
-        signal.removeEventListener("abort", cancel);
-        reject(signal.reason || new NanoodleError("download aborted", { code: "aborted" }));
-      };
-      if (signal) {
-        signal.addEventListener("abort", cancel, { once: true });
-        if (signal.aborted) cancel();
+  if (typeof fetchFn !== "function") throw new NanoodleError("can't download media: no fetch available", { code: "download" });
+  try {
+    return await retryGet(async () => {
+      const r = await fetchFn(url, { signal });
+      if (!r.ok) {
+        throw new NanoodleError(`couldn't download ${what} (${r.status}): ${redactUrl(url)}`, { code: "download", status: r.status });
       }
-    });
+      return { bytes: new Uint8Array(await r.arrayBuffer()), response: r };
+    }, signal);
+  } catch (e) {
+    throwIfAborted(signal);
+    if (e instanceof NanoodleError || e?.name === "AbortError" || e?.code === "aborted") throw e;
+    throw new NanoodleError(`couldn't download ${what}: ${redactUrl(url)}`, { code: "download" });
   }
 }
 
@@ -186,7 +188,7 @@ export class MediaRef {
     this.url = url;
     this._mime = opts.mime || null;
     this._fetch = opts.fetch || globalThis.fetch;
-    if (!this._mime && url.startsWith("data:")) {
+    if (!this._mime && isDataUrl(url)) {
       const head = url.slice(5, url.indexOf(","));
       this._mime = head.split(";")[0] || null;
     }
@@ -201,7 +203,7 @@ export class MediaRef {
   async bytes({ signal } = {}) {
     signal?.throwIfAborted();
     let bytes;
-    if (this.url.startsWith("data:")) bytes = dataUrlBytes(this.url).bytes;
+    if (isDataUrl(this.url)) bytes = dataUrlBytes(this.url).bytes;
     else {
       const downloaded = await downloadMedia(this.url, { fetch: this._fetch, signal });
       bytes = downloaded.bytes;
@@ -246,7 +248,7 @@ export async function mediaFromFile(path, mime) {
  * Local-only graphs (resize/combine/vframes/…) skip this — they never POST media.
  */
 export function assertInlineMediaSize(url, what = "media") {
-  if (typeof url === "string" && url.startsWith("data:") && url.length > MEDIA_INLINE_MAX) {
+  if (isDataUrl(url) && url.length > MEDIA_INLINE_MAX) {
     throw new NanoodleError(
       what + ": media is too large to send inline (~4 MB max). nanoodle sends media as base64 in the request body " +
       "(NanoGPT has no upload endpoint) — use a smaller file.", { code: "body-too-large" });

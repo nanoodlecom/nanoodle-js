@@ -66,7 +66,7 @@ test('run and node timers support zero, fractional milliseconds, and the largest
   for (const [timeoutMs, expected] of [[0, []], [1.5, [2, 2]], [2_147_483_647, [2_147_483_647, 2_147_483_647]]]) {
     delays.length = 0;
     const wf = Workflow.fromJSON(graph({ timeoutMs: String(timeoutMs) }), {
-      apiKey: 'k', fetch: async () => json({ data: [{ url: 'https://cdn.invalid/image.png' }] }),
+      apiKey: 'k', timeouts: { submit: 0 }, fetch: async () => json({ data: [{ url: 'https://cdn.invalid/image.png' }] }),
     });
     assert.equal((await wf.run({}, { timeoutMs })).nodes.n.status, 'done');
     assert.deepEqual(delays, expected);

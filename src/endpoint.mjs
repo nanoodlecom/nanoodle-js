@@ -6,8 +6,8 @@
  * a public host must be https.
  */
 import { NanoodleError } from "./errors.mjs";
-import { neverSent } from "./client.mjs";
 import { throwIfAborted } from "./deadline.mjs";
+import { fetchAtHome, neverSent, patientOptions, SUBMIT_TIMEOUT_MS, withinLimit } from "./http.mjs";
 import { b64ImageMime, bytesToDataUrl } from "./media.mjs";
 
 export const ENDPOINT_DEF_URL = "http://127.0.0.1:8787/v1/chat/completions";
@@ -363,23 +363,25 @@ function endpointUrlIsLocal(url) {
   } catch { return false; }
 }
 
-function endpointFetchIsOpaque(e) {
+/** A browser reports CORS and network failures alike, without a reason. Node keeps one in `cause`. */
+function browserHidesReason(e) {
+  if (e?.cause) return false;
   const m = ((e && e.message) || String(e)).trim();
   if (/^(TypeError: )?(Failed to fetch|Load failed|NetworkError)/i.test(m)) return true;
   return !!(e && e.name === "TypeError" && /fetch|network|cors/i.test(m));
 }
 
 function endpointFetchError(e, url) {
-  if (!endpointFetchIsOpaque(e)) return (e && e.message) || String(e);
+  if (!browserHidesReason(e)) return (e && e.message) || String(e);
   if (!endpointUrlIsLocal(url)) return "blocked by CORS — your server needs Access-Control-Allow-Origin";
   return "blocked — CORS (Access-Control-Allow-Origin + OPTIONS) or Chrome local-network permission";
 }
 
 /**
  * POST the mode's body and parse the reply.
- * @param {{ fetch?: typeof fetch, signal?: AbortSignal, onSend?: Function }} [io]
- *   onSend: as in NanoClient. A usable reply settles it: what the user's own server costs is not
- *   part of this run, but a request that failed on the way may have been billed.
+ * @param {{ fetch?: typeof fetch, signal?: AbortSignal, onSend?: Function, submitTimeoutMs?: number|null }} [io]
+ *   onSend: as in NanoClient. Any answer settles it: what the user's own server costs is not
+ *   part of this run. A request that got no answer may have been billed further on.
  */
 export async function runEndpoint(n, inp, io = {}) {
   const target = endpointResolveTarget(n, inp || {});
@@ -390,23 +392,28 @@ export async function runEndpoint(n, inp, io = {}) {
   const body = endpointRequestBody(mode, n, inp || {});
   const headers = endpointHeaders(n.fields && n.fields.auth);
   const doFetch = io.fetch || globalThis.fetch;
-  let r, settle;
-  try {
+  const patience = await patientOptions(doFetch);
+  const ms = io.submitTimeoutMs === undefined ? SUBMIT_TIMEOUT_MS : io.submitTimeoutMs;
+  return withinLimit(async ({ signal }) => {
     const payload = JSON.stringify(body);
-    throwIfAborted(io.signal);
-    settle = io.onSend?.();
-    r = await doFetch(url, { method: "POST", headers, body: payload, signal: io.signal });
-  } catch (e) {
-    if (neverSent(e)) settle?.();
-    if (io.signal?.aborted || e?.name === "AbortError") throw e;
-    throw new NanoodleError(endpointFetchError(e, url));
-  }
-  if (!r.ok) {
-    let errBody = "";
-    try { errBody = (await r.text()).slice(0, 800); } catch { /* ignore */ }
-    throw new NanoodleError(endpointHttpError(r.status, errBody));
-  }
-  const out = await endpointParseResponse(mode, r);
-  settle?.();
-  return out;
+    const settle = io.onSend?.();
+    let r;
+    try {
+      r = await fetchAtHome(doFetch, url, { method: "POST", headers, body: payload, signal, ...patience }, { keepMethod: true });
+    } catch (e) {
+      if (neverSent(e?.cause) || e?.code === "redirect") settle?.();
+      throwIfAborted(signal);
+      if (e instanceof NanoodleError && !browserHidesReason(e.cause)) throw e;
+      if (e?.name === "AbortError") throw e;
+      throw new NanoodleError(endpointFetchError(e.cause ?? e, url), { code: "network", cause: e });
+    }
+    if (!r.ok) {
+      settle?.();
+      const errBody = (await r.text().catch(() => "")).slice(0, 800);
+      throw new NanoodleError(endpointHttpError(r.status, errBody), { code: "http", status: r.status });
+    }
+    const out = await endpointParseResponse(mode, r);
+    settle?.();
+    return out;
+  }, { signal: io.signal, ms, message: `no answer from ${new URL(url).origin} within ${ms / 1000}s — it may still be working on the request` });
 }
