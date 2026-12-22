@@ -50,12 +50,12 @@
       "exit": 1,
       "runError": "timeout",
       "errors": [
-        {"nodeId": "l", "code": "timeout", "message": {"$re": "(?i:bill|charge|paid|pay)"}},
-        {"nodeId": "i", "code": "timeout", "message": {"$re": "(?i:bill|charge|paid|pay)"}},
-        {"nodeId": "v", "code": "timeout", "message": {"$re": "(?i:bill|charge|paid|pay)"}},
-        {"nodeId": "s", "code": "timeout", "message": {"$re": "(?i:bill|charge|paid|pay)"}},
-        {"nodeId": "d", "code": "timeout", "message": {"$re": "(?i:bill|charge|paid|pay)"}},
-        {"nodeId": "w", "code": "timeout", "message": {"$re": "(?i:bill|charge|paid|pay)"}}
+        {"nodeId": "l", "code": "timeout", "message": {"$re": "([Bb]ill|[Cc]harge|[Pp]a(id|y))"}},
+        {"nodeId": "i", "code": "timeout", "message": {"$re": "([Bb]ill|[Cc]harge|[Pp]a(id|y))"}},
+        {"nodeId": "v", "code": "timeout", "message": {"$re": "([Bb]ill|[Cc]harge|[Pp]a(id|y))"}},
+        {"nodeId": "s", "code": "timeout", "message": {"$re": "([Bb]ill|[Cc]harge|[Pp]a(id|y))"}},
+        {"nodeId": "d", "code": "timeout", "message": {"$re": "([Bb]ill|[Cc]harge|[Pp]a(id|y))"}},
+        {"nodeId": "w", "code": "timeout", "message": {"$re": "([Bb]ill|[Cc]harge|[Pp]a(id|y))"}}
       ],
       "costUsd": 0,
       "costExact": false,
