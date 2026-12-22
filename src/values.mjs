@@ -76,10 +76,18 @@ export function normalizeFields(node, fields, wired) {
 }
 
 /**
- * A stored value whose wire brought nothing, as normalizeFields would have read it. The run is under
- * way, so what cannot be read counts as unset instead of stopping it.
+ * A stored value whose wire brought nothing, as it would have been read without the wire: with the
+ * default of an input when it is unset. The run is under way, so what cannot be read counts as unset
+ * instead of stopping it.
  */
-export function storedFieldValue(node, field, value) {
+export function storedFieldValue(node, field, value, { defaults = true } = {}) {
+  const read = readableValue(node, field, value);
+  if (!defaults || (read != null && read !== "")) return read;
+  const { def } = INPUT_SPECS[node.type]?.find(({ f }) => f === field) ?? {};
+  return def != null && String(def) !== "" ? def : read;
+}
+
+function readableValue(node, field, value) {
   if (field === "timeoutMs") {
     try { normalizeTimeoutMs(value, field); return value; } catch { return undefined; }
   }

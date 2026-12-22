@@ -306,7 +306,7 @@ class GraphRun {
     const brought = new Set(supplied.map(({ link }) => link.to.port));
     for (const link of this.inbound.get(n.id)) {
       const { port } = link.to;
-      if (isFieldWire(n, link) && !brought.has(port)) fields = { ...fields, [port]: storedFieldValue(n, port, fields[port]) };
+      if (isFieldWire(n, link) && !brought.has(port)) fields = { ...fields, [port]: storedFieldValue(n, port, fields[port], this) };
     }
     for (const { link, value } of supplied) {
       const port = link.to.port;

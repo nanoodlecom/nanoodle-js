@@ -349,7 +349,7 @@ export class Workflow {
       }
       for (const tool of neededTools(n.type, fields.get(n.id), given)) tools.push({ node: n, tool });
     }
-    return { graph, byId, order, branches, inbound, outbound, fields, tools, hasNetwork };
+    return { graph, byId, order, branches, inbound, outbound, fields, tools, hasNetwork, defaults };
   }
 
   _resolveInputs(inputs) {

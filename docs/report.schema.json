@@ -60,7 +60,8 @@
         "nodeId": { "type": ["string", "null"], "description": "null when no single step is to blame." },
         "name": { "type": ["string", "null"] },
         "code": { "$ref": "#/$defs/code" },
-        "message": { "type": "string", "minLength": 1 }
+        "message": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "description": "The link or file of a result that could not be fetched or saved. It may be signed: keep it private." }
       }
     },
     "runError": {
@@ -71,7 +72,7 @@
     "warning": {
       "type": "object",
       "required": ["code", "message"],
-      "properties": { "code": { "$ref": "#/$defs/code" }, "message": { "type": "string", "minLength": 1 }, "nodeId": { "type": "string" } }
+      "properties": { "code": { "$ref": "#/$defs/code" }, "message": { "type": "string", "minLength": 1 }, "nodeId": { "type": "string" }, "url": { "type": "string", "description": "The link of a file that was left out. It may be signed: keep it private." } }
     },
     "node": {
       "type": "object",
