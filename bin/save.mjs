@@ -19,6 +19,14 @@ export async function assertWritable(dir) {
   }
 }
 
+const NAME_MAX = 100;
+
+/** A step's name as a file name: no signs that a system refuses, not too long, and not a Windows device. */
+function fileName(name) {
+  const base = name.replace(/[^\w.-]+/g, "_").slice(0, NAME_MAX);
+  return /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(base) ? "_" + base : base;
+}
+
 /** Files under --out. `save` returns the path, or null after noting the failure in `errors`. */
 class OutputFolder {
   constructor(dir, { signal, say }) {
@@ -27,7 +35,7 @@ class OutputFolder {
     this.names = new Set();
   }
 
-  async save(nodeId, name, label, value, step = false) {
+  async save(nodeId, name, label, value, { suffix = "", step = false } = {}) {
     const media = value instanceof MediaRef;
     try {
       // The deadline is for downloads. A result that is already here is always written.
@@ -38,11 +46,11 @@ class OutputFolder {
       const data = media ? await value.bytes(hosted ? { signal: this.signal } : {}) : String(value);
       if (hosted) throwIfAborted(this.signal);
       const ext = media ? extForMime(value.mime || sniffMime(data)) : "txt";
-      const path = await this.write(label.replace(/[^\w.-]+/g, "_"), ext, data, step ? { flag: "wx", mode: 0o600 } : { flag: "wx" });
-      this.say(`${label}: saved ${path}`);
+      const path = await this.write(fileName(label) + suffix, ext, data, step ? { flag: "wx", mode: 0o600 } : { flag: "wx" });
+      this.say(`${label}${suffix}: saved ${path}`);
       return path;
     } catch (error) {
-      const message = `could not save output "${label}" — ${error?.message || String(error)}`;
+      const message = `could not save output "${label}${suffix}" — ${error?.message || String(error)}`;
       // The link may be signed, so it goes into the report and not into the message, which ends up in logs.
       this.errors.push({ nodeId, name, code: "output-save-failed", message, ...(media ? { url: value.url } : { text: String(value) }) });
       console.error("error: " + message);
@@ -100,8 +108,8 @@ export async function saveResults(wf, result, steps, { dir, signal, say }) {
       say(`${o.key}: ${value}`);
       continue;
     }
-    const label = port ? `${o.key}_${port}` : frame === 1 ? o.key : `${o.key}_frame${frame}`;
-    const saved = await folder.save(o.nodeId, o.key, label, value);
+    const suffix = port ? `_${port}` : frame === 1 ? "" : `_frame${frame}`;
+    const saved = await folder.save(o.nodeId, o.key, o.key, value, { suffix });
     if (port) (extraOutputs[o.nodeId] ??= Object.create(null))[port] = saved;
     else {
       if (frame === 1) outputs[o.key] = saved;
@@ -118,7 +126,7 @@ export async function saveResults(wf, result, steps, { dir, signal, say }) {
         paths[port] = frame ? frameFiles[final.key][frame - 1]
           : suffix ? extraOutputs[node.id][port] : outputs[final.key];
       } else {
-        paths[port] = await folder.save(node.id, node.id, "step-" + node.id.slice(0, 80) + suffix, value, true);
+        paths[port] = await folder.save(node.id, node.id, "step-" + node.id.slice(0, 80), value, { suffix, step: true });
       }
     }
   }
