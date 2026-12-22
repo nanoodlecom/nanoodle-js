@@ -509,8 +509,10 @@ const STEPS = {
     const extra = { ...modelOpts(n) };
     const item = catItem(ctx && ctx.catalog, "video", n.fields.model);
     const sp = item?.supported_parameters || {};
-    if (item && !(sp.parameters || sp).background_image) delete extra.background_image;
-    else if (inp.background) {
+    if (item && !(sp.parameters || sp).background_image) {
+      delete extra.background_image;
+      if (inp.background) noteDropped(ctx, "background image ignored — this model doesn't take one");
+    } else if (inp.background) {
       if ((extra.output_format || "mp4") !== "mp4") throw new NanoodleError("Choose MP4 to use a background image.", { code: "invalid-setting" });
       if (!/^https:\/\/\S+$/i.test(inp.background)) throw new NanoodleError("Use the sample background or connect an image with a public HTTPS URL.", { code: "invalid-input" });
       extra.background_image = inp.background;
