@@ -184,7 +184,7 @@ export function dataUrlBytes(url) {
  * is tried again from scratch. Errors have code "download" and stay redacted even when fetch puts a
  * signed URL in its exception. More than `maxBytes` is refused as soon as it is known.
  */
-export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes, idleMs } = {}) {
+export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes, idleMs, noPage = false } = {}) {
   if (typeof fetchFn !== "function") throw new NanoodleError("can't download media: no fetch available", { code: "download" });
   try {
     return await retryGet(() => download(async (get) => {
@@ -197,6 +197,10 @@ export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, si
         throw tooLarge(what, maxBytes);
       }
       const bytes = await get.read(r, (total) => { if (total > maxBytes) throw tooLarge(what, maxBytes); });
+      // For a file that goes into a request: a page is what a server sends when it has no file to give.
+      if (noPage && (!bytes.length || isPageType(mediaTypeOf(r)))) {
+        throw new NanoodleError(`couldn't download ${what}: ${redactUrl(url)} answered with ${bytes.length ? "a page or message" : "nothing"} instead of a file`, { code: "download" });
+      }
       return { bytes, response: r };
     }, { fetch: fetchFn, signal, what: `${what} from ${redactUrl(url)}`, idleMs }), signal);
   } catch (e) {
