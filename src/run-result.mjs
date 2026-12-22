@@ -2,7 +2,7 @@ import { NanoodleError } from "./errors.mjs";
 
 /** The outcome of Workflow.run(). Media values are MediaRef; text values plain strings. */
 export class RunResult {
-  constructor({ outputs, nodes, errors, gated = [], payments = [], promptTrims = [], costUsd, costExact, remainingBalance }) {
+  constructor({ outputs, nodes, errors, gated = [], payments = [], promptTrims = [], warnings = [], costUsd, costExact, remainingBalance }) {
     /** { [friendlyKey | nodeId]: value } — sink node primary outputs (a sink skipped by a closed gate has none) */
     this.outputs = outputs;
     /**
@@ -36,6 +36,8 @@ export class RunResult {
     this.payments = payments;
     /** [{ nodeId, name, from, to, cap }] — prompts shortened to fit a model's limit, in characters */
     this.promptTrims = promptTrims;
+    /** [{ code, message, nodeId }] — what the run left out, such as a reference image its model cannot take */
+    this.warnings = warnings;
   }
 
   /** Output lookup by friendly key or node id (case-insensitive). */

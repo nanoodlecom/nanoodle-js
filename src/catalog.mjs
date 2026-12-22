@@ -5,14 +5,22 @@
  * the raw arrays the NanoGPT public catalog endpoints return (/api/v1/models,
  * /api/v1/image-models, …) — the library never fetches them itself. Every gate
  * is permissive: no catalog, or a model absent from it, changes nothing, so
- * authored graphs keep their behavior offline. Only a KNOWN-incapable model has
- * the gated part/knob stripped (mirrors play's chatModelCan / rawCatItem).
+ * authored graphs keep their behavior offline. A KNOWN-incapable model has the
+ * gated knob stripped (mirrors play's chatModelCan / rawCatItem). Wired media it
+ * cannot take is refused before paying when the step is about it, else left out
+ * with a warning.
  */
 
 export function catItem(catalog, kind, id) {
-  if (!catalog || !id) return null;
+  const wanted = String(id ?? "").trim();
+  if (!catalog || !wanted) return null;
   const raw = catalog[kind];
-  return (Array.isArray(raw) && raw.find((m) => m && m.id === id)) || null;
+  return (Array.isArray(raw) && raw.find((m) => m && m.id === wanted)) || null;
+}
+
+/** A node's model id, trimmed and otherwise verbatim. */
+export function modelId(node) {
+  return String(node.fields?.model ?? "").trim();
 }
 
 /**
@@ -34,10 +42,10 @@ export function pricingAdvertisesRefs(pricing) {
   return !!(mm && mm.reference_to_video != null);
 }
 
-/** Permissive capability probe: true unless the model is in the catalog AND lacks the flag. */
+/** Permissive capability probe: false only when the catalog lists the model's capabilities without the flag. */
 export function chatModelCan(catalog, model, flag) {
-  const m = catItem(catalog, "chat", model);
-  return !m || !!((m.capabilities || {})[flag]);
+  const capabilities = catItem(catalog, "chat", model)?.capabilities;
+  return !capabilities || !!capabilities[flag];
 }
 
 // Image→3D (Tripo) takes a photo only. Hunyuan Rapid takes text and an optional image.

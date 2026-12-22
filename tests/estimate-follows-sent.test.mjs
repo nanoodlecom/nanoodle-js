@@ -118,24 +118,19 @@ test("a model listed twice is priced from the entry the runner reads, and a diff
   }
 });
 
-test("a model id written with spaces is a guess where the runner's catalog checks then find no entry", async () => {
+test("a model id written with spaces is priced like the trimmed id, which the runner's catalog checks use too", async () => {
   const cats = { audio: [{ id: "x/no-range", supported_parameters: {}, pricing: { per_second: 0.01, default_duration: 45 } }] };
   const music = { id: "a", type: "music", fields: { model: "  x/no-range ", prompt: "x", duration: "300" } };
   const body = await sentBody(music, cats);
   assert.equal(body.model, "x/no-range");   // the request sends the trimmed id
-  assert.equal(body.duration, 300);          // but the length check looked up the id as written and found nothing
-  const p = priced(music, cats);
-  assert.equal(p.strict.usd, null);
-  assert.ok(has(p, /catalog checks/), p.loose.guesses.join("; "));
-  // A video step's resolution check does the same: the resolution is not sent and the provider bills its default.
+  assert.equal("duration" in body, false);   // and the length check finds its entry, which lists no range
+  near(priced(music, cats).strict.usd, 0.45);
+  // A video step's resolution check does the same.
   const video = { video: [{ id: "v/res", supported_parameters: { parameters: { resolution: { options: ["480p", "1080p"], default: "1080p" }, duration: { type: "integer" } } },
     pricing: { per_second_by_resolution: { "480p": 0.05, "1080p": 0.2 }, default_resolution: "1080p" } }] };
   const tv = { id: "v", type: "tvideo", fields: { model: " v/res", prompt: "x", resolution: "480p", duration: "5" } };
-  assert.equal("resolution" in await sentBody(tv, video), false);
-  assert.equal(priced(tv, video).strict.usd, null);
-  // Written without spaces, both are the catalog's price.
-  assert.equal(priced({ ...tv, fields: { ...tv.fields, model: "v/res" } }, video).strict.basis, "catalog");
-  assert.equal((await sentBody({ ...tv, fields: { ...tv.fields, model: "v/res" } }, video)).resolution, "480p");
+  assert.equal((await sentBody(tv, video)).resolution, "480p");
+  assert.equal(priced(tv, video).strict.basis, "catalog");
 });
 
 test("a length in extraJson replaces the step's own; a different one is a guess at the dearer of the two", async () => {

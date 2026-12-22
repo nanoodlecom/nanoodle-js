@@ -12,10 +12,9 @@ import { startMockServer, mockOpts, chatJson, PNG_B64, PNG_DATA_URL, WAV_DATA_UR
 
 const one = (srv, nodes, links, extra) => Workflow.fromJSON({ nodes, links: links || [] }, mockOpts(srv, extra));
 
-test("llm audio_input gate: KNOWN text-only model drops the input_audio part; absent model keeps it", async (t) => {
+test("llm audio_input gate: a KNOWN text-only model is refused before paying; absent model keeps the part", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
-  srv.script("POST /api/v1/chat/completions", chatJson("ok"));
   srv.script("POST /api/v1/chat/completions", chatJson("ok"));
 
   const nodes = [
@@ -25,17 +24,16 @@ test("llm audio_input gate: KNOWN text-only model drops the input_audio part; ab
   const links = [{ id: "l1", from: { node: "a1", port: "audio" }, to: { node: "m1", port: "audio" } }];
 
   const catalog = { chat: [{ id: "text-only", capabilities: {} }] };
-  await one(srv, nodes, links, { catalog }).run({});
-  const content1 = srv.requests[0].json.messages.at(-1).content;
-  assert.equal(typeof content1, "string", "audio part dropped → plain string prompt");
+  await assert.rejects(one(srv, nodes, links, { catalog }).run({}), (e) => e.code === "unsupported-model-input" && e.nodeId === "m1");
+  assert.equal(srv.requests.length, 0);
 
   // same graph, no catalog → permissive, part rides
   await one(srv, nodes, links).run({});
-  const content2 = srv.requests[1].json.messages.at(-1).content;
-  assert.equal(content2.at(-1).type, "input_audio");
+  const content = srv.requests[0].json.messages.at(-1).content;
+  assert.equal(content.at(-1).type, "input_audio");
 });
 
-test("llm vision gate: KNOWN text-only model drops wired image_url parts; absent model keeps them", async (t) => {
+test("llm vision gate: a KNOWN text-only model is refused before paying; absent model keeps the image", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
   srv.script("POST /api/v1/chat/completions", chatJson("ok"));
@@ -48,13 +46,19 @@ test("llm vision gate: KNOWN text-only model drops wired image_url parts; absent
   ];
   const links = [{ id: "l1", from: { node: "u1", port: "image" }, to: { node: "m1", port: "img1" } }];
 
-  // known text-only → drop image_url (no billed tokens the model cannot see)
-  const notes = [];
-  await one(srv, nodes, links, { catalog: { chat: [{ id: "text-only", capabilities: {} }] } })
-    .run({}, { onProgress: (e) => { if (e.type === "node-progress") notes.push(e.message); } });
-  const content1 = srv.requests[0].json.messages.at(-1).content;
-  assert.equal(typeof content1, "string", "image part dropped → plain string prompt");
-  assert.ok(notes.some((m) => /image.*ignored.*text-only/i.test(m)), "progress note emitted");
+  // known text-only → an answer about a picture it never saw is not worth paying for
+  const catalog = { chat: [{ id: "text-only", capabilities: {} }] };
+  await assert.rejects(one(srv, nodes, links, { catalog }).run({}), (e) => e.code === "unsupported-model-input" && e.nodeId === "m1");
+  assert.equal(srv.requests.length, 0);
+
+  // an optional upload left empty delivers no picture, so there is nothing to refuse
+  await one(srv, [{ id: "u1", type: "upload", fields: { optional: true } }, nodes[1]], links, { catalog }).run({});
+  assert.equal(srv.requests[0].json.messages.at(-1).content, "look");
+
+  // a row that says nothing about capabilities is as good as no row
+  await one(srv, nodes, links, { catalog: { chat: [{ id: "text-only" }] } }).run({});
+  assert.ok(Array.isArray(srv.requests[1].json.messages.at(-1).content));
+  srv.requests.length = 1;
 
   // known vision → keep image_url
   await one(srv, nodes.map((n) => n.id === "m1" ? { ...n, fields: { ...n.fields, model: "vision-yes" } } : n), links, {
@@ -121,11 +125,12 @@ test("edit ref cap: surplus wired images dropped to max_input_images (with a nod
     { id: "l3", from: { node: "u3", port: "image" }, to: { node: "e1", port: "image3" } },
   ];
   const notes = [];
-  await one(srv, nodes, links, { catalog: { image: [{ id: "m", supported_parameters: { max_input_images: 2 } }] } })
+  const result = await one(srv, nodes, links, { catalog: { image: [{ id: "m", supported_parameters: { max_input_images: 2 } }] } })
     .run({}, { onProgress: (e) => { if (e.type === "node-progress") notes.push(e.message); } });
   const sent = srv.requests[0].json.imageDataUrl;
   assert.ok(Array.isArray(sent) && sent.length === 2, "3 refs capped to 2");
   assert.ok(notes.some((m) => /dropped 1 image/.test(m)), "progress note emitted");
+  assert.deepEqual(result.warnings, [{ code: "input-dropped", message: "dropped 1 image(s) over this model's limit of 2", nodeId: "e1" }]);
 });
 
 test("music/remix duration + tts voice gate on catalog supported_parameters", async (t) => {
@@ -507,15 +512,11 @@ test("llm bare img port: a wire to `img` (no digit) delivers the image like img1
   const content2 = srv.requests[1].json.messages.at(-1).content;
   assert.ok(Array.isArray(content2) && content2.some((p) => p.type === "image_url"), "bare img rides with no catalog");
 
-  // KNOWN text-only model: dropped BY THE GATE, with its progress note — the wire
-  // now reaches the gate instead of vanishing upstream of it
-  const notes = [];
-  await one(srv, nodes.map((n) => n.id === "m1" ? { ...n, fields: { ...n.fields, model: "text-only" } } : n), links, {
+  // KNOWN text-only model: the wire reaches the gate instead of vanishing upstream of it
+  await assert.rejects(one(srv, nodes.map((n) => n.id === "m1" ? { ...n, fields: { ...n.fields, model: "text-only" } } : n), links, {
     catalog: { chat: [{ id: "text-only", capabilities: {} }] },
-  }).run({}, { onProgress: (e) => { if (e.type === "node-progress") notes.push(e.message); } });
-  const content3 = srv.requests[2].json.messages.at(-1).content;
-  assert.equal(typeof content3, "string", "text-only gate still drops the bare-img image");
-  assert.ok(notes.some((m) => /image.*ignored.*text-only/i.test(m)), "gate note emitted for bare img");
+  }).run({}), { code: "unsupported-model-input" });
+  assert.equal(srv.requests.length, 2);
 });
 
 test("llm img + img2 pair: both wired images ride, bare port counts as the first slot", async (t) => {

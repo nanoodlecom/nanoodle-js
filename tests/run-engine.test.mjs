@@ -189,3 +189,11 @@ test("a trimmed prompt is listed on the result", async () => {
   const r = await wf.run();
   assert.deepEqual(r.promptTrims, [{ nodeId: "t", name: "Speech", from: 23, to: 12, cap: 12 }]);
 });
+
+test("a failed run goes by the code of the first failure it did not tolerate", async () => {
+  const step = (id, model, fields) => ({ id, type: "llm", fields: { model, prompt: "x", ...fields } });
+  const fetch = async (url, init) => new Response("no", { status: JSON.parse(init.body).model === "busy" ? 500 : 401 });
+  const run = (nodes) => Workflow.fromJSON({ nodes, links: [] }, { apiKey: "k", quiet: true, fetch }).run();
+  await assert.rejects(run([step("a", "busy", { onError: "skip" }), step("b", "locked")]), { code: "auth" });
+  await assert.rejects(run([step("a", "busy", { onError: "skip" })]), { code: "http" });
+});

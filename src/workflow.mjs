@@ -8,7 +8,7 @@ import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
 import { missingToolFor, needsTool } from "./local-media.mjs";
 import { MediaRef } from "./media.mjs";
-import { checkRequirements } from "./requirements.mjs";
+import { checkRequirements, REQUIRED_MEDIA_FIELD } from "./requirements.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { planBranches } from "./branches.mjs";
@@ -88,10 +88,26 @@ function isTrimmedAudioInput(entry, outbound, byId) {
     from.port === "audio" && to.port === "audio" && byId.get(to.node)?.type === "trim");
 }
 
+/** An optional media input left empty: its wire will deliver a blank, not a file. */
+function isEmptyUpload(node, fields, pending) {
+  const [field] = REQUIRED_MEDIA_FIELD[node.type] ?? [];
+  return !!field && !pending.get(node.id).has(field) && String(fields.get(node.id)[field] ?? "").trim() === "";
+}
+
 /** The same failure, saying which step it belongs to. */
 function atNode(e, node) {
   const message = e.message.includes(`(node ${node.id})`) ? e.message : `${e.message} (node ${node.id})`;
   return new NanoodleError(message, { code: e.code, nodeId: node.id });
+}
+
+/**
+ * The code a failed run goes by: that of the first step, in graph order, that broke by itself. A
+ * failure that onError "skip" tolerated counts only when there is no other.
+ */
+function rootCode(errors, nodes) {
+  const own = errors.filter((e) => e.code !== "upstream-failed");
+  const code = (own.find((e) => nodes[e.nodeId]?.status === "error") ?? own[0])?.code;
+  return code ? { code } : {};
 }
 
 function assertConcurrency(value) {
@@ -102,7 +118,7 @@ function assertConcurrency(value) {
 export class Workflow {
   /**
    * @param {object} graphData parsed noodle-graph.json
-   * @param {{ apiKey?, payment?, baseUrl?, fetch?, pollIntervals?, timeouts?, quiet?, catalog? }} [opts]
+   * @param {{ apiKey?, payment?, baseUrl?, fetch?, pollIntervals?, timeouts?, maxPollFailures?, quiet?, catalog? }} [opts]
    *   catalog: opt-in raw model-catalog arrays ({ chat, image, video, audio }) enabling
    *   the same payload gates play RUNTIME_JS applies (see src/catalog.mjs) — data only,
    *   never fetched by the library
@@ -125,6 +141,7 @@ export class Workflow {
       fetch: opts.fetch,
       pollIntervals: opts.pollIntervals,
       timeouts: opts.timeouts,
+      maxPollFailures: opts.maxPollFailures,
       payment: opts.payment, // accountless x402: a callback that sends the Nano invoice (never a seed)
     });
     /** [{ key, nodeId, field, kind, label, optional, def, options? }] */
@@ -274,7 +291,8 @@ export class Workflow {
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
     for (const n of certain) {
-      const ports = new Map(inbound.get(n.id).filter((l) => !isFieldWire(n, l)).map((l) => [l.to.port, true]));
+      const ports = new Map(inbound.get(n.id).filter((l) => !isFieldWire(n, l))
+        .map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
       try {
         checkRequirements(n.type, { ...n, fields: fields.get(n.id) }, { ports, pending: pending.get(n.id), catalog: this.catalog });
       } catch (e) {
@@ -366,6 +384,7 @@ export class Workflow {
       nodes, errors, gated,
       payments: ran.payments.map(p => ({ ...p })), // an injected fetch may still settle after abort
       promptTrims: ran.promptTrims,
+      warnings: ran.warnings,
       costUsd: cost.total,
       costExact: cost.exact,
       remainingBalance: cost.balance,
@@ -394,12 +413,12 @@ export class Workflow {
       const sinkIds = new Set(failedSinks.map((o) => o.nodeId));
       const roots = errors.filter((e) => !sinkIds.has(e.nodeId) && e.code !== "upstream-failed");
       const cause = roots.length ? ` (root cause — ${roots.map((e) => `"${e.name}": ${e.message}`).join("; ")})` : "";
-      throw new RunError("run failed — " + named(failedSinks) + cause, result);
+      throw new RunError("run failed — " + named(failedSinks) + cause, result, rootCode(errors, nodes));
     }
     // onError:"skip" never makes a run succeed with nothing: if every output skipped, fail.
     const skippedSinks = this.outputs.filter((o) => nodes[o.nodeId]?.skipReason === "error");
     if (this.outputs.length && skippedSinks.length === this.outputs.length) {
-      throw new RunError("run failed — every output was skipped after failing: " + named(skippedSinks), result);
+      throw new RunError("run failed — every output was skipped after failing: " + named(skippedSinks), result, rootCode(errors, nodes));
     }
     return result;
   }

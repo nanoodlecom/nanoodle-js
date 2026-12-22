@@ -44,8 +44,9 @@ function mediaOutputKeys(node, out) {
 /**
  * Resolve provider-relative content URLs on a node's media outputs before they
  * are stored or wired onward. One fetch per distinct URL (image + images[]).
+ * `runId` names the paid job when its result cannot be collected.
  */
-async function publishNodeMedia(client, node, out, signal) {
+async function publishNodeMedia(client, node, out, { signal, runId }) {
   if (!out || typeof out !== "object" || Array.isArray(out)) return out;
   const keys = mediaOutputKeys(node, out);
   if (!keys.length) return out;
@@ -55,7 +56,11 @@ async function publishNodeMedia(client, node, out, signal) {
       if (!value) return value;
       if (cache.has(value)) return cache.get(value);
       throwIfAborted(signal);
-      const resolved = await client.resolveContentUrl(value, { signal });
+      const resolved = await client.resolveContentUrl(value, { signal, runId });
+      // Whatever a provider calls a result, only a web link or the file itself may become an output.
+      if (NODE_TYPES[node.type].network && !/^(?:https?|data|blob):/i.test(resolved)) {
+        throw new NanoodleError("the result is not an http(s) link" + (runId == null ? "" : ` — NanoGPT job ${runId}`), { code: "download" });
+      }
       cache.set(value, resolved);
       return resolved;
     }
@@ -142,6 +147,7 @@ class GraphRun {
     this.gated = [];
     this.payments = [];
     this.promptTrims = [];
+    this.warnings = [];
     this.cost = { total: 0, exact: true, balance: null };
     this.over = false;
   }
@@ -166,7 +172,7 @@ class GraphRun {
     }
     const place = new Map(this.order.map((n, index) => [n.id, index]));
     const inGraphOrder = (a, b) => place.get(a.nodeId) - place.get(b.nodeId);
-    for (const list of [this.errors, this.gated, this.promptTrims]) list.sort(inGraphOrder);
+    for (const list of [this.errors, this.gated, this.promptTrims, this.warnings]) list.sort(inGraphOrder);
     for (const gate of this.gated) gate.skipped.sort((a, b) => place.get(a) - place.get(b));
   }
 
@@ -299,7 +305,7 @@ class GraphRun {
     const out = await withSignal(async () => {
       const rawOut = await RUNNERS[n.type](nodeForRun, resolved.inp, this.contextFor(step));
       throwIfAborted(step.signal);
-      return publishNodeMedia(this.client, nodeForRun, rawOut, step.signal);
+      return publishNodeMedia(this.client, nodeForRun, rawOut, { signal: step.signal, runId: rec.runId });
     }, step.signal);
     throwIfAborted(step.signal);
     step.final = true;
@@ -359,8 +365,9 @@ class GraphRun {
       onPoll: (info) => report({ type: "poll", nodeId: n.id, name, ...info }),
       onRunId: (job) => {
         if (frozen()) return;
-        const runId = job && typeof job === "object" ? (job.runId || job.id) : job;
-        if (runId == null) return;
+        const id = job && typeof job === "object" ? (job.runId || job.id) : job;
+        if (id == null) return;
+        const runId = String(id);
         rec.runId = runId;
         report({ type: "node-run-id", nodeId: n.id, name, runId });
       },
@@ -386,9 +393,15 @@ class GraphRun {
       fetch: client.fetch,
       signal,
       onSend: io.onSend,
+      submitTimeoutMs: client.submitTimeoutMs,
       paysPerCall: this.canPay,
       catalog: this.catalog,
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
+      // A wired extra the model cannot take was left out: the run goes on, and its result says so.
+      inputDropped: (message) => {
+        if (!frozen()) this.warnings.push({ code: "input-dropped", message, nodeId: n.id });
+        report({ type: "node-progress", nodeId: n.id, name, message });
+      },
     };
   }
 
@@ -477,7 +490,7 @@ function paymentAdvice(payments, e) {
 
 /**
  * Execute a prepared plan and return what happened: { nodes, errors, gated, payments, promptTrims,
- * cost }. Never rejects for a failed step; the caller decides what a failure means.
+ * warnings, cost }. Never rejects for a failed step; the caller decides what a failure means.
  */
 export async function executeGraph(options) {
   const run = new GraphRun(options);

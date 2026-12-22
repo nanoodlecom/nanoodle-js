@@ -52,14 +52,16 @@ export function cleanVoiceEstSeconds(srcFields) {
 export function cleanVoiceError(e) {
   if (e && (e.name === "AbortError" || e.code === "aborted")) return e;
   const m = String((e && e.message) || e || "");
+  // The better words keep what the failure is known by: its code, status and job id.
+  const reworded = (message) => new NanoodleError(message, { ...e, cause: e });
   if (/verify the source (audio )?duration/i.test(m)) {
-    return new NanoodleError("NanoGPT couldn't read this file's length — use MP3, WAV, M4A/AAC or MP4 (OGG isn't accepted).");
+    return reworded("NanoGPT couldn't read this file's length — use MP3, WAV, M4A/AAC or MP4 (OGG isn't accepted).");
   }
   if (/unable to download/i.test(m)) {
-    return new NanoodleError("NanoGPT couldn't download the file — the link must be public (no sign-in, not expired).");
+    return reworded("NanoGPT couldn't download the file — the link must be public (no sign-in, not expired).");
   }
   if (/public http\(?s?\)? source/i.test(m)) {
-    return new NanoodleError("Clean voice needs a public https link — clips uploaded in the browser can't reach it.");
+    return reworded("Clean voice needs a public https link — clips uploaded in the browser can't reach it.");
   }
   return e;
 }

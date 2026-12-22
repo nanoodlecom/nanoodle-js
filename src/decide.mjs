@@ -4,6 +4,7 @@
 // outputs. Only the on-device image shrink differs: browsers use canvas, this library
 // uses ffmpeg (fitImageJpeg) — text-only decisions need no ffmpeg at all.
 import { NanoodleError } from "./errors.mjs";
+import { orderedKeys, orderedObject } from "./ordered-json.mjs";
 
 export const DECIDE_DEFAULT_MODEL = "perplexity/pplx-decider-v1.2";
 export const DECIDE_SCALE_DEFAULT = "poor\nokay\ngood\ngreat";
@@ -47,15 +48,13 @@ export function decideQuestionFor(mode, f, nImgs) {
   if (mode === "choose") {
     const labels = decideLines(f && f.options).filter((x, i, a) => a.indexOf(x) === i);
     if (labels.length < 2) throw new NanoodleError("add at least two labels to choose from (one per line)", { code: "missing-input" });
-    if (labels.length > 255) throw new NanoodleError("too many labels — 255 at most", { code: "invalid-input" });
-    const cc = {};
-    labels.forEach((x) => { cc[x] = null; });
-    return { type: "choice", instructions: q, criteria: cc };
+    if (labels.length > 255) throw new NanoodleError("too many labels — 255 at most", { code: "invalid-setting" });
+    return { type: "choice", instructions: q, criteria: orderedObject(labels, null) };
   }
   if (mode === "score") {
     const lv = decideLines((f && f.levels != null && String(f.levels).trim()) ? f.levels : DECIDE_SCALE_DEFAULT);
     if (lv.length < 2 || lv.length > 10) {
-      throw new NanoodleError("the scale needs 2 to 10 levels, worst first (one per line)", { code: lv.length < 2 ? "missing-input" : "invalid-input" });
+      throw new NanoodleError("the scale needs 2 to 10 levels, worst first (one per line)", { code: lv.length < 2 ? "missing-input" : "invalid-setting" });
     }
     return { type: "score", instructions: q, criteria: lv };
   }
@@ -74,7 +73,7 @@ export function decideState(text, imgs) {
 }
 /** API answer → node outputs: text, image (pick: the winner; else the first image, passed through), decision detail. */
 export function decideOutputs(mode, ans, q, imgs, usage, model) {
-  if (!ans || !ans.type) throw new NanoodleError("the decision model returned no answer");
+  if (!ans || !ans.type) throw new NanoodleError("the decision model returned no answer", { code: "empty-result" });
   const d = { mode, model, cost: (usage && typeof usage.cost === "number") ? usage.cost : null, rows: [] };
   const probs = ans.probabilities || {};
   if (mode === "pick") {
@@ -85,7 +84,7 @@ export function decideOutputs(mode, ans, q, imgs, usage, model) {
   }
   if (mode === "choose") {
     d.confidence = ans.confidence;
-    d.rows = Object.keys(q.criteria).map((key) => ({ label: key, p: +probs[key] || 0, win: key === ans.choice }));
+    d.rows = orderedKeys(q.criteria).map((key) => ({ label: key, p: +probs[key] || 0, win: key === ans.choice }));
     return { text: String(ans.choice || ""), image: imgs[0] || "", decision: d };
   }
   if (mode === "score") {
@@ -118,7 +117,7 @@ export function decideMergeOrders(js, orders) {
   let cost = 0, costKnown = true;
   js.forEach((j, r) => {
     const a = j && j.answers && j.answers.answer;
-    if (!a || !a.probabilities) throw new NanoodleError("the decision model returned no answer");
+    if (!a || !a.probabilities) throw new NanoodleError("the decision model returned no answer", { code: "empty-result" });
     orders[r].forEach((orig, k) => { sum[orig] += (+a.probabilities["image_" + (k + 1)] || 0) / js.length; });
     if (j.usage && typeof j.usage.cost === "number") cost += j.usage.cost; else costKnown = false;
   });

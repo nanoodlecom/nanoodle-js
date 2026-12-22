@@ -2,11 +2,15 @@
  * What each step must be given before it can work. One set of rules, asked twice: by the preflight,
  * before a run sends anything, and by the step itself once its wires have delivered.
  */
-import { catItem, model3dInputMods, MODEL3D_IMAGE_DEFAULT } from "./catalog.mjs";
+import { airParams } from "./air.mjs";
+import { extraParams } from "./audio-params.mjs";
+import { catItem, chatModelCan, model3dInputMods, modelId, MODEL3D_IMAGE_DEFAULT } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
+import { loraParams } from "./lora.mjs";
+import { IMG_INPUT_ROLES } from "./model-rules.mjs";
 import { choiceOptions } from "./values.mjs";
 
 const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio input";
@@ -31,7 +35,7 @@ const REQUIRED_PORTS = {
 };
 
 /** Fields that must hold a value unless the author marked the node optional. */
-const REQUIRED_MEDIA_FIELD = {
+export const REQUIRED_MEDIA_FIELD = {
   upload: ["image", "no image — this Image input has no image"],
   aupload: ["audio", "no audio — this Audio input has no clip"],
   vupload: ["video", "no video — this Video input has no clip"],
@@ -44,22 +48,16 @@ const NO_PROMPT = {
   tts: "no text — give the Speech node something to say",
   remix: "no prompt — describe the cover / extension first",
 };
+const LORA_STEPS = new Set(["image", "edit", "inpaint", "tvideo", "ivideo", "vedit"]);
+const IMAGE_STEPS = new Set(["image", "edit", "inpaint"]);
+const EXTRA_JSON_STEPS = new Set(["music", "tts", "remix"]);
 const PROMPT_STEPS = new Set(["llm", "image", "tvideo", ...Object.keys(NO_PROMPT)]);
 
-/**
- * Edit models that demand a FIXED, ORDERED set of input images. Nothing in the live catalog
- * declares a minimum — a full 215-model scan (2026-07-31) found no min_items/min_input_images
- * field, only free text — so the roles live here. The order IS the slot order: role 1 = the
- * `image` port, role 2 = `image2`, … (flux vto auto-detects the wearer either way, but a
- * garment-first send drifts the identity toward the garment photo's model).
- */
-export const IMG_INPUT_ROLES = {
-  "flux-pro/v1/vto": ["person", "garment"],
-};
 const imgSlot = (i) => (i === 1 ? "image" : "image" + i); // slot index → EDIT_IMG_RE port name
 
 const filled = (value) => value != null && String(value).trim() !== "";
 const missing = (message) => new NanoodleError(message, { code: "missing-input" });
+const unsupported = (message) => new NanoodleError(message, { code: "unsupported-model-input" });
 
 /**
  * Does this avatar/lipsync model need a portrait image? True unless the model is in the
@@ -124,6 +122,20 @@ export function checkRequirements(type, node, { ports, pending = new Set(), cata
   if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), catalog });
   if (type === "model3d" && known("model")) checkModel3d(f, { known, has, count, hasPortOrField, catalog });
   if (PROMPT_STEPS.has(type) && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
+
+  const step = { ...node, type, fields: f };
+  // A chat model that cannot see or hear would be paid for an answer about nothing.
+  if (known("model") && (type === "vision" || (type === "llm" && count(IMG_PORT_RE))) && !chatModelCan(catalog, f.model, "vision")) {
+    throw unsupported(`${modelId(step)} cannot see images — pick a model that can, or remove the image wire`);
+  }
+  if (known("model") && type === "llm" && has("audio") && !chatModelCan(catalog, f.model, "audio_input")) {
+    throw unsupported(`${modelId(step)} cannot hear audio — pick a model that can, or remove the audio wire`);
+  }
+
+  // Building these keys refuses values that no request can carry.
+  if (LORA_STEPS.has(type) && known("model", "loras", "loraUrl", "loraStrength")) loraParams(step);
+  if (IMAGE_STEPS.has(type) && known("model", "customCivitaiAir")) airParams(step);
+  if (EXTRA_JSON_STEPS.has(type) && known("extraJson")) extraParams(f);
 }
 
 function checkEditImages(f, { known, has, count }) {
@@ -148,8 +160,8 @@ function checkEditImages(f, { known, has, count }) {
 function checkDecide(f, { known, has, images, catalog }) {
   if (images && known("model")) {
     const limits = decideLimits(catalog, f.model);
-    if (!limits) throw new NanoodleError("this decision model can’t see images — pick one that can (e.g. PPLX Decider or Clef)", { code: "unsupported-model-input" });
-    if (images > limits.maxImages) throw new NanoodleError("this decision model takes at most " + limits.maxImages + " images — unwire the extras", { code: "unsupported-model-input" });
+    if (!limits) throw unsupported("this decision model can’t see images — pick one that can (e.g. PPLX Decider or Clef)");
+    if (images > limits.maxImages) throw unsupported("this decision model takes at most " + limits.maxImages + " images — unwire the extras");
   }
   // The question builder already knows which setups cannot be asked.
   if (known("mode", "branch", "options", "levels")) decideQuestionFor(decideMode(f), f, images);

@@ -2,26 +2,32 @@ import { slice3d, renderSpriteStack } from "./sprite-stack.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { catItem, chatModelCan, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT } from "./catalog.mjs";
+import { airParams } from "./air.mjs";
+import { audioParams, filledText } from "./audio-params.mjs";
+import { catItem, chatModelCan, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT } from "./catalog.mjs";
+import { loraParams } from "./lora.mjs";
+import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS } from "./model-rules.mjs";
 import { IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts } from "./requirements.mjs";
-import { choiceOptions, wholeNumber } from "./values.mjs";
-import { MEDIA_INLINE_MAX } from "./media.mjs";
+import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
+import { isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg,
   compositeImages, depthShiftVideo,
 } from "./local-media.mjs";
-import { assetOutputs } from "./client.mjs";
+import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 
-export { IMG_INPUT_ROLES } from "./requirements.mjs";
+export { IMG_INPUT_ROLES } from "./model-rules.mjs";
+export { loraParams } from "./lora.mjs";
 
-/** The model id, trimmed and otherwise verbatim — endpoint choice is by node TYPE. */
-function mdl(n) {
-  return String(n.fields?.model || "").trim();
+/** Say that a wired extra was left out. A run also reports it as a warning; other hosts may only show progress. */
+function noteDropped(ctx, message) {
+  if (ctx?.inputDropped) ctx.inputDropped(message);
+  else ctx?.progress?.(message);
 }
 
 /** Local-media opts from the workflow ctx (custom fetch + AbortSignal). */
@@ -91,7 +97,7 @@ function promptOf(n, inp) {
  */
 function audioInputPart(url) {
   if (typeof url !== "string" || !url) return null;
-  if (!/^data:/i.test(url)) {
+  if (!isDataUrl(url)) {
     throw new NanoodleError("audio input must be a data: URL — download the clip and inline it before building the chat part", { code: "invalid-input" });
   }
   if (url.length > MEDIA_INLINE_MAX) {
@@ -100,7 +106,7 @@ function audioInputPart(url) {
   const comma = url.indexOf(",");
   const head = comma >= 0 ? url.slice(0, comma) : "";
   const data = comma >= 0 ? url.slice(comma + 1) : url;
-  const mt = head.match(/data:([^;]+)/);
+  const mt = head.match(/data:([^;]+)/i);
   let fmt = ((mt && mt[1] ? mt[1].split("/")[1] : "") || "wav").toLowerCase();
   if (fmt === "mpeg" || fmt === "mp3") fmt = "mp3";
   else if (fmt === "x-wav" || fmt === "wave") fmt = "wav";
@@ -109,7 +115,7 @@ function audioInputPart(url) {
 
 function llmOpts(n) {
   const f = n.fields, o = {};
-  if (f.temperature != null && f.temperature !== "") o.temperature = +f.temperature;
+  o.temperature = jsNumber(f.temperature);
   // maxTokens is opt-in (D1 ruling, 2026-11-18): absent by default, honored
   // exactly when the node sets it — twin of nanoodle-py _run_llm (truthy +
   // numeric → int(float(v)); non-numeric degrades gracefully, sends nothing).
@@ -121,171 +127,17 @@ function llmOpts(n) {
   return o;
 }
 
-/* ---------- LoRA (image/video style adapters) — verbatim behavior from the app runtime ----------
-   HuggingFace + any direct .safetensors URL; the URL is forwarded to NanoGPT and pulled
-   server-side. CivitAI links are signed/login-gated, so we reject them with guidance BEFORE
-   the paid call instead of eating a charged 422. */
-function normalizeLoraUrl(raw) {
-  let u = String(raw || "").trim();
-  if (!u) return "";
-  if (/\b(civitai\.com|civitai\.red|civit\.ai)\b/i.test(u)) {
-    throw new NanoodleError("CivitAI links can't be fetched directly — download the .safetensors and re-host it (e.g. on HuggingFace), then paste that URL.", { code: "invalid-setting" });
-  }
-  if (/(^|\/\/|\.)huggingface\.co\//i.test(u)) {
-    u = u.replace("/blob/", "/resolve/");
-    if (!/\/resolve\/.+\.safetensors(\?|$)/i.test(u)) {
-      throw new NanoodleError("Link the .safetensors file on HuggingFace: open it and use Copy download link (…/resolve/main/your-lora.safetensors).", { code: "invalid-setting" });
-    }
-    return u;
-  }
-  if (/^[\w.-]+\/[\w.-]+$/.test(u)) {
-    throw new NanoodleError("That looks like a HuggingFace repo id — open the .safetensors file and copy its download link (…/resolve/main/your-lora.safetensors).", { code: "invalid-setting" });
-  }
-  if (!/^https?:\/\//i.test(u)) {
-    throw new NanoodleError("LoRA must be a direct https URL to a .safetensors file (HuggingFace or any host).", { code: "invalid-setting" });
-  }
-  return u;
-}
-
-function loraFamily(model) {
-  const m = String(model || "");
-  if (/spicy/i.test(m)) return null;
-  if (/p-h3-image/i.test(m)) return "ph3"; // wavespeed p-h3-image: lora_url_1..3 (ids lack "lora")
-  if (/p-image/i.test(m)) return "pimage";
-  if (/klein/i.test(m)) return "flux2klein";
-  if (/flux-2/i.test(m)) return "flux2dev";
-  if (/z-image/i.test(m)) return "zimage";
-  if (/ltx/i.test(m)) return "ltx";
-  if (/minimax-h3/i.test(m)) return "h3";
-  if (/anima/i.test(m) && /lora/i.test(m)) return "anima";
-  if (/qwen-image-2\.1/i.test(m) && /lora/i.test(m)) return "qwen21";
-  if (/lora/i.test(m)) return /krea/i.test(m) ? "krea" : "flux";
-  return null;
-}
-
-function loraKind(type) { return (type === "image" || type === "edit" || type === "inpaint") ? "image" : "video"; }
-
-function imageTakesLora(id) {
-  id = String(id || "");
-  if (/inpaint/i.test(id)) return false;
-  // twin of the app's imageTakesLora (nanoodle #732, #764): flux-2-klein-* is lora-capable;
-  // FLUX.3 Klein text-to-image (base + distilled) gained lora_url_1..3 in the catalog on
-  // 2026-10-27, but FLUX.3 Klein edit-image still takes no lora_url
-  if (/flux-2-klein/i.test(id)) return true;
-  if (/flux-3\/klein\/(base\/)?text-to-image/i.test(id)) return true;
-  if (/minimax-h3\/(text-to-image|image-edit)/i.test(id)) return true;
-  if (/p-h3-image/i.test(id)) return true; // Pruna P-H3 Image (2026-11-05): lora_url_1..3
-  return /(^|[-\/])lora($|[-\/])/i.test(id);
-}
-
-// name-based check (video by family, image by allow-list) — the editor already gated LoRA
-// input to truly lora-capable models, so this stays in lockstep without a live catalog
-function modelTakesLora(kind, id) {
-  if (!id || loraFamily(id) == null) return false;
-  return kind === "video" ? true : imageTakesLora(id);
-}
-
-function loraCap(model) {
-  switch (loraFamily(model)) {
-    case "flux2dev": return 4;
-    case "flux2klein": case "zimage": case "ltx": case "krea": case "h3": case "anima": case "qwen21": case "ph3": return 3;
-    default: return 1; // flux-lora, pimage — single slot
-  }
-}
-
-function nodeLoras(n) {
-  if (Array.isArray(n.fields.loras)) return n.fields.loras;
-  if ((n.fields.loraUrl || "").trim() || (n.fields.loraStrength || "") !== "") {
-    return [{ url: n.fields.loraUrl || "", strength: n.fields.loraStrength || "" }]; // legacy single-slot fields
-  }
-  return [];
-}
-
-function loraBodyFor(model, items) {
-  const fam = loraFamily(model), sc = (v) => (isNaN(v) ? 1 : v);
-  if (fam === "pimage") return { lora_weights: items[0].url, lora_scale: sc(items[0].scale) };
-  if (fam === "flux2dev" || fam === "flux2klein" || fam === "zimage" || fam === "ltx" || fam === "krea" || fam === "h3" || fam === "anima" || fam === "qwen21" || fam === "ph3") {
-    const b = {};
-    items.forEach((it, i) => { b["lora_url_" + (i + 1)] = it.url; b["lora_scale_" + (i + 1)] = sc(it.scale); });
-    return b;
-  }
-  if (items.length === 1) return { lora_url: items[0].url, lora_strength: sc(items[0].scale) };
-  return { loras: items.map((it) => ({ path: it.url, scale: sc(it.scale) })) };
-}
-
-/** LoRA body params for a node (SPEC-engine "+ LoRA params"): {} when the model takes none. */
-export function loraParams(n) {
-  if (!modelTakesLora(loraKind(n.type), n.fields.model)) return {};
-  const rows = nodeLoras(n).filter((r) => r && (r.url || "").trim());
-  if (!rows.length) return {};
-  const items = rows.slice(0, loraCap(n.fields.model)).map((r) => ({
-    url: normalizeLoraUrl(r.url),
-    scale: (r.strength == null || r.strength === "") ? 1 : Number(r.strength),
-  }));
-  return loraBodyFor(n.fields.model, items);
-}
-
-/* ---------- custom-civitai AIR normalization/validation (pre-charge, mirrors the app) ---------- */
-function normalizeCustomCivitaiAir(raw) {
-  const s = String(raw || "").trim();
-  if (!s) return "";
-  if (/^civitai:\d+@\d+/i.test(s)) return s.replace(/^civitai:/i, "civitai:");
-  if (/^persona:\d+@\d+/i.test(s)) return s.replace(/^persona:/i, "persona:");
-  if (/^runware:[^\s@]+@[^\s@]+$/i.test(s)) return s.replace(/^runware:/i, "runware:");
-  const bare = /^(\d+)@(\d+)$/.exec(s);
-  if (bare) return "civitai:" + bare[1] + "@" + bare[2];
-  const mid = /civitai\.com\/models\/(\d+)/i.exec(s);
-  const vid = /[?&]modelVersionId=(\d+)/i.exec(s);
-  if (mid && vid) return "civitai:" + mid[1] + "@" + vid[1];
-  return s;
-}
-
-function isValidCustomAir(air) {
-  return /^(civitai:\d+@\d+|persona:\d+@\d+|runware:[^\s@]+@[^\s@]+)$/i.test(air);
-}
-
-// FLUX-family platform AIRs are guidance-distilled (CFG=1) — a negative prompt has no effect, so
-// omit it. Ids: 100/101 FLUX.1, 103/104 depth/canny, 106 kontext, 107 krea, 111 SRPO, 160 Flex.1,
-// 400 FLUX.2/klein. Mirrors the app.
-function airTakesNegative(air) { return !/^runware:(100|101|103|104|106|107|111|160|400)@/i.test(String(air || "")); }
-
-// The NanoGPT catalog also lists AIR-style ids as DIRECT models (e.g. persona:376130@2456367) —
-// same Runware path, same negative_prompt support, same FLUX gate.
-function airModelTakesNegative(model) {
-  const m = String(model || "");
-  return /^(persona:|civitai:|runware:)/i.test(m) && airTakesNegative(m);
-}
-
 /** The size an image request sends: the node's, else 1024x1024 when it is blank or zero (isUnset), as the estimate prices it. */
 function imageSize(n) { return isUnset(n.fields.size) ? "1024x1024" : n.fields.size; }
 
-/** Per-call image extras: LoRA params + fixed seed (when numeric) + custom-civitai AIR. */
+/** Per-call image extras: model knobs, LoRA, seed, AIR and shape. */
 function imgExtra(n) {
   const e = { ...imageModelOpts(n.fields.modelOpts), ...loraParams(n) };
-  const s = n.fields.seed;
-  if (s != null && String(s).trim() !== "" && !isNaN(Number(s))) e.seed = Number(s);
-  if (n.fields.model === "custom-civitai") {
-    const air = normalizeCustomCivitaiAir(n.fields.customCivitaiAir);
-    if (!air) throw new NanoodleError("select a CivitAI model — pick a preset or paste an AIR (civitai:/runware:/persona:…)", { code: "invalid-setting" });
-    if (!isValidCustomAir(air)) {
-      throw new NanoodleError("AIR must look like civitai:MODEL@VERSION, runware:id@rev, or persona:MODEL@VERSION", { code: "invalid-setting" });
-    }
-    e.customCivitaiAir = air;
-    // snake_case only — negativePrompt (camelCase) is silently dropped by the API; same-seed
-    // probe on persona:376130@2456367 confirmed negative_prompt reaches the sampler (2026-07-18)
-    const np = String(n.fields.negativePrompt || "").trim();
-    if (np && airTakesNegative(air)) e.negative_prompt = np;
-  } else if (airModelTakesNegative(n.fields.model)) {
-    const np = String(n.fields.negativePrompt || "").trim();
-    if (np) e.negative_prompt = np;
-  }
-  // FIBO 1.5: size is 1mp/4mp; shape rides as aspect_ratio. Only this advertised id —
-  // leftover fields.aspect after a model swap must not go out on Muse/Recraft/etc.
-  // Marketing /api/models additionalParams.aspect_ratio (v1 image-models still omits it).
-  if (n.fields.model === "bria/fibo-generate-1.5/text-to-image") {
-    const av = (n.fields.aspect != null && n.fields.aspect !== "") ? n.fields.aspect : "1:1";
-    if (av !== "") e.aspect_ratio = String(av);
-  }
+  const seed = jsNumber(n.fields.seed);
+  if (seed != null) e.seed = seed;
+  Object.assign(e, airParams(n));
+  const shape = ASPECT_RATIO_MODELS[mdl(n)];
+  if (shape) e.aspect_ratio = filledText(n.fields.aspect) ? String(n.fields.aspect) : shape;
   return e;
 }
 
@@ -383,14 +235,11 @@ function model3dViewSpec(model, ctx) {
 function applyRefs(opts, refs, n, ctx) {
   if (!refs.length) return;
   const spec = modelRefSpec(mdl(n), ctx);
-  if (spec && spec.key) {
-    opts.refImages = refs.slice(0, spec.cap);
-    opts.refKey = spec.key;
-    if (refs.length > spec.cap && ctx && ctx.progress) {
-      ctx.progress("dropped " + (refs.length - spec.cap) + " reference image(s) over this model's limit of " + spec.cap);
-    }
-  } else if (ctx && ctx.progress) {
-    ctx.progress("reference image(s) ignored — this model doesn't support them");
+  if (!spec?.key) return noteDropped(ctx, "reference image(s) ignored — this model doesn't support them");
+  opts.refImages = refs.slice(0, spec.cap);
+  opts.refKey = spec.key;
+  if (refs.length > spec.cap) {
+    noteDropped(ctx, "dropped " + (refs.length - spec.cap) + " reference image(s) over this model's limit of " + spec.cap);
   }
 }
 
@@ -400,79 +249,6 @@ function videoSourceOpts(url) {
 
 function audioSourceOpts(url) {
   return /^https?:/i.test(url) ? { audioUrl: url } : { audioDataUrl: url };
-}
-
-const nonEmpty = (v) => v != null && String(v).trim() !== "";
-
-/**
- * Faithful to the app's collectAudioParams: only-when-nonempty, defaults omitted,
- * then fields.extraJson merged verbatim last. With an opt-in catalog, the cat:*
- * applies gates match play: a param is dropped only when the chosen model is IN
- * the catalog and doesn't advertise it (duration needs a min/max_duration range;
- * remix duration additionally needs per-second pricing; tts voice needs a voice
- * list). No catalog → send-everything fallback, exactly like an offline export.
- */
-function audioParams(n, ctx) {
-  const f = n.fields, body = {};
-  const num = (v) => { const x = Number(v); return isNaN(x) ? null : x; };
-  const m = catItem(ctx && ctx.catalog, "audio", f.model);
-  const sp = (m && m.supported_parameters) || null;
-  const durOk = !sp || (sp.min_duration != null && sp.max_duration != null);                                     // cat:duration
-  const secDurOk = !sp || (sp.min_duration != null && sp.max_duration != null && +((m.pricing || {}).per_second) > 0); // cat:secduration
-  const voiceOk = !sp || (Array.isArray(sp.voices) && sp.voices.length > 0);                                     // cat:voices
-  // Yue2 catalogs the file type as output_format (mp3/wav/flac). The OpenAI response_format
-  // key is ignored, so a wav/flac choice came back as mp3. No output_format in the catalog
-  // (or no catalog) keeps the old response_format send.
-  const putFormat = (fmt) => {
-    if (!nonEmpty(fmt)) return;
-    const of = sp && sp.output_format;
-    const values = of && Array.isArray(of.values) ? of.values : null;
-    if (values) {
-      if (values.indexOf(fmt) < 0) return;
-      const def = of.default != null ? of.default : "mp3";
-      if (fmt === def) return;
-      body.output_format = fmt;
-      return;
-    }
-    if (fmt !== "mp3") body.response_format = fmt;
-  };
-  if (n.type === "music") {
-    if (nonEmpty(f.lyrics)) body.lyrics = f.lyrics;
-    if (f.instrumental === true || f.instrumental === "true") body.instrumental = true;
-    // A zero or false length (isUnset) is no length: left out, as the estimate prices it.
-    if (!isUnset(f.duration) && num(f.duration) != null && durOk) body.duration = num(f.duration);
-    if (nonEmpty(f.negative_prompt)) body.negative_prompt = f.negative_prompt;
-    if (nonEmpty(f.seed) && num(f.seed) != null) body.seed = num(f.seed);
-    putFormat(f.response_format);
-  } else if (n.type === "tts") {
-    if (nonEmpty(f.voice) && voiceOk) body.voice = f.voice;
-    if (nonEmpty(f.speed) && num(f.speed) != null && num(f.speed) !== 1) body.speed = num(f.speed); // omit when 1
-    if (nonEmpty(f.instructions)) body.instructions = f.instructions;
-    putFormat(f.response_format);
-  } else if (n.type === "remix") {
-    if (nonEmpty(f.lyrics)) body.lyrics = f.lyrics;
-    if (!isUnset(f.duration) && num(f.duration) != null && secDurOk) body.duration = num(f.duration);
-    // Format is a remix knob only when the catalog lists output_format (Yue2 music-to-music).
-    // A cover model with no such key must not receive a stale response_format.
-    const of = sp && sp.output_format;
-    const fmtListed = !!(of && Array.isArray(of.values) && of.values.length);
-    if (!sp || fmtListed) putFormat(f.response_format);
-  }
-  if ((f.extraJson || "").trim()) {
-    try { Object.assign(body, JSON.parse(f.extraJson)); }
-    catch { throw new NanoodleError("advanced params: invalid JSON in extraJson", { code: "invalid-setting" }); }
-  }
-  // Re-enforce the surface-one-track contract AFTER extraJson (twin of the app runtime): advanced
-  // params can reintroduce number_of_songs / generation_count / n and bill N songs while the runner
-  // only keeps the single returned URL. Drop every song-count key (omit = one track at the model
-  // default). remix shares the extraJson escape hatch and surfaces one URL too — same clamp.
-  if (n.type === "music" || n.type === "remix") {
-    for (const k of Object.keys(body)) {
-      if (/^(number_of_songs|n|num_songs|song_count|generation_count|generation_count_parameter)$/i.test(k)
-        || /generation_count|num_?songs|song_?count/i.test(k)) delete body[k];
-    }
-  }
-  return body;
 }
 
 function chatMessages(n, prompt, imgs, audioPart) {
@@ -623,29 +399,10 @@ const STEPS = {
 
   async llm(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    // Wired image ports: a text-only chat model can't see the pictures and NanoGPT still
-    // bills the image tokens, so drop them for a KNOWN text-only model and note it —
-    // mirrors play's chatModelCan("vision") / editor modelSupportsImages gate (permissive
-    // for catalog-absent models; twin of the audio gate below).
-    const allImgs = collectPorts(inp, IMG_PORT_RE);
-    const seesImages = chatModelCan(ctx.catalog, mdl(n), "vision");
-    const imgs = seesImages
-      ? await Promise.all(allImgs.map((u) => fitImage(u, ctx, "wired image")))
-      : [];
-    if (allImgs.length && !seesImages) ctx.progress("image(s) ignored — this model is text-only");
-    // hosted audio (music/tts nodes return https CDN URLs verbatim) → download + inline as base64:
-    // the chat input_audio part carries bytes, never a URL
-    let audioPart = null;
-    if (inp.audio) {
-      // a KNOWN text-only model can't hear the (large, still-billed) input_audio part — drop it
-      // and note it; permissive for catalog-absent models (mirrors play's chatModelCan gate)
-      if (chatModelCan(ctx.catalog, mdl(n), "audio_input")) {
-        const audioSrc = /^https?:/i.test(inp.audio) ? await ctx.fetchMedia(inp.audio) : inp.audio;
-        audioPart = audioInputPart(audioSrc);
-      } else {
-        ctx.progress("audio ignored — this model is text-only");
-      }
-    }
+    const imgs = await Promise.all(collectPorts(inp, IMG_PORT_RE).map((u) => fitImage(u, ctx, "wired image")));
+    // The chat input_audio part carries bytes, never a URL, so a hosted track is downloaded first.
+    const audioPart = inp.audio
+      ? audioInputPart(/^https?:/i.test(inp.audio) ? await ctx.fetchMedia(inp.audio) : inp.audio) : null;
     const messages = chatMessages(n, prompt, imgs, audioPart);
     // JSON response_format on a non-structured_output model bills but returns empty — strip it
     const opts = llmOpts(n);
@@ -654,7 +411,7 @@ const STEPS = {
   },
 
   async vision(n, inp, ctx) {
-    const q = (n.fields.q || "Describe this image.").trim();
+    const q = String(n.fields.q ?? "").trim() || "Describe this image.";
     const img = await fitImage(inp.image, ctx, "image");
     const messages = [{
       role: "user",
@@ -681,7 +438,7 @@ const STEPS = {
     const catIt = catItem(ctx.catalog, "image", mdl(n));
     if (catIt) want = Math.min(want, (catIt.supported_parameters && catIt.supported_parameters.max_output_images) || 1);
     const urls = await ctx.image({ prompt, model: mdl(n), size: imageSize(n), extra: imgExtra(n), n: want, multi: true });
-    const sel = Math.min(Math.max(0, parseInt(n.fields.sel, 10) || 0), urls.length - 1);
+    const sel = Math.min(Math.max(0, wholeNumber(n.fields.sel, 0)), urls.length - 1);
     return { image: urls[sel], images: urls };
   },
 
@@ -689,12 +446,12 @@ const STEPS = {
     let imgs = collectPorts(inp, EDIT_IMG_RE);
     // cap to the model's max_input_images (item present but silent → 1; absent → no cap):
     // a baked graph can carry more refs than a later-swapped model composites
-    const m = catItem(ctx.catalog, "image", n.fields.model);
+    const m = catItem(ctx.catalog, "image", mdl(n));
     if (m) {
       const mi = m.supported_parameters && m.supported_parameters.max_input_images;
       const cap = mi > 0 ? mi : 1;
       if (imgs.length > cap) {
-        ctx.progress(`dropped ${imgs.length - cap} image(s) over this model's limit`);
+        noteDropped(ctx, `dropped ${imgs.length - cap} image(s) over this model's limit of ${cap}`);
         imgs = imgs.slice(0, cap);
       }
     }
@@ -823,23 +580,23 @@ const STEPS = {
 
   async music(n, inp, ctx) {
     const text = promptOf(n, inp);
-    return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx)) };
+    return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx?.catalog)) };
   },
 
   async tts(n, inp, ctx) {
     const text = promptOf(n, inp);
-    return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx)) };
+    return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx?.catalog)) };
   },
 
   async remix(n, inp, ctx) {
     const text = promptOf(n, inp);
     const model = mdl(n);
-    const params = audioParams(n, ctx);
+    const params = audioParams(n, ctx?.catalog);
     const hosted = /^https?:/i.test(inp.audio);
-    if (/^minimax\/music-cover$/i.test(model) && (hosted || nonEmpty(params.audio_url))) {
+    if (AUDIO_URL_MODELS.has(model.toLowerCase()) && (hosted || filledText(params.audio_url))) {
       // MiniMax Cover takes a hosted source in audio_url. Keep the manual
       // override used by saved graphs and avoid sending competing sources.
-      if (!nonEmpty(params.audio_url)) params.audio_url = inp.audio;
+      if (!filledText(params.audio_url)) params.audio_url = inp.audio;
       delete params.audio;
     } else {
       // Leave the generic Remix/inline-audio transport unchanged.
@@ -852,7 +609,7 @@ const STEPS = {
   },
 
   async transcribe(n, inp, ctx) {
-    return { text: await ctx.transcribe(mdl(n), inp.audio, (n.fields.language || "auto").trim()) };
+    return { text: await ctx.transcribe(mdl(n), inp.audio, String(n.fields.language ?? "").trim() || "auto") };
   },
 
   // 🎧 Clean voice: hosted audio or video → voice-only audio. data:/blob: refused before any request.
@@ -873,8 +630,8 @@ const STEPS = {
     if (inp.image && !mods.image && ctx && ctx.progress) {
       ctx.progress("This model takes text only — the image wire stays, but this run ignores it.");
     }
-    if (inp.model && !mods.mesh && ctx && ctx.progress) {
-      ctx.progress("This model generates from scratch — the model wire stays, but this run ignores it.");
+    if (inp.model && !mods.mesh) {
+      noteDropped(ctx, "This model generates from scratch — the model wire stays, but this run ignores it.");
     }
     if (prompt && !mods.text && ctx && ctx.progress) {
       ctx.progress("This model takes an image only — the prompt stays, but this run ignores it.");
@@ -898,11 +655,11 @@ const STEPS = {
         for (const key of ["images", "image_urls", "imageDataUrl", "image_url"]) delete extra[key];
         extra[spec.key] = fitted;
         singleImage = null;
-        if (views.length > spec.cap && ctx?.progress) {
-          ctx.progress("dropped " + (views.length - spec.cap) + " view image(s) over this model's limit of " + spec.cap);
+        if (views.length > spec.cap) {
+          noteDropped(ctx, "dropped " + (views.length - spec.cap) + " view image(s) over this model's limit of " + spec.cap);
         }
-      } else if (ctx?.progress) {
-        ctx.progress(spec
+      } else {
+        noteDropped(ctx, spec
           ? "this model needs at least " + spec.min + " views for multi-view — using the first image only"
           : "extra view image(s) ignored — this model takes a single image");
       }
@@ -919,7 +676,7 @@ const STEPS = {
 
   // 🔌 Custom endpoint: POST to the graph's own URL. ctx.fetch so tests can point it at a mock.
   async endpoint(n, inp, ctx) {
-    return runEndpoint(n, inp, { fetch: ctx && ctx.fetch, signal: ctx && ctx.signal, onSend: ctx && ctx.onSend });
+    return runEndpoint(n, inp, ctx ?? {});
   },
 };
 
