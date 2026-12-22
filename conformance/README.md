@@ -107,7 +107,9 @@ A file holds one case, or a list of cases that each have a `name`. The id is the
 | `requires` | What the case needs: `ffmpeg`, `h264` and `chrome` are looked for on this computer. `h264-fallback` is an H.264 encoder besides libx264. Any other word is a feature a command can opt out of with `--lacks`. The words are `x402` (paying an invoice), `estimate` (cost estimates) and `short-links` (following a short share link). Only `short-links` has a case so far. |
 | `hide` | Programs to take off PATH: `["ffmpeg"]` (also hides ffprobe), `["chrome"]`. |
 | `programs` | `{ "ffmpeg": "#!/bin/sh\n..." }`: shell scripts put first on PATH, to act as a stuck or limited program. `{{real:ffmpeg}}` is the path of the real one. Skipped on Windows. |
-| `interrupt` | `{ "requests": 1, "delayMs": 100, "signal": "SIGINT" }`: send the signal this long after that many requests. With `"file"` instead of `requests`, after that file appears (a stand-in program can make it). |
+| `interrupt` | `{ "requests": 1, "delayMs": 100, "signal": "SIGINT" }`: send the signal this long after that many requests. With `"file"` instead of `requests`, after that file appears (a stand-in program can make it). A list sends several, one after the other. |
+| `ignoreHangup` | `true` starts the command from a shell that ignores SIGHUP, so it inherits that as it would from `nohup`. |
+| `stdio` | `{ "stderr": "closed" }`: the reader of that stream goes away at the start. `"full"`: every write to it fails, as on a full disk (Linux). With `stdout`, use `"stdout": "any"` in `expect`. |
 | `killAfterMs` | Default 60000. |
 | `serial` | `true` runs the case alone, for tests of timing. |
 | `slow` | `true` for a case that takes minutes. Skipped without `--slow`. No case needs it now. |
@@ -153,6 +155,7 @@ The first route that fits answers. Without one the answer is 404 and the case fa
 | `delayMs` | Wait before answering, after `holdFor`. |
 | `hang`, `reset` | Never answer. Drop the connection. |
 | `truncate` | Send this many bytes of the body, then drop the connection. |
+| `drip` | Send the body one byte at a time, this many ms apart. Something always arrives, so only a limit on the whole answer ends it. |
 | `stall` | Send this many bytes of the body, then nothing more. The connection stays open. |
 | `record` | `false` leaves these requests out of the request checks and of `maxInFlight`. Use it for downloads of finished media. |
 
@@ -162,7 +165,7 @@ All are optional. Values are compared as described under Matching.
 
 | Key | Meaning |
 | --- | --- |
-| `exit` | Default 0. A case that should fail must say so. |
+| `exit` | Default 0. A case that should fail must say so. `"any"`: any code, as long as no signal or crash ended it. |
 | `statuses` | `{ "id": "done" }`: `done`, `error`, `skipped` or `gated`. |
 | `nodes` | Parts of the node records, such as `{ "a": { "costUsd": 0.01, "runId": "r1", "gatedBy": "d" } }`. |
 | `outputs` | By output name. Names left out are not checked. |
@@ -183,7 +186,7 @@ All are optional. Values are compared as described under Matching.
 | `noCredentialsAtOther` | `true`: no authorization header, key header or cookie of any kind reaches `{{other}}`. |
 | `outside` | Real hosts it tried to reach, such as `["nano-gpt.com:443"]`. Default none. |
 | `allowUnrouted` | `true`: requests without a route do not fail the case. |
-| `stdout` | `"json"` (default), `"optional"` (empty or JSON, the default for exit 2), `"empty"` or `"any"`. |
+| `stdout` | `"json"` (default), `"optional"` (empty or JSON, the default for exit 2), `"empty"` or `"any"`. When a case says `"optional"`, the checks of the report apply only if there is one. |
 | `stdoutText`, `stderr` | A matcher on the text. With `stdoutText`, stdout need not be JSON. |
 | `clean` | `true`: nothing is left in the temporary folder and no program keeps running (found on Linux; elsewhere only in the same process group). |
 | `elapsedMs` | A number range for the whole command, start included. |
@@ -195,7 +198,7 @@ A request expectation has `method`, `path` (exact text with the query, or a matc
 - `bodyText`: the raw text, for number spelling and key order.
 - `form`: multipart fields. A file field takes a `$media` matcher.
 
-Every case also checks, without asking: the report has the agreed shape, warnings are `{ code, message, nodeId? }`, codes are lowercase words with dashes, a skipped step that is no comment has the `skipReason` `branch`, `gated` or `error`, a failed `inspect` has empty lists and a `runError`, `runError` is null exactly when the exit code is 0 and has the code of the first cause in `errors` (never `upstream-failed`), `costUsd` is the sum of the steps, every failed step is in `errors`, `test-key` never reaches `{{other}}` and is never printed, whole numbers in request bodies have no `.0`, and nothing outside the mock is contacted.
+Every case also checks, without asking: the report has the agreed shape, warnings are `{ code, message, nodeId?, url? }`, there is no `unfetched` key, the query of a lost link (`url` of an error or warning) is in no message and not on stderr, codes are lowercase words with dashes, a skipped step that is no comment has the `skipReason` `branch`, `gated` or `error`, a failed `inspect` has empty lists and a `runError`, `runError` is null exactly when the exit code is 0 and has the code of the first cause in `errors` (never `upstream-failed`), `costUsd` is the sum of the steps, every failed step is in `errors`, `test-key` never reaches `{{other}}` and is never printed, whole numbers in request bodies have no `.0`, and nothing outside the mock is contacted.
 
 ### Error status and cost
 

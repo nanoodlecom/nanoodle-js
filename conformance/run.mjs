@@ -2,7 +2,7 @@
 // Runs the shared cases against any nanoodle command line and says where it differs from the contract.
 // Needs Node 22 or newer and nothing else. See README.md in this folder.
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, openSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, relative, resolve, sep } from "node:path";
@@ -92,15 +92,16 @@ function parseArgs(argv) {
 
 const CASE_KEYS = ["name", "note", "command", "graph", "graphFile", "graphText", "graphArg", "inputs", "settings", "timeoutMs", "submitTimeoutMs",
   "maxConcurrency", "pollIntervalMs", "catalog", "saveSteps", "apiKey", "baseUrl", "args", "argv", "env", "assets", "routes",
-  "requires", "hide", "programs", "interrupt", "killAfterMs", "serial", "slow", "expect"];
+  "requires", "hide", "programs", "interrupt", "ignoreHangup", "stdio", "killAfterMs", "serial", "slow", "expect"];
 const ROUTE_KEYS = ["note", "path", "method", "origin", "match", "body", "header", "times", "holdFor", "delayMs", "hang", "reset", "status", "headers",
-  "json", "text", "base64", "asset", "redirect", "slice", "truncate", "stall", "record"];
+  "json", "text", "base64", "asset", "redirect", "slice", "truncate", "stall", "drip", "record"];
 const EXPECT_KEYS = ["exit", "stdout", "stdoutText", "stderr", "clean", "statuses", "nodes", "outputs", "outputKeys", "costUsd", "costTolerance", "costExact",
   "errors", "runError", "refused", "gated", "promptTrims", "warnings", "report", "files", "requests", "ordered", "requestCount", "forbidden",
   "maxInFlight", "connections", "noCredentialsAtOther", "outside", "allowUnrouted", "elapsedMs"];
 const REQUEST_KEYS = ["note", "method", "path", "origin", "headers", "auth", "body", "bodyExact", "bodyText", "form", "times"];
 const ASSET_KEYS = ["png", "wav", "mp4", "bytes", "text", "repeat", "json", "base64", "fixture", "ffmpeg", "ext", "mime"];
 const INTERRUPT_KEYS = ["requests", "file", "delayMs", "signal"];
+const STDIO_KEYS = ["stdout", "stderr"], FULL_DEVICE = "/dev/full";
 // Expectations that need a report. Without one they would pass unseen.
 const REPORT_KEYS = ["statuses", "nodes", "outputs", "outputKeys", "costUsd", "costExact", "errors", "runError", "refused", "gated", "promptTrims", "warnings", "report"];
 const KILL_MS = 60_000;
@@ -126,7 +127,11 @@ export function checkCase(c) {
     if ("body" in r) bad.push(...checkMatcher(r.body, `routes[${i}].body`));
     if (r.asset && !c.assets?.[r.asset]) bad.push(`routes[${i}]: no asset "${r.asset}"`);
   }
-  if (c.interrupt) keys(c.interrupt, INTERRUPT_KEYS, "interrupt");
+  for (const step of [c.interrupt ?? []].flat()) keys(step, INTERRUPT_KEYS, "interrupt");
+  if (c.stdio && keys(c.stdio, STDIO_KEYS, "stdio")) {
+    for (const [k, v] of Object.entries(c.stdio)) if (!["closed", "full"].includes(v)) bad.push(`stdio.${k}: use "closed" or "full"`);
+    if (c.stdio.stdout && c.expect?.stdout !== "any") bad.push('stdio.stdout: nothing can be read, so expect.stdout must be "any"');
+  }
   if (c.expect && "refused" in c.expect) {
     if (c.expect.refused !== true && (typeof c.expect.refused !== "string" || !c.expect.refused)) bad.push("expect.refused: use true or the id of the step");
     if (!c.expect.exit || !c.expect.runError) bad.push("expect.refused: give exit and runError too");
@@ -195,7 +200,8 @@ async function skipReason(c, cmd, slow) {
     const why = await probed.get(n);
     if (why) return why;
   }
-  if (c.interrupt && WINDOWS) return "signals cannot be sent on Windows";
+  if ((c.interrupt || c.ignoreHangup) && WINDOWS) return "signals cannot be sent on Windows";
+  if (Object.values(c.stdio || {}).includes("full") && !existsSync(FULL_DEVICE)) return `there is no ${FULL_DEVICE}`;
   if (c.programs && WINDOWS) return "stand-in programs are shell scripts";
   return null;
 }
@@ -282,19 +288,29 @@ function killTree(child, signal) {
   try { if (WINDOWS) child.kill(signal); else process.kill(-child.pid, signal); } catch { /* already gone */ }
 }
 
-async function execute(argv, { cwd, env, killAfterMs, interrupt, requests, lookForStrays }) {
+async function execute(argv, { cwd, env, killAfterMs, interrupt, ignoreHangup, stdio = {}, requests, lookForStrays }) {
+  // A shell can hand on an ignored signal, and this program cannot. The shell stays, because some
+  // runtimes reset their own signals at startup and can only see what their parent ignores.
+  if (ignoreHangup) argv = ["/bin/sh", "-c", 'trap "" HUP; "$@"; exit $?', "sh", ...argv];
+  const full = Object.values(stdio).includes("full") ? openSync(FULL_DEVICE, "w") : null;
   const started = performance.now();
-  const child = spawn(argv[0], argv.slice(1), { cwd, env, detached: !WINDOWS, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(argv[0], argv.slice(1), { cwd, env, detached: !WINDOWS, windowsHide: true,
+    stdio: ["ignore", ...STDIO_KEYS.map((k) => stdio[k] === "full" ? full : "pipe")] });
+  if (full !== null) closeSync(full);
   const out = [], err = [];
-  child.stdout.on("data", (d) => out.push(d));
-  child.stderr.on("data", (d) => err.push(d));
+  for (const [k, list] of [["stdout", out], ["stderr", err]]) {
+    if (stdio[k] === "closed") child[k].destroy(); // the reader goes away before the first line
+    else child[k]?.on("data", (d) => list.push(d));
+  }
   let timedOut = false, ended = false;
   const timer = setTimeout(() => { timedOut = true; killTree(child, "SIGKILL"); }, killAfterMs);
   if (interrupt) (async () => {
-    const ready = () => interrupt.file ? existsSync(interrupt.file) : requests.filter((r) => r.record).length >= (interrupt.requests ?? 1);
-    while (!ended && !ready()) await sleep(5);
-    await sleep(interrupt.delayMs ?? 100);
-    if (!ended) killTree(child, interrupt.signal ?? "SIGINT");
+    for (const step of [interrupt].flat()) {
+      const ready = () => step.file ? existsSync(step.file) : requests.filter((r) => r.record).length >= (step.requests ?? 1);
+      while (!ended && !ready()) await sleep(5);
+      await sleep(step.delayMs ?? 100);
+      if (!ended) killTree(child, step.signal ?? "SIGINT");
+    }
   })();
   const result = await new Promise((done) => {
     child.on("error", (e) => done({ failed: e.message }));
@@ -389,7 +405,7 @@ async function runCase(entry, cmd, root, keep) {
     // Resolve the program first: a hidden PATH must not hide the executor itself.
     const program = /[\\/]/.test(cmd.argv[0]) ? cmd.argv[0] : onPath(cmd.argv[0]) ?? cmd.argv[0];
     const run = await execute([program, ...cmd.argv.slice(1), ...args],
-      { cwd, env, killAfterMs: c.killAfterMs ?? KILL_MS, interrupt: c.interrupt && expand(c.interrupt), requests: mock.state.requests, lookForStrays: c.expect.clean });
+      { cwd, env, killAfterMs: c.killAfterMs ?? KILL_MS, interrupt: c.interrupt && expand(c.interrupt), ignoreHangup: c.ignoreHangup, stdio: c.stdio, requests: mock.state.requests, lookForStrays: c.expect.clean });
     const tempLeft = c.expect.clean ? await readdir(temp) : [];
     const requests = mock.state.requests.filter((r) => r.record);
     const { failures, report } = await judge({ c, command, run, mock, requests, expect: expand(c.expect), cwd, outDir, key, tempLeft });
@@ -442,7 +458,7 @@ const NODE_SHAPE = { status: { $oneOf: STATUSES }, ms: nullOr("number"), costUsd
 const CODE = { $re: "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$", $not: { $oneOf: ["aborted", "bad-response"] } };
 const ERROR_SHAPE = { nodeId: nullOr("string"), name: nullOr("string"), code: CODE, message: { $re: "." } };
 const RUN_ERROR_SHAPE = { code: CODE, message: { $re: "." } };
-const WARNING_SHAPE = { code: CODE, message: { $re: "." }, nodeId: { $oneOf: [{ $none: true }, { $type: "string" }] } };
+const WARNING_SHAPE = { code: CODE, message: { $re: "." }, nodeId: { $oneOf: [{ $none: true }, { $type: "string" }] }, url: { $oneOf: [{ $none: true }, { $type: "string" }] } };
 const SKIP_REASONS = ["branch", "gated", "error"];
 const INSPECT_SHAPE = Object.fromEntries([["contract", 1], ...["inputs", "outputs", "settings", "nodes", "warnings"].map((k) => [k, { $type: "array" }])]);
 
@@ -460,6 +476,7 @@ async function checkShape(report, command, exit, graph) {
   for (const [id, n] of Object.entries(report.nodes || {})) out.push(...await match(n, NODE_SHAPE, `nodes.${id}`));
   if (exit === 0) out.push(...await match(report.runError, null, "runError"));
   else out.push(...await match(report.runError, RUN_ERROR_SHAPE, "runError"));
+  if ("unfetched" in report) out.push({ at: "unfetched", expected: "no such key: a lost link is the url of its error or warning", actual: report.unfetched });
   if (out.length) return out;
   // The parts have to agree with each other.
   const nodes = Object.entries(report.nodes), sum = nodes.reduce((t, [, n]) => t + (n.costUsd ?? 0), 0);
@@ -530,7 +547,7 @@ async function judge({ c, command, run, mock, requests, expect: e, cwd, outDir, 
   if (run.timedOut) add("time", `finishes within ${c.killAfterMs ?? KILL_MS} ms`, "killed", run.stderr.slice(-300));
 
   const exit = e.exit ?? 0;
-  if (!run.timedOut && run.code !== exit) add("exit", exit, run.code ?? run.signal, run.stderr.trim().slice(-300));
+  if (!run.timedOut && (exit === "any" ? run.code === null : run.code !== exit)) add("exit", exit, run.code ?? run.signal, run.stderr.trim().slice(-300));
 
   // A usage error (exit 2) has no run to report, so an empty stdout is fine there.
   const wantOut = e.stdout ?? ("stdoutText" in e ? "any" : exit === 2 ? "optional" : "json");
@@ -545,7 +562,7 @@ async function judge({ c, command, run, mock, requests, expect: e, cwd, outDir, 
     }
   }
   const unseen = REPORT_KEYS.filter((k) => k in e);
-  if (!report && unseen.length && !failures.length) add("stdout", `a report, to check ${unseen.join(", ")}`, run.stdout);
+  if (!report && unseen.length && !failures.length && e.stdout !== "optional") add("stdout", `a report, to check ${unseen.join(", ")}`, run.stdout);
   if ("stdoutText" in e) failures.push(...await match(run.stdout, e.stdoutText, "stdoutText"));
   if (e.clean) {
     if (run.left) add("clean", "no program left running", `${run.left} still running`);
@@ -598,6 +615,17 @@ async function judge({ c, command, run, mock, requests, expect: e, cwd, outDir, 
   if ("elapsedMs" in e && !inRange(run.ms, e.elapsedMs)) add("elapsedMs", e.elapsedMs, Math.round(run.ms));
   if (!e.allowUnrouted) for (const r of state.unrouted.slice(0, 5)) add("requests", "only requests the case has a route for", view(r));
   await match([...new Set(state.outside)].sort(), [...(e.outside || [])].sort(), "requests outside the mock").then((f) => failures.push(...f));
+
+  // The link of something lost may be signed. It is in its url and nowhere people read.
+  if (report && command === "run") {
+    const lost = [...report.errors ?? [], ...report.warnings ?? []];
+    const texts = [run.stderr, report.runError?.message, ...lost.map((x) => x?.message), ...Object.values(report.nodes ?? {}).map((n) => n?.error)];
+    for (const { url } of lost) {
+      const query = typeof url === "string" && /^https?:/i.test(url) ? /\?.+/s.exec(url)?.[0] : null;
+      const text = query && texts.find((t) => typeof t === "string" && t.includes(query));
+      if (text) add("lost link", "a url whose query is in no message and not on stderr", text.slice(0, 300));
+    }
+  }
 
   // These hold for every case. The key goes to the base URL only and is never printed.
   if (key && key.trim().length > 5) {

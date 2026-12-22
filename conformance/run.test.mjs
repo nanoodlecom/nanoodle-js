@@ -65,6 +65,9 @@ if (mode === "wrongcause") failed("http", "auth", "http");
 if (mode === "upstream") failed("upstream-failed", "http", "upstream-failed");
 if (mode === "oldcode") failed("EISDIR", "EISDIR");
 if (mode === "refuse" || mode === "refusename") { failed("no-model", "no-model"); report.nodes = {}; report.costUsd = 0; if (mode === "refusename") report.runError.message = "no model"; }
+if (mode === "unfetched") report.unfetched = [];
+if (mode === "lostlink" || mode === "printlink") report.warnings.push({ code: "download", message: mode === "printlink" ? "lost /f?sig=1" : "lost /f", url: base + "/f?sig=1" });
+if (mode === "chatty") { let bad = 0; process.stderr.on("error", () => bad++); process.stdout.on("error", () => {}); console.error("one"); await new Promise((r) => setTimeout(r, 100)); console.error("two"); await new Promise((r) => setTimeout(r, 100)); }
 if (mode === "submit-limit") console.error("limit " + flag("--submit-timeout-ms"));
 if (mode === "losterror") { report.nodes.b = { ...report.nodes.a, status: "error", costUsd: 0 }; }
 if (mode === "printkey") console.error("using " + key);
@@ -252,6 +255,43 @@ test("an interrupted run still has to report", { skip: process.platform === "win
   assert.deepEqual(r.failures, []);
 });
 
+const ONLY_REPORT = { requests: undefined, files: undefined };
+const posix = { skip: process.platform === "win32" };
+
+test("several signals can be sent, and a command that quits need not report", posix, async () => {
+  const twice = await go("wait", { interrupt: [{ delayMs: 300 }, { delayMs: 50 }], expect: { exit: 130, stdout: "optional", statuses: {}, outputs: { Text: "hi" }, runError: "cancelled", files: [], requests: [{ body: { model: "m" } }] } });
+  assert.deepEqual(twice.failures, []);
+  const silent = await go("silent", { expect: { ...ONLY_REPORT, stdout: "optional" } });
+  assert.deepEqual(silent.failures, []);
+});
+
+test("a command can be started with hangups ignored", posix, async () => {
+  // A shell keeps what it inherits. This one hangs up on itself before it starts the fake.
+  const script = join(dir, "hangup.sh");
+  writeFileSync(script, `kill -HUP $$\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  const argv = ["/bin/sh", script, "good"];
+  assert.deepEqual((await go("good", { ignoreHangup: true }, { argv })).failures, []);
+  assert.equal((await go("good", {}, { argv })).failures[0].at, "exit");
+});
+
+test("a stream can be closed or full", posix, async () => {
+  assert.deepEqual((await go("chatty", { stdio: { stderr: "closed" } })).failures, []);
+  assert.deepEqual((await go("chatty", { stdio: { stdout: "closed" }, expect: { exit: "any", stdout: "any", statuses: undefined, outputs: undefined, costUsd: undefined, costExact: undefined, errors: undefined, runError: undefined, warnings: undefined } })).failures, []);
+  const full = await go("chatty", { stdio: { stderr: "full" } });
+  assert.ok(full.status === "pass" || full.reason, JSON.stringify(full.failures));
+});
+
+test("a body can trickle in", async () => {
+  const r = await go("raw", { routes: [{ path: "^/raw$", text: "abcdef", drip: 50, record: false }, ...GOOD.routes], expect: { stderr: { $contains: "raw answer: abcdef" }, elapsedMs: { min: 300 } } });
+  assert.deepEqual(r.failures, []);
+});
+
+test("a lost link is kept in url only", async () => {
+  assert.deepEqual((await go("lostlink", { expect: { warnings: ["download"] } })).failures, []);
+  assert.deepEqual(places(await go("printlink", { expect: { warnings: ["download"] } })), ["lost link"]);
+  assert.deepEqual(places(await go("unfetched")), ["unfetched"]);
+});
+
 test("the environment is clean", async () => {
   process.env.NANOGPT_API_KEY = "real-key-from-the-shell";
   try {
@@ -277,6 +317,9 @@ test("a mistake in a case file is an error, not a pass", async () => {
   assert.match(wrong({ routes: [{ path: "(" }] })[0], /routes\[0\]\.path/);
   assert.match(wrong({ expect: { outputs: { a: { $regex: "x" } } } })[0], /unknown matcher key/);
   assert.match(wrong({ inputs: { a: "{{data:nope}}" } })[0], /no asset "nope"/);
+  assert.match(wrong({ stdio: { stderr: "gone" } })[0], /closed/);
+  assert.match(wrong({ stdio: { stdout: "closed" } })[0], /must be "any"/);
+  assert.match(wrong({ interrupt: [{ signal: "SIGINT" }, { singal: "x" }] })[0], /unknown key "singal"/);
   assert.equal((await go("good", { typo: 1 })).status, "fail");
 });
 

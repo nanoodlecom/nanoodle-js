@@ -88,6 +88,11 @@ export async function startMock() {
     headers["content-length"] ??= data.length;
     leave();
     res.writeHead(r.status ?? (r.redirect ? 302 : 200), headers);
+    if (r.drip != null) { // one byte at a time: something always arrives, but it takes long
+      for (let i = 0; i < data.length && !res.destroyed; i++) { res.write(data.subarray(i, i + 1)); await sleep(r.drip); }
+      res.end();
+      return;
+    }
     if (r.stall != null) { res.flushHeaders(); res.write(data.subarray(0, r.stall)); return; }
     if (r.truncate != null) { res.write(data.subarray(0, r.truncate), () => req.socket.destroy()); return; }
     res.end(req.method === "HEAD" ? undefined : data);
