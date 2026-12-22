@@ -28,12 +28,20 @@ export { vEditTakesImage } from "./catalog.mjs";
 
 /**
  * Did the provider turn the request down before taking it on? Only then may it be sent again.
- * A gateway's 5xx, a lost connection, a timeout or a payment leave that open, whatever they say.
+ * A gateway's 5xx, a lost connection, a timeout, a redirect, a job id or a payment leave that open,
+ * whatever they say, and a refusal with a price was billed.
  */
 function submitRefused(e) {
-  if (!e || e.runId != null || e.paymentId != null) return false;
-  return e.code === "body-too-large" || [400, 413, 422].includes(e.status);
+  if (!e || e.runId != null || e.paymentId != null || e.redirected || e.costUsd > 0) return false;
+  return e.code === "body-too-large" || [400, 413, 415, 422].includes(e.status);
 }
+
+/** Match a refusal's words whole: "enlarge" is not "large". The words of an ERROR_CODE count too. */
+const words = (source) => new RegExp(`(?<![a-z0-9])(?:${source})(?![a-z0-9])`, "i");
+const AUDIO_CAP_RE = words("up to\\s+(\\d+(?:\\.\\d+)?)\\s*seconds?");
+const AUDIO_DURATION_RE = words("audio.{0,15}duration");
+const TOO_LARGE_RE = words("large|inline|4 MB");
+const TWO_VOICES_RE = words("left.{0,6}audio|right.{0,6}audio|left and right");
 
 /** Say that a wired extra was left out. A run also reports it as a warning; other hosts may only show progress. */
 function noteDropped(ctx, message) {
@@ -76,7 +84,7 @@ function collectPorts(inp, re) {
   return Object.keys(inp)
     .filter((k) => re.test(k))
     .sort((a, b) => portIdx(a) - portIdx(b))
-    .map((k) => inp[k])
+    .flatMap((k) => inp[k])
     .filter(Boolean);
 }
 
@@ -574,12 +582,12 @@ const STEPS = {
         if (attempt > 0) throw e;
         if (!submitRefused(e)) throw e; // it may have been accepted, or paid for: no second job
         const msg = e.message || "";
-        const cap = /up to\s+(\d+(?:\.\d+)?)\s*second/i.exec(msg);
-        if (cap && /INVALID_AUDIO_DURATION|audio.{0,15}duration/i.test(msg)) {
+        const cap = AUDIO_CAP_RE.exec(msg);
+        if (cap && AUDIO_DURATION_RE.test(msg)) {
           trimSec = Math.min(60, Math.max(1, parseFloat(cap[1]) - 0.1)); // the model told us its real cap
-        } else if (/\blarge\b|MEDIA_INLINE|~4 MB|inline/i.test(msg)) {
+        } else if (TOO_LARGE_RE.test(msg)) {
           trimSec = 15; // oversize local clip → safe default (a 30s guess can re-trip a 30s-cap avatar)
-        } else if (/left.{0,6}audio|right.{0,6}audio|left and right/i.test(msg)) {
+        } else if (TWO_VOICES_RE.test(msg)) {
           throw new NanoodleError("This avatar model needs two separate audio tracks (multi-speaker). Pick a single-speaker avatar model.", { code: "unsupported-model-input" });
         } else throw e;
       }

@@ -152,6 +152,8 @@ export interface NodeError {
   name: string;
   code?: ErrorCode;
   message: string;
+  /** The link that could not be collected, for the code "download". It may be signed, so no message holds it. */
+  url?: string;
   /** Set for x402 payments. Check it before paying again. */
   paymentId?: string;
   statusUrl?: string | null;
@@ -165,7 +167,10 @@ export interface GatedStep { nodeId: string; name: string; yes: number | null; m
 export interface PromptTrim { nodeId: string; name: string; from: number; to: number; cap: number }
 /** `code` is "media-placeholder", "share-link-recovered", "input-dropped", "cycle", the code of a bad wire,
  * or "download": a file beside the main result could not be collected. */
-export interface Warning { code: ErrorCode | "media-placeholder" | "share-link-recovered" | "input-dropped"; message: string; nodeId?: string }
+export interface Warning { code: ErrorCode | "media-placeholder" | "share-link-recovered" | "input-dropped"; message: string; nodeId?: string;
+  /** The link of a file that was left out, for the code "download". It may be signed. */
+  url?: string;
+}
 
 export interface PaymentRecord {
   nodeId: string;

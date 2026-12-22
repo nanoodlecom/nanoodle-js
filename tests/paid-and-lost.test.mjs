@@ -42,7 +42,9 @@ test("pictures that can be collected are kept, with the layer notes that belong 
   assert.equal(out.image, out.images[0]);
   assert.deepEqual(out.layers.map((l) => l.name), ["L2", "L3"]);
   assert.equal(costUsd, 0.4);
-  assert.match(warnings[0].message, /1 of 3 pictures/);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0].message, /picture 1 of 3/);
+  assert.match(warnings[0].url, /^https:\/\/.*\/v1\/media\/content\?id=1$/, "the whole link is kept");
 
   const { error } = await outcome(load(nodes, fetch(/id=/), { links }).run());
   assert.equal(error.code, "download");

@@ -344,7 +344,7 @@ test('x402 records a redeemed payment when the provider returns the paid output'
 
 for (const stage of ['completion', 'replay']) {
   test(`x402 ${stage} recovery metadata survives workflow wrapping`, async () => {
-    const providerError = () => new Response('private provider error', { status: 502, headers: { 'x-request-id': 'request_fixture' } });
+    const providerError = () => new Response('private provider error', { status: 400, headers: { 'x-request-id': 'request_fixture' } });
     let sends = 0;
     const wf = Workflow.fromJSON(graph(), { apiKey: null, async payment() { sends++; }, async fetch(url, init) {
       if (init.headers['x-x402-payment-id']) return providerError();
@@ -353,10 +353,10 @@ for (const stage of ['completion', 'replay']) {
     } });
     await assert.rejects(wf.run(), e => {
       assert.ok(e instanceof RunError);
-      assert.equal(e.result.payments[0].httpStatus, 502);
+      assert.equal(e.result.payments[0].httpStatus, 400);
       assert.equal(e.result.payments[0].redeemed, false);
       const { paymentId, requestId, statusUrl, completeUrl, code, status } = e.result.errors[0];
-      assert.deepEqual({ paymentId, requestId, code, status }, { paymentId: 'pay_fixture', requestId: 'request_fixture', code: 'x402', status: 502 });
+      assert.deepEqual({ paymentId, requestId, code, status }, { paymentId: 'pay_fixture', requestId: 'request_fixture', code: 'x402', status: 400 });
       assert.match(statusUrl, /status\/pay_fixture$/);
       assert.match(completeUrl, /complete\/pay_fixture$/);
       assert.equal(e.result.errors[0].stage, stage);

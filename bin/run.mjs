@@ -6,12 +6,17 @@ import { loadWorkflow } from "./load.mjs";
 import { cliMessage, print, refusedReport, runErrorOf, runReport } from "./report.mjs";
 import { assertWritable, saveResults } from "./save.mjs";
 import { selectSteps } from "./steps.mjs";
+import { onStopSignals } from "./stdio.mjs";
 import { readInputs, readSettings } from "./values.mjs";
+
+/** How long results that still have to be downloaded may take after Ctrl-C. */
+const LAST_SAVES_MS = 5000;
 
 /**
  * Ctrl-C stops the run instead of killing the process: a job NanoGPT already accepted keeps running
  * (and is billed) there, so its id must reach the report, and outputs that already finished are
- * still saved. A second Ctrl-C quits at once.
+ * still saved. A second Ctrl-C quits at once and prints no report, rather than one that says less
+ * than is known. The other signals that ask a program to stop do the same.
  */
 function catchInterrupts() {
   const controller = new AbortController();
@@ -26,8 +31,7 @@ function catchInterrupts() {
       + " the summary lists their job ids. Finished outputs are still saved. Press Ctrl-C again to quit now.");
     controller.abort(state.error);
   };
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
+  onStopSignals(onSignal);
   return state;
 }
 
@@ -115,8 +119,14 @@ export async function runCommand(options) {
   const timer = options.timeoutMs > 0
     ? startDeadline(saving, Math.max(0, options.timeoutMs - (performance.now() - startedAt)), `run timed out after ${options.timeoutMs}ms`)
     : null;
+  let last = null;
+  const hurry = () => { last = startDeadline(saving, LAST_SAVES_MS, `stopped ${LAST_SAVES_MS / 1000} seconds after the run was cancelled`); };
+  if (interrupt.error) hurry();
+  else interrupt.signal.addEventListener("abort", hurry, { once: true });
   const saved = await saveResults(wf, result, steps, { dir, signal: saving.signal, say });
   clearTimeout(timer);
+  clearTimeout(last);
+  interrupt.signal.removeEventListener("abort", hurry);
 
   failure ??= interrupt.error ?? saved.errors[0] ?? null;
   print(runReport(result, saved, { warnings: wf.loadWarnings, runError: failure && runErrorOf(failure) }));

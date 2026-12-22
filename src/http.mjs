@@ -5,6 +5,7 @@
  * Two rules protect money and keys. A POST that can bill is sent once and never repeated here.
  * A request that carries the API key never leaves the origin it was meant for.
  */
+import { costFromHeaders } from "./cost.mjs";
 import { abortReason, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 
@@ -12,7 +13,7 @@ import { NanoodleError } from "./errors.mjs";
 // on a connection that was already open, where a POST may have arrived.
 const NOT_DELIVERED = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
 const MAYBE_DELIVERED = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CLOSED", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
-const TLS_CODE = /CERT|SELF_SIGNED|UNABLE_TO_(?:GET|VERIFY)/;
+const CERTIFICATE_CODE = /CERT|SELF_SIGNED|UNABLE_TO_(?:GET|VERIFY)|HOSTNAME_MISMATCH/;
 // fetch refuses to build such a request, and its message can quote the whole header, key included.
 const BAD_HEADER = "INVALID_HEADER";
 // fetch refuses some port numbers outright, in browsers and in Node, and gives that no code.
@@ -27,8 +28,17 @@ export const isNode = () => !!globalThis.process?.versions?.node;
 
 /** Did this fetch failure happen before the request left the machine? Then nothing can have billed. */
 export function neverSent(e) {
-  const code = typeof e?.cause?.code === "string" ? e.cause.code : "";
-  return code === BAD_HEADER || e?.cause?.message === "bad port" || NOT_DELIVERED.has(code) || TLS_CODE.test(code);
+  const cause = e?.cause, code = typeof cause?.code === "string" ? cause.code : "";
+  return code === BAD_HEADER || cause?.message === "bad port" || NOT_DELIVERED.has(code) || CERTIFICATE_CODE.test(code)
+    || BEFORE_TLS_RE.test(cause?.message) || PROXY_REFUSED_RE.test(cause?.message) || whileConnecting(cause);
+}
+
+const BEFORE_TLS_RE = /before secure TLS connection was established/;
+const PROXY_REFUSED_RE = /^Proxy response \(\d+\)/;
+
+/** Did the system give up on the connection itself? With several addresses to try, on each of them. */
+function whileConnecting(cause) {
+  return cause?.syscall === "connect" || (Array.isArray(cause?.errors) && cause.errors.length > 0 && cause.errors.every(whileConnecting));
 }
 
 /**
@@ -52,8 +62,10 @@ export function networkError(e, url) {
       : code === BAD_HEADER ? "a header (the key, for one) holds a line break or another character that cannot be sent"
       : code === BLOCKED_PORT ? "fetch does not allow this port. Use another one"
       : code === "ECONNREFUSED" ? "the connection was refused (ECONNREFUSED)"
-      : code === "UND_ERR_CONNECT_TIMEOUT" ? "the connection timed out (UND_ERR_CONNECT_TIMEOUT)"
-      : TLS_CODE.test(code) ? `the TLS certificate was not accepted (${code}) — behind a proxy that inspects TLS, set NODE_EXTRA_CA_CERTS to its certificate`
+      : code === "UND_ERR_CONNECT_TIMEOUT" || code === "ETIMEDOUT" ? `the connection timed out (${code})`
+      : PROXY_REFUSED_RE.test(cause?.message) ? `the proxy did not connect: ${cause.message}`
+      : BEFORE_TLS_RE.test(cause?.message) ? `the connection closed before TLS was set up (${code})`
+      : CERTIFICATE_CODE.test(code) ? `the TLS certificate was not accepted (${code}) — behind a proxy that inspects TLS, set NODE_EXTRA_CA_CERTS to its certificate`
       : `the network is unreachable (${code})`;
     message = `could not reach ${origin} — ${why}`;
   } else {
@@ -84,9 +96,9 @@ export function httpError(status, bodyText, headers) {
   return new NanoodleError(status + ": " + String(bodyText).slice(0, 160), { code: "http", status });
 }
 
-/** An error answer as an error, reading at most what is there. `key` is taken out of what it says. */
-export async function answerError(response, key) {
-  const said = await response.text().catch(() => "");
+/** An error answer as an error. `key` is taken out of what it says. */
+export async function answerError(response, key, said) {
+  said ??= await response.text().catch(() => "");
   return httpError(response.status, withoutKey(said, key), response.headers);
 }
 
@@ -128,16 +140,43 @@ export async function discard(response) {
 }
 
 /**
+ * What is known about one request that can bill, for whoever counts its cost.
+ * left: false until it starts to go out, undefined where nobody can tell (an injected fetch).
+ * redirected: the first address answered with a redirect, so a later refusal says nothing about it.
+ * handled: that redirect turned the POST into a GET. The server took it; the rest fetches its answer.
+ */
+export class Trip {
+  left = undefined;
+  redirected = false;
+  handled = false;
+
+  /** onPrice(cost) hears of a price that came with a redirect. */
+  constructor(onPrice) { this.onPrice = onPrice; }
+
+  /** Nothing of the request has left this computer. `error`: what fetch said, if it failed. */
+  neverLeft(error) {
+    return !this.redirected && (this.left === false || (this.left === undefined && neverSent(error)));
+  }
+}
+
+/**
  * fetch for requests that carry a credential or can bill. Redirects within the origin are followed
  * here, as fetch would. One to another host is an error, code "redirect": fetch would take the
  * x-api-key header along. `keepMethod` also refuses a redirect that would turn a POST into a GET.
- * `onHandled` is told about one: the server took the POST, and what follows only fetches its answer.
+ * Nothing is sent once the signal has aborted, whatever fetch was injected.
  */
-export async function fetchAtHome(fetchFn, url, init = {}, { keepMethod = false, onHandled } = {}) {
+export async function fetchAtHome(fetchFn, url, init = {}, { keepMethod = false, trip = new Trip() } = {}) {
   let request = { ...init, redirect: "manual" };
   let from = url;
   for (let hop = 1; ; hop++) {
+    throwIfAborted(init.signal);
     const response = await fetchExplained(fetchFn, from, request);
+    const redirect = REDIRECT_STATUS.has(response.status) || response.type === "opaqueredirect";
+    if (redirect) {
+      trip.redirected = true;
+      const price = costFromHeaders(response);
+      if (price.usd != null) trip.onPrice?.(price);
+    }
     const target = redirectTarget(response, from);
     if (!target) return response;
     await discard(response);
@@ -154,7 +193,7 @@ export async function fetchAtHome(fetchFn, url, init = {}, { keepMethod = false,
     }
     if (hop === MAX_HOPS) throw new NanoodleError(`${target.origin} redirected the request ${MAX_HOPS} times`, { code: "redirect" });
     if (becomesGet) {
-      onHandled?.();
+      trip.handled = true;
       const { body, method, headers, ...rest } = request;
       request = { ...rest, headers: Object.fromEntries(Object.entries(headers || {}).filter(([name]) => !/^content-/i.test(name))) };
     }
@@ -168,13 +207,13 @@ export async function fetchAtHome(fetchFn, url, init = {}, { keepMethod = false,
 export const SUBMIT_TIMEOUT_MS = 30 * 60 * 1000;
 
 /**
- * Run work(limit) under `signal` and a limit of `ms` (null: none) whose error says `message`, code
- * "timeout". Also ends when an injected fetch ignores its signal.
+ * Run work(limit) under `signal` and a limit of `ms` (null: none) whose error says `message` (text,
+ * or a function that gives it) with `code`. Also ends when an injected fetch ignores its signal.
  * `limit.signal` is what the work passes on. `limit.restart()` starts the time again for the next
  * request. `limit.release()` stops it and leaves ending to the work itself, which then has
  * something to finish or to say (a payment under way), until `limit.resume()`.
  */
-export async function withinLimit(work, { signal, ms, message }) {
+export async function withinLimit(work, { signal, ms, message, code }) {
   throwIfAborted(signal);
   const controller = new AbortController();
   const onOuterAbort = () => controller.abort(abortReason(signal));
@@ -183,7 +222,7 @@ export async function withinLimit(work, { signal, ms, message }) {
     signal: controller.signal,
     restart() {
       clearTimeout(timer);
-      timer = startDeadline(controller, ms, message, signal);
+      timer = startDeadline(controller, ms, message, signal, code);
       // The default is there to end a stuck run, not to keep a program alive that nothing else does.
       if (ms === SUBMIT_TIMEOUT_MS) timer.unref?.();
     },
@@ -213,20 +252,97 @@ function globalDispatcher() {
   return slots.map((n) => globalThis[Symbol.for("undici.globalDispatcher." + n)]).find((d) => typeof d?.dispatch === "function");
 }
 
-// Same connections, but without undici's own five minutes for the headers and between body parts.
-const PATIENT = {
-  dispatch: (options, handler) => globalDispatcher().dispatch({ ...options, headersTimeout: 0, bodyTimeout: 0 }, handler),
-};
+/** The dispatcher tells its handler when a request goes out on an open connection. Pass that on to the trip. */
+function watched(handler, trip) {
+  const watcher = {};
+  for (let proto = handler; proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
+    for (const name of Object.getOwnPropertyNames(proto)) {
+      if (name !== "constructor" && !Object.hasOwn(watcher, name) && typeof handler[name] === "function") {
+        watcher[name] = (...args) => handler[name](...args);
+      }
+    }
+  }
+  // Older handlers get onConnect(abort), newer ones onRequestStart(controller). An aborted request is not written.
+  if (watcher.onConnect) {
+    watcher.onConnect = (abort, ...rest) => {
+      let aborted = false;
+      const result = handler.onConnect((reason) => { aborted = true; abort(reason); }, ...rest);
+      if (!aborted) trip.left = true;
+      return result;
+    };
+  }
+  if (watcher.onRequestStart) {
+    watcher.onRequestStart = (controller, ...rest) => {
+      const result = handler.onRequestStart(controller, ...rest);
+      if (!controller?.aborted) trip.left = true;
+      return result;
+    };
+  }
+  return watcher;
+}
+
+/** The same connections, but without undici's own five minutes for the headers and between body parts. */
+const patient = (trip) => ({
+  dispatch: (options, handler) =>
+    globalDispatcher().dispatch({ ...options, headersTimeout: 0, bodyTimeout: 0 }, trip ? watched(handler, trip) : handler),
+});
 
 /**
  * Extra fetch options for a request limited by withinLimit alone. Node's fetch gives up after five
- * minutes; an injected fetch and other runtimes keep their own rules.
+ * minutes; an injected fetch and other runtimes keep their own rules. `trip` learns whether the
+ * request has left.
  */
-export async function patientOptions(fetchFn) {
+export async function patientOptions(fetchFn, trip) {
   if (fetchFn !== globalThis.fetch || !isNode() || !process.versions.undici) return {};
   // The dispatcher appears with the first fetch.
   if (!globalDispatcher()) await fetchFn("data:,").catch(() => {});
-  return globalDispatcher() ? { dispatcher: PATIENT } : {};
+  if (!globalDispatcher()) return {};
+  if (trip) trip.left = false;
+  return { dispatcher: patient(trip) };
+}
+
+/* ---- downloads ---- */
+
+/** A download that brings nothing for this long is given up. */
+export const DOWNLOAD_IDLE_MS = 5 * 60 * 1000;
+
+/**
+ * Run work({ signal, options, read }) for a download of `what`, which may take as long as it takes
+ * while data arrives. `options` are extra fetch options, read(response) gives the bytes and calls
+ * check(total) as they come in. Silence has the code "download" and is not tried again.
+ */
+export async function download(work, { fetch, signal, what, idleMs = DOWNLOAD_IDLE_MS }) {
+  const options = await patientOptions(fetch);
+  return withinLimit((limit) => work({
+    signal: limit.signal, options,
+    read: (response, check) => readBytes(response, (total) => { limit.restart(); check?.(total); }, limit.signal),
+  }), { signal, ms: idleMs, code: "download", message: `couldn't download ${what}: no data for ${Math.round(idleMs / 1000)} seconds` });
+}
+
+async function readBytes(response, onData, signal) {
+  if (typeof response.body?.getReader !== "function") return new Uint8Array(await response.arrayBuffer());
+  const reader = response.body.getReader();
+  const parts = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      throwIfAborted(signal);
+      if (done) break;
+      total += value.byteLength;
+      onData(total);
+      parts.push(value);
+    }
+  } catch (e) {
+    reader.cancel().catch(() => {});
+    throw e;
+  }
+  // A part may be a window on a larger buffer, which some readers of the bytes do not expect.
+  if (parts.length === 1 && parts[0].byteLength === parts[0].buffer.byteLength) return parts[0];
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) { bytes.set(part, at); at += part.byteLength; }
+  return bytes;
 }
 
 /* ---- retries, for requests that can safely be repeated ---- */

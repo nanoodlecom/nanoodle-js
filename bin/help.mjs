@@ -81,6 +81,6 @@ need the entire value after the equals sign. Full #g=, #j= and #a= links decode
 locally. Short links need a lookup. For #library=, #field= and #example=, open
 the link in the editor and use Save to get the JSON file.
 
-Exit codes: 0 success, 1 the run or the graph failed, 2 wrong usage, 130 stopped with Ctrl-C
+Exit codes: 0 success, 1 the run or the graph failed, 2 wrong usage, 130 stopped with Ctrl-C or a signal
 (finished outputs and job ids are still reported; a second Ctrl-C quits at once).
 Docs: ${DOCS} and https://github.com/nanoodlecom/nanoodle-js#readme`;

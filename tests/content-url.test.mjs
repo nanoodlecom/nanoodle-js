@@ -55,7 +55,7 @@ test("relative content URL: authed redirect becomes a presigned absolute URL, ke
   assert.equal(seen.length, 1, "the presigned host is not fetched (and so never sees the key)");
   assert.equal(seen[0].redirect, "manual");
   assert.equal(seen[0].headers.Authorization, "Bearer " + KEY);
-  assert.equal(seen[0].headers["x-api-key"], KEY);
+  assert.equal(seen[0].headers["x-api-key"], undefined);
   assert.match(seen[0].url, /^https:\/\/nano-gpt\.com\/api\/generate-video\/content\?runId=grok1&model=grok-imagine-video-1\.5-lite$/);
   assert.equal(seen[0].url.includes(KEY), false);
 });
@@ -348,7 +348,7 @@ test("one-take graph: Grok relative URL is a readable absolute videoUrl and the 
   const content = srv.of("GET /api/generate-video/content");
   assert.equal(content.length, 1);
   assert.equal(content[0].headers.authorization, "Bearer " + KEY);
-  assert.equal(content[0].headers["x-api-key"], KEY);
+  assert.equal(content[0].headers["x-api-key"], undefined);
   assert.equal(content[0].query.model, "grok-imagine-video-1.5-lite");
   for (const r of srv.requests) {
     if (r.path.startsWith("/files/")) {

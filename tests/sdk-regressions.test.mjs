@@ -80,9 +80,9 @@ test("media reads preserve the caller's cancellation reason and stop after one r
   let gets = 0;
   const ref = new MediaRef(cdn, { fetch: async (_url, init) => {
     gets++;
-    assert.equal(init.signal, controller.signal);
     return { ok: true, arrayBuffer: async () => {
       controller.abort(deadline);
+      assert.equal(init.signal.reason, deadline);
       throw terminated();
     } };
   } });
@@ -118,13 +118,13 @@ test("cancellation during a media body read or retry delay stops further GETs", 
     let gets = 0;
     const client = new NanoClient({ apiKey: "test", fetch: async (_url, init) => {
       gets++;
-      assert.equal(init.signal, ac.signal);
       if (!duringBody) {
         setTimeout(() => ac.abort(reason), 10);
         throw terminated();
       }
       return { ok: true, arrayBuffer: async () => {
         ac.abort(reason);
+        assert.equal(init.signal.reason, reason);
         throw terminated();
       } };
     } });

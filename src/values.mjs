@@ -2,6 +2,7 @@
  * How a field's value is read, in one place: text fields carry strings, number fields carry a
  * finite number or nothing. Inspection, overrides, wires and runners all go through here.
  */
+import { normalizeTimeoutMs } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { coerceMediaInput } from "./media.mjs";
@@ -72,6 +73,20 @@ export function normalizeFields(node, fields, wired) {
       fields[field] = scalarText(value);
     }
   }
+}
+
+/**
+ * A stored value whose wire brought nothing, as normalizeFields would have read it. The run is under
+ * way, so what cannot be read counts as unset instead of stopping it.
+ */
+export function storedFieldValue(node, field, value) {
+  if (field === "timeoutMs") {
+    try { normalizeTimeoutMs(value, field); return value; } catch { return undefined; }
+  }
+  const kind = FIELD_KINDS.get(node.type)?.get(field);
+  if (kind === "number") return jsNumber(value) ?? undefined;
+  if (kind === "text") return isObject(value) ? undefined : scalarText(value);
+  return value;
 }
 
 /**

@@ -4,13 +4,14 @@
  * (workflow.mjs); what a step does is in nodes.mjs.
  */
 import { isBranchDecider } from "./branches.mjs";
+import { absoluteLink } from "./content-url.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
+import { EDIT_IMG_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
 import { RUNNERS } from "./nodes.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
-import { wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
+import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
 
 /** Steps in flight at once unless the caller says otherwise. The same in every executor. */
 export const DEFAULT_MAX_CONCURRENCY = 32;
@@ -43,7 +44,8 @@ function mediaOutputKeys(node, out) {
  * `runId` names the paid job when its result cannot be collected. `foreign` values are left alone.
  *
  * All of it was paid for, so what can be collected is kept: a companion file or one picture of
- * several that cannot is left out and `leftOut` is told. Only without the main result the step fails.
+ * several that cannot is left out and `leftOut(message, link)` is told. Only without the main result
+ * the step fails.
  */
 async function publishNodeMedia(client, node, out, { signal, runId, foreign, leftOut }) {
   if (foreign || !out || typeof out !== "object" || Array.isArray(out)) return out;
@@ -63,7 +65,8 @@ async function publishNodeMedia(client, node, out, { signal, runId, foreign, lef
       const value = await client.resolveContentUrl(link, { signal, runId });
       // Whatever a provider calls a result, only a web link or the file itself may become an output.
       if (network && !/^(?:https?|data|blob):/i.test(value)) {
-        throw new NanoodleError("the result is not an http(s) link" + (runId == null ? "" : ` — NanoGPT job ${runId}`), { code: "download" });
+        throw new NanoodleError("the result is not an http(s) link" + (runId == null ? "" : ` — NanoGPT job ${runId}`),
+          { code: "download", url: absoluteLink(link, client.baseUrl) });
       }
       return { value };
     } catch (error) {
@@ -85,7 +88,9 @@ async function publishNodeMedia(client, node, out, { signal, runId, foreign, lef
       if (Array.isArray(out.layers)) published.layers = out.layers.filter((_, i) => !pictures[i].error);
       const chosen = await collect(out.image);
       published.image = chosen.error ? kept[0].value : chosen.value;
-      leftOut(`${lost.length} of ${pictures.length} pictures could not be collected and ${lost.length === 1 ? "is" : "are"} left out (${lost[0].error.message})`);
+      pictures.forEach(({ error }, i) => {
+        if (error) leftOut(`picture ${i + 1} of ${pictures.length} could not be collected and is left out (${error.message})`, error.url);
+      });
       return published;
     }
     published.images = pictures.map((p) => p.value);
@@ -98,7 +103,7 @@ async function publishNodeMedia(client, node, out, { signal, runId, foreign, lef
     else if (key === main || !network) throw error;
     else {
       delete published[key];
-      leftOut(`the ${key} file could not be collected and is left out (${error.message})`);
+      leftOut(`the ${key} file could not be collected and is left out (${error.message})`, error.url);
     }
   }
   return published;
@@ -117,8 +122,11 @@ function foreignSteps(order, inbound) {
   return foreign;
 }
 
+const isMediaValue = (value) => /^(?:https?|data|blob):/i.test(value);
+const isBlank = (value) => value == null || (typeof value === "string" && value.trim() === "");
+
 function foreignLink(value) {
-  if (/^(?:https?|data|blob):/i.test(value)) return value;
+  if (isMediaValue(value)) return value;
   throw new NanoodleError("a custom endpoint's answer is wired in as media, but it is not a web link or a file", { code: "invalid-input" });
 }
 
@@ -218,7 +226,7 @@ class GraphRun {
     const step = {
       n, rec, name: displayName(n), final: false, unpriced: 0, startedAt: 0,
       signal: this.signal, controller: null, timer: null, unlink: null,
-      payments: [], openPayments: new Set(), stated: new Set(), node: n,
+      waiting: new Set(), payments: [], openPayments: new Set(), stated: new Set(), node: n,
     };
     let holding = false;
     try {
@@ -235,7 +243,9 @@ class GraphRun {
     } finally {
       if (holding) this.slots.give();
       step.final = true;
-      if (step.unpriced > 0) this.cost.exact = false;
+      // What had not left when the step ended never will: its signal has aborted.
+      const unsent = [...step.waiting].filter((neverLeft) => neverLeft()).length;
+      if (step.unpriced > unsent) this.cost.exact = false;
       if (step.timer) clearTimeout(step.timer);
       step.unlink?.();
     }
@@ -292,16 +302,15 @@ class GraphRun {
   async resolveInputs(n, supplied) {
     const inp = {};
     let fields = this.fields.get(n.id);
+    // Wires that brought nothing leave the stored value, read as if they were not there.
+    const brought = new Set(supplied.map(({ link }) => link.to.port));
+    for (const link of this.inbound.get(n.id)) {
+      const { port } = link.to;
+      if (isFieldWire(n, link) && !brought.has(port)) fields = { ...fields, [port]: storedFieldValue(n, port, fields[port]) };
+    }
     for (const { link, value } of supplied) {
       const port = link.to.port;
-      if (!isFieldWire(n, link)) {
-        const media = HANDED_MEDIA_PORT.test(port);
-        inp[port] = !media ? wiredText(value)
-          : typeof value !== "string" || !value ? value
-          : this.foreign.has(link.from.node) ? foreignLink(value)
-          // Resolve an upstream provider's content URL before the consumer builds its payload.
-          : await withSignal(() => this.client.resolveContentUrl(value, { signal: this.signal }), this.signal);
-      }
+      if (!isFieldWire(n, link)) inp[port] = HANDED_MEDIA_PORT.test(port) ? await this.wiredMedia(n, link, value) : wiredText(value);
       // Custom endpoint url/mode: a Choice path like "/post" must ride inp so
       // endpointResolveTarget can join it onto the typed host.
       else if (n.type === "endpoint" && (port === "url" || port === "mode")) inp[port] = wiredText(value);
@@ -317,6 +326,29 @@ class GraphRun {
     // Whether a Decide routes is fixed by the graph: the plan was built on it.
     if (n.type === "decide" && fields.branch !== n.fields.branch) fields = { ...fields, branch: n.fields.branch };
     return { inp, fields };
+  }
+
+  /**
+   * The media a wire brings. A list of pictures (`images`) goes on whole to the steps that take
+   * several on one port; the others get the first.
+   */
+  async wiredMedia(n, link, value) {
+    const read = async (item) => {
+      if (isBlank(item)) return "";
+      // Resolve an upstream provider's content URL before the consumer builds its payload.
+      const media = typeof item !== "string" ? null
+        : this.foreign.has(link.from.node) ? foreignLink(item)
+        : await withSignal(() => this.client.resolveContentUrl(item, { signal: this.signal }), this.signal);
+      if (media != null && isMediaValue(media)) return media;
+      throw new NanoodleError(`the ${link.to.port} port needs a link to a file or the file itself, but ${this.nameOf(link.from.node)} gave something else`, { code: "invalid-input" });
+    };
+    if (!Array.isArray(value)) return read(value);
+    const list = value.filter((item) => !isBlank(item));
+    const takesList = n.type === "endpoint" || (n.type === "edit" && EDIT_IMG_RE.test(link.to.port));
+    if (!takesList || list.length < 2) return read(list[0]);
+    const media = [];
+    for (const item of list) media.push(await read(item));
+    return media;
   }
 
   async work(step, supplied) {
@@ -342,7 +374,7 @@ class GraphRun {
       const rawOut = await RUNNERS[n.type](nodeForRun, resolved.inp, this.contextFor(step));
       throwIfAborted(step.signal);
       return publishNodeMedia(this.client, nodeForRun, rawOut, { signal: step.signal, runId: rec.runId, foreign: this.foreign.has(n.id),
-        leftOut: (message) => this.note(step, "download", message) });
+        leftOut: (message, url) => this.note(step, "download", message, url) });
     }, step.signal);
     throwIfAborted(step.signal);
     step.final = true;
@@ -372,9 +404,9 @@ class GraphRun {
   }
 
   /** Something was left out: the run goes on, and its result says so. */
-  note({ n, name, final, signal }, code, message) {
+  note({ n, name, final, signal }, code, message, url) {
     if (this.over || final) return;
-    this.warnings.push({ code, message, nodeId: n.id });
+    this.warnings.push({ code, message, nodeId: n.id, ...(url ? { url } : {}) });
     this.emit({ type: "node-progress", nodeId: n.id, name, message });
     throwIfAborted(signal);
   }
@@ -404,10 +436,15 @@ class GraphRun {
     };
     const io = {
       signal,
-      onSend: () => {
+      onSend: (neverLeft) => {
         if (frozen()) return undefined;
         step.unpriced++;
-        return () => { if (!frozen()) step.unpriced--; };
+        if (neverLeft) step.waiting.add(neverLeft);
+        return () => {
+          if (frozen()) return;
+          step.unpriced--;
+          step.waiting.delete(neverLeft);
+        };
       },
       onCost: (c) => {
         if (c && !frozen()) this.count(step, c);
@@ -484,7 +521,9 @@ class GraphRun {
       message += " — noted: nanoodle keeps this model's prompt inside that limit from now on, so running again should succeed";
     }
     const code = typeof e?.code === "string" ? { code: e.code } : {};
-    const error = { nodeId: n.id, name, ...code, ...this.paymentReference(step, failure) };
+    // The lost link may be signed, so it is in no message.
+    const lost = code.code === "download" && typeof e.url === "string" ? { url: e.url } : {};
+    const error = { nodeId: n.id, name, ...code, ...lost, ...this.paymentReference(step, failure) };
     message += paymentAdvice(step.payments, e);
     rec.error = message;
     this.errors.push({ ...error, message });
