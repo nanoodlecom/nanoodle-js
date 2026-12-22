@@ -6,6 +6,7 @@
  * a public host must be https.
  */
 import { NanoodleError } from "./errors.mjs";
+import { neverSent } from "./client.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { b64ImageMime, bytesToDataUrl } from "./media.mjs";
 
@@ -376,7 +377,9 @@ function endpointFetchError(e, url) {
 
 /**
  * POST the mode's body and parse the reply.
- * @param {{ fetch?: typeof fetch, signal?: AbortSignal }} [io]
+ * @param {{ fetch?: typeof fetch, signal?: AbortSignal, onSend?: Function }} [io]
+ *   onSend: as in NanoClient. A usable reply settles it: what the user's own server costs is not
+ *   part of this run, but a request that failed on the way may have been billed.
  */
 export async function runEndpoint(n, inp, io = {}) {
   const target = endpointResolveTarget(n, inp || {});
@@ -387,12 +390,14 @@ export async function runEndpoint(n, inp, io = {}) {
   const body = endpointRequestBody(mode, n, inp || {});
   const headers = endpointHeaders(n.fields && n.fields.auth);
   const doFetch = io.fetch || globalThis.fetch;
-  let r;
+  let r, settle;
   try {
     const payload = JSON.stringify(body);
     throwIfAborted(io.signal);
+    settle = io.onSend?.();
     r = await doFetch(url, { method: "POST", headers, body: payload, signal: io.signal });
   } catch (e) {
+    if (neverSent(e)) settle?.();
     if (io.signal?.aborted || e?.name === "AbortError") throw e;
     throw new NanoodleError(endpointFetchError(e, url));
   }
@@ -401,5 +406,7 @@ export async function runEndpoint(n, inp, io = {}) {
     try { errBody = (await r.text()).slice(0, 800); } catch { /* ignore */ }
     throw new NanoodleError(endpointHttpError(r.status, errBody));
   }
-  return endpointParseResponse(mode, r);
+  const out = await endpointParseResponse(mode, r);
+  settle?.();
+  return out;
 }

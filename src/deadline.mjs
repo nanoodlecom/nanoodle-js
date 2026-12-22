@@ -32,10 +32,23 @@ export function enforceDeadline(signal) {
   checks.get(signal)?.();
 }
 
+/** Why the signal aborted, to throw from interrupted work. A caller's own Error is passed on as it is. */
 export function abortReason(signal) {
-  const reason = signal.reason;
+  const { reason } = signal;
   if (reason instanceof Error) return reason;
-  return new NanoodleError(reason != null ? String(reason) : "run aborted", { code: "aborted" });
+  return new NanoodleError(reason != null && reason !== "" ? String(reason) : "run aborted", { code: "aborted" });
+}
+
+/**
+ * The same, as a run reports it: always with a word for a code. An error that already carries one
+ * (the run's own timeout, a host's own limit) is kept. A DOMException's numeric code is not one, so
+ * a plain abort() becomes "aborted" and AbortSignal.timeout() "timeout", with the reason as cause.
+ */
+export function reportedAbort(signal) {
+  const reason = abortReason(signal);
+  if (typeof reason.code === "string") return reason;
+  return new NanoodleError(reason.message || "run aborted",
+    { code: reason.name === "TimeoutError" ? "timeout" : "aborted", cause: reason });
 }
 
 export function throwIfAborted(signal) {

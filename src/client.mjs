@@ -22,6 +22,12 @@ function envValue(name) {
   try { return typeof process !== "undefined" && process.env ? process.env[name] : undefined; } catch { return undefined; }
 }
 
+/** Did this fetch failure happen before the request left the machine? Then nothing can have billed. */
+export function neverSent(e) {
+  const code = typeof e?.cause?.code === "string" ? e.cause.code : "";
+  return NOT_DELIVERED.has(code) || TLS_CODE.test(code);
+}
+
 /**
  * Node's fetch reports every connection failure as TypeError("fetch failed") and
  * keeps the reason on `cause`. Say which host, what went wrong and, where the code
@@ -34,7 +40,7 @@ export function networkError(e, url) {
   let origin = String(url);
   try { origin = new URL(url).origin; } catch { /* keep the raw string */ }
   let message;
-  if (NOT_DELIVERED.has(code) || TLS_CODE.test(code)) {
+  if (neverSent(e)) {
     const why = code === "ENOTFOUND" || code === "EAI_AGAIN" ? `the host name did not resolve (${code})`
       : code === "ECONNREFUSED" ? "the connection was refused (ECONNREFUSED)"
       : code === "UND_ERR_CONNECT_TIMEOUT" ? "the connection timed out (UND_ERR_CONNECT_TIMEOUT)"
@@ -163,25 +169,24 @@ async function readBilledJson(response, onCost, useUsageCost = false) {
   }
 }
 
-function abortError(reason) {
-  return reason instanceof Error ? reason : new NanoodleError(reason ? String(reason) : "run aborted", { code: "aborted" });
-}
-
 /** Abortable sleep. */
 export function sleep(ms, signal) {
   return new Promise((resolve, reject) => {
-    if (signal && signal.aborted) return reject(abortError(signal.reason));
+    if (signal && signal.aborted) return reject(abortReason(signal));
     const t = setTimeout(() => {
       if (signal) signal.removeEventListener("abort", onAbort);
       resolve();
     }, ms);
-    function onAbort() { clearTimeout(t); reject(abortError(signal.reason)); }
+    function onAbort() { clearTimeout(t); reject(abortReason(signal)); }
     if (signal) signal.addEventListener("abort", onAbort, { once: true });
   });
 }
 
 /**
- * NanoGPT transport. `baseUrl` and `fetch` are injectable (that's how the offline test harness runs);
+ * NanoGPT transport. Each call takes `io` hooks: onSend() just before a request that can bill
+ * leaves (it may return a function, called if the request turns out never to have left), onCost
+ * with what the answer said it cost, onRunId and onPoll for jobs, and an abort `signal`.
+ * `baseUrl` and `fetch` are injectable (that's how the offline test harness runs);
  * pollIntervals / timeouts are per-media-kind knobs (ms).
  */
 /**
@@ -308,9 +313,16 @@ export class NanoClient {
    * original request stamped with the settled payment id. Each API call pays
    * at most once; a second 402 after settling is an error, never a second send.
    */
-  async _paidFetch(url, init, { signal, trackPayment } = {}) {
+  async _paidFetch(url, init, { signal, trackPayment, onSend } = {}) {
     throwIfAborted(signal);
-    const r = await this._fetchOrExplain(url, init);
+    const unsent = onSend?.();
+    let r;
+    try {
+      r = await this._fetchOrExplain(url, init);
+    } catch (e) {
+      if (neverSent(e?.cause)) unsent?.();
+      throw e;
+    }
     if (r.status !== 402 || !this.payment || this.apiKey) return r;
     let body = null;
     try { body = await r.json(); } catch { /* fall through to the generic funds error */ }
@@ -440,7 +452,7 @@ export class NanoClient {
 
   async _pollJson(path, signal, remainingMs) {
     const ac = new AbortController();
-    const onAbort = () => ac.abort(abortError(signal.reason));
+    const onAbort = () => ac.abort(abortReason(signal));
     if (signal) {
       if (signal.aborted) onAbort();
       else signal.addEventListener("abort", onAbort, { once: true });
@@ -612,7 +624,7 @@ export class NanoClient {
         try {
           s = await this._pollJson("/api/video/status?requestId=" + encodeURIComponent(runId), signal, videoCap - (Date.now() - t0));
         } catch (e) {
-          if (signal && signal.aborted) throw abortError(signal.reason);
+          if (signal && signal.aborted) throw abortReason(signal);
           if (e.code === "poll-timeout") break;
           if (e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status)) throw e;
           continue; // transient poll failure — keep polling until complete or optional cap
@@ -708,7 +720,7 @@ export class NanoClient {
       try {
         s = await this._pollJson("/api/tts/status?" + qs, signal, this.timeouts.audio - (Date.now() - t0));
       } catch (e) {
-        if (signal && signal.aborted) throw abortError(signal.reason);
+        if (signal && signal.aborted) throw abortReason(signal);
         if (e.code === "poll-timeout") break;
         if (e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status)) throw e;
         continue;

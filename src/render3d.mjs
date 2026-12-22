@@ -62,7 +62,12 @@ export async function findChromium() {
 function noChromiumError() {
   return new NanoodleError(
     "render3d needs a Chromium binary (not found). Set NANOODLE_CHROME to one, " +
-    "install Playwright's Chromium (npx playwright install chromium), or run this graph in the nanoodle browser app.");
+    "install Playwright's Chromium (npx playwright install chromium), or run this graph in the nanoodle browser app.", { code: "missing-tool" });
+}
+
+/** The error a run would end in without Chromium, or null when there is one. */
+export async function missingChromium() {
+  return (await findChromium()) ? null : noChromiumError();
 }
 
 /** Node fields (strings) → scene fields (typed). Exported for tests. */

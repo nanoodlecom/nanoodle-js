@@ -83,9 +83,7 @@ async function runProc(bin, args, { timeoutMs = 120000, signal } = {}) {
     });
     child.on("error", (e) => {
       if (e && e.code === "ENOENT") {
-        finish(() => reject(new NanoodleError(
-          `local media nodes need ffmpeg on PATH (not found: ${bin}). ` +
-          "Install ffmpeg, or run this graph in the nanoodle browser app.")));
+        finish(() => reject(missingToolError(bin)));
       } else finish(() => reject(e));
     });
     child.on("close", (code) => {
@@ -97,7 +95,35 @@ async function runProc(bin, args, { timeoutMs = 120000, signal } = {}) {
 }
 
 function isMissingFfmpeg(err) {
-  return err instanceof NanoodleError && /need ffmpeg on PATH/i.test(err.message || "");
+  return err instanceof NanoodleError && err.code === "missing-tool";
+}
+
+function missingToolError(bin) {
+  return new NanoodleError(`local media nodes need ffmpeg on PATH (not found: ${bin}). ` +
+    "Install ffmpeg, or run this graph in the nanoodle browser app.", { code: "missing-tool" });
+}
+
+/** Steps with no built-in path, so that a missing program is certain to fail them. */
+const ALWAYS_NEEDS = { vframes: ["ffmpeg", "ffprobe"], soundtrack: ["ffmpeg"], depthshift: ["ffmpeg"] };
+
+/** Can missingToolFor find a problem for this type? render3d drives a browser instead of ffmpeg. */
+export const needsTool = (type) => type === "render3d" || Object.hasOwn(ALWAYS_NEEDS, type);
+
+/** The error a step of this type is certain to hit on this machine, or null. Node only: browser hosts bring their own media code. */
+export async function missingToolFor(type) {
+  if (!globalThis.process?.versions?.node) return null;
+  if (type === "render3d") return (await import("./render3d.mjs")).missingChromium();
+  if (!Object.hasOwn(ALWAYS_NEEDS, type)) return null;
+  const { access, constants } = await import("node:fs/promises");
+  const path = await import("node:path");
+  const extensions = process.platform === "win32" ? (process.env.PATHEXT || ".EXE").split(";") : [""];
+  const candidates = (bin) => (process.env.PATH || "").split(path.delimiter).filter(Boolean)
+    .flatMap((dir) => extensions.map((ext) => path.join(dir, bin + ext)));
+  for (const bin of ALWAYS_NEEDS[type]) {
+    const found = await Promise.any(candidates(bin).map((file) => access(file, constants.X_OK))).then(() => true, () => false);
+    if (!found) return missingToolError(bin);
+  }
+  return null;
 }
 
 async function withTemp(fn) {
