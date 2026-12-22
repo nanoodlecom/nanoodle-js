@@ -38,7 +38,8 @@ or renderer. See [local media](SPEC-engine.md#local-media).
 
 - **Load.** Use `await Workflow.load("greeting.json")` for a local file.
   Use `Workflow.fromJSON(data)` for an object or JSON string.
-- **Inspect.** Read `wf.warnings` before running. Each public input has
+- **Inspect.** Read `wf.warnings` before running, or
+  `wf.loadWarnings` for the same with codes. Each public input has
   a `key`, `nodeId`, `field`, `label`, `kind`, `optional` and a default
   (`def`). Choices also have `options`. Use `wf.settings` for configuration
   and `wf.outputs` to find the final steps and their ports.

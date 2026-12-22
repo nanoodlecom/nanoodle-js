@@ -23,8 +23,29 @@
 - `RunError.code` is the code of the step that failed first. An answer that cannot be read as JSON is a `NanoodleError` with the code `empty-result`, and the parser's error is its `cause`.
 - `errors` is in graph order, and each entry has a `code` when the cause is known, including `upstream-failed` and `inputs-skipped`.
 - Aborting with a plain `controller.abort()` reports the code `aborted` instead of a number. The original reason is the error's `cause`.
+- **The CLI exits 2 when the command is typed wrong**, with the reason and a short usage. It was 1. A run or graph that fails still exits 1.
+- **`nanoodle run` always prints the same report keys.** `contract`, `remainingBalance`, `payments`, `promptTrims`, `gated`, `warnings`, `runError` and `nodes` are there when the run was refused too, and a missing `nodeId`, `name`, `ms`, `costUsd` or `error` is `null`. Ctrl-C is the code `cancelled`.
+- **A missing file has the code `file-not-found`, a folder or an unreadable file `file-unreadable`**, in the report and on errors of `Workflow.load`. They were `ENOENT` and `EISDIR`, which are now on the error's `cause`.
+- **`--input k=@file` is read by what the input takes**, not by the file's name, and must be UTF-8 for text. `--set k=@file` reads the file too; it used to set the text `@file`. Write `@@` for a value that starts with `@`.
+- An API key in `--env-file` still wins over `NANOGPT_API_KEY`, now with a warning when the two differ. A blank key counts as none.
+- An output that could not be saved keeps its link or text in the report, as `url` or `text` of the error. That link can be signed, so treat the report like the result itself.
+- Results that arrived before `--timeout` ran out are written to disk. They used to be dropped.
+- An input or setting of a locked step is refused with the code `locked`. An input was `unknown-input`.
+- A wire into `onError`, or into `branch` of a Decide step, is reported on load and refused by `run()` with the code `unsupported-target-port`.
+- A cycle is a warning when the graph is loaded. `run()` still refuses it.
+- A Choice whose options come from another step can be left out of the inputs, and is checked when the options are known.
+- A blank value for a media input means no file. A required input keeps its saved one.
+- `quiet: true` silences the warning about a shortened prompt as well. It is in `result.promptTrims`.
+- A share link that cannot be decoded has the code `invalid-graph`, one that cannot be looked up `network`.
 
 ### Added
+- TypeScript types for `nanoodle` and `nanoodle/browser`.
+- `nanoodle inspect --json`.
+- `--catalog` with lists for chat, image, video, audio and 3D models. `--video-models` still works.
+- `--api-key`, `--base-url`, `--timeout-ms`, `--submit-timeout-ms`, `--max-concurrency` and `--poll-interval-ms`. Every flag can be written as `--flag=value`.
+- `workflow.loadWarnings`: the warnings with codes, and also whether a damaged share link was recovered.
+- `nodeId` on an error about one step's input, setting or deadline.
+- The specs and this changelog are in the npm package. `nanoodle --help` ends with where they are.
 - `result.promptTrims`, `skipReason` on steps skipped by a gate or after failing, `ms` on failed steps, and `code` on `node-error` and `node-skipped` events.
 - `result.warnings`, with an `input-dropped` entry for each wired picture that a model does not take.
 - `timeouts.submit` and `maxPollFailures` on `Workflow` and `NanoClient`.

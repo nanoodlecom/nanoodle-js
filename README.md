@@ -46,17 +46,17 @@ npm install nanoodle
 npx nanoodle --help
 ```
 
-Look for `--save-step` to keep an intermediate result, or `--video-models`
-for video edits and Render 3D. If the flag you need is missing, install the
-current source with Git from your project folder.
+`npx nanoodle --version` shows which version you have, and the
+[changelog](CHANGELOG.md) says what each one added. For work that is not on npm
+yet, install the current source with Git from your project folder.
 
 ```bash
 npm install github:nanoodlecom/nanoodle-js
 npx nanoodle --help
 ```
 
-Check the flag again even if the version number stayed the same. Older builds can
-miss the Render 3D step, cut a soundtrack short or save just the first still.
+Versions before 0.17.0 can miss the Render 3D step, cut a soundtrack short or save
+just the first still. TypeScript types come with the package.
 
 ## Quickstart (library)
 
@@ -107,24 +107,42 @@ npx nanoodle run noodle-graph.json --input "Text=A ramen shop on a rainy night, 
 ```
 
 Media outputs are saved under `--out` (default `./noodle-out`, created when
-there is media to save or you use `--save-step`). A run never replaces a file that is already
+there is media to save or you use `--save-step`). A folder that cannot be written
+is reported before anything is paid for. A run never replaces a file that is already
 there: if `Image.png` exists from an earlier run, the new picture is saved as
 `Image_2.png`, and the summary's `outputs` gives the path it used. The JSON run summary goes to stdout, and
 progress lines go to stderr. A failed download or write reports an
-`output-save-failed` error and a null value for that output. The summary
-retains the run cost and other outputs. The CLI exits `0` on success or `1`
-on failure. Video and 3D jobs print their job id on stderr as soon as NanoGPT accepts
+`output-save-failed` error and a null value for that output. The error's `url`
+or `text` still holds the result, so nothing you paid for is lost. The summary
+retains the run cost and other outputs.
+
+The summary has the same keys whether the run finished, failed or was refused:
+`contract`, `outputs`, `costUsd`, `costExact`, `remainingBalance`, `errors`,
+`gated`, `promptTrims`, `payments`, `warnings`, `runError` and `nodes`. `runError`
+is `null` on success and otherwise `{ code, message }`. `frameFiles`, `extraOutputs`
+and `stepFiles` appear when there are such files. `inspect --json` prints the inputs,
+outputs, settings, nodes and warnings the same way.
+
+The CLI exits `0` on success, `1` when the run or the graph fails and `2` when
+the command is typed wrong. Video and 3D jobs print their job id on stderr as soon as NanoGPT accepts
 them. Ctrl-C stops the run without killing it: outputs that already finished
 are saved, the summary lists each accepted job's `runId` (those jobs keep
 running on NanoGPT and are billed), and the CLI exits `130`. A second Ctrl-C
 quits at once.
 
-- `--input k=@path` — read a file (media as media; `.txt` / `.md` / `.json` as text)
-- `--set k=v` — override a setting (`n3.model=flux-pro`). Numbers, true/false flags and fixed option lists are checked before the run starts, so a typo like `n3.variations=4x` stops with an `invalid-setting` error instead of running with the saved value. `inspect` marks lists that depend on the model (image sizes, video lengths) as `suggested`.
+- `--input k=@path` — read a file: UTF-8 text for a text input, the bytes for a picture, sound, video or 3D input, whatever the file is called. Write `@@` for a text that starts with `@`
+- `--set k=v` — override a setting (`n3.model=flux-pro`). `@path` and `@@` work here too. Numbers, true/false flags and fixed option lists are checked before the run starts, so a typo like `n3.variations=4x` stops with an `invalid-setting` error instead of running with the saved value. `inspect` marks lists that depend on the model (image sizes, video lengths) as `suggested`.
 - `--out dir` — where media outputs land (default `./noodle-out`). When a Video to frames node is a final output, the CLI saves every extracted frame in order. `outputs` keeps the first image. For multiple frames, `frameFiles` lists their paths by output name.
-- `--timeout ms` — deadline for the run and its media downloads, in decimal milliseconds from `0` to `2147483647`. Omit it or pass `0` to run without this deadline.
+- `--timeout-ms N` (or `--timeout`) — deadline for the run and its media downloads, in decimal milliseconds from `0` to `2147483647`. Omit it or pass `0` to run without this deadline. Results that arrived in time are saved
+- `--submit-timeout-ms N` — how long one paid request may take to answer (default 30 minutes)
+- `--max-concurrency N` — steps that work at the same time (default 32)
+- `--poll-interval-ms N` — wait between two status checks of a video, 3D or audio job
+- `--catalog file` (or `--video-models`) — [a saved model list](#use-the-selected-video-settings)
+- `--base-url U` — API address, before `NANOGPT_BASE_URL`
 - `--json` — quiet mode: skip the stderr progress lines (the JSON summary is printed either way)
-- `--env-file path` — load `NANOGPT_API_KEY` from a `.env`-style file (`--key` wins if both are set). It reads the file like dotenv: `export`, single or double quotes and a trailing ` # comment` are allowed, and the last `NANOGPT_API_KEY` line wins
+- `--env-file path` — load `NANOGPT_API_KEY` from a `.env`-style file (`--api-key K`, or `--key`, wins if both are set, and the file wins over the environment, with a warning when they differ). It reads the file like dotenv: `export`, single or double quotes and a trailing ` # comment` are allowed, and the last `NANOGPT_API_KEY` line wins
+
+Every flag can also be written as `--flag=value`.
 
 ### Keep a step that another step uses
 
@@ -181,7 +199,9 @@ npx nanoodle run film.json --video-models video-models.json --out ./film
 ```
 
 Both commands read the file locally. The settings file is optional. Local edits
-like trimming a saved clip work without it. In code, pass the same list to the workflow.
+like trimming a saved clip work without it. To check chat, image, audio and 3D models too,
+save their lists in one file as `{ "chat": [...], "image": [...], "video": [...], "audio": [...], "model3d": [...] }`
+and pass it with `--catalog`. In code, pass the same list to the workflow.
 
 ```js
 import { readFile } from "node:fs/promises";

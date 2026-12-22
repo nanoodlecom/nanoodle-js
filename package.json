@@ -1,12 +1,19 @@
 {
   "name": "nanoodle",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "description": "Run nanoodle visual AI workflows from JavaScript with a local executor for saved noodle-graph.json files",
   "type": "module",
   "main": "./src/index.mjs",
+  "types": "./src/index.d.mts",
   "exports": {
-    ".": "./src/index.mjs",
-    "./browser": "./src/browser.mjs",
+    ".": {
+      "types": "./src/index.d.mts",
+      "default": "./src/index.mjs"
+    },
+    "./browser": {
+      "types": "./src/browser.d.mts",
+      "default": "./src/browser.mjs"
+    },
     "./package.json": "./package.json"
   },
   "browser": {
@@ -26,7 +33,9 @@
     "src",
     "bin",
     "templates",
+    "docs/SPEC-*.md",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "keywords": [

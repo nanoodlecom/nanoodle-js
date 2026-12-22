@@ -56,7 +56,7 @@ uses one space. [Change these values for one run](SPEC-io.md) or
   file inputs. A bare local path in a saved media field can be cleared on load.
 
 Inspect before you run. A malformed node can stop loading. Unknown node
-types, missing endpoints and undeclared ports can instead appear as warnings
+types, missing endpoints, undeclared ports and a cycle can instead appear as warnings
 on a loaded workflow. Fix these problems before calling a model. The runner
 rejects invalid wiring before executing the graph. For an old `draw` step,
 choose `image` to generate a new picture or `edit` to modify an existing one.
