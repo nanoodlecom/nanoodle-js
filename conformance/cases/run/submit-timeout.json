@@ -64,12 +64,12 @@
   },
   {
     "name": "late-endpoint",
-    "note": "the limit also covers custom endpoints, and the late call may have been billed too",
+    "note": "the limit also covers custom endpoints. costUsd and costExact are about NanoGPT, so the total stays exact",
     "submitTimeoutMs": 3000,
     "apiKey": null,
     "graph": {"nodes": [{"id": "e", "type": "endpoint", "fields": {"url": "{{other}}/x", "prompt": "p", "mode": "chat"}}], "links": []},
     "routes": [{"origin": "other", "path": "^/x$", "delayMs": 9000, "json": {"choices": [{"message": {"content": "late"}}]}}],
-    "expect": {"exit": 1, "runError": "timeout", "errors": [{"nodeId": "e", "code": "timeout"}], "costUsd": 0, "costExact": false, "requestCount": 1}
+    "expect": {"exit": 1, "runError": "timeout", "errors": [{"nodeId": "e", "code": "timeout"}], "costUsd": 0, "costExact": true, "requestCount": 1}
   },
   {
     "name": "does-not-limit-the-job",

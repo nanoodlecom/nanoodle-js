@@ -66,7 +66,7 @@
     },
     "routes": [{"path": "/chat/completions$", "match": "\"m1\"", "status": 500, "json": {"error": {"message": "boom"}}}],
     "expect": {
-      "exit": 1,
+      "exit": 1, "runError": "http",
       "statuses": {"a": "skipped", "j": "error"},
       "nodes": {"j": {"error": {"$re": "Source"}}},
       "errors": [{"nodeId": "a", "code": "http"}, {"nodeId": "j", "code": "inputs-skipped"}]
@@ -88,7 +88,7 @@
     },
     "routes": [{"path": "/chat/completions$", "match": "\"m1\"", "status": 500, "json": {"error": {"message": "boom"}}}],
     "expect": {
-      "exit": 1,
+      "exit": 1, "runError": "http",
       "statuses": {"a": "skipped", "i": "error"},
       "errors": [{"nodeId": "a", "code": "http"}, {"nodeId": "i", "code": "inputs-skipped"}],
       "costUsd": 0,
