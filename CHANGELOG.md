@@ -45,7 +45,9 @@
 - `--api-key`, `--base-url`, `--timeout-ms`, `--submit-timeout-ms`, `--max-concurrency` and `--poll-interval-ms`. Every flag can be written as `--flag=value`.
 - `workflow.loadWarnings`: the warnings with codes, and also whether a damaged share link was recovered.
 - `nodeId` on an error about one step's input, setting or deadline.
-- The specs and this changelog are in the npm package. `nanoodle --help` ends with where they are.
+- `docs/SPEC-report.md` describes the command line, the report and all error codes for the JavaScript, Python and Rust versions, and lists where they differ. `docs/report.schema.json` is the report as a JSON Schema.
+- `AGENTS.md` for people and coding agents who change this package, and `docs/ESTIMATE.md` for price forecasts. The README is shorter.
+- The docs, the schema and this changelog are in the npm package. `nanoodle --help` ends with where they are.
 - `result.promptTrims`, `skipReason` on steps skipped by a gate or after failing, `ms` on failed steps, and `code` on `node-error` and `node-skipped` events.
 - `result.warnings`, with an `input-dropped` entry for each wired picture that a model does not take.
 - `timeouts.submit` and `maxPollFailures` on `Workflow` and `NanoClient`.

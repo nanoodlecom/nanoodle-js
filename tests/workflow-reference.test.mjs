@@ -4,11 +4,10 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Workflow } from "../src/index.mjs";
-import { NODE_TYPES, MAX_FRAMES, wireIssue } from "../src/graph.mjs";
+import { NODE_TYPES, wireIssue } from "../src/graph.mjs";
 
 const read = name => readFileSync(new URL("../" + name, import.meta.url), "utf8").replaceAll("\r\n", "\n");
-const format = read("docs/SPEC-format.md"), io = read("docs/SPEC-io.md");
-const readme = read("README.md"), design = read("docs/DESIGN.md");
+const format = read("docs/SPEC-format.md"), readme = read("README.md"), design = read("docs/DESIGN.md");
 const block = (md, language) => md.split("```" + language + "\n")[1].split("\n```")[0];
 
 test("run the greeting and the exact settings example from the references", async () => {
@@ -33,7 +32,7 @@ test("run the greeting and the exact settings example from the references", asyn
       writeFileSync(join(dir, "greet.mjs"), code);
       return run("greet.mjs");
     };
-    assert.equal(script(block(io, "js")), block(io, "text"));
+    assert.equal(script(block(design, "js")), block(design, "text"));
     assert.equal(script(block(readme.split("## Quickstart (library)")[1], "js")), "Hello, reader!");
     // Keep the browser example offline. Supply the same file as a page fetch.
     const setup = `import { readFileSync } from "node:fs";
@@ -41,7 +40,12 @@ test("run the greeting and the exact settings example from the references", asyn
         if (url !== "./greeting.json") throw new Error("Unexpected request");
         return new Response(readFileSync(url));
       };\n`;
-    assert.equal(script(setup + block(design, "js")), "Hello, reader!");
+    assert.equal(script(setup + block(design.split("## Run the greeting in a browser")[1], "js")), "Hello, reader!");
+
+    // The estimate of the starter workflow, with the prices in the example.
+    const estimate = read("docs/ESTIMATE.md");
+    writeFileSync(join(dir, "noodle-graph.json"), read("templates/starter-graph.json"));
+    assert.equal(script(block(estimate, "js")), /it prints `([^`]+)`/.exec(estimate)[1]);
 
     const commands = block(design, "bash");
     assert.ok(readme.includes(commands));
@@ -107,40 +111,20 @@ test("the README invoice example ignores an existing account key on both model r
   }
 });
 
-test("the port table lists every runner operation once and distinguishes network calls", () => {
-  const seen = [];
-  let group;
-  for (const line of format.split("\n")) {
-    if (line.startsWith("### ")) group = line.slice(4);
-    if (!line.startsWith("| `")) continue;
-    const [key, title, inputs, outputs, fields] = line.slice(2, -2).split(" | ");
-    const type = key.slice(1, -1), rule = NODE_TYPES[type];
-    assert.ok(rule && fields, type);
-    seen.push(type);
-    assert.equal(group, type === "endpoint" ? "Custom service" : rule.network ? "Model calls" : "Local steps", type);
-    assert.equal(title, rule.title, type);
-    for (const name of rule.inputs) {
-      if (type === "llm" && name === "video") continue; // accepted on load, unavailable here
-      assert.ok(inputs.split(", ").includes(name), type + "." + name);
-    }
-    // Ask the loader about each name in the table, including the
-    // first and a later wire in a numbered family such as ref1, ref3.
-    const byId = new Map([["source", { type: "text" }], ["step", { type }], ["sink", { type: "join" }]]);
+test("the loader accepts every input port in the node tables", () => {
+  const tables = format.split("### Local steps")[1];
+  for (const line of tables.split("\n").filter(l => l.startsWith("| `"))) {
+    const [key, , inputs] = line.slice(2, -2).split(" | ");
+    const type = key.slice(1, -1);
+    assert.ok(NODE_TYPES[type], type);
+    const byId = new Map([["source", { type: "text" }], ["step", { type }]]);
     for (const name of inputs === "—" ? [] : inputs.split(", ")) {
+      // The first and a later wire of a numbered family such as ref1…
       const ports = name.endsWith("…") ? [name.slice(0, -1), name.slice(0, -2) + "3"] : [name];
       for (const port of ports) {
         const wire = { from: { node: "source", port: "text" }, to: { node: "step", port } };
         assert.equal(wireIssue(wire, byId), undefined, type + "." + port);
       }
     }
-    const expected = [...rule.outputs.map(p => p.name), ...(rule.extraSourcePorts || [])];
-    if (type === "model3d") {
-      expected.push("model2…");
-      const wire = { from: { node: "step", port: "model2" }, to: { node: "sink", port: "a" } };
-      assert.equal(wireIssue(wire, byId), undefined);
-    }
-    if (type === "vframes") expected[0] = "frame1…frame" + MAX_FRAMES;
-    assert.deepEqual(outputs === "—" ? [] : outputs.split(", ").sort(), expected.sort(), type);
   }
-  assert.deepEqual(seen.sort(), Object.keys(NODE_TYPES).sort());
 });

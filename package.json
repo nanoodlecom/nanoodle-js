@@ -33,7 +33,11 @@
     "src",
     "bin",
     "templates",
-    "docs/SPEC-*.md",
+    "docs/*.md",
+    "docs/report.schema.json",
+    "conformance/nodes.json",
+    "conformance/README.md",
+    "AGENTS.md",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
