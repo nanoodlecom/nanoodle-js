@@ -1,5 +1,7 @@
 # Implicit state-machine audit — 2026-11-06
 
+> A snapshot of that day, kept for reference. It does not describe the current code. See [DESIGN.md](../DESIGN.md).
+
 Scope: nanoodlecom/nanoodle-js, base `7734e7f` (main). Reviewed every source module,
 the CLI, tests, package metadata and repository workflows. This is a static audit
 with offline reproductions, not a proof against every possible provider response.
