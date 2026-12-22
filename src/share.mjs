@@ -24,24 +24,27 @@ export function isShareRef(s) {
   return typeof s === "string" && (URL_RE.test(s) || FRAG_RE.test(s));
 }
 
+/** The link itself is no good: nothing about the machine or the network would change that. */
+const badLink = (message) => new NanoodleError("share link: " + message, { code: "invalid-graph" });
+
 function b64urlToBytes(s, what) {
   if (!/^[A-Za-z0-9_-]+$/.test(s)) {
-    throw new NanoodleError(`share link: ${what} payload is not base64url data — is the URL complete?`);
+    throw badLink(`${what} payload is not base64url data — is the URL complete?`);
   }
   try { return base64ToBytes(s.replace(/-/g, "+").replace(/_/g, "/")); }
-  catch { throw new NanoodleError(`share link: ${what} payload is not base64url data — is the URL complete?`); }
+  catch { throw badLink(`${what} payload is not base64url data — is the URL complete?`); }
 }
 
 const utf8 = new TextDecoder();
 
 function parseJson(text, what) {
   try { return JSON.parse(text); }
-  catch { throw new NanoodleError(`share link: ${what} payload decoded but is not valid JSON — the link may be truncated`); }
+  catch { throw badLink(`${what} payload decoded but is not valid JSON — the link may be truncated`); }
 }
 
 async function gunzipText(buf, what) {
   try { return utf8.decode(await gunzip(buf)); }
-  catch { throw new NanoodleError(`share link: ${what} payload is not valid gzip data — the link may be truncated`); }
+  catch { throw badLink(`${what} payload is not valid gzip data — the link may be truncated`); }
 }
 
 /* ---- best-effort salvage for damaged links ----------------------------------
@@ -131,8 +134,7 @@ export async function decodeShareFragment(fragment, opts = {}) {
   let f = String(fragment);
   if (f.startsWith("#")) f = f.slice(1);
   if (f.startsWith("ga=")) {
-    throw new NanoodleError(
-      "share link: #ga= is the editor↔app-builder handoff — an internal, unstable format. " +
+    throw badLink("#ga= is the editor↔app-builder handoff — an internal, unstable format. " +
       "Open the link in a browser and use 🔗 Share to mint a #g= workflow link instead.");
   }
   if (f.startsWith("g=")) {
@@ -175,7 +177,7 @@ export async function decodeShareFragment(fragment, opts = {}) {
       try { payload = parseJson(json, "#a="); } catch (e) { strictErr = e; payload = null; }
       if (payload) {
         if (typeof payload !== "object" || !payload.graph) {
-          throw new NanoodleError("share link: #a= app payload has no graph in it");
+          throw badLink("#a= app payload has no graph in it");
         }
         // files/samples/lang are play.html presentation — executors run graphs, not apps.
         return {
@@ -190,7 +192,7 @@ export async function decodeShareFragment(fragment, opts = {}) {
       }
     }
     // A payload that parsed to null/false has no graph; there is no parse error to report.
-    const noGraph = () => strictErr || new NanoodleError("share link: #a= app payload has no graph in it");
+    const noGraph = () => strictErr || badLink("#a= app payload has no graph in it");
     if (!salvage) throw noGraph();
     // salvage: the app payload nests its graph — prefer the intact "graph" object, else its nodes/links
     const nested = json != null ? extractJsonValue(json, "graph") : null;
@@ -198,7 +200,7 @@ export async function decodeShareFragment(fragment, opts = {}) {
     if (!graph) throw noGraph();
     return { graph, kind: "a", app: { hasFiles: false }, recovered: true };
   }
-  throw new NanoodleError(`share link: no #g=/#j=/#a= fragment found in "${fragment}"`);
+  throw badLink(`no #g=/#j=/#a= fragment found in "${fragment}"`);
 }
 
 function fragmentOf(url) {
@@ -253,8 +255,7 @@ export async function decodeShareUrl(input, opts = {}) {
 
   // Only true, or leaving the option out, follows short links (as for salvage).
   if (opts.followShortLinks !== undefined && opts.followShortLinks !== true) {
-    throw new NanoodleError(
-      "share link: this link has no #g=, #j= or #a= fragment right after its first \"#\", and short links " +
+    throw new NanoodleError("share link: this link has no #g=, #j= or #a= fragment right after its first \"#\", and short links " +
       "are not followed here; pass the full share link instead", { code: "short-link" });
   }
 
@@ -266,16 +267,15 @@ export async function decodeShareUrl(input, opts = {}) {
   for (let hop = 0; hop < maxHops; hop++) {
     let res;
     try { res = await f(url, { method: "GET", redirect: "manual" }); }
-    catch (e) { throw new NanoodleError(`share link: could not resolve ${url}: ${e.message}`); }
+    catch (e) { throw new NanoodleError(`share link: could not resolve ${url}: ${e.message}`, { code: "network", cause: e }); }
     const loc = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
     if (!loc) {
-      throw new NanoodleError(
-        `share link: ${url} answered ${res.status} with no #g=/#j=/#a= fragment and no redirect — ` +
+      throw badLink(`${url} answered ${res.status} with no #g=/#j=/#a= fragment and no redirect — ` +
         "open it in a browser and share the long nanoodle.com URL instead");
     }
     url = new URL(loc, url).href;
     const hopFrag = shareFragmentOf(url);
     if (hopFrag) return { ...(await decodeShareFragment(hopFrag, decodeOpts)), url };
   }
-  throw new NanoodleError(`share link: gave up after ${maxHops} redirects without finding a share fragment`);
+  throw badLink(`gave up after ${maxHops} redirects without finding a share fragment`);
 }

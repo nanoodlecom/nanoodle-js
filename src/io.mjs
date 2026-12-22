@@ -106,8 +106,11 @@ export function deriveInputs(graph, catalog = null) {
       continue;
     }
     if (n.type === "choice") {
-      const options = choiceOptions(n.fields);
-      const e = { ...mk(n, "selected", "Choice", "choice", false), options };
+      // Options that arrive on a wire are not known yet, so neither is the choice.
+      const wiredOptions = fed(n.id, "options");
+      const options = wiredOptions ? [] : choiceOptions(n.fields);
+      const e = { ...mk(n, "selected", "Choice", "choice", wiredOptions), options };
+      if (wiredOptions) { entries.push(e); continue; }
       // The play page renders this input as a <select>, which always holds a value: an unset or
       // stale `selected` shows (and submits) the FIRST option — mirror that here, matching the
       // choice runner's own fallback, instead of tripping the upfront required-input check.
@@ -226,7 +229,8 @@ export function resolveInputKey(graph, inputs, userKey, lookup = inputLookup(gra
     if (addressed.length === 1) {
       const input = canonical.get(addressed[0]);
       if (input) return input;
-      throw new NanoodleError(`"${userKey}" is wired from another node in this workflow and can't be supplied as an input`, { code: "wired" });
+      throw new NanoodleError(`"${userKey}" is wired from another node in this workflow and can't be supplied as an input (node ${addressed[0]})`,
+        { code: "wired", nodeId: addressed[0] });
     }
     if (addressed.length > 1) {
       const keys = addressed.map(id => {
@@ -247,8 +251,22 @@ export function resolveInputKey(graph, inputs, userKey, lookup = inputLookup(gra
     if (named.length > 1) throw ambiguous(userKey, named);
   }
 
+  const locked = lockedInput(graph, userKey);
+  if (locked) {
+    throw new NanoodleError(
+      `input "${userKey}" targets locked node ${locked.nodeId} (${locked.title}) — a locked node always runs with its stored fields`,
+      { code: "locked", nodeId: locked.nodeId });
+  }
   const avail = inputs.map((i) => `"${i.key}"`).join(", ") || "(none)";
   throw new NanoodleError(`unknown input "${userKey}" — available inputs: ${avail}`, { code: "unknown-input" });
+}
+
+/** The input this name would address if its node were not locked, or null. */
+function lockedInput(graph, userKey) {
+  const nodes = graph.nodes.filter(lockedNode).map((n) => ({ ...n, fields: { ...n.fields, locked: false } }));
+  if (!nodes.length) return null;
+  const unlocked = { nodes, links: graph.links };
+  try { return resolveInputKey(unlocked, deriveInputs(unlocked), userKey); } catch { return null; }
 }
 
 /* ============================== OUTPUTS ============================== */
@@ -358,7 +376,7 @@ export function resolveSettingKey(graph, settings, userKey, lookup = settingLook
   const dot = spelling.lastIndexOf(".");
   if (dot >= 0) {
     const head = spelling.slice(0, dot), field = norm.slice(dot + 1);
-    const wired = () => new NanoodleError(`setting "${userKey}": that field is wired from another node and can't be overridden`, { code: "wired" });
+    const wired = (nodeId) => new NanoodleError(`setting "${userKey}": that field is wired from another node and can't be overridden${nodeId == null ? "" : ` (node ${nodeId})`}`, { code: "wired", nodeId });
     // A wire reserves the canonical address even when the settings list omits it.
     const canonical = new Map(found(lookup.byKey).map((s) => [s.nodeId, s]));
     for (const to of found(lookup.wiredTo)) canonical.set(to.node, null);
@@ -367,7 +385,7 @@ export function resolveSettingKey(graph, settings, userKey, lookup = settingLook
     if (addressed.length === 1) {
       const spec = canonical.get(addressed[0]);
       if (spec) return spec;
-      throw wired();
+      throw wired(addressed[0]);
     }
     if (addressed.length > 1) throw several(addressed.map((id) => canonical.get(id)?.key ?? `${id}.${field} (wired)`));
 

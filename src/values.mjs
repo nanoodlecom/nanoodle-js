@@ -144,7 +144,8 @@ export function coerceSetting(entry, value) {
 /** A supplied input in the form the graph stores it. */
 export function coerceInput(entry, value, mediaOpts) {
   if (MEDIA_INPUT_KINDS.has(entry.kind)) {
-    if (entry.kind === "model3d" && (value == null || value === "")) return value;
+    // Blank is no file: an optional input runs without one, a required one keeps the saved file.
+    if (value == null || (typeof value === "string" && value.trim() === "")) return "";
     // Images may shrink before sending. A model can stay local in Slice 3D
     // even when another branch uses NanoGPT. The client caps actual POST bodies.
     const localOrResizable = entry.kind === "model3d" || entry.kind === "image";
@@ -152,7 +153,7 @@ export function coerceInput(entry, value, mediaOpts) {
   }
   if (entry.kind === "choice") {
     const v = String(value);
-    if (!(entry.options || []).includes(v)) {
+    if (entry.options?.length && !entry.options.includes(v)) {
       throw new NanoodleError(`input "${entry.key}": "${v}" is not one of the choices (${(entry.options || []).join(", ")})`, { code: "invalid-input" });
     }
     return v;

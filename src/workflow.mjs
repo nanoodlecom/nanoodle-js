@@ -1,4 +1,4 @@
-import { NanoodleError, RunError, UnsupportedNodeError } from "./errors.mjs";
+import { NanoodleError, RunError, UnsupportedNodeError, fileErrorCode } from "./errors.mjs";
 import { enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline } from "./deadline.mjs";
 import { NODE_TYPES, assertNodeRecord, displayName, isFieldWire, lockedNode, materialize, topoSort, wireIssue } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, conditionalNodes, linksBy, staticCompetingInputIssues } from "./input-wires.mjs";
@@ -56,7 +56,7 @@ function decodeGraphFile(bytes, path) {
   }
 }
 
-/** A file-system failure reading a graph, in the caller's terms. Keeps the fs code. */
+/** A file-system failure reading a graph, in the caller's terms. */
 function graphFileError(path, e) {
   const code = e && e.code;
   let message;
@@ -71,7 +71,7 @@ function graphFileError(path, e) {
   } else {
     message = `cannot read graph ${path} — ${e && e.message ? e.message : String(e)}`;
   }
-  return new NanoodleError(message, { ...(code ? { code } : {}), cause: e });
+  return new NanoodleError(message, { code: fileErrorCode(e), cause: e });
 }
 
 function isPlainObject(v) {
@@ -96,8 +96,13 @@ function isEmptyUpload(node, fields, pending) {
 
 /** The same failure, saying which step it belongs to. */
 function atNode(e, node) {
-  const message = e.message.includes(`(node ${node.id})`) ? e.message : `${e.message} (node ${node.id})`;
-  return new NanoodleError(message, { code: e.code, nodeId: node.id });
+  const named = [`(node ${node.id})`, `node ${node.id} `, `"${node.id}.`].some((words) => e.message.includes(words));
+  return new NanoodleError(named ? e.message : `${e.message} (node ${node.id})`, { code: e.code, nodeId: node.id });
+}
+
+/** Do the work for one node, and have a failure name it. */
+function forNode(id, work) {
+  try { return work(); } catch (e) { throw e instanceof NanoodleError ? atNode(e, { id }) : e; }
 }
 
 /**
@@ -139,12 +144,13 @@ export class Workflow {
   /**
    * @param {object} graphData parsed noodle-graph.json
    * @param {{ apiKey?, payment?, baseUrl?, fetch?, pollIntervals?, timeouts?, maxPollFailures?, quiet?, catalog? }} [opts]
-   *   catalog: opt-in raw model-catalog arrays ({ chat, image, video, audio }) enabling
+   *   quiet: do not print warnings; read them from loadWarnings and the run's result
+   *   catalog: opt-in raw model-catalog arrays ({ chat, image, video, audio, model3d }) enabling
    *   the same payload gates play RUNTIME_JS applies (see src/catalog.mjs) — data only,
    *   never fetched by the library
    */
   constructor(graphData, opts = {}) {
-    const { nodes, links, warnings } = materialize(graphData);
+    const { nodes, links, warnings, issues } = materialize(graphData);
     this.graph = { nodes, links };
     this.catalog = opts.catalog || null;
     /**
@@ -153,8 +159,14 @@ export class Workflow {
      * the next run of the same Workflow, which is where a retry actually happens.
      */
     this._promptCaps = new Map();
-    /** Load-time graph warnings, including unknown node types and invalid wires. */
+    /** Load-time graph warnings as text: unknown node types, invalid wires, a cycle, placeholders in media fields. */
     this.warnings = warnings;
+    /**
+     * The same as [{ code, message, nodeId? }], and also "share-link-recovered" when the link was
+     * damaged. That one is not in `warnings`, which hosts read as reasons not to run a graph.
+     */
+    this.loadWarnings = issues;
+    this._quiet = !!opts.quiet;
     this.client = new NanoClient({
       apiKey: opts.apiKey !== undefined ? opts.apiKey : envApiKey(),
       baseUrl: opts.baseUrl,
@@ -170,9 +182,11 @@ export class Workflow {
     this.outputs = deriveOutputs(this.graph);
     /** [{ key, nodeId, field, kind, def, options?, locked? }] */
     this.settings = deriveSettings(this.graph);
-    if (warnings.length && !opts.quiet) {
-      for (const w of warnings) warnGraph(w);
-    }
+    for (const w of warnings) this._say(w);
+  }
+
+  _say(message) {
+    if (!this._quiet) warnGraph(message);
   }
 
   /**
@@ -188,10 +202,13 @@ export class Workflow {
   static async load(src, opts = {}) {
     if (isShareRef(src)) {
       const { graph, recovered } = await decodeShareUrl(src, { fetch: opts.fetch });
-      if (recovered && !opts.quiet) {
-        warnGraph("share link was damaged (usually a copy/paste artifact) — recovered the graph's nodes and wires best-effort; re-copy the link from the editor for a pristine version");
+      const wf = new Workflow(graph, opts);
+      if (recovered) {
+        const message = "share link was damaged (usually a copy/paste artifact) — recovered the graph's nodes and wires best-effort; re-copy the link from the editor for a pristine version";
+        wf.loadWarnings.push({ code: "share-link-recovered", message });
+        wf._say(message);
       }
-      return new Workflow(graph, opts);
+      return wf;
     }
     if (typeof src === "string" && /^\s*[\[{]/.test(src)) {
       return Workflow.fromJSON(src, opts);
@@ -244,7 +261,7 @@ export class Workflow {
         throw new NanoodleError("no API key — pass { apiKey } to Workflow.load/fromJSON, set NANOGPT_API_KEY, or pass { payment } for accountless x402 runs (this workflow calls the NanoGPT API)", { code: "no-key" });
       }
       ran = await executeGraph({
-        client: this.client, catalog: this.catalog, promptCaps: this._promptCaps, warn: warnGraph,
+        client: this.client, catalog: this.catalog, promptCaps: this._promptCaps, warn: (message) => this._say(message),
         plan, controller, maxConcurrency, onProgress,
       });
     } finally {
@@ -296,14 +313,14 @@ export class Workflow {
       // Mixed/network graphs keep the ~4 MB inline cap so we fail before spending on an
       // oversize body. Local-only graphs never POST media.
       const enforceInlineMax = hasNetwork && !isTrimmedAudioInput(entry, outbound, byId);
-      fields.get(entry.nodeId)[entry.field] = coerceInput(entry, value, { enforceInlineMax });
+      fields.get(entry.nodeId)[entry.field] = forNode(entry.nodeId, () => coerceInput(entry, value, { enforceInlineMax }));
     }
     const pending = new Map(graph.nodes.map((n) =>
       [n.id, new Set(inbound.get(n.id).filter((l) => isFieldWire(n, l)).map((l) => l.to.port))]));
     for (const n of graph.nodes) normalizeFields(n, fields.get(n.id), pending.get(n.id));
     this._fillInputs(fields, new Set(suppliedInputs.map(({ entry }) => entry)), defaults);
 
-    for (const n of graph.nodes) normalizeTimeoutMs(fields.get(n.id).timeoutMs, `node ${n.id} timeoutMs`);
+    for (const n of graph.nodes) forNode(n.id, () => normalizeTimeoutMs(fields.get(n.id).timeoutMs, `node ${n.id} timeoutMs`));
 
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
@@ -343,7 +360,7 @@ export class Workflow {
     const given = Object.entries(settings);
     if (!given.length) return [];
     const lookup = settingLookup(this.graph, this.settings);
-    const problems = [];
+    const problems = [], problemNodes = new Set();
     const resolved = given.map(([key, value]) => {
       const entry = resolveSettingKey(this.graph, this.settings, key, lookup);
       const target = byId.get(entry.nodeId);
@@ -351,17 +368,18 @@ export class Workflow {
         throw new NanoodleError(
           `setting "${key}" targets locked node ${entry.nodeId} (${displayName(target)}) — ` +
           `a locked node always runs with its stored fields, so settings can't override ${entry.nodeId}.${entry.field}`,
-          { code: "locked" });
+          { code: "locked", nodeId: entry.nodeId });
       }
       // Check the value now: a runner drops a number it can't parse, so a typo would
       // otherwise run (and bill) with the graph's own value instead.
       const problem = settingValueProblem(entry, value, target);
-      if (problem) problems.push(problem);
+      if (problem) { problems.push(problem); problemNodes.add(entry.nodeId); }
       return { entry, value };
     });
     if (problems.length) {
       throw new NanoodleError(problems.length === 1 ? problems[0]
-        : `${problems.length} settings are invalid — ${problems.join("; ")}`, { code: "invalid-setting" });
+        : `${problems.length} settings are invalid — ${problems.join("; ")}`,
+        { code: "invalid-setting", ...(problemNodes.size === 1 ? { nodeId: [...problemNodes][0] } : {}) });
     }
     return resolved;
   }

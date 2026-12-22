@@ -1,7 +1,7 @@
 import { NanoodleError } from "./errors.mjs";
 import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { planBranches } from "./branches.mjs";
-import { competingInputIssues, staticCompetingInputIssues } from "./input-wires.mjs";
+import { COMPETING_INPUT_WIRES, competingInputIssues, staticCompetingInputIssues } from "./input-wires.mjs";
 
 /* Dynamic input-port families also used by the runners to collect their values. */
 export const IMG_PORT_RE = /^img\d*$/;      // llm vision references, decide candidates
@@ -182,6 +182,10 @@ export function wireIssue({ from, to }, byId) {
   if (!source.unknown && !isSourcePort(source, from.port)) {
     return { code: "invalid-source-port", message: `${wire} uses undeclared source port "${from.port}" on ${displayName(source)}` };
   }
+  // Both decide how the run is planned, before any wire has delivered.
+  if (!target.unknown && (to.port === "onError" || (to.port === "branch" && target.type === "decide"))) {
+    return { code: "unsupported-target-port", message: `${wire} sets "${to.port}", which has to be fixed in the graph and cannot come from a wire` };
+  }
   if (!target.unknown && !isTargetPort(target, to.port)) {
     return { code: "invalid-target-port", message: `${wire} uses undeclared target port "${to.port}" on ${displayName(target)}` };
   }
@@ -205,7 +209,7 @@ export function wireIssue({ from, to }, byId) {
 const MEDIA_FIELD_KEYS = ["image", "mask", "audio", "video"];
 const MEDIA_URL_RE = /^(data:|https?:)/i;
 
-function scrubMediaPlaceholders(n, warnings) {
+function scrubMediaPlaceholders(n, warn) {
   // mupload stores the .glb on fields.model. That key is an AI model id on every
   // other node, so it is only treated as media here.
   const keys = n.type === "mupload" ? MEDIA_FIELD_KEYS.concat(["model"]) : MEDIA_FIELD_KEYS;
@@ -222,11 +226,11 @@ function scrubMediaPlaceholders(n, warnings) {
       ? `"${v.length > 60 ? v.slice(0, 57) + "…" : v}"`
       : Array.isArray(v) ? "an array" : typeof v === "object" ? "an object" : `a ${typeof v}`;
     n.fields[k] = "";
-    warnings.push(
+    warn("media-placeholder",
       `node ${n.id} (${displayName(n)}): fields.${k} held ${shown} — not a data: or http(s) URL, so it was ` +
       `treated as empty. Leave media fields "" in the graph and supply the ${k} at run time ` +
       `(CLI: --input "<key>=@file", library: run({ "<key>": mediaFromFile(path) }), key from inspect/wf.inputs), ` +
-      `or inline a data: URL.`);
+      `or inline a data: URL.`, n.id);
   }
 }
 
@@ -258,7 +262,9 @@ export function assertNodeRecord(node, index) {
  * - media fields that aren't a data:/http(s) URL (prose placeholders, file paths) are blanked + a warning
  * - links into music/tts port "text" migrate to "prompt"
  * - links with missing nodes or undeclared ports are kept with a warning so they can be repaired
- * @returns {{ nodes, links, warnings: string[] }}
+ * - a cycle is a warning, so that the graph can still be inspected; run() refuses it
+ * @returns {{ nodes, links, warnings: string[], issues: { code: string, message: string, nodeId?: string }[] }}
+ *   issues are the warnings with a code to branch on
  */
 export function materialize(data) {
   if (!data || typeof data !== "object" || !Array.isArray(data.nodes)) {
@@ -268,7 +274,8 @@ export function materialize(data) {
   if (data.links != null && !Array.isArray(data.links)) {
     throw new NanoodleError("not a nanoodle graph: links must be an array", { code: "invalid-graph" });
   }
-  const warnings = [];
+  const issues = [];
+  const warn = (code, message, nodeId) => issues.push({ code, message, ...(nodeId == null ? {} : { nodeId }) });
   const nodes = [];
   const seenIds = new Set();
   for (const [index, raw] of data.nodes.entries()) {
@@ -283,9 +290,9 @@ export function materialize(data) {
     if (raw.type === "decide-branch") n.fields.branch = true;
     if (!Object.hasOwn(NODE_TYPES, type)) {
       n.unknown = true;
-      warnings.push(`unknown node type "${raw.type}" (node ${n.id}) — kept, but running this workflow will fail; you may need a newer nanoodle library`);
+      warn("unknown-node-type", `unknown node type "${raw.type}" (node ${n.id}) — kept, but running this workflow will fail; you may need a newer nanoodle library`, n.id);
     } else {
-      scrubMediaPlaceholders(n, warnings);
+      scrubMediaPlaceholders(n, warn);
     }
     nodes.push(n);
   }
@@ -299,22 +306,23 @@ export function materialize(data) {
     if ((toNode?.type === "music" || toNode?.type === "tts") && to.port === "text") to.port = "prompt"; // legacy port migration
     const link = { id: l?.id, from, to };
     const issue = wireIssue(link, byId);
-    if (issue) warnings.push(issue.message);
+    if (issue) warn(issue.code, issue.message);
     else validLinks.push(link);
     links.push(link);
   }
-  if (competingInputIssues(validLinks).length) {
-    const validGraph = { nodes, links: validLinks };
-    try {
-      const order = topoSort(validGraph);
+  const validGraph = { nodes, links: validLinks };
+  try {
+    const order = topoSort(validGraph);
+    if (competingInputIssues(validLinks).length) {
       const branches = planBranches(validGraph, order.map(node => node.id));
-      warnings.push(...staticCompetingInputIssues(validGraph, order, branches));
-    } catch (error) {
-      if (!(error instanceof NanoodleError)) throw error;
-      // Invalid routing or cycles will be reported by run's graph preflight.
+      for (const message of staticCompetingInputIssues(validGraph, order, branches)) warn(COMPETING_INPUT_WIRES, message);
     }
+  } catch (error) {
+    if (!(error instanceof NanoodleError)) throw error;
+    // Invalid routing is reported by run's graph preflight.
+    if (error.code === "cycle") warn("cycle", error.message);
   }
-  return { nodes, links, warnings };
+  return { nodes, links, warnings: issues.map((issue) => issue.message), issues };
 }
 
 function normalizeEndpoint(endpoint) {

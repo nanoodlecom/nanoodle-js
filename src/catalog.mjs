@@ -1,7 +1,7 @@
 /**
  * Opt-in model catalog (replace-prep: catalog gates behave like play RUNTIME_JS).
  *
- * Data-only: pass `{ catalog: { chat, image, video, audio } }` to Workflow with
+ * Data-only: pass `{ catalog: { chat, image, video, audio, model3d } }` to Workflow with
  * the raw arrays the NanoGPT public catalog endpoints return (/api/v1/models,
  * /api/v1/image-models, …) — the library never fetches them itself. Every gate
  * is permissive: no catalog, or a model absent from it, changes nothing, so

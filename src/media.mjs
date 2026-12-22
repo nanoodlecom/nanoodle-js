@@ -284,7 +284,9 @@ export async function mediaFromFile(path, mime) {
   const { extname } = await import("node:path");
   const data = await readFile(path);
   const u8 = new Uint8Array(data);
-  return { data: u8, mime: mime || mimeFromExt(extname(path)) || sniffMime(u8) };
+  // A name such as photo.txt says nothing about a picture. The caller wants media, so look inside.
+  const named = mimeFromExt(extname(path));
+  return { data: u8, mime: mime || (/^(?:image|audio|video|model)\//.test(named) ? named : sniffMime(u8)) };
 }
 
 /**
