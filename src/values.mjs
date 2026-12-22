@@ -127,7 +127,7 @@ const BOOLEAN_WORDS = new Map([
 
 /**
  * Why a setting override can't run as given, or null. Only what is knowable offline:
- * a number that doesn't parse, a flag that isn't yes/no, and a value outside a closed
+ * a number that doesn't parse or is outside its limits, a flag that isn't yes/no, and a value outside a closed
  * option list. Model ids and model-dependent lists (sizes, durations) are left to the
  * provider. The value the graph already stores is always accepted.
  */
@@ -139,6 +139,9 @@ export function settingValueProblem(entry, value, node) {
   const shown = JSON.stringify(String(value));
   if (entry.kind === "number" && jsNumber(s) == null) {
     return `setting "${entry.key}" expects a number — got ${shown}`;
+  }
+  if (entry.kind === "number" && (jsNumber(s) < entry.min || jsNumber(s) > entry.max)) {
+    return `setting "${entry.key}" expects ${jsNumber(s) < entry.min ? `at least ${entry.min}` : `at most ${entry.max}`} — got ${shown}`;
   }
   if (entry.kind === "boolean" && !BOOLEAN_WORDS.has(s.toLowerCase())) {
     return `setting "${entry.key}" expects true or false — got ${shown}`;

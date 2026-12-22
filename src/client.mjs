@@ -125,6 +125,9 @@ function paidResponseError(response, payment) {
  * request that can bill may take to answer (0: no limit, for all of them). `maxPollFailures` is
  * how many status checks in a row may fail before a job is given up.
  */
+/** How base64 begins. Text that begins otherwise holds no picture. */
+const BASE64_START = /^\s*[\w+/-]\s*[\w+/-]/;
+
 export class NanoClient {
   constructor({ apiKey, baseUrl = "https://nano-gpt.com", fetch = globalThis.fetch, pollIntervals = {}, timeouts = {}, maxPollFailures = MAX_POLL_FAILURES, payment } = {}) {
     // non-enumerable: console.log/util.inspect/JSON.stringify of a client (or a Workflow holding
@@ -527,7 +530,7 @@ export class NanoClient {
     // One unusable item does not lose the others, which are billed all the same.
     const pairs = (Array.isArray(j.data) ? j.data : []).filter(isRecord)
       .map((d) => {
-        const inline = typeof d.b64_json === "string" && d.b64_json;
+        const inline = typeof d.b64_json === "string" && BASE64_START.test(d.b64_json) && d.b64_json;
         const url = inline ? "data:" + b64ImageMime(inline) + ";base64," + inline : d.url;
         return typeof url === "string" && url ? { url, layer: d.layer != null ? d.layer : null } : null;
       })

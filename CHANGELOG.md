@@ -21,6 +21,11 @@
 - A wire that brings nothing leaves the saved value, read as if there were no wire.
 - Soundtrack no longer drops the last picture of a streamed WebM clip with ffmpeg 6.
 - A stopped step never follows a redirect that arrives later.
+- Inpaint no longer refuses a small wired picture because the one saved in the step is too large to send.
+- A JPEG that is cropped to an odd width or height keeps its last column and row. An Inpaint mask that is not a PNG, or belongs to such a source, has the exact size too, and a source one pixel wide works.
+- `modelOpts` that is text sends nothing. It used to send each character as a key of a paid request. A `reasoningEffort` that is a number goes out as text.
+- An answer whose `b64_json` is no base64 is an `empty-result`, not a broken picture.
+- `--set` refuses a number outside its limits for every step, also for one that may fail.
 - A Windows device name with a leading `_` stays within 100 characters, and `remainingBalance` is `null` instead of an infinite number.
 
 ## 0.17.0 (2026-12-22)

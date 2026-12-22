@@ -1811,8 +1811,8 @@ function wiredSetting(node, graph) {
 // step that sends them, on any node type, whatever the keys. Whether a field is
 // empty is judged from its value alone: null, undefined, false, "", an object
 // with no own key or a list with no item; extraJson text is also empty when it
-// is blank or parses to {}. modelOpts text other than "" is not empty: a video
-// or 3D step sends it one character per key.
+// is blank or parses to {}. modelOpts text other than "" is not empty: it
+// sends nothing, but strict mode does not vouch for a graph that holds it.
 const FREE_FORM_GUESS = "the step sends free-form settings (modelOpts or extraJson), which strict mode does not price";
 function emptyFreeForm(v, json) {
   if (v == null || v === false || v === "") return true;

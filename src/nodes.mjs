@@ -141,9 +141,16 @@ function llmOpts(n) {
   // A blank or zero cap (" ", "0") is no cap, as the estimate prices it (isUnset).
   if (!isUnset(f.maxTokens) && Number.isFinite(+f.maxTokens)) o.max_tokens = Math.trunc(+f.maxTokens);
   if (f.format === "JSON") o.response_format = { type: "json_object" };
-  if (f.reasoningEffort && f.reasoningEffort !== "default") o.reasoning_effort = f.reasoningEffort;
+  const effort = f.reasoningEffort == null || typeof f.reasoningEffort === "object" ? "" : String(f.reasoningEffort);
+  if (effort && effort !== "default") o.reasoning_effort = effort;
   if (f.showThinking === true || f.showThinking === "true") o.showThinking = true;
   return o;
+}
+
+/** The model's own keys. Only an object has any: spreading text would send each character as a key. */
+function modelOpts(n) {
+  const opts = n.fields.modelOpts;
+  return opts && typeof opts === "object" && !Array.isArray(opts) ? opts : {};
 }
 
 /** The size an image request sends: the node's, else 1024x1024 when it is blank or zero (isUnset), as the estimate prices it. */
@@ -485,21 +492,21 @@ const STEPS = {
 
   async tvideo(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: n.fields.modelOpts || {}, wantAssets: true };
+    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: modelOpts(n), wantAssets: true };
     applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx);
     return videoOut(await ctx.video(mdl(n), prompt, opts, null));
   },
 
   async ivideo(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: n.fields.modelOpts || {}, wantAssets: true };
+    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: modelOpts(n), wantAssets: true };
     if (inp.endframe) opts.last_image = await fitImage(inp.endframe, ctx, "end frame");
     return videoOut(await ctx.video(mdl(n), prompt, opts, await fitImage(inp.image, ctx, "source image")));
   },
 
   async vedit(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    const extra = { ...(n.fields.modelOpts || {}) };
+    const extra = { ...modelOpts(n) };
     const item = catItem(ctx && ctx.catalog, "video", n.fields.model);
     const sp = item?.supported_parameters || {};
     if (item && !(sp.parameters || sp).background_image) delete extra.background_image;
@@ -575,7 +582,7 @@ const STEPS = {
         opts = audioSourceOpts(inp.audio);
       }
       Object.assign(opts, videoDims(n, ctx));
-      opts.extra = n.fields.modelOpts || {};
+      opts.extra = modelOpts(n);
       try {
         return { video: await ctx.video(mdl(n), prompt, opts, img) };
       } catch (e) {
@@ -649,7 +656,7 @@ const STEPS = {
     if (prompt && !mods.text && ctx && ctx.progress) {
       ctx.progress("This model takes an image only — the prompt stays, but this run ignores it.");
     }
-    const extra = { ...(n.fields.modelOpts || {}) };
+    const extra = { ...modelOpts(n) };
     if (mesh) extra.model_url = mesh; // the wire wins over a static modelOpts copy
     // Multi-view (Edge Styles S4): image2… wires are ordered views for the
     // models whose catalog declares an images/image_urls array. The array

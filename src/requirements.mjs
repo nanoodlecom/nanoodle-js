@@ -161,7 +161,7 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
     const source = ["audio", "video"].find(has);
     if (source ? media.get(source) : known("url")) cleanVoiceSource({ [source]: media.get(source) }, f);
   }
-  checkHeldMedia(type, f, media, known);
+  checkHeldMedia(type, f, { media, ports, known });
   if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), catalog });
   if (type === "model3d" && known("model")) checkModel3d(f, { known, has, count, hasPortOrField, catalog });
   if (PROMPT_STEPS.has(type) && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
@@ -189,7 +189,7 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
  * The clips and pictures the graph itself holds that no request can carry. The steps refuse them too,
  * but by then an earlier step may have been paid for.
  */
-function checkHeldMedia(type, f, media, known) {
+function checkHeldMedia(type, f, { media, ports, known }) {
   const held = (port) => { const v = media.get(port); return typeof v === "string" && /^data:/i.test(v) ? v : ""; };
   const tooLarge = (message) => new NanoodleError(message, { code: "body-too-large" });
   if (type === "remix" && held("audio").length > MEDIA_INLINE_MAX && known("model", "extraJson") && !sendsAudioLink(f)) {
@@ -200,7 +200,7 @@ function checkHeldMedia(type, f, media, known) {
     throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip");
   }
   // Other steps make a picture smaller. This one's has to keep the size of its mask.
-  const source = media.has("image") ? held("image") : known("image") && /^data:/i.test(f.image) ? f.image : "";
+  const source = ports.has("image") ? held("image") : known("image") && /^data:/i.test(f.image) ? f.image : "";
   if (type === "inpaint" && source.length > MEDIA_INLINE_MAX) throw tooLarge("the image to repaint is too large to inline (~4 MB send limit) — use a smaller image");
 }
 
