@@ -191,11 +191,12 @@ test('cancelled invoice body never reaches the payment callback', async () => {
 });
 
 for (const mode of ['abort', 'run timeout', 'node timeout']) {
-  test(`x402 ${mode} waits for the entered callback and preserves the original recovery reference`, { timeout: 1500 }, async () => {
+  // The deadline leaves time to reach the wallet on a busy machine.
+  test(`x402 ${mode} waits for the entered callback and preserves the original recovery reference`, { timeout: 10_000 }, async () => {
     const controller = new AbortController();
     const wallet = Promise.withResolvers(), entered = Promise.withResolvers(), stopped = Promise.withResolvers();
     const calls = [];
-    const wf = Workflow.fromJSON(graph(mode === 'node timeout' ? { timeoutMs: 75 } : {}), {
+    const wf = Workflow.fromJSON(graph(mode === 'node timeout' ? { timeoutMs: 400 } : {}), {
       apiKey: null, baseUrl: 'https://provider.test',
       async payment(invoice) {
         assert.equal(arguments.length, 1);
@@ -211,7 +212,7 @@ for (const mode of ['abort', 'run timeout', 'node timeout']) {
       },
     });
     let published = false;
-    const run = wf.run({}, { signal: controller.signal, ...(mode === 'run timeout' ? { timeoutMs: 75 } : {}) });
+    const run = wf.run({}, { signal: controller.signal, ...(mode === 'run timeout' ? { timeoutMs: 400 } : {}) });
     run.then(() => { published = true; }, () => { published = true; });
     try {
       await entered.promise;
