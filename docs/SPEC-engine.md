@@ -82,7 +82,9 @@ downloadable inputs, see the [local editing examples](https://nanoodle.com/examp
 Node.js can resize supported PNGs and trim PCM WAV files directly.
 With `dedup: false` it can copy matching MP4 tracks when no rotation
 or format conversion is needed. Other formats and video edits use the
-FFmpeg tools. [See the local media code](../src/local-media.mjs).
+FFmpeg tools. The code is in [image-ops](../src/image-ops.mjs),
+[audio-ops](../src/audio-ops.mjs) and [video-ops](../src/video-ops.mjs),
+and [ffmpeg.mjs](../src/ffmpeg.mjs) runs the tools.
 
 | Operation | How to check the result |
 | --- | --- |
@@ -92,6 +94,21 @@ FFmpeg tools. [See the local media code](../src/local-media.mjs).
 | `soundtrack` | Supply `video` and `audio`. Enable `loop` to repeat a short track over the picture. |
 | `trim` | Set `start` and `length` in seconds. A blank length defaults to 30 seconds. Check the first word and the end of the WAV. |
 | `extractaudio` | Supply a video. A blank length keeps the remaining audio after `start`. |
+
+Local steps follow a few shared rules:
+
+- Before a run sends anything, it checks the programs that its steps
+  always need. `extractaudio` and `soundtrack` need `ffmpeg`. `vframes`
+  and a `decide` with wired images also need `ffprobe`. `combine` with
+  `dedup` on, `depthshift` and Render 3D videos need an H.264 encoder.
+- An encoder counts when it can encode a test picture. The order is
+  libx264, OpenH264 without its fixed bit rate (`-rc_mode off`), OpenH264
+  with a bit rate that suits the picture, then the platform's encoders.
+- A resized or combined picture has at most 8192 pixels a side.
+- JPEG and PNG camera orientation is applied, as in a browser.
+- A file that cannot be read, a silent video and a start past the end give
+  the code `media-failed`. A setting that cannot work gives
+  `invalid-setting`.
 
 For **Video → frames**, use `startSec` and `endSec` to restrict the
 inclusive time range, measured from the first video frame. Set `dir` to
@@ -103,7 +120,9 @@ rates.
 For **Combine videos**, the default `dedup: true` trims the first frame
 of each later multi-frame shot at the join. Set it to `false` to keep
 every frame. With mixed inputs, the first shot determines the frame shape.
-A silent shot keeps its place on the timeline.
+A silent shot keeps its place on the timeline. Where matching MP4s are
+copied, the sound of every clip starts with its own picture: whole sound
+packets past the end of a picture are left out, and a gap stays silent.
 
 ### Local 3D and sprites
 
@@ -274,6 +293,9 @@ also transcribes both takes and compares the words.
 A Custom endpoint sends a POST to the graph's URL. Review the URL and
 any field or wire that can change the target. The NanoGPT key is not used
 for this request. The endpoint has its own optional `auth` field.
+A relative link in its answer is joined to the endpoint's address. Links it
+returns are never opened with the NanoGPT key, also when another step uses
+them. Its cost is not part of the run's cost.
 The selected mode controls the request and result. See
 [the local endpoint guide](https://nanoodle.com/guide/custom-endpoint) before
 connecting a workflow to your own service.

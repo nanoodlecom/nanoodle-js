@@ -70,3 +70,20 @@ export function model3dInputMods(catalog, id) {
   if (id === MODEL3D_TEXT_DEFAULT) return { image: true, text: true, mesh: false };
   return { image: true, text: true, mesh: false };
 }
+
+/** The input kinds the catalog states for a video model, or null when it says nothing about them. */
+export function videoInputMods(catalog, model) {
+  const a = catItem(catalog, "video", model)?.architecture || {};
+  if (Array.isArray(a.input_modalities)) return a.input_modalities;
+  return a.modality ? String(a.modality).split("->")[0].split("+") : null;
+}
+
+// Video-edit models that take a character/reference still AND a driver video but no text prompt
+// (architecture image+video->video: Wan 2.2 Animate replace/animate, Kling / PixVerse motion
+// control, P-Video Animate). Text+image+video "unified" models are excluded: for them an image
+// usually switches the job to image→video and drops the source clip. Catalog miss → true.
+export function vEditTakesImage(catalog, model) {
+  if (!catItem(catalog, "video", model)) return true;
+  const mods = videoInputMods(catalog, model) ?? [];
+  return mods.includes("image") && mods.includes("video") && !mods.includes("text");
+}

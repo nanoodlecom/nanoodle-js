@@ -10,7 +10,7 @@ export const MEDIA_INLINE_MAX = 4.4 * 1024 * 1024;
 /** @param {Uint8Array|ArrayBuffer|number[]} bytes */
 export function bytesToBase64(bytes) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (typeof Buffer !== "undefined") return Buffer.from(u8).toString("base64");
+  if (typeof Buffer !== "undefined") return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength).toString("base64");
   // chunked to avoid call-stack / arg limits on large media
   const CH = 0x8000;
   let bin = "";
@@ -22,7 +22,11 @@ export function bytesToBase64(bytes) {
 
 /** @param {string} b64 @returns {Uint8Array} */
 export function base64ToBytes(b64) {
-  if (typeof Buffer !== "undefined") return new Uint8Array(Buffer.from(b64, "base64"));
+  if (typeof Buffer !== "undefined") {
+    const buf = Buffer.from(b64, "base64");
+    // Large buffers own their memory, so they need no second copy. Small ones share a pool.
+    return buf.buffer.byteLength === buf.length ? new Uint8Array(buf.buffer) : new Uint8Array(buf);
+  }
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -141,22 +145,24 @@ export function isPageType(type) {
 /** Decode a data: URL into { bytes, mime }. */
 export function dataUrlBytes(url) {
   const comma = url.indexOf(",");
-  if (!isDataUrl(url) || comma < 0) throw new NanoodleError("not a data: URL");
+  if (!isDataUrl(url) || comma < 0) throw new NanoodleError("not a data: URL", { code: "invalid-input" });
   const head = url.slice(5, comma);
   const mime = (head.split(";")[0] || "application/octet-stream") || "application/octet-stream";
   const body = url.slice(comma + 1);
-  const bytes = /;base64$/i.test(head) || /;base64;/i.test(head + ";")
-    ? base64ToBytes(body)
-    : new TextEncoder().encode(decodeURIComponent(body));
-  return { bytes, mime };
+  if (/;base64$/i.test(head) || /;base64;/i.test(head + ";")) return { bytes: base64ToBytes(body), mime };
+  try {
+    return { bytes: new TextEncoder().encode(decodeURIComponent(body)), mime };
+  } catch (e) {
+    throw new NanoodleError("a data: URL has a broken percent escape", { code: "invalid-input", cause: e });
+  }
 }
 
 /**
  * Internal hosted-media GET, without credentials. A busy host, a lost connection or a cut-off body
  * is tried again from scratch. Errors have code "download" and stay redacted even when fetch puts a
- * signed URL in its exception.
+ * signed URL in its exception. More than `maxBytes` is refused as soon as it is known.
  */
-export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media" } = {}) {
+export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes } = {}) {
   if (typeof fetchFn !== "function") throw new NanoodleError("can't download media: no fetch available", { code: "download" });
   try {
     return await retryGet(async () => {
@@ -164,13 +170,52 @@ export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, si
       if (!r.ok) {
         throw new NanoodleError(`couldn't download ${what} (${r.status}): ${redactUrl(url)}`, { code: "download", status: r.status });
       }
-      return { bytes: new Uint8Array(await r.arrayBuffer()), response: r };
+      return { bytes: maxBytes ? await readAtMost(r, maxBytes, what, signal) : new Uint8Array(await r.arrayBuffer()), response: r };
     }, signal);
   } catch (e) {
     throwIfAborted(signal);
     if (e instanceof NanoodleError || e?.name === "AbortError" || e?.code === "aborted") throw e;
     throw new NanoodleError(`couldn't download ${what}: ${redactUrl(url)}`, { code: "download" });
   }
+}
+
+const tooLarge = (what, maxBytes) =>
+  new NanoodleError(`${what} exceeds ${Math.round(maxBytes / 1024 / 1024)} MiB`, { code: "media-failed", tooLarge: true });
+
+/** The body of an answer, given up on once it is larger than allowed. */
+async function readAtMost(response, maxBytes, what, signal) {
+  if (Number(response.headers?.get?.("content-length")) > maxBytes) {
+    await response.body?.cancel();
+    throw tooLarge(what, maxBytes);
+  }
+  const parts = [];
+  let total = 0;
+  for await (const part of response.body ?? []) {
+    throwIfAborted(signal);
+    total += part.byteLength;
+    if (total > maxBytes) throw tooLarge(what, maxBytes); // leaving the loop cancels the body
+    parts.push(part);
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) { bytes.set(part, at); at += part.byteLength; }
+  return bytes;
+}
+
+/** The bytes behind a media value: a data: URL, a web link (fetched without credentials) or a MediaRef. */
+export async function mediaBytes(value, { fetch, signal, what = "media", maxBytes } = {}) {
+  const url = value?.url ?? value;
+  if (url == null || url === "") throw new NanoodleError("no media input", { code: "missing-input" });
+  if (isDataUrl(url)) {
+    if (maxBytes && url.length > maxBytes * 3 + 256) throw tooLarge(what, maxBytes);
+    const { bytes } = dataUrlBytes(url);
+    if (maxBytes && bytes.length > maxBytes) throw tooLarge(what, maxBytes);
+    return bytes;
+  }
+  if (typeof url !== "string" || !/^https?:/i.test(url)) {
+    throw new NanoodleError(`${what} must be a data: or http(s) URL`, { code: "invalid-input" });
+  }
+  return (await downloadMedia(url, { ...(fetch ? { fetch } : {}), signal, what, maxBytes })).bytes;
 }
 
 /**

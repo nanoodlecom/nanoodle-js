@@ -231,17 +231,24 @@ test("video edit routes the character image only to models that take one", async
     { from: { node: "portrait", port: "image" }, to: { node: "video", port: "image" } },
     { from: { node: "driver", port: "video" }, to: { node: "video", port: "video" } },
   ];
-  for (const inputs of [["image", "video"], ["text", "video"]]) {
+  // image+text+video models would make a new video from the picture, so it stays home, with a warning.
+  for (const inputs of [["image", "video"], ["text", "image", "video"]]) {
     srv.script("POST /api/generate-video", { json: { runId: "vid_motion", cost: 0 } });
     srv.script("GET /api/video/status", done);
     const catalog = { video: [{ id: model, architecture: { input_modalities: inputs } }] };
     const workflow = one(srv, nodes, links, { catalog });
     assert.deepEqual(workflow.warnings, []);
-    await workflow.run();
+    const { warnings } = await workflow.run();
     const { json } = srv.of("POST /api/generate-video").at(-1);
     assert.equal(json.videoDataUrl, clip);
-    assert.equal(json.imageDataUrl, inputs.includes("image") ? PNG_DATA_URL : undefined);
+    assert.equal(json.imageDataUrl, inputs.includes("text") ? undefined : PNG_DATA_URL);
+    assert.deepEqual(warnings.map((w) => w.code), inputs.includes("text") ? ["input-dropped"] : []);
   }
+  // A model that states it takes no picture at all is not paid to ignore one.
+  const paid = srv.of("POST /api/generate-video").length;
+  const catalog = { video: [{ id: model, architecture: { input_modalities: ["text", "video"] } }] };
+  await assert.rejects(one(srv, nodes, links, { catalog }).run(), { code: "unsupported-model-input", nodeId: "video" });
+  assert.equal(srv.of("POST /api/generate-video").length, paid);
 });
 
 test("video refs: pricing evidence stands in for the missing param (minimax-h3), cap 9 by family", async (t) => {
@@ -392,12 +399,12 @@ test("lipsync preset-only avatar (catalog image_to_video false): runs on audio a
   assert.equal(res.get("l1").url, "https://cdn.example/av.mp4");
 });
 
-test("lipsync preset-only avatar: a wired image is NOT forwarded (twin of the app's built-in runner)", async (t) => {
+test("lipsync preset-only avatar: a wired image is refused before paying", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
-  scriptVideo(srv);
-  await Workflow.fromJSON(lipsyncGraph("heygen/avatar-v", true), mockOpts(srv, { catalog: AVATAR_CATALOG })).run({});
-  assert.ok(!("imageDataUrl" in srv.of("POST /api/generate-video")[0].json));
+  await assert.rejects(Workflow.fromJSON(lipsyncGraph("heygen/avatar-v", true), mockOpts(srv, { catalog: AVATAR_CATALOG })).run({}),
+    { code: "unsupported-model-input", nodeId: "l1" });
+  assert.equal(srv.of("POST /api/generate-video").length, 0);
 });
 
 test("lipsync preset-only check also honors a normalized catalog row (i2v:false)", async (t) => {

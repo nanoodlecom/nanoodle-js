@@ -1,20 +1,45 @@
+import { NanoodleError } from "./errors.mjs";
+import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
+
 export function number(fields, key, fallback, min, max, integer = false) {
   const value = fields[key] == null || fields[key] === "" ? fallback : Number(fields[key]);
   if (!Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value)))
-    throw new Error(
+    throw new NanoodleError(
       key + " must be " + (integer ? "an integer " : "") + "between " + min + " and " + max + ".",
+      { code: "invalid-setting" },
     );
   return value;
 }
+
+/** What a Slice 3D step asks for, checked: { size, layers, palette, frames }. */
+export function slicePlan(fields) {
+  const defaults = fields.preset === "character" ? CHARACTER_SLICE_DEFAULTS : {};
+  return {
+    size: number(fields, "resolution", defaults.resolution ?? 48, 16, 128, true),
+    layers: number(fields, "slices", defaults.slices ?? 48, 8, 128, true),
+    palette: number(fields, "palette", defaults.palette ?? 16, 0, 64, true),
+    frames: number(fields, "frames", 1, 1, 64, true),
+  };
+}
+
+/** How a sheet is looked at, checked: { pitch, scale, spacing }. */
+export function viewSettings(fields) {
+  return {
+    pitch: number(fields, "pitch", 30, 0, 90),
+    scale: number(fields, "scale", 3, 1, 8),
+    spacing: number(fields, "spacing", 1, 0, 4),
+  };
+}
+export const startYaw = (fields) => number(fields, "yaw", 35, -3600, 3600);
 
 export function viewPlan(sheet, fields) {
   const tile = sheet.height,
     layers = sheet.width / tile;
   if (!Number.isInteger(layers) || layers < 8 || layers > 128 || tile < 16 || tile > 128)
     throw new Error("Expected a horizontal Slice 3D sheet with 8–128 square tiles of 16–128 pixels.");
-  const pitch = (number(fields, "pitch", 30, 0, 90) * Math.PI) / 180,
-    scale = number(fields, "scale", 3, 1, 8);
-  const spacing = (number(fields, "spacing", 1, 0, 4) * (tile - 2)) / layers;
+  const settings = viewSettings(fields);
+  const pitch = (settings.pitch * Math.PI) / 180, { scale } = settings;
+  const spacing = (settings.spacing * (tile - 2)) / layers;
   const rise = spacing * Math.cos(pitch),
     squash = Math.max(1 / tile, Math.sin(pitch));
   // Fixed even bounds for every yaw, including both turntable endpoints.

@@ -5,7 +5,7 @@
 ### Changes you may notice
 - **A run that is certain to fail stops before anything is billed.** A step with no model, missing text or media, a Choice without options, a Pick with fewer than two images, a list or object given as text, a missing ffmpeg or Chromium and an unusable `--out` folder are all reported first. Steps behind a gate or branch, or with `onError: "skip"`, are not checked in advance.
 - **At most 32 steps work at once.** Pass `maxConcurrency` to `run()` to change it. There was no limit before.
-- **`costExact` is `false` only when a request that can bill was sent and no price came back.** A step that failed before sending no longer makes the total inexact. A custom endpoint call that timed out or lost its connection now does.
+- **`costExact` is `false` only when a request that can bill was sent and no price came back.** A step that failed before sending no longer makes the total inexact. A custom endpoint is not NanoGPT spending, so it never does.
 - **Bad files are refused.** `links` that is not an array, two steps with one ID, or a file that is not UTF-8 is a load error. A byte-order mark is accepted.
 - A saved number that is not a number counts as unset (`"5abc"` was read as 5). A wired one is an `invalid-setting` error.
 - **The API key never follows a redirect to another host.** Such a request fails with the code `redirect`. Redirects within the host work as before.
@@ -13,6 +13,11 @@
 - **A slow answer is waited for: 30 minutes, for the provider and for a custom endpoint.** Node gave up after five minutes and lost the paid answer. Set `timeouts.submit` to change it.
 - An error answer such as a 500 or 429 without a price makes `costExact` `false`, since the work may have been billed. A 401, 402, 403 or 404 does not. A price on an error answer is counted.
 - A job is given up after 60 status checks in a row that fail or name no known status. The code is `poll-timeout` and the message names the job. Set `maxPollFailures` to change it.
+- **A portrait, character image or 3D image wired to a model that the catalog says takes none is refused before paying.** It used to be left out, and the result was paid for without it. A leftover keyframe is still left out, now with a warning.
+- **Settings outside their limits are refused** with the code `invalid-setting`: more than 48 frames, a resize over 8192 pixels a side, a sprite pitch over 90 and so on. Where the value is saved or supplied, that happens before anything is billed.
+- **Links from a custom endpoint stay with that endpoint.** A relative link is joined to its address. It was read from NanoGPT with your key before, and a full NanoGPT link was too. A `file:` link is an error.
+- Local steps look for what they need before the run pays: `ffprobe`, and an H.264 encoder that works, not just `ffmpeg`.
+- A resized picture is no longer refused for its size in bytes. Steps that send a picture shrink it.
 - `extraJson` that is not a JSON object, an unusable LoRA link or CivitAI id, more than 10 score levels and more than 255 labels are reported before the run pays for anything.
 - A finished result is no longer refused for its size. Only requests have a limit, now counted in bytes.
 - `RunError.code` is the code of the step that failed first. An answer that cannot be read as JSON is a `NanoodleError` with the code `empty-result`, and the parser's error is its `cause`.
@@ -29,6 +34,17 @@
 - A 3D step that accepts text or an image takes an image as `nodeId.image`.
 
 ### Fixed
+- Combine, Soundtrack, Render 3D and Depth shift work with ffmpeg builds that have no libx264. OpenH264 and the platform's own encoder are tried too.
+- Photos are used the way the camera held them. Resize, masks, Decide and composites ignored the orientation of a JPEG or did so depending on the ffmpeg version.
+- Joining matching clips with `dedup: false` keeps picture and sound together. Each clip used to add to the delay.
+- Joining clips with different frame rates no longer drops the last picture.
+- A soundtrack can replace the sound of a video with an odd width or height.
+- Trim reads 64-bit float WAV files. The result was noise.
+- Resize and masks download a hosted picture once, so a link that works once is enough.
+- Taking many frames from a clip reads it once instead of once per frame. 48 frames of a one-minute 720p clip take 9 seconds of processor time instead of 31.
+- Work on large pictures no longer holds up other steps, and stops when the run does.
+- Local media errors have codes and no longer show temporary folder names.
+- A custom endpoint that is wired hosted audio in chat mode gets the sound itself instead of the link's text.
 - When one of the two orders of a Decide Pick fails, the cost of the other is still counted.
 - An async `onProgress` that rejects no longer ends the process.
 - The CLI gives the real reason for a skipped step instead of "gate undefined said no".

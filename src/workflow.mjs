@@ -6,7 +6,7 @@ import { endpointOutPort } from "./endpoint.mjs";
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
 import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
-import { missingToolFor, needsTool } from "./local-media.mjs";
+import { missingTool, neededTools } from "./tools.mjs";
 import { MediaRef } from "./media.mjs";
 import { checkRequirements, REQUIRED_MEDIA_FIELD } from "./requirements.mjs";
 import { RunResult } from "./run-result.mjs";
@@ -106,8 +106,28 @@ function atNode(e, node) {
  */
 function rootCode(errors, nodes) {
   const own = errors.filter((e) => e.code !== "upstream-failed");
-  const code = (own.find((e) => nodes[e.nodeId]?.status === "error") ?? own[0])?.code;
+  // A step whose inputs were all skipped only passes on an earlier failure.
+  const caused = own.filter((e) => e.code !== "inputs-skipped");
+  const causes = caused.length ? caused : own;
+  const code = (causes.find((e) => nodes[e.nodeId]?.status === "error") ?? causes[0])?.code;
   return code ? { code } : {};
+}
+
+/** Refuse the run when a step that is sure to run lacks a program. A run that is stopped meanwhile is left to the engine. */
+async function checkTools(tools, signal) {
+  const answers = new Map();
+  for (const { node, tool } of tools) {
+    if (signal.aborted) return;
+    if (!answers.has(tool)) {
+      try { answers.set(tool, await missingTool(tool, { signal })); }
+      catch (e) {
+        if (signal.aborted) return;
+        throw e;
+      }
+    }
+    const error = answers.get(tool);
+    if (error) throw atNode(error, node);
+  }
 }
 
 function assertConcurrency(value) {
@@ -209,15 +229,6 @@ export class Workflow {
     const plan = this._plan(inputs, settings, defaults);
     const runTimeoutMs = normalizeTimeoutMs(timeoutMs, "run timeoutMs");
     assertConcurrency(maxConcurrency);
-    // Looking for a program on disk is the one check that has to wait, so only wait when needed.
-    for (const n of plan.certain.filter(({ type }) => needsTool(type))) {
-      const e = await missingToolFor(n.type);
-      if (e) throw atNode(e, n);
-    }
-    // API key (or an x402 payment callback) required only when the graph actually calls NanoGPT
-    if (!this.client.apiKey && !this.client.payment && plan.hasNetwork) {
-      throw new NanoodleError("no API key — pass { apiKey } to Workflow.load/fromJSON, set NANOGPT_API_KEY, or pass { payment } for accountless x402 runs (this workflow calls the NanoGPT API)", { code: "no-key" });
-    }
 
     const controller = new AbortController();
     const onOuterAbort = () => controller.abort(signal.reason);
@@ -226,6 +237,12 @@ export class Workflow {
     const timer = runTimeoutMs == null ? null : startDeadline(controller, runTimeoutMs, `run timed out after ${runTimeoutMs}ms`);
     let ran;
     try {
+      // Looking for programs is the one check that has to wait, so only wait when needed.
+      if (plan.tools.length) await checkTools(plan.tools, controller.signal);
+      // API key (or an x402 payment callback) required only when the graph actually calls NanoGPT
+      if (!this.client.apiKey && !this.client.payment && plan.hasNetwork) {
+        throw new NanoodleError("no API key — pass { apiKey } to Workflow.load/fromJSON, set NANOGPT_API_KEY, or pass { payment } for accountless x402 runs (this workflow calls the NanoGPT API)", { code: "no-key" });
+      }
       ran = await executeGraph({
         client: this.client, catalog: this.catalog, promptCaps: this._promptCaps, warn: warnGraph,
         plan, controller, maxConcurrency, onProgress,
@@ -290,16 +307,19 @@ export class Workflow {
 
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
+    const tools = [];
     for (const n of certain) {
       const ports = new Map(inbound.get(n.id).filter((l) => !isFieldWire(n, l))
         .map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
+      const given = { ports, pending: pending.get(n.id), catalog: this.catalog };
       try {
-        checkRequirements(n.type, { ...n, fields: fields.get(n.id) }, { ports, pending: pending.get(n.id), catalog: this.catalog });
+        checkRequirements(n.type, { ...n, fields: fields.get(n.id) }, given);
       } catch (e) {
         throw atNode(e, n);
       }
+      for (const tool of neededTools(n.type, fields.get(n.id), given)) tools.push({ node: n, tool });
     }
-    return { graph, byId, order, branches, inbound, outbound, fields, certain, hasNetwork };
+    return { graph, byId, order, branches, inbound, outbound, fields, tools, hasNetwork };
   }
 
   _resolveInputs(inputs) {

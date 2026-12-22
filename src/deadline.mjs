@@ -55,3 +55,19 @@ export function throwIfAborted(signal) {
   enforceDeadline(signal);
   if (signal?.aborted) throw abortReason(signal);
 }
+
+/**
+ * For long loops over pixels: await the returned function every row or picture. It lets timers and
+ * other steps run when the loop has held the thread for a frame's time, and throws once the signal
+ * has aborted.
+ */
+export function breather(signal) {
+  let since = performance.now();
+  return async () => {
+    if (performance.now() - since >= 16) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      since = performance.now();
+    }
+    throwIfAborted(signal);
+  };
+}

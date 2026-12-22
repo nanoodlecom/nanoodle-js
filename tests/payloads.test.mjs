@@ -289,17 +289,16 @@ test("vedit: wired character image rides as imageDataUrl next to the driver (ima
       { id: "l2", from: { node: "n2", port: "image" }, to: { node: "n3", port: "image" } },
     ],
   }, { ...mockOpts(srv), catalog });
-  for (const model of ["wan-22-animate", "lucy-edit-pro"]) {
-    srv.script("POST /api/generate-video", { json: { runId: "vid_c", cost: 0.3 } });
-    srv.script("GET /api/video/status", { json: { status: "COMPLETED", output: { url: "https://cdn.example/swap.mp4" } } });
-    await mk(model).run({});
-  }
-  const [wan, lucy] = srv.of("POST /api/generate-video");
+  srv.script("POST /api/generate-video", { json: { runId: "vid_c", cost: 0.3 } });
+  srv.script("GET /api/video/status", { json: { status: "COMPLETED", output: { url: "https://cdn.example/swap.mp4" } } });
+  await mk("wan-22-animate").run({});
+  // a text+video edit model cannot use the picture: refused, not paid for without it
+  await assert.rejects(mk("lucy-edit-pro").run({}), { code: "unsupported-model-input", nodeId: "n3" });
+  const [wan, ...more] = srv.of("POST /api/generate-video");
+  assert.equal(more.length, 0);
   assert.equal(wan.json.videoUrl, "https://cdn.example/driver.mp4");
   assert.equal(wan.json.imageDataUrl, "data:image/png;base64,FOX");
   assert.equal(wan.json.mode, "replace");
-  // a stale wire on a text+video edit model is never sent
-  assert.ok(!("imageDataUrl" in lucy.json));
 });
 
 test("vedit: public beach sample goes in background_image only on an MP4 model that accepts it", async (t) => {

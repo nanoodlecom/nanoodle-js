@@ -4,14 +4,19 @@
  */
 import { airParams } from "./air.mjs";
 import { extraParams } from "./audio-params.mjs";
-import { catItem, chatModelCan, model3dInputMods, modelId, MODEL3D_IMAGE_DEFAULT } from "./catalog.mjs";
+import { catItem, chatModelCan, model3dInputMods, modelId, MODEL3D_IMAGE_DEFAULT, videoInputMods } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
 import { loraParams } from "./lora.mjs";
 import { IMG_INPUT_ROLES } from "./model-rules.mjs";
-import { choiceOptions } from "./values.mjs";
+import { resizeTarget } from "./image-ops.mjs";
+import { SETTING_SPECS } from "./io-specs.mjs";
+import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
+import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
+import { choiceOptions, jsNumber } from "./values.mjs";
+import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
 
 const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio input";
 
@@ -53,6 +58,20 @@ const IMAGE_STEPS = new Set(["image", "edit", "inpaint"]);
 const EXTRA_JSON_STEPS = new Set(["music", "tts", "remix"]);
 const PROMPT_STEPS = new Set(["llm", "image", "tvideo", ...Object.keys(NO_PROMPT)]);
 
+/** Local steps that can tell from their settings alone that they will fail: the fields, and the check. */
+const SETTINGS_CHECK = {
+  resize: [["width", "height"], (f) => resizeTarget(f.width, f.height)],
+  vframes: [["stride", "startSec", "endSec"], frameRequest],
+  depthshift: [["shiftX", "shiftY"], depthShiftPlan],
+  render3d: [RENDER3D_CHECKED, render3dPlan],
+  "slice-3d": [["preset", "resolution", "slices", "palette", "frames"], slicePlan],
+  "sprite-stack-render": [["yaw", "pitch", "scale", "spacing", "turntable", "fps", "duration", "yawStart", "yawEnd"], (f) => {
+    startYaw(f);
+    viewSettings(f);
+    if (flag(f.turntable, false)) turntablePlan(f);
+  }],
+};
+
 const imgSlot = (i) => (i === 1 ? "image" : "image" + i); // slot index → EDIT_IMG_RE port name
 
 const filled = (value) => value != null && String(value).trim() !== "";
@@ -68,6 +87,12 @@ const unsupported = (message) => new NanoodleError(message, { code: "unsupported
 export function avatarNeedsPortrait(catalog, model) {
   const m = catItem(catalog, "video", String(model ?? "").trim());
   return !m || !!((m.capabilities || {}).image_to_video) || !!m.i2v;
+}
+
+/** Does the catalog say that this avatar model takes no portrait? A row that lists nothing about it does not. */
+export function avatarRefusesPortrait(catalog, model) {
+  const m = catItem(catalog, "video", String(model ?? "").trim());
+  return !avatarNeedsPortrait(catalog, model) && (!!m.capabilities || m.i2v === false);
 }
 
 /** The image limits of a Decide model, or null when the catalog says it takes none. */
@@ -106,6 +131,12 @@ export function checkRequirements(type, node, { ports, pending = new Set(), cata
   const field = REQUIRED_MEDIA_FIELD[type];
   if (field && known("optional", field[0]) && !filled(f[field[0]]) && !optionalNode(node)) throw missing(field[1]);
 
+  if (type === "lipsync" && known("model") && has("image") && avatarRefusesPortrait(catalog, f.model)) {
+    throw unsupported(`${modelId({ fields: f })} takes no portrait — remove the image wire, or pick a model that animates one`);
+  }
+  if (type === "vedit" && known("model") && has("image") && videoInputMods(catalog, f.model)?.includes("image") === false) {
+    throw unsupported(`${modelId({ fields: f })} takes no character image — remove the image wire, or pick a model that does`);
+  }
   if (type === "lipsync" && known("model") && avatarNeedsPortrait(catalog, f.model) && !has("image")) throw missing(IMAGE);
   if (type === "edit") checkEditImages(f, { known, has, count });
   for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
@@ -136,6 +167,21 @@ export function checkRequirements(type, node, { ports, pending = new Set(), cata
   if (LORA_STEPS.has(type) && known("model", "loras", "loraUrl", "loraStrength")) loraParams(step);
   if (IMAGE_STEPS.has(type) && known("model", "customCivitaiAir")) airParams(step);
   if (EXTRA_JSON_STEPS.has(type) && known("extraJson")) extraParams(f);
+
+  checkLimits(type, f, known);
+  const [fields, check] = SETTINGS_CHECK[type] || [];
+  if (check && known(...fields)) check(f);
+}
+
+/** The limits every reader of the node table is told about. */
+function checkLimits(type, f, known) {
+  for (const { f: field, kind, min = -Infinity, max = Infinity } of SETTING_SPECS[type] || []) {
+    if (kind !== "number" || !known(field)) continue;
+    const value = jsNumber(f[field]);
+    if (value == null || (value >= min && value <= max)) continue;
+    const range = max === Infinity ? `at least ${min}` : `between ${min} and ${max}`;
+    throw new NanoodleError(`${field} must be ${range} — got ${value}`, { code: "invalid-setting" });
+  }
 }
 
 function checkEditImages(f, { known, has, count }) {
@@ -175,6 +221,9 @@ function checkModel3d(f, { has, count, hasPortOrField, catalog }) {
   if (takes.mesh) {
     if (!has("model")) throw missing("Connect a model first.");
     return;
+  }
+  if (!takes.image && count(EDIT_IMG_RE)) {
+    throw unsupported("this 3D model takes text only — remove the image wire, or pick a model that takes pictures");
   }
   const image = takes.image && hasPortOrField("image"), prompt = takes.text && hasPortOrField("prompt");
   if (!image && !prompt) {

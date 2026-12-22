@@ -1,9 +1,11 @@
-import { number, viewPlan, softwareView, flag, turntablePlan } from "./sprite-projection.mjs";
-import { encodePngRgba } from "./local-media.mjs";
+import { breather } from "./deadline.mjs";
+import { NanoodleError } from "./errors.mjs";
+import { viewPlan, softwareView, flag, turntablePlan, slicePlan, startYaw } from "./sprite-projection.mjs";
+import { encodePngRgba } from "./image-ops.mjs";
 import { encodeSpriteMp4 } from "./sprite-video.mjs";
 import { MediaRef, bytesToDataUrl } from "./media.mjs";
 import { gaussianModel, trianglePoses } from "./sprite-model.mjs";
-import { CHARACTER_SLICE_DEFAULTS, expandModelBounds, slicePixels } from "./sprite-slices.mjs";
+import { expandModelBounds, slicePixels } from "./sprite-slices.mjs";
 import { readStackApng, writeStackApng } from "./sprite-sequence.mjs";
 import { collectPoses, poseReader } from "./sprite-poses.mjs";
 import { decodePngPixels } from "./png-decoder.mjs";
@@ -71,20 +73,8 @@ async function frameUrl(frame) {
   return bytesToDataUrl(await encodePngRgba(frame.width, frame.height, frame.data), "image/png");
 }
 
-// Long clips can spend several frames entirely in synchronous pixel code.
-function frameCheckpoint(signal) {
-  let lastYield = performance.now();
-  return async () => {
-    if (performance.now() - lastYield >= 16) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      lastYield = performance.now();
-    }
-    signal?.throwIfAborted();
-  };
-}
-
 async function encodeViews(count, duration, drawFrame, signal) {
-  const check = frameCheckpoint(signal);
+  const check = breather(signal);
   async function* frames() {
     for (let i = 0; i < count; i++) {
       await check();
@@ -101,11 +91,7 @@ function encodeTurntable(draw, fields, signal) {
 
 export async function slice3d(node, inp, ctx) {
   const fields = node.fields || {};
-  const defaults = fields.preset === "character" ? CHARACTER_SLICE_DEFAULTS : {};
-  const size = number(fields, "resolution", defaults.resolution ?? 48, 16, 128, true);
-  const layers = number(fields, "slices", defaults.slices ?? 48, 8, 128, true);
-  const palette = number(fields, "palette", defaults.palette ?? 16, 0, 64, true);
-  const frames = number(fields, "frames", 1, 1, 64, true);
+  const { size, layers, palette, frames } = slicePlan(fields);
   const clip = fields.clip ?? "";
   const headless = typeof document === "undefined";
   const pixels = headless
@@ -115,13 +101,13 @@ export async function slice3d(node, inp, ctx) {
   let poses;
   if (bytes[0] === 112 && bytes[1] === 108 && bytes[2] === 121) {
     if (frames > 1 || clip)
-      throw new Error("Gaussian PLY has no animation clips. Clear clip and set frames to 1 for a static sheet.");
+      throw new NanoodleError("Gaussian PLY has no animation clips. Clear clip and set frames to 1 for a static sheet.", { code: "invalid-setting" });
     const model = gaussianModel(bytes);
     poses = { pose: () => model };
   } else {
     poses = await trianglePoses(bytes, pixels, { clip, frames });
   }
-  const check = frameCheckpoint(ctx?.signal);
+  const check = breather(ctx?.signal);
   const firstModel = poses.pose(0);
   const bounds = expandModelBounds(firstModel);
   for (let i = 1; i < frames; i++) {
@@ -201,7 +187,7 @@ async function renderSequence(sequence, fields, yaw, signal, readPose) {
 export async function renderSpriteStack(node, inp, ctx) {
   const fields = node.fields || {},
     bytes = await readMedia(inp.sheet, ctx);
-  const yaw = number(fields, "yaw", 35, -3600, 3600);
+  const yaw = startYaw(fields);
   const sequence = readStackApng(bytes);
   if (sequence) return renderSequence(sequence, fields, yaw, ctx?.signal, poseReader(ctx, inp.sheet, sequence));
   if (typeof document === "undefined") {

@@ -1,5 +1,5 @@
 import { decodeBitmap, decodeIcon } from "./sprite-bitmap.mjs";
-import { MAX_IMAGE_DIM } from "./local-media.mjs";
+import { MAX_IMAGE_DIM } from "./image-ops.mjs";
 import { decodePngPixels } from "./png-decoder.mjs";
 import { pngOrientation, orientImage } from "./sprite-orientation.mjs";
 

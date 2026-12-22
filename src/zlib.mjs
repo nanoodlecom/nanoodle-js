@@ -56,15 +56,22 @@ async function pipeThrough(bytes, stream, maxOutputLength) {
   }
 }
 
+/** Large data goes to zlib's worker threads, so that other steps keep running. Small data is faster in place. */
+async function nodeRun(z, method, bytes, options, size) {
+  const out = size < 256 * 1024 ? z[method + "Sync"](bytes, options)
+    : await new Promise((resolve, reject) => z[method](bytes, options, (e, data) => (e ? reject(e) : resolve(data))));
+  return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+}
+
 export async function inflate(bytes, maxOutputLength) {
   const z = await nodeZlib();
-  if (z) return new Uint8Array(z.inflateSync(bytes, {maxOutputLength}));
+  if (z) return nodeRun(z, "inflate", bytes, { maxOutputLength }, maxOutputLength ?? bytes.length);
   return streamZlib.inflate(bytes, maxOutputLength);
 }
 
 export async function deflate(bytes, { level = 9 } = {}) {
   const z = await nodeZlib();
-  if (z) return new Uint8Array(z.deflateSync(bytes, { level }));
+  if (z) return nodeRun(z, "deflate", bytes, { level }, bytes.length);
   return streamZlib.deflate(bytes); // level is a Node-only hint
 }
 

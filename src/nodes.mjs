@@ -4,10 +4,10 @@ import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { airParams } from "./air.mjs";
 import { audioParams, filledText } from "./audio-params.mjs";
-import { catItem, chatModelCan, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT } from "./catalog.mjs";
+import { catItem, chatModelCan, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS } from "./model-rules.mjs";
-import { IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
+import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
 import { isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
@@ -16,6 +16,7 @@ import {
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg,
   compositeImages, depthShiftVideo,
 } from "./local-media.mjs";
+import { dropsSeam } from "./video-ops.mjs";
 import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
@@ -23,6 +24,7 @@ import { runEndpoint } from "./endpoint.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
 export { loraParams } from "./lora.mjs";
+export { vEditTakesImage } from "./catalog.mjs";
 
 /** Say that a wired extra was left out. A run also reports it as a warning; other hosts may only show progress. */
 function noteDropped(ctx, message) {
@@ -340,7 +342,7 @@ const STEPS = {
     return {
       image: await compositeImages(urls, {
         layout: n.fields.layout || "over",
-        gap: parseFloat(n.fields.gap) || 0,
+        gap: jsNumber(n.fields.gap) ?? 0,
         background: n.fields.background || "transparent",
       }, media),
     };
@@ -362,9 +364,8 @@ const STEPS = {
       .sort((a, b) => portIdx(a) - portIdx(b) || a.localeCompare(b));
     // Repeating a take on a later port is an edit. Keep every wired clip.
     const clips = keys.map(k => inp[k]).filter(Boolean);
-    const dedup = n.fields.dedup == null || /^(true|1)$/i.test(String(n.fields.dedup));
     const media = mediaOpts(ctx);
-    return { video: await concatVideos(clips, dedup, { ...media, onProgress: ctx && ctx.progress }) };
+    return { video: await concatVideos(clips, dropsSeam(n.fields.dedup), { ...media, onProgress: ctx && ctx.progress }) };
   },
 
   async soundtrack(n, inp, ctx) {
@@ -375,26 +376,18 @@ const STEPS = {
 
   async depthshift(n, inp, ctx) {
     const media = mediaOpts(ctx);
-    const video = await depthShiftVideo(inp.image, inp.depth, {
-      frames: +n.fields.frames || 24,
-      shiftX: n.fields.shiftX ?? 24,
-      shiftY: +n.fields.shiftY || 0,
-      fps: +n.fields.fps || 24,
-    }, { ...media, onProgress: ctx && ctx.progress });
+    const { frames, fps, shiftX, shiftY } = n.fields;
+    const video = await depthShiftVideo(inp.image, inp.depth, { frames, fps, shiftX, shiftY },
+      { ...media, onProgress: ctx && ctx.progress });
     return { video };
   },
 
   async trim(n, inp, ctx) {
-    const start = parseFloat(n.fields.start) || 0;
-    const length = parseFloat(n.fields.length);
-    return { audio: await trimAudioToWav(inp.audio, start, Number.isFinite(length) ? length : 30, 16000, mediaOpts(ctx)) };
+    return { audio: await trimAudioToWav(inp.audio, n.fields.start, n.fields.length, 16000, mediaOpts(ctx)) };
   },
 
   async extractaudio(n, inp, ctx) {
-    const start = parseFloat(n.fields.start) || 0;
-    const lenRaw = parseFloat(n.fields.length);
-    const length = (Number.isFinite(lenRaw) && lenRaw > 0) ? lenRaw : 0;
-    return { audio: await extractAudioToWav(inp.video, start, length, 16000, mediaOpts(ctx)) };
+    return { audio: await extractAudioToWav(inp.video, n.fields.start, n.fields.length, 16000, mediaOpts(ctx)) };
   },
 
   async llm(n, inp, ctx) {
@@ -505,18 +498,23 @@ const STEPS = {
     const opts = { ...videoSourceOpts(inp.video), ...videoDims(n, ctx), lora: loraParams(n), extra };
     applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx); // ref wires (seedance video-edit family) — same key/cap resolution as tvideo
     // Character image (image+video->video motion-control / replace models, e.g. Wan 2.2 Animate):
-    // the wired still rides as imageDataUrl next to the driver video. Gated on the catalog so a
-    // stale wire left after a swap to a plain v2v model is never sent; catalog miss → send (the
-    // wire was authored deliberately, same permissive-ON stance as ivideo's endframe).
-    const image = inp.image && vEditTakesImage(ctx && ctx.catalog, n.fields.model) ? await fitImage(inp.image, ctx, "character image") : null;
+    // the wired still rides as imageDataUrl next to the driver video. A model the catalog says
+    // takes no image was refused by checkRequirements; catalog miss → send.
+    let image = null;
+    if (inp.image) {
+      if (vEditTakesImage(ctx && ctx.catalog, n.fields.model)) image = await fitImage(inp.image, ctx, "character image");
+      else noteDropped(ctx, "character image ignored — this model would make a new video from it instead of editing the clip");
+    }
     // Keyframe still (models whose catalog declares a `keyframes` array param — LTX-2.5
     // Shot Edit REQUIRES one): the wired still and the node's keyframeTime field become
     // keyframes:[{time, image_url}] on the request; client.video applies them after
     // modelOpts, so the wire wins over any stored copy. Gated on the catalog so a stale
     // wire left after a swap to a model without the param is never sent; catalog miss →
     // send (the wire was authored deliberately, same stance as the character still).
-    if (inp.keyframe && vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) {
-      opts.keyframes = [{ time: keyframeTimeOf(n), image_url: await fitImage(inp.keyframe, ctx, "keyframe image") }];
+    if (inp.keyframe) {
+      if (vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) {
+        opts.keyframes = [{ time: keyframeTimeOf(n), image_url: await fitImage(inp.keyframe, ctx, "keyframe image") }];
+      } else noteDropped(ctx, "keyframe image ignored — this model doesn't take keyframes");
     }
     opts.wantAssets = true;
     return videoOut(await ctx.video(mdl(n), prompt, opts, image));
@@ -524,8 +522,8 @@ const STEPS = {
 
   async lipsync(n, inp, ctx) {
     // Portrait required only for image_to_video avatars. Preset-only talking avatars (audio→video,
-    // catalog image_to_video false — e.g. HeyGen Avatar V) run from the preset + audio alone, and a
-    // wired image is NOT forwarded. Catalog miss / no catalog keeps the portrait requirement.
+    // catalog image_to_video false — e.g. HeyGen Avatar V) run from the preset + audio alone, and
+    // checkRequirements refuses a wired image. Catalog miss / no catalog keeps the requirement.
     // Twin of play's built-in lipsync runner (nanoodle #733).
     const needsPortrait = avatarNeedsPortrait(ctx && ctx.catalog, n.fields.model);
     const prompt = promptOf(n, inp);
@@ -539,6 +537,7 @@ const STEPS = {
     // its built-in runner exactly; default is the local-media trimmer (pure-JS WAV, ffmpeg).
     const trim = ctx.trimAudio || ((url, start, len, rate) => trimAudioToWav(url, start, len, rate, mediaOpts(ctx)));
     const img = needsPortrait ? await fitImage(inp.image, ctx, "portrait image") : null;
+    if (inp.image && !needsPortrait) noteDropped(ctx, "portrait image ignored — the catalog doesn't say this model animates one");
     let trimSec = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       let opts;
@@ -627,9 +626,6 @@ const STEPS = {
     const prompt = promptOf(n, inp);
     const image = mods.image ? (inp.image || n.fields.image || "") : "";
     const mesh = mods.mesh ? (inp.model || "") : "";
-    if (inp.image && !mods.image && ctx && ctx.progress) {
-      ctx.progress("This model takes text only — the image wire stays, but this run ignores it.");
-    }
     if (inp.model && !mods.mesh) {
       noteDropped(ctx, "This model generates from scratch — the model wire stays, but this run ignores it.");
     }
@@ -688,20 +684,15 @@ const STEPS = {
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
   checkRequirements(type, n, { ports: deliveredPorts(inp), catalog: ctx?.catalog });
-  return run(n, inp, ctx);
+  if (NODE_TYPES[type].network || type === "endpoint") return run(n, inp, ctx);
+  try {
+    return await run(n, inp, ctx);
+  } catch (e) {
+    // The media readers throw plain errors about files they cannot read.
+    if (ctx?.signal?.aborted || (e instanceof NanoodleError && typeof e.code === "string")) throw e;
+    throw new NanoodleError(e?.message ?? String(e), { code: "media-failed", cause: e });
+  }
 }]));
-
-// Video-edit models that take a character/reference still AND a driver video but no text prompt
-// (architecture image+video->video: Wan 2.2 Animate replace/animate, Kling / PixVerse motion
-// control, P-Video Animate). Text+image+video "unified" models are excluded: for them an image
-// usually switches the job to image→video and drops the source clip. Catalog miss → true.
-export function vEditTakesImage(catalog, model) {
-  const m = catItem(catalog, "video", model);
-  if (!m) return true;
-  const a = m.architecture || {};
-  const mods = Array.isArray(a.input_modalities) ? a.input_modalities : String(a.modality || "").split("->")[0].split("+");
-  return mods.includes("image") && mods.includes("video") && !mods.includes("text");
-}
 
 /**
  * Does this video-edit model take a wired keyframe still? True when its catalog entry

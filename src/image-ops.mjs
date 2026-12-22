@@ -1,0 +1,454 @@
+/**
+ * Pictures: the PNG codec, resizing, masks, composites, and shrinking a picture to fit a request.
+ *
+ * PNG is read, drawn and written here, with the same geometry as a browser canvas. Other formats go
+ * through ffmpeg. Camera orientation counts everywhere, as it does in a browser.
+ */
+import { breather, throwIfAborted } from "./deadline.mjs";
+import { NanoodleError } from "./errors.mjs";
+import { ffmpeg, ffprobe, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
+import { bytesToDataUrl, mediaBytes, MEDIA_INLINE_MAX, sniffMime } from "./media.mjs";
+import { decodePngPixels } from "./png-decoder.mjs";
+import { orientImage, pngOrientation, takeJpegOrientation } from "./sprite-orientation.mjs";
+import { wholeNumber } from "./values.mjs";
+import { deflate } from "./zlib.mjs";
+
+/** Longest side of a picture that is read or made here. */
+export const MAX_IMAGE_DIM = 8192;
+
+const PNG = "image/png", JPEG = "image/jpeg";
+const unreadable = (message, cause) => new NanoodleError(message, { code: "media-failed", ...(cause ? { cause } : {}) });
+
+/* ---------- PNG codec ---------- */
+
+const CRC32_TABLE = Uint32Array.from({ length: 256 }, (_, i) => {
+  let c = i;
+  for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  return c;
+});
+
+export function crc32(buf) {
+  let c = ~0;
+  for (let i = 0; i < buf.length; i++) c = (c >>> 8) ^ CRC32_TABLE[(c ^ buf[i]) & 0xff];
+  return (~c) >>> 0;
+}
+
+export function catBytes(parts) {
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+
+export function pngChunk(type, data) {
+  const out = new Uint8Array(12 + data.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, data.length);
+  for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+  out.set(data, 8);
+  dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+}
+
+/** Decode a PNG to straight-alpha 8-bit RGBA: { w, h, rgba }. */
+export async function decodePng(bytes, allowSpriteStrip = false, breathe) {
+  return decodePngPixels(bytes, { maxDim: MAX_IMAGE_DIM, allowSpriteStrip, breathe });
+}
+
+export async function encodePngRgba(w, h, rgba) {
+  // Filter type 0 (None) per row — simple, correct.
+  const stride = w * 4;
+  const raw = new Uint8Array(h * (1 + stride));
+  for (let y = 0; y < h; y++) raw.set(rgba.subarray(y * stride, (y + 1) * stride), y * (1 + stride) + 1);
+  const compressed = await deflate(raw, { level: 9 });
+  const ihdr = new Uint8Array(13);
+  const dv = new DataView(ihdr.buffer);
+  dv.setUint32(0, w);
+  dv.setUint32(4, h);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  return catBytes([
+    Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", compressed),
+    pngChunk("IEND", new Uint8Array(0)),
+  ]);
+}
+
+/* ---------- reading any picture ---------- */
+
+/** The ffmpeg filters that turn a stored picture upright, by orientation tag. */
+const UPRIGHT = [[], [], ["hflip"], ["hflip", "vflip"], ["vflip"], ["transpose=0"], ["transpose=1"], ["transpose=3"], ["transpose=2"]];
+
+/** Write a picture for ffmpeg. Returns its path, its upright size, and the filters that turn it upright. */
+async function writePicture(dir, name, stored, url, signal) {
+  const { tag, bytes } = sniffMime(stored) === JPEG ? takeJpegOrientation(stored) : { tag: 1, bytes: stored };
+  const file = await writeInput(dir, name, bytes, url);
+  const { streams } = await ffprobe(["-select_streams", "v:0", "-show_entries", "stream=width,height"], file, { signal });
+  const { width, height } = streams?.[0] ?? {};
+  if (!(width > 0 && height > 0)) throw unreadable("couldn't read that image");
+  return { file, turn: UPRIGHT[tag], ...(tag >= 5 ? { w: height, h: width } : { w: width, h: height }) };
+}
+
+/** Upright pixels of a PNG: { w, h, rgba }. */
+async function pngPixels(bytes, breathe) {
+  const { w, h, rgba } = await decodePng(bytes, false, breathe);
+  const { width, height, data } = orientImage({ width: w, height: h, data: rgba }, pngOrientation(bytes));
+  return { w: width, h: height, rgba: data };
+}
+
+/** Upright pixels of any picture. */
+export async function loadPixels(url, { fetch, signal } = {}, breathe = breather(signal)) {
+  const bytes = await mediaBytes(url, { fetch, signal });
+  if (sniffMime(bytes) === PNG) {
+    try {
+      return await pngPixels(bytes, breathe);
+    } catch (e) {
+      // ffmpeg reads some damaged files
+      if (e.tooLarge || isFinal(e)) throw e;
+    }
+  }
+  return withTemp(async (dir) => {
+    const { file, turn } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
+    const out = file + ".out.png";
+    await ffmpeg(["-i", file, ...(turn.length ? ["-vf", turn.join(",")] : []), "-frames:v", "1", out], { signal });
+    return decodePng(await readOutput(out), false, breathe);
+  });
+}
+
+/* ---------- drawing ---------- */
+
+/**
+ * canvas.drawImage(img, x, y, w, h) with smoothing: sample img at pixel centres, blending the four
+ * nearest pixels. `over` lays it on top of what is there; without it the canvas must be empty there.
+ */
+async function drawImage(canvas, img, { x, y, w, h }, { over = false, breathe }) {
+  const { data: out } = canvas, { rgba: src } = img;
+  // Destination pixels whose centre falls inside the drawn picture, with their source columns.
+  const columns = [];
+  for (let px = Math.max(0, Math.floor(x)); px < Math.min(canvas.w, Math.ceil(x + w)); px++) {
+    const u = (px + 0.5 - x) / w * img.w - 0.5;
+    if (u < -0.5 || u > img.w - 0.5) continue;
+    const at = Math.max(0, Math.min(img.w - 1, u)), left = Math.floor(at);
+    columns.push(px * 4, left * 4, Math.min(img.w - 1, left + 1) * 4, at - left);
+  }
+  for (let py = Math.max(0, Math.floor(y)); py < Math.min(canvas.h, Math.ceil(y + h)); py++) {
+    await breathe();
+    const v = (py + 0.5 - y) / h * img.h - 0.5;
+    if (v < -0.5 || v > img.h - 0.5) continue;
+    const at = Math.max(0, Math.min(img.h - 1, v)), top = Math.floor(at), fy = at - top;
+    const row0 = top * img.w * 4, row1 = Math.min(img.h - 1, top + 1) * img.w * 4, line = py * canvas.w * 4;
+    for (let c = 0; c < columns.length; c += 4) {
+      const o = line + columns[c], x0 = columns[c + 1], x1 = columns[c + 2], fx = columns[c + 3];
+      const a = row0 + x0, b = row0 + x1, d = row1 + x0, e = row1 + x1;
+      const wa = (1 - fx) * (1 - fy), wb = fx * (1 - fy), wd = (1 - fx) * fy, we = fx * fy;
+      const red = Math.round(src[a] * wa + src[b] * wb + src[d] * wd + src[e] * we);
+      const green = Math.round(src[a + 1] * wa + src[b + 1] * wb + src[d + 1] * wd + src[e + 1] * we);
+      const blue = Math.round(src[a + 2] * wa + src[b + 2] * wb + src[d + 2] * wd + src[e + 2] * we);
+      const alpha = Math.round(src[a + 3] * wa + src[b + 3] * wb + src[d + 3] * wd + src[e + 3] * we);
+      if (!over) {
+        out[o] = red; out[o + 1] = green; out[o + 2] = blue; out[o + 3] = alpha;
+        continue;
+      }
+      const sa = alpha / 255;
+      if (sa <= 0) continue;
+      const da = out[o + 3] / 255 * (1 - sa), oa = sa + da;
+      out[o] = (red * sa + out[o] * da) / oa;
+      out[o + 1] = (green * sa + out[o + 1] * da) / oa;
+      out[o + 2] = (blue * sa + out[o + 2] * da) / oa;
+      out[o + 3] = oa * 255;
+    }
+  }
+}
+
+/** An empty canvas, optionally filled with one [r, g, b, a] colour. */
+function newCanvas(w, h, fill) {
+  const data = new Uint8ClampedArray(w * h * 4);
+  if (fill) {
+    const [r, g, b, a] = fill;
+    data[0] = r; data[1] = g; data[2] = b; data[3] = a;
+    for (let done = 4; done < data.length; done *= 2) data.copyWithin(done, 0, done);
+  }
+  return { w, h, data };
+}
+
+const canvasPng = async ({ w, h, data }) => bytesToDataUrl(await encodePngRgba(w, h, data), PNG);
+
+/* ---------- resize ---------- */
+
+/**
+ * Geometry of a resize (verbatim from index.html / play.html).
+ * @returns {{ cw, ch, dx, dy, dw, dh }|null}
+ */
+export function resizePlan(sw, sh, mode, tw, th) {
+  if (!(tw > 0) && !(th > 0)) return null;
+  if (mode === "fit") {
+    let scale;
+    if (tw > 0 && th > 0) scale = Math.min(tw / sw, th / sh);
+    else if (tw > 0) scale = tw / sw;
+    else scale = th / sh;
+    if (scale > 1) scale = 1; // never upscale
+    const w = Math.max(1, Math.round(sw * scale));
+    const h = Math.max(1, Math.round(sh * scale));
+    return { cw: w, ch: h, dx: 0, dy: 0, dw: w, dh: h };
+  }
+  const bw = tw > 0 ? tw : Math.max(1, Math.round(th * sw / sh));
+  const bh = th > 0 ? th : Math.max(1, Math.round(tw * sh / sw));
+  if (mode === "exact") return { cw: bw, ch: bh, dx: 0, dy: 0, dw: bw, dh: bh };
+  // fill & crop: cover, centered
+  const scale = Math.max(bw / sw, bh / sh);
+  const dw = sw * scale, dh = sh * scale;
+  return { cw: bw, ch: bh, dx: (bw - dw) / 2, dy: (bh - dh) / 2, dw, dh };
+}
+
+/** The size a resize asks for, checked: { width, height }, where 0 means "not set". */
+export function resizeTarget(width, height) {
+  const target = { width: Math.max(0, wholeNumber(width, 0)), height: Math.max(0, wholeNumber(height, 0)) };
+  if (!target.width && !target.height) throw new NanoodleError("set a width or height to resize to", { code: "invalid-setting" });
+  assertOutputSize(target.width, target.height);
+  return target;
+}
+
+function assertOutputSize(w, h) {
+  if (w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM) {
+    throw new NanoodleError(`the resized image would be ${w || "?"}×${h || "?"} — at most ${MAX_IMAGE_DIM} pixels a side`, { code: "invalid-setting" });
+  }
+}
+
+/**
+ * Resize/crop an image URL. mode: fit | fill | exact. A PNG stays a PNG and needs no other program;
+ * anything else comes back as a JPEG. The size is only limited in pixels: whether the result fits
+ * into a request is up to the step that sends it.
+ */
+export async function resizeCropImage(url, mode, width, height, { fetch, signal } = {}) {
+  throwIfAborted(signal);
+  const target = resizeTarget(width, height);
+  const bytes = await mediaBytes(url, { fetch, signal });
+  const planFor = (w, h) => {
+    const plan = resizePlan(w, h, mode || "fit", target.width, target.height);
+    assertOutputSize(plan.cw, plan.ch);
+    return plan;
+  };
+  if (sniffMime(bytes) === PNG) {
+    const breathe = breather(signal);
+    const img = await pngPixels(bytes, breathe);
+    const p = planFor(img.w, img.h);
+    const canvas = newCanvas(p.cw, p.ch);
+    await drawImage(canvas, img, { x: p.dx, y: p.dy, w: p.dw, h: p.dh }, { breathe });
+    return canvasPng(canvas);
+  }
+  return withTemp(async (dir) => {
+    const { file, turn, w, h } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
+    const { cw, ch, dw, dh } = planFor(w, h);
+    const scale = dw === cw && dh === ch ? [`scale=${cw}:${ch}`]
+      : [`scale=${cw}:${ch}:force_original_aspect_ratio=increase`, `crop=${cw}:${ch}`];
+    const out = file + ".out.jpg";
+    await ffmpeg(["-i", file, "-vf", [...turn, ...scale].join(","), "-frames:v", "1", "-q:v", "2", out], { signal });
+    return bytesToDataUrl(await readOutput(out), JPEG);
+  });
+}
+
+/* ---------- fitting a picture into a request ---------- */
+
+/** Ladder of long-edge caps tried in order; "fit" never upscales, so a dense
+    small image just re-encodes at its own size until a smaller rung shrinks it. */
+const FIT_DIMS = [2048, 1448, 1024, 724, 512];
+/** Headroom under MEDIA_INLINE_MAX for the JSON envelope around the data URL
+    (model id, prompt, opts) so a just-fitting image doesn't tip the whole body over. */
+export const INLINE_IMAGE_BUDGET = MEDIA_INLINE_MAX - 128 * 1024;
+
+/**
+ * Return `url` unchanged when it already fits the inline send budget; otherwise
+ * downscale it (aspect preserved) until it does. NanoGPT has no upload endpoint —
+ * media rides base64 inside a ~4.4 MB request body (verified live: 413
+ * FUNCTION_PAYLOAD_TOO_LARGE at 4.5 MB) — so an image over the budget is a
+ * guaranteed reject; a resized frame beats a dead node. http(s) URLs pass through
+ * (they ride by reference). Callers announce the shrink via onShrink/progress.
+ */
+export async function fitImageInline(url, { budget = INLINE_IMAGE_BUDGET, fetch, signal, onShrink } = {}) {
+  if (typeof url !== "string" || !url.startsWith("data:") || url.length <= budget) return url;
+  for (const dim of FIT_DIMS) {
+    let out;
+    try {
+      out = await resizeCropImage(url, "fit", dim, dim, { fetch, signal });
+    } catch (e) {
+      throwIfAborted(signal);
+      throw new NanoodleError(
+        "image is too large to send inline (~4 MB max) and couldn't be resized down (" +
+        (e?.message ?? e) + ") — use a smaller image", { code: isFinal(e) ? e.code : "body-too-large", cause: e });
+    }
+    if (out.length <= budget) {
+      if (onShrink) onShrink(dim);
+      return out;
+    }
+  }
+  throw new NanoodleError("image is too large to send inline even after resizing (~4 MB max) — use a smaller image", { code: "body-too-large" });
+}
+
+/**
+ * Shrink an image to fit a decision model's limits (⚖️ Decide): long edge ≤ maxDim and the
+ * data: URL ≤ budget characters. JPEG on white (a transparent PNG can't turn black), stepping
+ * quality down, then size, until it fits — the twin of the browser's canvas decideFitImage.
+ * Needs ffmpeg (decisions without images never touch this).
+ */
+export async function fitImageJpeg(url, maxDim, budget, { fetch, signal } = {}) {
+  const bytes = await mediaBytes(url, { fetch, signal });
+  return withTemp(async (dir) => {
+    const { file, turn, w: sw, h: sh } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
+    let s = Math.min(1, maxDim / Math.max(sw, sh));
+    const qs = [3, 5, 8, 12]; // mjpeg -q:v (2 = best … 31 = worst) ≈ canvas quality 0.85 → 0.48
+    for (let round = 0; round < 6; round++) {
+      const w = Math.max(2, Math.round(sw * s / 2) * 2), h = Math.max(2, Math.round(sh * s / 2) * 2);
+      for (const q of qs) {
+        const out = `${file}.${round}-${q}.jpg`;
+        await ffmpeg([
+          "-i", file, "-filter_complex",
+          `color=c=white:s=${w}x${h}[bg];[0:v]${[...turn, `scale=${w}:${h}`].join(",")},format=rgba[fg];[bg][fg]overlay=shortest=1,format=yuvj420p`,
+          "-frames:v", "1", "-q:v", String(q), out,
+        ], { signal });
+        const result = bytesToDataUrl(await readOutput(out), JPEG);
+        if (result.length <= budget) return result;
+      }
+      s *= 0.75;
+    }
+    throw new NanoodleError("couldn’t shrink an image small enough for the decision model", { code: "body-too-large" });
+  });
+}
+
+/* ---------- inpaint mask ---------- */
+
+/**
+ * Inpaint mask prep (play.html `maskToSource` / index.html canvas path):
+ * composite the mask onto opaque black at the **source image's** exact pixel size
+ * so maskDataUrl dimensions always match imageDataUrl. White (or opaque white-on-
+ * transparent brush strokes) = repaint; black = keep. Two PNGs need no other program.
+ *
+ * @param {string} maskUrl data: or http(s)
+ * @param {string} sourceUrl data: or http(s) — dimensions only (pixels not sent as mask)
+ * @returns {Promise<string>} data:image/png;base64,…
+ */
+export async function maskToSource(maskUrl, sourceUrl, { fetch, signal } = {}) {
+  throwIfAborted(signal);
+  if (!maskUrl) throw new NanoodleError("couldn't read the mask", { code: "missing-input" });
+  if (!sourceUrl) throw new NanoodleError("couldn't read the source image", { code: "missing-input" });
+  const source = await mediaBytes(sourceUrl, { fetch, signal });
+  const mask = await mediaBytes(maskUrl, { fetch, signal });
+  /** Name the picture that failed, unless something else ended the work. */
+  const reading = async (what, work) => {
+    try { return await work(); }
+    catch (e) {
+      if (isFinal(e) || e.tooLarge) throw e;
+      throw unreadable(`couldn't read ${what}`, e);
+    }
+  };
+
+  if (sniffMime(source) === PNG && sniffMime(mask) === PNG) {
+    const breathe = breather(signal);
+    const { w, h } = await reading("the source image", () => pngPixels(source, breathe));
+    const img = await reading("the mask", () => pngPixels(mask, breathe));
+    const canvas = newCanvas(w, h, [0, 0, 0, 255]); // black = keep
+    await drawImage(canvas, img, { x: 0, y: 0, w, h }, { over: true, breathe });
+    return canvasPng(canvas);
+  }
+  return withTemp(async (dir) => {
+    const { w, h } = await reading("the source image", () => writePicture(dir, "source", source, String(sourceUrl), signal));
+    const { file, turn } = await reading("the mask", () => writePicture(dir, "mask", mask, String(maskUrl), signal));
+    const out = file + ".out.png";
+    await reading("the mask", () => ffmpeg([
+      "-f", "lavfi", "-i", `color=c=black:s=${w}x${h}:d=1`, "-i", file, "-filter_complex",
+      `[1:v]${[...turn, `scale=${w}:${h}:flags=bilinear`].join(",")},format=rgba[m];[0:v][m]overlay=0:0:format=auto`,
+      "-frames:v", "1", out,
+    ], { signal }));
+    return bytesToDataUrl(await readOutput(out), PNG);
+  });
+}
+
+/* ---------- composite (Edge Styles S3) ---------- */
+
+/**
+ * Layout geometry for composite: given source sizes, a layout
+ * (over = vertical stack, row = horizontal strip, grid = near-square
+ * cells) and a gap, return the canvas size and each image's dest rect.
+ * over/row scale every image to the shared cross-axis size; grid
+ * contain-fits each image into the largest cell, centered.
+ */
+export function compositePlan(sizes, layout = "over", gap = 0) {
+  const n = sizes.length;
+  if (!n) return null;
+  const g = Math.max(0, Math.round(gap) || 0);
+  const placements = [];
+  if (layout === "row") {
+    const H = Math.max(...sizes.map((s) => s.h));
+    let x = 0;
+    for (const s of sizes) {
+      const w = Math.max(1, Math.round((s.w * H) / s.h));
+      placements.push({ x, y: 0, w, h: H });
+      x += w + g;
+    }
+    return { width: x - g, height: H, placements };
+  }
+  if (layout === "grid") {
+    const cols = Math.ceil(Math.sqrt(n));
+    const rows = Math.ceil(n / cols);
+    const cw = Math.max(...sizes.map((s) => s.w));
+    const ch = Math.max(...sizes.map((s) => s.h));
+    sizes.forEach((s, i) => {
+      const scale = Math.min(cw / s.w, ch / s.h);
+      const w = Math.max(1, Math.round(s.w * scale));
+      const h = Math.max(1, Math.round(s.h * scale));
+      const cx = (i % cols) * (cw + g);
+      const cy = Math.floor(i / cols) * (ch + g);
+      placements.push({ x: cx + Math.round((cw - w) / 2), y: cy + Math.round((ch - h) / 2), w, h });
+    });
+    return { width: cols * cw + (cols - 1) * g, height: rows * ch + (rows - 1) * g, placements };
+  }
+  // over (default): vertical stack, every image scaled to the widest width
+  const W = Math.max(...sizes.map((s) => s.w));
+  let y = 0;
+  for (const s of sizes) {
+    const h = Math.max(1, Math.round((s.h * W) / s.w));
+    placements.push({ x: 0, y, w: W, h });
+    y += h + g;
+  }
+  return { width: W, height: y - g, placements };
+}
+
+function compositeBackground(background) {
+  if (!background || background === "transparent") return null;
+  if (background === "dark") return [24, 26, 32, 255];
+  if (background === "light") return [242, 243, 245, 255];
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(background).trim());
+  if (m) {
+    const v = parseInt(m[1], 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255, 255];
+  }
+  return null;
+}
+
+/**
+ * Composite 2+ images into one PNG (data URL): contact sheets, view
+ * boards, before/after stacks. Source-over alpha compositing.
+ */
+export async function compositeImages(urls, { layout = "over", gap = 0, background = "transparent" } = {}, { fetch, signal } = {}) {
+  if (!urls || urls.length < 2) throw new NanoodleError("composite: wire at least two images", { code: "missing-input" });
+  throwIfAborted(signal);
+  const tooLarge = () => unreadable("composite: result would exceed the max image dimension");
+  const breathe = breather(signal);
+  const images = [];
+  let pixels = 0;
+  for (const url of urls) {
+    const image = await loadPixels(url, { fetch, signal }, breathe);
+    images.push(image);
+    // Scaling is never below 1 here. Reject an impossible canvas while
+    // collecting inputs instead of retaining every decoded image first.
+    pixels += image.w * image.h;
+    if (pixels > MAX_IMAGE_DIM * MAX_IMAGE_DIM) throw tooLarge();
+  }
+  const { width, height, placements } = compositePlan(images, layout, gap);
+  if (!(width <= MAX_IMAGE_DIM && height <= MAX_IMAGE_DIM)) throw tooLarge();
+  const canvas = newCanvas(width, height, compositeBackground(background));
+  for (const [i, image] of images.entries()) await drawImage(canvas, image, placements[i], { over: true, breathe });
+  return canvasPng(canvas);
+}

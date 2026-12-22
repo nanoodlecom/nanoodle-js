@@ -17,7 +17,7 @@ const ADAM7 = [
 ];
 
 function check(condition, detail) {
-  if (!condition) throw new NanoodleError("Invalid PNG: " + detail);
+  if (!condition) throw new NanoodleError("Invalid PNG: " + detail, { code: "media-failed" });
 }
 
 function unfilter(row, prev, step, mode) {
@@ -46,7 +46,7 @@ function sample(row, n, depth) {
   return (row[bit >> 3] >> (8 - depth - (bit & 7))) & ((1 << depth) - 1);
 }
 
-export async function decodePngPixels(bytes, { maxDim, allowSpriteStrip, firstAnimationFrame = false }) {
+export async function decodePngPixels(bytes, { maxDim, allowSpriteStrip, firstAnimationFrame = false, breathe }) {
   const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   check(
     SIGNATURE.every((v, i) => u[i] === v),
@@ -86,6 +86,7 @@ export async function decodePngPixels(bytes, { maxDim, allowSpriteStrip, firstAn
       if (w > maxWidth || h > maxDim)
         throw new NanoodleError(
           `image is too large to resize in-process (${w}×${h}; max ${maxDim}px) — use smaller source dimensions`,
+          { code: "media-failed", tooLarge: true },
         );
       check(DEPTHS[type]?.includes(depth) && !data[10] && !data[11] && interlace <= 1, "header encoding");
     } else if (name === "PLTE") {
@@ -176,6 +177,7 @@ export async function decodePngPixels(bytes, { maxDim, allowSpriteStrip, firstAn
   for (const { x0, y0, dx, dy, cols, rows, stride } of passes) {
     let prev;
     for (let y = 0; y < rows; y++) {
+      if (breathe) await breathe();
       const filter = raw[p++];
       const row = raw.subarray(p, p + stride);
       p += stride;

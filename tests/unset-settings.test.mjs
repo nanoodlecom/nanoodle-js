@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { estimateGraphCost } from "../src/index.mjs";
 import { RUNNERS } from "../src/nodes.mjs";
+import { avatarRefusesPortrait } from "../src/requirements.mjs";
 import { NanoClient } from "../src/client.mjs";
 import { isUnset } from "../src/unset.mjs";
 import { cleanVoiceEstSeconds } from "../src/cleanvoice.mjs";
@@ -93,6 +94,12 @@ const withField = (node, field, v) => {
   return { ...node, fields };
 };
 
+// A run refuses a portrait for a model whose catalog row says it takes none.
+const avatarInputs = (model) => ({
+  audio: "https://media.invalid/voice.mp3",
+  ...(avatarRefusesPortrait(cats, model) ? {} : { image: PNG_DATA_URL }),
+});
+
 // For each empty value: the runner sends the same request as for the field
 // left out, and the estimate prices it the same way (usd, basis, reasons).
 async function assertEmptyAgrees(node, field, inp, values = UNSET) {
@@ -135,7 +142,7 @@ test("pricing-3: an empty duration of a video edit or avatar step is sent and pr
     checked += await assertEmptyAgrees({ id: "v", type: "vedit", fields: { model: m.id, prompt: "x" } }, "duration",
       { video: "https://media.invalid/in.mp4" });
     checked += await assertEmptyAgrees({ id: "v", type: "lipsync", fields: { model: m.id, prompt: "x" } }, "duration",
-      { image: PNG_DATA_URL, audio: "https://media.invalid/voice.mp3" });
+      avatarInputs(m.id));
   }
   assert.equal(checked, cats.video.length * 2 * UNSET.length);
 });
@@ -149,7 +156,7 @@ test("pricing-3: a video edit or avatar step's length that is not sent is only a
     const pp = (m.supported_parameters && m.supported_parameters.parameters) || {};
     if (pp.duration || pp.seconds || (m.pricing && m.pricing.unit === "input_video_second")) continue;
     for (const [type, inp] of [["vedit", { video: "https://media.invalid/in.mp4" }],
-      ["lipsync", { image: PNG_DATA_URL, audio: "https://media.invalid/voice.mp3" }]]) {
+      ["lipsync", avatarInputs(m.id)]]) {
       const node = { id: "v", type, fields: { model: m.id, prompt: "x" } };
       for (const d of ["1", "3", "10"]) {
         const body = await sentBody(withField(node, "duration", d), inp);
