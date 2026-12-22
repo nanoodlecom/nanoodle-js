@@ -598,5 +598,161 @@
         {"method": "GET", "path": "/api/video/status?requestId=run-1", "auth": true}
       ]
     }
+  },
+  {
+    "name": "gateway-timeout-never-resubmits",
+    "note": "a gateway page says nothing about the job, whatever words are in it: it may have been accepted",
+    "graph": {
+      "nodes": [
+        {
+          "id": "i",
+          "type": "text",
+          "fields": {
+            "text": "https://cdn.example/i.png"
+          }
+        },
+        {
+          "id": "a",
+          "type": "text",
+          "fields": {
+            "text": "{{data:track}}"
+          }
+        },
+        {
+          "id": "v",
+          "type": "lipsync",
+          "name": "Clip",
+          "fields": {
+            "model": "m1",
+            "prompt": "p"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "l0",
+          "from": {
+            "node": "i",
+            "port": "text"
+          },
+          "to": {
+            "node": "v",
+            "port": "image"
+          }
+        },
+        {
+          "id": "l1",
+          "from": {
+            "node": "a",
+            "port": "text"
+          },
+          "to": {
+            "node": "v",
+            "port": "audio"
+          }
+        }
+      ]
+    },
+    "assets": {
+      "track": {
+        "wav": {
+          "seconds": 20,
+          "rate": 8000
+        }
+      }
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/api/generate-video$",
+        "status": 504,
+        "text": "<html><style>body{display:inline-block}</style></html>"
+      }
+    ],
+    "expect": {
+      "exit": 1,
+      "runError": "http",
+      "costUsd": 0,
+      "costExact": false,
+      "requestCount": 1
+    }
+  },
+  {
+    "name": "server-error-never-resubmits",
+    "note": "only a refused submit may be sent again, and a 5xx is not one",
+    "graph": {
+      "nodes": [
+        {
+          "id": "i",
+          "type": "text",
+          "fields": {
+            "text": "https://cdn.example/i.png"
+          }
+        },
+        {
+          "id": "a",
+          "type": "text",
+          "fields": {
+            "text": "{{data:track}}"
+          }
+        },
+        {
+          "id": "v",
+          "type": "lipsync",
+          "name": "Clip",
+          "fields": {
+            "model": "m1",
+            "prompt": "p"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "l0",
+          "from": {
+            "node": "i",
+            "port": "text"
+          },
+          "to": {
+            "node": "v",
+            "port": "image"
+          }
+        },
+        {
+          "id": "l1",
+          "from": {
+            "node": "a",
+            "port": "text"
+          },
+          "to": {
+            "node": "v",
+            "port": "audio"
+          }
+        }
+      ]
+    },
+    "assets": {
+      "track": {
+        "wav": {
+          "seconds": 20,
+          "rate": 8000
+        }
+      }
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/api/generate-video$",
+        "status": 502,
+        "text": "upstream response headers too large"
+      }
+    ],
+    "expect": {
+      "exit": 1,
+      "runError": "http",
+      "costUsd": 0,
+      "costExact": false,
+      "requestCount": 1
+    }
   }
 ]

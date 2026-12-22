@@ -56,6 +56,16 @@ export function throwIfAborted(signal) {
   if (signal?.aborted) throw abortReason(signal);
 }
 
+/** The promise, or the abort when that comes first. For work that may ignore its signal. */
+export function orAborted(promise, signal) {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortReason(signal));
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 /**
  * For long loops over pixels: await the returned function every row or picture. It lets timers and
  * other steps run when the loop has held the thread for a frame's time, and throws once the signal

@@ -163,7 +163,8 @@ export interface NodeError {
 
 export interface GatedStep { nodeId: string; name: string; yes: number | null; message: string; skipped: string[] }
 export interface PromptTrim { nodeId: string; name: string; from: number; to: number; cap: number }
-/** `code` is "media-placeholder", "share-link-recovered", "input-dropped", "cycle" or the code of a bad wire. */
+/** `code` is "media-placeholder", "share-link-recovered", "input-dropped", "cycle", the code of a bad wire,
+ * or "download": a file beside the main result could not be collected. */
 export interface Warning { code: ErrorCode | "media-placeholder" | "share-link-recovered" | "input-dropped"; message: string; nodeId?: string }
 
 export interface PaymentRecord {
@@ -209,43 +210,43 @@ export interface NanoInvoice {
 
 export interface ClientOptions {
   /** NanoGPT key. Sent to `baseUrl` only. */
-  apiKey?: string | null;
+  apiKey?: string | null | undefined;
   /** Default https://nano-gpt.com. */
-  baseUrl?: string;
-  fetch?: typeof fetch;
+  baseUrl?: string | undefined;
+  fetch?: typeof fetch | undefined;
   /** Milliseconds between two status checks, per kind of job. */
-  pollIntervals?: { video?: number; audio?: number; model3d?: number; x402?: number };
+  pollIntervals?: { video?: number; audio?: number; model3d?: number; x402?: number } | undefined;
   /**
    * Milliseconds. `submit` is how long a request that can bill may take to answer (default
-   * 1800000, 0 is no limit). The others are how long to wait for a job of that kind.
+   * 1800000). The others are how long to wait for a job of that kind. 0 is no limit for each.
    */
-  timeouts?: { submit?: number; video?: number; audio?: number; model3d?: number };
+  timeouts?: { submit?: number; video?: number; audio?: number; model3d?: number } | undefined;
   /** Status checks in a row that may fail before a job is given up. Default 60. */
-  maxPollFailures?: number;
+  maxPollFailures?: number | undefined;
   /** Pay per call without a key: sends the Nano payment from your own wallet. Never pass a seed. */
-  payment?: (invoice: NanoInvoice) => unknown | Promise<unknown>;
+  payment?: ((invoice: NanoInvoice) => unknown | Promise<unknown>) | undefined;
 }
 
 export interface WorkflowOptions extends ClientOptions {
   /** NanoGPT key. Left out: the NANOGPT_API_KEY variable. null: no key. */
-  apiKey?: string | null;
+  apiKey?: string | null | undefined;
   /** What the models support. Without it nothing model-specific is checked before the run. */
-  catalog?: Catalog | null;
+  catalog?: Catalog | null | undefined;
   /** Do not print warnings. Read them from loadWarnings and the result. */
-  quiet?: boolean;
+  quiet?: boolean | undefined;
 }
 
 export interface RunOptions {
   /** Overrides by "nodeId.field" key. A bad value is refused before anything is sent. */
-  settings?: Record<string, string | number | boolean | null | undefined>;
+  settings?: Record<string, string | number | boolean | null | undefined> | undefined;
   /** false: use the graph's fields as they are, without filling in defaults. */
-  defaults?: boolean;
+  defaults?: boolean | undefined;
   /** Milliseconds for the whole run. 0 or left out: no limit. */
-  timeoutMs?: number;
-  signal?: AbortSignal;
+  timeoutMs?: number | undefined;
+  signal?: AbortSignal | undefined;
   /** Steps that work at the same time. Default 32. */
-  maxConcurrency?: number;
-  onProgress?: (event: ProgressEvent) => unknown;
+  maxConcurrency?: number | undefined;
+  onProgress?: ((event: ProgressEvent) => unknown) | undefined;
 }
 
 /** The outcome of Workflow.run(). */

@@ -151,6 +151,7 @@ The first route that fits answers. Without one the answer is 404 and the case fa
 | `delayMs` | Wait before answering, after `holdFor`. |
 | `hang`, `reset` | Never answer. Drop the connection. |
 | `truncate` | Send this many bytes of the body, then drop the connection. |
+| `stall` | Send this many bytes of the body, then nothing more. The connection stays open. |
 | `record` | `false` leaves these requests out of the request checks and of `maxInFlight`. Use it for downloads of finished media. |
 
 ### Expectations

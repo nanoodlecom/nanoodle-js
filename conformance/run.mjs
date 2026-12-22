@@ -94,7 +94,7 @@ const CASE_KEYS = ["name", "note", "command", "graph", "graphFile", "graphText",
   "maxConcurrency", "pollIntervalMs", "catalog", "saveSteps", "apiKey", "baseUrl", "args", "argv", "env", "assets", "routes",
   "requires", "hide", "programs", "interrupt", "killAfterMs", "serial", "slow", "expect"];
 const ROUTE_KEYS = ["note", "path", "method", "origin", "match", "body", "header", "times", "holdFor", "delayMs", "hang", "reset", "status", "headers",
-  "json", "text", "base64", "asset", "redirect", "slice", "truncate", "record"];
+  "json", "text", "base64", "asset", "redirect", "slice", "truncate", "stall", "record"];
 const EXPECT_KEYS = ["exit", "stdout", "stdoutText", "stderr", "clean", "statuses", "nodes", "outputs", "outputKeys", "costUsd", "costTolerance", "costExact",
   "errors", "runError", "refused", "gated", "promptTrims", "warnings", "report", "files", "requests", "ordered", "requestCount", "forbidden",
   "maxInFlight", "connections", "noCredentialsAtOther", "outside", "allowUnrouted", "elapsedMs"];

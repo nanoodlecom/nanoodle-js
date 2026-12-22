@@ -206,5 +206,59 @@
     },
     "routes": [{"method": "POST", "path": "^/api/v1/audio/speech$", "status": 400, "json": {"error": "nope"}}],
     "expect": {"exit": 1, "errors": [{"nodeId": "n", "code": "http", "message": {"$contains": "nope"}}], "costUsd": 0, "costExact": false}
+  },
+  {
+    "name": "stored-clip-before-paying",
+    "note": "an uploaded clip can never be cleaned, which is noticed before another step is paid for",
+    "assets": {
+      "clip": {
+        "wav": {
+          "seconds": 0.1
+        }
+      }
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "w",
+          "type": "llm",
+          "fields": {
+            "model": "m",
+            "prompt": "hi"
+          }
+        },
+        {
+          "id": "a",
+          "type": "aupload",
+          "fields": {
+            "audio": "{{data:clip}}"
+          }
+        },
+        {
+          "id": "n",
+          "type": "cleanvoice",
+          "name": "Out",
+          "fields": {}
+        }
+      ],
+      "links": [
+        {
+          "id": "l0",
+          "from": {
+            "node": "a",
+            "port": "audio"
+          },
+          "to": {
+            "node": "n",
+            "port": "audio"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": "invalid-input",
+      "refused": "n"
+    }
   }
 ]

@@ -289,5 +289,134 @@
       {"path": "/decisions$", "status": 500, "json": {}}
     ],
     "expect": {"exit": 1, "statuses": {"p": "error"}, "costUsd": 0.03, "costExact": false}
+  },
+  {
+    "name": "refused-after-a-redirect",
+    "note": "a 303 means that the submit was handled, so a 404 on the page behind it does not make it free",
+    "graph": {
+      "nodes": [
+        {
+          "id": "t",
+          "type": "llm",
+          "name": "Out",
+          "fields": {
+            "model": "m",
+            "prompt": "hi"
+          }
+        }
+      ],
+      "links": []
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "status": 303,
+        "redirect": "/result/1"
+      },
+      {
+        "method": "GET",
+        "path": "^/result/1$",
+        "status": 404,
+        "json": {
+          "error": "gone"
+        }
+      }
+    ],
+    "expect": {
+      "exit": 1,
+      "runError": "http",
+      "costUsd": 0,
+      "costExact": false,
+      "requestCount": 2
+    }
+  },
+  {
+    "name": "header-price-of-an-unfinished-answer",
+    "note": "a price in the headers counts, also when the run ends before the body does",
+    "graph": {
+      "nodes": [
+        {
+          "id": "t",
+          "type": "llm",
+          "name": "Out",
+          "fields": {
+            "model": "m",
+            "prompt": "hi"
+          }
+        }
+      ],
+      "links": []
+    },
+    "timeoutMs": 4000,
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "headers": {
+          "x-cost": "0.3"
+        },
+        "json": {
+          "choices": []
+        },
+        "stall": 5
+      }
+    ],
+    "expect": {
+      "exit": 1,
+      "runError": "timeout",
+      "costUsd": 0.3,
+      "costExact": true,
+      "nodes": {
+        "t": {
+          "status": "error",
+          "costUsd": 0.3
+        }
+      },
+      "requestCount": 1
+    }
+  },
+  {
+    "name": "audio-that-breaks-off",
+    "note": "the price in the headers of a cut-off sound file counts",
+    "graph": {
+      "nodes": [
+        {
+          "id": "t",
+          "type": "tts",
+          "name": "Out",
+          "fields": {
+            "model": "m",
+            "prompt": "hi"
+          }
+        }
+      ],
+      "links": []
+    },
+    "assets": {
+      "clip": {
+        "wav": {
+          "seconds": 1
+        }
+      }
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/audio/speech$",
+        "headers": {
+          "x-cost": "0.3"
+        },
+        "asset": "clip",
+        "truncate": 100
+      }
+    ],
+    "expect": {
+      "exit": 1,
+      "runError": "network",
+      "costUsd": 0.3,
+      "costExact": true,
+      "requestCount": 1
+    }
   }
 ]

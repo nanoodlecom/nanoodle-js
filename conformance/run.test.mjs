@@ -28,7 +28,7 @@ const post = (body) => fetch(base + "/chat", { method: "POST", headers: auth, bo
 if (mode === "env") { console.error(JSON.stringify(process.env)); }
 if (mode === "--version") { console.log("tool 1.2.3"); process.exit(0); }
 if (mode === "silent") process.exit(0);
-if (mode === "stray") spawn("sleep", ["30"], { stdio: "ignore", detached: true }).unref();
+if (mode === "stray") spawn("sleep", ["300"], { stdio: "ignore", detached: true }).unref();
 if (mode === "litter") writeFileSync(process.env.TMPDIR + "/left.txt", "x");
 if (mode === "helper") console.error("helper says " + spawnSync("helper", ["a"], { encoding: "utf8" }).stdout + JSON.parse(readFileSync(graph)).nodes.length);
 if (mode === "raw") console.error("raw answer: " + await (await fetch(base + "/raw")).text());

@@ -94,6 +94,12 @@ function isEmptyUpload(node, fields, pending) {
   return !!field && !pending.get(node.id).has(field) && String(fields.get(node.id)[field] ?? "").trim() === "";
 }
 
+/** What a wire will deliver, when that is known now: the clip an upload step holds. */
+function heldMedia({ from }, byId, fields, pending) {
+  const [field] = REQUIRED_MEDIA_FIELD[byId.get(from.node).type] ?? [];
+  return field && !pending.get(from.node).has(field) ? fields.get(from.node)[field] : undefined;
+}
+
 /** The same failure, saying which step it belongs to. */
 function atNode(e, node) {
   const named = [`(node ${node.id})`, `node ${node.id} `, `"${node.id}.`].some((words) => e.message.includes(words));
@@ -159,11 +165,12 @@ export class Workflow {
      * the next run of the same Workflow, which is where a retry actually happens.
      */
     this._promptCaps = new Map();
-    /** Load-time graph warnings as text: unknown node types, invalid wires, a cycle, placeholders in media fields. */
+    /** Load-time graph warnings as text: unknown node types, invalid wires, placeholders in media fields. */
     this.warnings = warnings;
     /**
-     * The same as [{ code, message, nodeId? }], and also "share-link-recovered" when the link was
-     * damaged. That one is not in `warnings`, which hosts read as reasons not to run a graph.
+     * The same as [{ code, message, nodeId? }], and also "cycle", which run() refuses by itself, and
+     * "share-link-recovered" when the link was damaged. Those are not in `warnings`, which hosts
+     * read as their own reasons not to run a graph.
      */
     this.loadWarnings = issues;
     this._quiet = !!opts.quiet;
@@ -182,7 +189,7 @@ export class Workflow {
     this.outputs = deriveOutputs(this.graph);
     /** [{ key, nodeId, field, kind, def, options?, locked? }] */
     this.settings = deriveSettings(this.graph);
-    for (const w of warnings) this._say(w);
+    for (const { message } of issues) this._say(message);
   }
 
   _say(message) {
@@ -260,6 +267,7 @@ export class Workflow {
       if (!this.client.apiKey && !this.client.payment && plan.hasNetwork) {
         throw new NanoodleError("no API key — pass { apiKey } to Workflow.load/fromJSON, set NANOGPT_API_KEY, or pass { payment } for accountless x402 runs (this workflow calls the NanoGPT API)", { code: "no-key" });
       }
+      if (plan.hasNetwork) this.client._assertKey();
       ran = await executeGraph({
         client: this.client, catalog: this.catalog, promptCaps: this._promptCaps, warn: (message) => this._say(message),
         plan, controller, maxConcurrency, onProgress,
@@ -326,9 +334,10 @@ export class Workflow {
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
     const tools = [];
     for (const n of certain) {
-      const ports = new Map(inbound.get(n.id).filter((l) => !isFieldWire(n, l))
-        .map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
-      const given = { ports, pending: pending.get(n.id), catalog: this.catalog };
+      const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l));
+      const ports = new Map(wires.map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
+      const media = new Map(wires.map((l) => [l.to.port, heldMedia(l, byId, fields, pending)]));
+      const given = { ports, media, pending: pending.get(n.id), catalog: this.catalog };
       try {
         checkRequirements(n.type, { ...n, fields: fields.get(n.id) }, given);
       } catch (e) {

@@ -29,6 +29,13 @@ function scrubSecrets(text, apiKey) {
   return s.replace(/\s+/g, " ").trim().slice(0, 160);
 }
 
+/** Which file a content link names, from its id alone: the rest of the query may be a signature. */
+function fileId(url) {
+  if (!CONTENT_PATHS.has(url.pathname)) return null;
+  const id = url.searchParams.get("id");
+  return id && /^[\w.-]{1,128}$/.test(id) ? id : null;
+}
+
 /** True for a content path, false for a public link. Throws for the rest of the provider's API. */
 function needsKey(url, origin) {
   if (url.origin !== origin || !/^\/(?:api|v1)(?:\/|$)/.test(url.pathname)) return false;
@@ -107,7 +114,9 @@ export async function resolveProviderMediaUrl(url, { baseUrl, fetch: fetchFn = g
     throw new NanoodleError(`${redactUrl(start)} keeps redirecting and did not lead to a file`, { code: "download" });
   } catch (e) {
     if (!(e instanceof NanoodleError) || signal?.aborted) throw e;
-    throw new NanoodleError(runId == null ? e.message : `${e.message} — the finished result is NanoGPT job ${runId}`,
+    const file = runId == null ? fileId(start) : null;
+    const where = runId != null ? ` — the finished result is NanoGPT job ${runId}` : file ? ` — NanoGPT file id ${file}` : "";
+    throw new NanoodleError(e.message + where,
       { code: "download", ...(e.status ? { status: e.status } : {}), cause: e });
   }
 }

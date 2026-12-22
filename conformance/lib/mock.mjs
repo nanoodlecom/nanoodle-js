@@ -88,6 +88,7 @@ export async function startMock() {
     headers["content-length"] ??= data.length;
     leave();
     res.writeHead(r.status ?? (r.redirect ? 302 : 200), headers);
+    if (r.stall != null) { res.flushHeaders(); res.write(data.subarray(0, r.stall)); return; }
     if (r.truncate != null) { res.write(data.subarray(0, r.truncate), () => req.socket.destroy()); return; }
     res.end(req.method === "HEAD" ? undefined : data);
   };

@@ -269,5 +269,334 @@
       {"path": "^/a\\.(mp3|wav)$", "origin": "other", "record": false, "base64": "SUQzBAAAAAAAAAAA", "headers": {"content-type": "audio/mpeg"}}
     ],
     "expect": {"statuses": {"n": "done"}, "requests": [{"body": {"input": {"$len": 1025023}}}]}
+  },
+  {
+    "name": "stored-remix-clip",
+    "note": "a clip in the graph that cannot be sent is noticed before an earlier step is paid for",
+    "assets": {
+      "clip": {
+        "bytes": 3800000,
+        "mime": "audio/wav"
+      }
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "w",
+          "type": "llm",
+          "fields": {
+            "model": "m",
+            "prompt": "hi"
+          }
+        },
+        {
+          "id": "a",
+          "type": "aupload",
+          "fields": {
+            "audio": "{{data:clip}}"
+          }
+        },
+        {
+          "id": "n",
+          "type": "remix",
+          "name": "Out",
+          "fields": {
+            "model": "m"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "l0",
+          "from": {
+            "node": "w",
+            "port": "text"
+          },
+          "to": {
+            "node": "n",
+            "port": "prompt"
+          }
+        },
+        {
+          "id": "l1",
+          "from": {
+            "node": "a",
+            "port": "audio"
+          },
+          "to": {
+            "node": "n",
+            "port": "audio"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": "body-too-large",
+      "refused": "n"
+    }
+  },
+  {
+    "name": "stored-llm-clip",
+    "note": "the same for a clip an LLM should hear",
+    "assets": {
+      "clip": {
+        "bytes": 3800000,
+        "mime": "audio/wav"
+      }
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "w",
+          "type": "llm",
+          "fields": {
+            "model": "m",
+            "prompt": "hi"
+          }
+        },
+        {
+          "id": "a",
+          "type": "aupload",
+          "fields": {
+            "audio": "{{data:clip}}"
+          }
+        },
+        {
+          "id": "n",
+          "type": "llm",
+          "name": "Out",
+          "fields": {
+            "model": "m"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "l0",
+          "from": {
+            "node": "w",
+            "port": "text"
+          },
+          "to": {
+            "node": "n",
+            "port": "prompt"
+          }
+        },
+        {
+          "id": "l1",
+          "from": {
+            "node": "a",
+            "port": "audio"
+          },
+          "to": {
+            "node": "n",
+            "port": "audio"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": "body-too-large",
+      "refused": "n"
+    }
+  },
+  {
+    "name": "stored-transcribe-clip",
+    "note": "the same for a clip to transcribe",
+    "assets": {
+      "clip": {
+        "bytes": 3800000,
+        "mime": "audio/wav"
+      }
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "w",
+          "type": "llm",
+          "fields": {
+            "model": "m",
+            "prompt": "hi"
+          }
+        },
+        {
+          "id": "a",
+          "type": "aupload",
+          "fields": {
+            "audio": "{{data:clip}}"
+          }
+        },
+        {
+          "id": "n",
+          "type": "transcribe",
+          "name": "Out",
+          "fields": {
+            "model": "m"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "l0",
+          "from": {
+            "node": "w",
+            "port": "text"
+          },
+          "to": {
+            "node": "n",
+            "port": "language"
+          }
+        },
+        {
+          "id": "l1",
+          "from": {
+            "node": "a",
+            "port": "audio"
+          },
+          "to": {
+            "node": "n",
+            "port": "audio"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": "body-too-large",
+      "refused": "n"
+    }
+  },
+  {
+    "name": "stored-inpaint-source",
+    "note": "the same for a picture to repaint, which is never made smaller",
+    "assets": {
+      "clip": {
+        "bytes": 3800000,
+        "mime": "image/png"
+      },
+      "pic": {
+        "png": [
+          8,
+          6,
+          "#ffffff"
+        ]
+      }
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "w",
+          "type": "llm",
+          "fields": {
+            "model": "m",
+            "prompt": "hi"
+          }
+        },
+        {
+          "id": "a",
+          "type": "upload",
+          "fields": {
+            "image": "{{data:clip}}"
+          }
+        },
+        {
+          "id": "n",
+          "type": "inpaint",
+          "name": "Out",
+          "fields": {
+            "model": "m",
+            "mask": "{{data:pic}}"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "l0",
+          "from": {
+            "node": "w",
+            "port": "text"
+          },
+          "to": {
+            "node": "n",
+            "port": "prompt"
+          }
+        },
+        {
+          "id": "l1",
+          "from": {
+            "node": "a",
+            "port": "image"
+          },
+          "to": {
+            "node": "n",
+            "port": "image"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": "body-too-large",
+      "refused": "n"
+    }
+  },
+  {
+    "name": "stored-inpaint-field",
+    "note": "the same when the picture is in the step itself",
+    "assets": {
+      "clip": {
+        "bytes": 3800000,
+        "mime": "image/png"
+      },
+      "pic": {
+        "png": [
+          8,
+          6,
+          "#ffffff"
+        ]
+      }
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "w",
+          "type": "llm",
+          "fields": {
+            "model": "m",
+            "prompt": "hi"
+          }
+        },
+        {
+          "id": "n",
+          "type": "inpaint",
+          "name": "Out",
+          "fields": {
+            "model": "m",
+            "image": "{{data:clip}}",
+            "mask": "{{data:pic}}"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "l0",
+          "from": {
+            "node": "w",
+            "port": "text"
+          },
+          "to": {
+            "node": "n",
+            "port": "prompt"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": "body-too-large",
+      "refused": "n"
+    }
   }
 ]

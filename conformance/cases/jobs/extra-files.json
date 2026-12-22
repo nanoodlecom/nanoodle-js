@@ -290,5 +290,161 @@
         }
       }
     }
+  },
+  {
+    "name": "lost-companion",
+    "note": "a file beside the result that cannot be collected is left out with a warning; the paid model is kept",
+    "graph": {
+      "nodes": [
+        {
+          "id": "v",
+          "type": "model3d",
+          "name": "Model",
+          "fields": {
+            "model": "m0",
+            "prompt": "p"
+          }
+        }
+      ],
+      "links": []
+    },
+    "assets": {
+      "model": {
+        "base64": "Z2xURgIAAAAMAAAA",
+        "mime": "model/gltf-binary",
+        "ext": "glb"
+      }
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/api/generate-video$",
+        "json": {
+          "runId": "run-0",
+          "cost": 0.5
+        }
+      },
+      {
+        "path": "^/api/video/status",
+        "json": {
+          "data": {
+            "status": "COMPLETED",
+            "output": {
+              "kind": "3d",
+              "model_url": "{{other}}/m.glb",
+              "model3d_assets": [
+                {
+                  "label": "Depth map",
+                  "url": "/v1/media/content?id=gone",
+                  "contentType": "image/png"
+                },
+                {
+                  "label": "Normal map",
+                  "url": "files/n.png"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "path": "^/v1/media/content",
+        "status": 404,
+        "json": {
+          "error": "gone"
+        },
+        "record": false
+      },
+      {
+        "origin": "other",
+        "path": "^/m\\.glb$",
+        "asset": "model",
+        "record": false
+      }
+    ],
+    "expect": {
+      "statuses": {
+        "v": "done"
+      },
+      "outputs": {
+        "Model": {
+          "$media": "model/gltf-binary"
+        }
+      },
+      "costUsd": 0.5,
+      "costExact": true,
+      "warnings": [
+        "download",
+        "download"
+      ],
+      "errors": []
+    }
+  },
+  {
+    "name": "lost-main-result",
+    "note": "without the main file the step fails, whatever came beside it",
+    "graph": {
+      "nodes": [
+        {
+          "id": "v",
+          "type": "model3d",
+          "name": "Model",
+          "fields": {
+            "model": "m0",
+            "prompt": "p"
+          }
+        }
+      ],
+      "links": []
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/api/generate-video$",
+        "json": {
+          "runId": "run-0",
+          "cost": 0.5
+        }
+      },
+      {
+        "path": "^/api/video/status",
+        "json": {
+          "data": {
+            "status": "COMPLETED",
+            "output": {
+              "kind": "3d",
+              "model_url": "/v1/media/content?id=gone",
+              "model3d_assets": [
+                {
+                  "label": "Depth map",
+                  "url": "{{other}}/d.png",
+                  "contentType": "image/png"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "path": "^/v1/media/content",
+        "status": 404,
+        "json": {
+          "error": "gone"
+        },
+        "record": false
+      }
+    ],
+    "expect": {
+      "exit": 1,
+      "runError": "download",
+      "nodes": {
+        "v": {
+          "status": "error",
+          "runId": "run-0"
+        }
+      },
+      "costUsd": 0.5,
+      "costExact": true
+    }
   }
 ]

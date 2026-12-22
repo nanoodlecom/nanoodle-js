@@ -143,5 +143,145 @@
     "graph": {"nodes": [{"id": "n", "type": "image", "name": "Out", "fields": {"model": "m", "prompt": "cat", "sel": "1st", "variations": 2}}], "links": []},
     "routes": [{"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:a}}"}, {"b64_json": "{{b64:b}}"}], "cost": 0.1}}],
     "expect": {"statuses": {"n": "done"}, "outputs": {"Out": {"$media": "image/png", "width": 60, "height": 40}}, "costUsd": 0.1, "costExact": true}
+  },
+  {
+    "name": "one-picture-lost",
+    "note": "the pictures that can be collected are kept; the first of them stands in for a chosen one that is lost",
+    "graph": {
+      "nodes": [
+        {
+          "id": "i",
+          "type": "image",
+          "name": "Pic",
+          "fields": {
+            "model": "m",
+            "prompt": "x",
+            "variations": "3",
+            "sel": "1"
+          }
+        }
+      ],
+      "links": []
+    },
+    "assets": {
+      "pic": {
+        "png": [
+          8,
+          6,
+          "#ff0000"
+        ]
+      }
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/v1/images/generations$",
+        "json": {
+          "data": [
+            {
+              "url": "/v1/media/content?id=1"
+            },
+            {
+              "url": "/v1/media/content?id=2"
+            },
+            {
+              "url": "/v1/media/content?id=3"
+            }
+          ],
+          "cost": 0.3
+        }
+      },
+      {
+        "path": "^/v1/media/content\\?id=2$",
+        "status": 404,
+        "json": {
+          "error": "gone"
+        },
+        "record": false
+      },
+      {
+        "path": "^/v1/media/content",
+        "asset": "pic",
+        "record": false
+      }
+    ],
+    "expect": {
+      "statuses": {
+        "i": "done"
+      },
+      "outputs": {
+        "Pic": {
+          "$media": "image/png",
+          "width": 8,
+          "height": 6
+        }
+      },
+      "costUsd": 0.3,
+      "costExact": true,
+      "warnings": [
+        "download"
+      ],
+      "errors": []
+    }
+  },
+  {
+    "name": "all-pictures-lost",
+    "note": "the step fails when none can be collected",
+    "graph": {
+      "nodes": [
+        {
+          "id": "i",
+          "type": "image",
+          "name": "Pic",
+          "fields": {
+            "model": "m",
+            "prompt": "x",
+            "variations": "3",
+            "sel": "1"
+          }
+        }
+      ],
+      "links": []
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/v1/images/generations$",
+        "json": {
+          "data": [
+            {
+              "url": "/v1/media/content?id=1"
+            },
+            {
+              "url": "/v1/media/content?id=2"
+            },
+            {
+              "url": "/v1/media/content?id=3"
+            }
+          ],
+          "cost": 0.3
+        }
+      },
+      {
+        "path": "^/v1/media/content",
+        "status": 404,
+        "json": {
+          "error": "gone"
+        },
+        "record": false
+      }
+    ],
+    "expect": {
+      "exit": 1,
+      "runError": "download",
+      "costUsd": 0.3,
+      "costExact": true,
+      "errors": [
+        {
+          "nodeId": "i",
+          "code": "download"
+        }
+      ]
+    }
   }
 ]

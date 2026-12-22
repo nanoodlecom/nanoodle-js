@@ -56,6 +56,15 @@ test("no request takes the key to another host, whatever kind of request it is",
   assert.equal(thief.seen.length, 0);
 });
 
+test("a redirect from http to https names the address to use, because the key goes only to the one given", async () => {
+  let sent = 0;
+  const fetch = async () => { sent++; return new Response(null, { status: 307, headers: { location: "https://gw.example/x?a=1" } }); };
+  const e = await failure(load(LLM, { url: "http://gw.example" }, { fetch }).run());
+  assert.equal(e.code, "redirect");
+  assert.match(e.message, /redirected to https:\/\/gw\.example, .* use the https address/);
+  assert.equal(sent, 1);
+});
+
 test("a redirect within the host is followed: 307 repeats the POST, 302 becomes a GET without a body", async (t) => {
   for (const [status, method, body] of [[307, "POST", /"model":"m"/], [302, "GET", /^$/]]) {
     const srv = await serve(t, (req, res) => {

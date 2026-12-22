@@ -41,46 +41,67 @@ function mediaOutputKeys(node, out) {
  * Resolve provider-relative content URLs on a node's media outputs before they
  * are stored or wired onward. One fetch per distinct URL (image + images[]).
  * `runId` names the paid job when its result cannot be collected. `foreign` values are left alone.
+ *
+ * All of it was paid for, so what can be collected is kept: a companion file or one picture of
+ * several that cannot is left out and `leftOut` is told. Only without the main result the step fails.
  */
-async function publishNodeMedia(client, node, out, { signal, runId, foreign }) {
+async function publishNodeMedia(client, node, out, { signal, runId, foreign, leftOut }) {
   if (foreign || !out || typeof out !== "object" || Array.isArray(out)) return out;
-  const keys = mediaOutputKeys(node, out);
+  const keys = mediaOutputKeys(node, out).filter((key) => out[key] != null);
   if (!keys.length) return out;
-  const cache = new Map();
-  const resolve = async (value) => {
-    if (typeof value === "string") {
-      if (!value) return value;
-      if (cache.has(value)) return cache.get(value);
-      throwIfAborted(signal);
-      const resolved = await client.resolveContentUrl(value, { signal, runId });
+  const { network } = NODE_TYPES[node.type];
+  const seen = new Map();
+  /** { value } or, when the link leads nowhere, { error }. */
+  const collect = async (link) => {
+    if (typeof link !== "string" || !link) return { value: link };
+    if (!seen.has(link)) seen.set(link, await resolve(link));
+    return seen.get(link);
+  };
+  const resolve = async (link) => {
+    throwIfAborted(signal);
+    try {
+      const value = await client.resolveContentUrl(link, { signal, runId });
       // Whatever a provider calls a result, only a web link or the file itself may become an output.
-      if (NODE_TYPES[node.type].network && !/^(?:https?|data|blob):/i.test(resolved)) {
+      if (network && !/^(?:https?|data|blob):/i.test(value)) {
         throw new NanoodleError("the result is not an http(s) link" + (runId == null ? "" : ` — NanoGPT job ${runId}`), { code: "download" });
       }
-      cache.set(value, resolved);
-      return resolved;
+      return { value };
+    } catch (error) {
+      throwIfAborted(signal);
+      return { error };
     }
-    if (Array.isArray(value)) {
-      let changed = false;
-      const next = [];
-      for (const item of value) {
-        const r = await resolve(item);
-        if (r !== item) changed = true;
-        next.push(r);
-      }
-      return changed ? next : value;
-    }
-    return value;
   };
-  let copy = null;
-  for (const k of keys) {
-    const resolved = await resolve(out[k]);
-    if (resolved !== out[k]) {
-      if (!copy) copy = { ...out };
-      copy[k] = resolved;
+
+  const published = { ...out };
+  if (Array.isArray(out.images)) {
+    const pictures = [];
+    for (const link of out.images) pictures.push(await collect(link));
+    const kept = pictures.filter((p) => !p.error);
+    const lost = pictures.filter((p) => p.error);
+    if (lost.length && (!kept.length || !network)) throw lost[0].error;
+    if (lost.length) {
+      published.images = kept.map((p) => p.value);
+      // The layer notes are read by position, beside the pictures.
+      if (Array.isArray(out.layers)) published.layers = out.layers.filter((_, i) => !pictures[i].error);
+      const chosen = await collect(out.image);
+      published.image = chosen.error ? kept[0].value : chosen.value;
+      leftOut(`${lost.length} of ${pictures.length} pictures could not be collected and ${lost.length === 1 ? "is" : "are"} left out (${lost[0].error.message})`);
+      return published;
+    }
+    published.images = pictures.map((p) => p.value);
+  }
+  const [main] = keys;
+  for (const key of keys) {
+    if (key === "images") continue;
+    const { value, error } = await collect(out[key]);
+    if (!error) published[key] = value;
+    else if (key === main || !network) throw error;
+    else {
+      delete published[key];
+      leftOut(`the ${key} file could not be collected and is left out (${error.message})`);
     }
   }
-  return copy || out;
+  return published;
 }
 
 /**
@@ -197,7 +218,7 @@ class GraphRun {
     const step = {
       n, rec, name: displayName(n), final: false, unpriced: 0, startedAt: 0,
       signal: this.signal, controller: null, timer: null, unlink: null,
-      payments: [], openPayments: new Set(),
+      payments: [], openPayments: new Set(), stated: new Set(), node: n,
     };
     let holding = false;
     try {
@@ -316,11 +337,12 @@ class GraphRun {
         `${fields.model} rejects prompts over ${trimmed.cap}`);
       throwIfAborted(step.signal);
     }
-    const nodeForRun = { ...n, fields };
+    const nodeForRun = step.node = { ...n, fields };
     const out = await withSignal(async () => {
       const rawOut = await RUNNERS[n.type](nodeForRun, resolved.inp, this.contextFor(step));
       throwIfAborted(step.signal);
-      return publishNodeMedia(this.client, nodeForRun, rawOut, { signal: step.signal, runId: rec.runId, foreign: this.foreign.has(n.id) });
+      return publishNodeMedia(this.client, nodeForRun, rawOut, { signal: step.signal, runId: rec.runId, foreign: this.foreign.has(n.id),
+        leftOut: (message) => this.note(step, "download", message) });
     }, step.signal);
     throwIfAborted(step.signal);
     step.final = true;
@@ -349,10 +371,31 @@ class GraphRun {
     throwIfAborted(step.signal);
   }
 
+  /** Something was left out: the run goes on, and its result says so. */
+  note({ n, name, final, signal }, code, message) {
+    if (this.over || final) return;
+    this.warnings.push({ code, message, nodeId: n.id });
+    this.emit({ type: "node-progress", nodeId: n.id, name, message });
+    throwIfAborted(signal);
+  }
+
+  /** Count what an answer said its request cost, or that it did not say. */
+  count(step, c) {
+    const { rec } = step, { cost } = this;
+    if (step.unpriced > 0) step.unpriced--;
+    // A host can report costs through its own ctx hooks, so the total checks
+    // them too: only a finite, non-negative figure is money spent.
+    if (typeof c.usd === "number" && Number.isFinite(c.usd) && c.usd >= 0) {
+      rec.costUsd = (rec.costUsd || 0) + c.usd;
+      cost.total += c.usd;
+    } else cost.exact = false;
+    if (c.balance != null) cost.balance = c.balance;
+  }
+
   /** What a runner may use: the provider calls, wired to this step's cost, job id, events and signal. */
   contextFor(step) {
     const { n, rec, name, signal } = step;
-    const { client, cost } = this;
+    const { client } = this;
     const frozen = () => this.over || step.final;
     const report = (evt) => {
       if (frozen()) return;
@@ -367,15 +410,11 @@ class GraphRun {
         return () => { if (!frozen()) step.unpriced--; };
       },
       onCost: (c) => {
-        if (!c || frozen()) return;
-        if (step.unpriced > 0) step.unpriced--;
-        // A host can report costs through its own ctx hooks, so the total checks
-        // them too: only a finite, non-negative figure is money spent.
-        if (typeof c.usd === "number" && Number.isFinite(c.usd) && c.usd >= 0) {
-          rec.costUsd = (rec.costUsd || 0) + c.usd;
-          cost.total += c.usd;
-        } else cost.exact = false;
-        if (c.balance != null) cost.balance = c.balance;
+        if (c && !frozen()) this.count(step, c);
+      },
+      onPrice: (c) => {
+        step.stated.add(c);
+        return () => step.stated.delete(c);
       },
       onPoll: (info) => report({ type: "poll", nodeId: n.id, name, ...info }),
       onRunId: (job) => {
@@ -411,17 +450,16 @@ class GraphRun {
       paysPerCall: this.canPay,
       catalog: this.catalog,
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
-      // A wired extra the model cannot take was left out: the run goes on, and its result says so.
-      inputDropped: (message) => {
-        if (!frozen()) this.warnings.push({ code: "input-dropped", message, nodeId: n.id });
-        report({ type: "node-progress", nodeId: n.id, name, message });
-      },
+      // A wired extra the model cannot take.
+      inputDropped: (message) => this.note(step, "input-dropped", message),
     };
   }
 
   async fail(step, failure) {
     const { n, rec, name } = step;
     let e = failure;
+    // Prices that came with answers this step no longer waits for.
+    if (!step.final) for (const c of step.stated) this.count(step, c);
     step.final = true;
     if (rec.started) rec.ms = Date.now() - step.startedAt;
     enforceDeadline(step.signal);
@@ -442,7 +480,7 @@ class GraphRun {
     // next run budgets the LLM above this node and fits whatever is left. Say that, rather than
     // relaying "please shorten it" about a prompt the caller never wrote.
     let message = e?.message ?? String(e);
-    if (learnPromptCap(this.promptCaps, n, message)) {
+    if (learnPromptCap(this.promptCaps, step.node, message)) {
       message += " — noted: nanoodle keeps this model's prompt inside that limit from now on, so running again should succeed";
     }
     const code = typeof e?.code === "string" ? { code: e.code } : {};

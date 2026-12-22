@@ -13,6 +13,9 @@ import { NanoodleError } from "./errors.mjs";
 const NOT_DELIVERED = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
 const MAYBE_DELIVERED = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CLOSED", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
 const TLS_CODE = /CERT|SELF_SIGNED|UNABLE_TO_(?:GET|VERIFY)/;
+// fetch refuses to build such a request, and its message can quote the whole header, key included.
+const BAD_HEADER = "INVALID_HEADER";
+const BAD_HEADER_RE = /invalid header value|\bByteString\b|ISO-8859-1/i;
 
 function envValue(name) {
   try { return typeof process !== "undefined" && process.env ? process.env[name] : undefined; } catch { return undefined; }
@@ -23,7 +26,7 @@ export const isNode = () => !!globalThis.process?.versions?.node;
 /** Did this fetch failure happen before the request left the machine? Then nothing can have billed. */
 export function neverSent(e) {
   const code = typeof e?.cause?.code === "string" ? e.cause.code : "";
-  return NOT_DELIVERED.has(code) || TLS_CODE.test(code);
+  return code === BAD_HEADER || NOT_DELIVERED.has(code) || TLS_CODE.test(code);
 }
 
 /**
@@ -33,6 +36,10 @@ export function neverSent(e) {
  * the system code.
  */
 export function networkError(e, url) {
+  if (e && !e.cause && BAD_HEADER_RE.test(e.message)) {
+    // The original is not kept as the cause either: printing an error prints its causes.
+    e = Object.assign(new TypeError("invalid header value"), { cause: { code: BAD_HEADER } });
+  }
   const cause = e && e.cause;
   const code = (cause && typeof cause.code === "string" && cause.code) || "";
   let origin = String(url);
@@ -40,6 +47,7 @@ export function networkError(e, url) {
   let message;
   if (neverSent(e)) {
     const why = code === "ENOTFOUND" || code === "EAI_AGAIN" ? `the host name did not resolve (${code})`
+      : code === BAD_HEADER ? "a header (the key, for one) holds a line break or another character that cannot be sent"
       : code === "ECONNREFUSED" ? "the connection was refused (ECONNREFUSED)"
       : code === "UND_ERR_CONNECT_TIMEOUT" ? "the connection timed out (UND_ERR_CONNECT_TIMEOUT)"
       : TLS_CODE.test(code) ? `the TLS certificate was not accepted (${code}) — behind a proxy that inspects TLS, set NODE_EXTRA_CA_CERTS to its certificate`
@@ -73,9 +81,15 @@ export function httpError(status, bodyText, headers) {
   return new NanoodleError(status + ": " + String(bodyText).slice(0, 160), { code: "http", status });
 }
 
-/** An error answer as an error, reading at most what is there. */
-export async function answerError(response) {
-  return httpError(response.status, await response.text().catch(() => ""), response.headers);
+/** An error answer as an error, reading at most what is there. `key` is taken out of what it says. */
+export async function answerError(response, key) {
+  const said = await response.text().catch(() => "");
+  return httpError(response.status, withoutKey(said, key), response.headers);
+}
+
+/** Text without the API key. A very short key is left, because it could be part of any word. */
+export function withoutKey(text, key) {
+  return key && String(key).length >= 4 ? String(text).split(String(key)).join("[redacted]") : String(text);
 }
 
 /** fetch, with a connection failure (not an abort) explained by networkError. */
@@ -114,8 +128,9 @@ export async function discard(response) {
  * fetch for requests that carry a credential or can bill. Redirects within the origin are followed
  * here, as fetch would. One to another host is an error, code "redirect": fetch would take the
  * x-api-key header along. `keepMethod` also refuses a redirect that would turn a POST into a GET.
+ * `onHandled` is told about one: the server took the POST, and what follows only fetches its answer.
  */
-export async function fetchAtHome(fetchFn, url, init = {}, { keepMethod = false } = {}) {
+export async function fetchAtHome(fetchFn, url, init = {}, { keepMethod = false, onHandled } = {}) {
   let request = { ...init, redirect: "manual" };
   let from = url;
   for (let hop = 1; ; hop++) {
@@ -125,13 +140,18 @@ export async function fetchAtHome(fetchFn, url, init = {}, { keepMethod = false 
     await discard(response);
     const becomesGet = (request.method || "GET") !== "GET" && response.status !== 307 && response.status !== 308;
     if (target.origin !== new URL(from).origin) {
-      throw new NanoodleError(`redirected to another host (${target.origin}), so the request was not followed`, { code: "redirect" });
+      const { protocol, hostname } = new URL(from);
+      const where = protocol === "http:" && target.protocol === "https:" && target.hostname === hostname
+        ? `redirected to ${target.origin}, which was not followed — use the https address in the first place`
+        : `redirected to another host (${target.origin}), so the request was not followed`;
+      throw new NanoodleError(where, { code: "redirect" });
     }
     if (becomesGet && keepMethod) {
       throw new NanoodleError(`HTTP ${response.status} redirect to ${target.origin}${target.pathname} was not followed, because it would drop the request body`, { code: "redirect" });
     }
     if (hop === MAX_HOPS) throw new NanoodleError(`${target.origin} redirected the request ${MAX_HOPS} times`, { code: "redirect" });
     if (becomesGet) {
+      onHandled?.();
       const { body, method, headers, ...rest } = request;
       request = { ...rest, headers: Object.fromEntries(Object.entries(headers || {}).filter(([name]) => !/^content-/i.test(name))) };
     }
@@ -149,7 +169,7 @@ export const SUBMIT_TIMEOUT_MS = 30 * 60 * 1000;
  * "timeout". Also ends when an injected fetch ignores its signal.
  * `limit.signal` is what the work passes on. `limit.restart()` starts the time again for the next
  * request. `limit.release()` stops it and leaves ending to the work itself, which then has
- * something to finish or to say (a payment under way).
+ * something to finish or to say (a payment under way), until `limit.resume()`.
  */
 export async function withinLimit(work, { signal, ms, message }) {
   throwIfAborted(signal);
@@ -161,12 +181,15 @@ export async function withinLimit(work, { signal, ms, message }) {
     restart() {
       clearTimeout(timer);
       timer = startDeadline(controller, ms, message, signal);
+      // The default is there to end a stuck run, not to keep a program alive that nothing else does.
+      if (ms === SUBMIT_TIMEOUT_MS) timer.unref?.();
     },
     release() {
       clearTimeout(timer);
       timer = startDeadline(controller, null, message, signal);
       ending = false;
     },
+    resume() { ending = true; },
   };
   const ended = new Promise((_, reject) => { end = () => { if (ending) reject(controller.signal.reason); }; });
   controller.signal.addEventListener("abort", end, { once: true });

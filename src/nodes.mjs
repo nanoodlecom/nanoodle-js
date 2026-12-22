@@ -6,7 +6,7 @@ import { airParams } from "./air.mjs";
 import { audioParams, filledText } from "./audio-params.mjs";
 import { catItem, chatModelCan, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
-import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS } from "./model-rules.mjs";
+import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, ruleFor } from "./model-rules.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
@@ -25,6 +25,15 @@ import { runEndpoint } from "./endpoint.mjs";
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
 export { loraParams } from "./lora.mjs";
 export { vEditTakesImage } from "./catalog.mjs";
+
+/**
+ * Did the provider turn the request down before taking it on? Only then may it be sent again.
+ * A gateway's 5xx, a lost connection, a timeout or a payment leave that open, whatever they say.
+ */
+function submitRefused(e) {
+  if (!e || e.runId != null || e.paymentId != null) return false;
+  return e.code === "body-too-large" || [400, 413, 422].includes(e.status);
+}
 
 /** Say that a wired extra was left out. A run also reports it as a warning; other hosts may only show progress. */
 function noteDropped(ctx, message) {
@@ -138,7 +147,7 @@ function imgExtra(n) {
   const seed = jsNumber(n.fields.seed);
   if (seed != null) e.seed = seed;
   Object.assign(e, airParams(n));
-  const shape = ASPECT_RATIO_MODELS[mdl(n)];
+  const shape = ruleFor(ASPECT_RATIO_MODELS, mdl(n));
   if (shape) e.aspect_ratio = filledText(n.fields.aspect) ? String(n.fields.aspect) : shape;
   return e;
 }
@@ -563,8 +572,8 @@ const STEPS = {
         return { video: await ctx.video(mdl(n), prompt, opts, img) };
       } catch (e) {
         if (attempt > 0) throw e;
-        const msg = (e && e.message) || "";
-        if ((e && e.runId != null) || /^video failed:/i.test(msg)) throw e; // post-submit poll failure: already charged — no second job
+        if (!submitRefused(e)) throw e; // it may have been accepted, or paid for: no second job
+        const msg = e.message || "";
         const cap = /up to\s+(\d+(?:\.\d+)?)\s*second/i.exec(msg);
         if (cap && /INVALID_AUDIO_DURATION|audio.{0,15}duration/i.test(msg)) {
           trimSec = Math.min(60, Math.max(1, parseFloat(cap[1]) - 0.1)); // the model told us its real cap

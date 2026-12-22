@@ -172,5 +172,61 @@
     "apiKey": null,
     "graph": {"nodes": [{"id": "w", "type": "llm", "name": "Out", "fields": {"model": "m", "prompt": "hi"}}], "links": []},
     "expect": {"warnings": 0, "report": {"nodes": {"$len": {"min": 1}}}}
+  },
+  {
+    "name": "two-lines",
+    "note": "a key with a line break inside is refused before the run, and never printed",
+    "apiKey": "sk-one\nsk-two",
+    "graph": {
+      "nodes": [
+        {
+          "id": "t",
+          "type": "llm",
+          "name": "Out",
+          "fields": {
+            "model": "m",
+            "prompt": "hi"
+          }
+        }
+      ],
+      "links": []
+    },
+    "expect": {
+      "exit": 1,
+      "runError": "auth",
+      "refused": true,
+      "report": { "runError": { "message": { "$re": "^(?![\\s\\S]*sk-one)" } } },
+      "stderr": {
+        "$re": "^(?![\\s\\S]*sk-one)"
+      }
+    }
+  },
+  {
+    "name": "other-characters",
+    "note": "a pasted dash or another character that no header can carry is refused too",
+    "apiKey": "sk-one–two",
+    "graph": {
+      "nodes": [
+        {
+          "id": "t",
+          "type": "llm",
+          "name": "Out",
+          "fields": {
+            "model": "m",
+            "prompt": "hi"
+          }
+        }
+      ],
+      "links": []
+    },
+    "expect": {
+      "exit": 1,
+      "runError": "auth",
+      "refused": true,
+      "report": { "runError": { "message": { "$re": "^(?![\\s\\S]*sk-one)" } } },
+      "stderr": {
+        "$re": "^(?![\\s\\S]*sk-one)"
+      }
+    }
   }
 ]

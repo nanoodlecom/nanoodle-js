@@ -3,14 +3,15 @@
  * before a run sends anything, and by the step itself once its wires have delivered.
  */
 import { airParams } from "./air.mjs";
-import { extraParams } from "./audio-params.mjs";
+import { extraParams, filledText } from "./audio-params.mjs";
 import { catItem, chatModelCan, model3dInputMods, modelId, MODEL3D_IMAGE_DEFAULT, videoInputMods } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
 import { loraParams } from "./lora.mjs";
-import { IMG_INPUT_ROLES } from "./model-rules.mjs";
+import { MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
+import { AUDIO_URL_MODELS, IMG_INPUT_ROLES, ruleFor } from "./model-rules.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
@@ -111,11 +112,12 @@ export function deliveredPorts(inp) {
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, pending?: Set<string>, catalog?: object }} given
+ * @param {{ ports: Map<string, boolean>, media?: Map<string, string>, pending?: Set<string>, catalog?: object }} given
+ *   media: what a port will carry, where the graph already holds it.
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, pending = new Set(), catalog = null }) {
+export function checkRequirements(type, node, { ports, media = new Map(), pending = new Set(), catalog = null }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -149,7 +151,11 @@ export function checkRequirements(type, node, { ports, pending = new Set(), cata
   if (type === "choice" && known("options") && !choiceOptions(f).length) {
     throw missing("no options — this Choice has no options to pick from");
   }
-  if (type === "cleanvoice" && known("url") && !has("audio") && !has("video")) cleanVoiceSource({}, f);
+  if (type === "cleanvoice") {
+    const source = ["audio", "video"].find(has);
+    if (source ? media.get(source) : known("url")) cleanVoiceSource({ [source]: media.get(source) }, f);
+  }
+  checkHeldMedia(type, f, media, known);
   if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), catalog });
   if (type === "model3d" && known("model")) checkModel3d(f, { known, has, count, hasPortOrField, catalog });
   if (PROMPT_STEPS.has(type) && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
@@ -173,6 +179,30 @@ export function checkRequirements(type, node, { ports, pending = new Set(), cata
   if (check && known(...fields)) check(f);
 }
 
+/**
+ * The clips and pictures the graph itself holds that no request can carry. The steps refuse them too,
+ * but by then an earlier step may have been paid for.
+ */
+function checkHeldMedia(type, f, media, known) {
+  const held = (port) => { const v = media.get(port); return typeof v === "string" && /^data:/i.test(v) ? v : ""; };
+  const tooLarge = (message) => new NanoodleError(message, { code: "body-too-large" });
+  if (type === "remix" && held("audio").length > MEDIA_INLINE_MAX && known("model", "extraJson") && !sendsAudioLink(f)) {
+    throw tooLarge("source audio is too large to inline (~4 MB send limit) — use a shorter clip");
+  }
+  if (type === "llm" && held("audio").length > MEDIA_INLINE_MAX) throw tooLarge("audio clip is too large to inline (~4 MB send limit) — use a shorter clip");
+  if (type === "transcribe" && /;base64,/i.test(held("audio")) && held("audio").length > TRANSCRIBE_MAX_BYTES / 3 * 4 + 200) {
+    throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip");
+  }
+  // Other steps make a picture smaller. This one's has to keep the size of its mask.
+  const source = media.has("image") ? held("image") : known("image") && /^data:/i.test(f.image) ? f.image : "";
+  if (type === "inpaint" && source.length > MEDIA_INLINE_MAX) throw tooLarge("the image to repaint is too large to inline (~4 MB send limit) — use a smaller image");
+}
+
+/** Does this Remix send a pasted link instead of the clip that is wired in? */
+function sendsAudioLink(f) {
+  return AUDIO_URL_MODELS.has(modelId({ fields: f }).toLowerCase()) && filledText(extraParams(f).audio_url);
+}
+
 /** The limits every reader of the node table is told about. */
 function checkLimits(type, f, known) {
   for (const { f: field, kind, min = -Infinity, max = Infinity } of SETTING_SPECS[type] || []) {
@@ -187,7 +217,7 @@ function checkLimits(type, f, known) {
 function checkEditImages(f, { known, has, count }) {
   // Read the slots themselves: compacting them would promote a lone `image2` garment into the
   // person slot and buy a silently wrong result.
-  const roles = known("model") && IMG_INPUT_ROLES[String(f.model || "").trim()];
+  const roles = known("model") && ruleFor(IMG_INPUT_ROLES, String(f.model || "").trim());
   if (roles) {
     const holes = roles.filter((_, i) => !has(imgSlot(i + 1)));
     if (holes.length) {
