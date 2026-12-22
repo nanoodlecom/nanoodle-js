@@ -4,6 +4,14 @@
  * the order, so they can be compared line by line. (Prompt lengths: prompt-caps.mjs.)
  */
 
+/**
+ * The row of a table for a word out of a graph. "constructor" and "__proto__" are words too, and
+ * looked up directly they would find what every object inherits.
+ */
+export function ruleFor(table, word) {
+  return Object.hasOwn(table, word) ? table[word] : undefined;
+}
+
 /* ---- chat (client.mjs) ---- */
 
 /** Chat models without sampling or thinking controls: temperature and reasoning_effort are left out. */

@@ -94,6 +94,23 @@ function endpointJoinPath(base, path) {
   return u.toString();
 }
 
+/** Without a trailing note, as in "/post (default)". Loops, because a pattern takes ages on many spaces. */
+function withoutNote(s) {
+  const text = s.trim();
+  if (!text.endsWith(")")) return text;
+  const inside = text.lastIndexOf(")", text.length - 2) + 1;
+  for (let i = text.indexOf("(", inside); i >= 0; i = text.indexOf("(", i + 1)) {
+    if (i > 0 && /\s/.test(text[i - 1])) return text.slice(0, i).trim();
+  }
+  return text;
+}
+
+function withoutEndMarks(s) {
+  let end = s.length;
+  while (end > 0 && ".,;".includes(s[end - 1])) end--;
+  return s.slice(0, end);
+}
+
 function endpointParseRoute(s) {
   const raw = String(s == null ? "" : s).trim();
   const out = {};
@@ -111,10 +128,10 @@ function endpointParseRoute(s) {
       break;
     }
   }
-  rest = String(rest || "").replace(/\s+\([^)]*\)\s*$/, "").trim();
+  rest = withoutNote(rest);
   let url = "";
   const m = rest.match(/https?:\/\/[^\s)]+/i);
-  if (m) url = m[0].replace(/[.,;]+$/, "");
+  if (m) url = withoutEndMarks(m[0]);
   if (mode) out.mode = mode;
   if (url) out.url = url;
   else if (endpointIsPath(rest)) out.path = rest;

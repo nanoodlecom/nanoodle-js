@@ -184,7 +184,7 @@ export function wireIssue({ from, to }, byId) {
   }
   // Both decide how the run is planned, before any wire has delivered.
   if (!target.unknown && (to.port === "onError" || (to.port === "branch" && target.type === "decide"))) {
-    return { code: "unsupported-target-port", message: `${wire} sets "${to.port}", which has to be fixed in the graph and cannot come from a wire` };
+    return { code: "unsupported-target-port", message: `${wire} uses unsupported target port "${to.port}" — it has to be fixed in the graph and cannot come from a wire` };
   }
   if (!target.unknown && !isTargetPort(target, to.port)) {
     return { code: "invalid-target-port", message: `${wire} uses undeclared target port "${to.port}" on ${displayName(target)}` };
@@ -264,7 +264,8 @@ export function assertNodeRecord(node, index) {
  * - links with missing nodes or undeclared ports are kept with a warning so they can be repaired
  * - a cycle is a warning, so that the graph can still be inspected; run() refuses it
  * @returns {{ nodes, links, warnings: string[], issues: { code: string, message: string, nodeId?: string }[] }}
- *   issues are the warnings with a code to branch on
+ *   issues are the warnings with a code to branch on. A cycle is only there: hosts read `warnings`
+ *   as reasons of their own, and run() already refuses the graph for it.
  */
 export function materialize(data) {
   if (!data || typeof data !== "object" || !Array.isArray(data.nodes)) {
@@ -322,7 +323,7 @@ export function materialize(data) {
     // Invalid routing is reported by run's graph preflight.
     if (error.code === "cycle") warn("cycle", error.message);
   }
-  return { nodes, links, warnings: issues.map((issue) => issue.message), issues };
+  return { nodes, links, warnings: issues.filter((issue) => issue.code !== "cycle").map((issue) => issue.message), issues };
 }
 
 function normalizeEndpoint(endpoint) {

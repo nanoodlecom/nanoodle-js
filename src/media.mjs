@@ -4,6 +4,8 @@ import { retryGet } from "./http.mjs";
 
 /** NanoGPT's edge rejects request bodies over ~4.5 MB; media rides inline as base64 (no upload endpoint). */
 export const MEDIA_INLINE_MAX = 4.4 * 1024 * 1024;
+/** A clip to transcribe goes out as a file, which has its own limit. */
+export const TRANSCRIBE_MAX_BYTES = 3.5 * 1024 * 1024;
 
 /* ---------- base64 (browser + Node; no hard Buffer dependency) ------------ */
 
@@ -34,6 +36,26 @@ export function base64ToBytes(b64) {
 }
 
 /** Sniff an image's format from its base64 magic bytes (mirrors the nanoodle app runtime). */
+/** What follows a BOM, the XML declaration and comments. One pass: one pattern for it all can take forever. */
+function afterProlog(text) {
+  let at = text.startsWith("\xef\xbb\xbf") ? 3 : 0;
+  const skipBlank = () => { while (/\s/.test(text[at] ?? "")) at++; };
+  skipBlank();
+  if (/^<\?xml/i.test(text.slice(at, at + 5))) {
+    const end = text.indexOf(">", at);
+    if (end < 0) return "";
+    at = end + 1;
+    skipBlank();
+  }
+  while (text.startsWith("<!--", at)) {
+    const end = text.indexOf("-->", at + 4);
+    if (end < 0) return "";
+    at = end + 3;
+    skipBlank();
+  }
+  return text.slice(at);
+}
+
 export function b64ImageMime(b64) {
   if (b64.startsWith("/9j/")) return "image/jpeg";
   if (b64.startsWith("iVBOR")) return "image/png";
@@ -43,7 +65,7 @@ export function b64ImageMime(b64) {
   // prefix as text only; no XML parsing or execution.
   try {
     const head = atob(b64.slice(0, 8192));
-    if (/^(?:\xef\xbb\xbf)?\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg(?:\s|\/?>)/i.test(head)) return "image/svg+xml";
+    if (/^<svg(?:\s|\/?>)/i.test(afterProlog(head))) return "image/svg+xml";
   } catch { /* malformed/unknown base64 keeps the raster fallback */ }
   return "image/png";
 }

@@ -30,6 +30,7 @@
  * nanoodle's index.html / play.html.
  */
 import { catItem, modelId } from "./catalog.mjs";
+import { ruleFor } from "./model-rules.mjs";
 
 export const PROMPT_CAPS = {
   generated: "2026-07-26",
@@ -111,7 +112,7 @@ export function promptCap(node, { catalog, learned } = {}) {
     const m = catItem(catalog, "audio", id);
     return (m && m.supported_parameters && m.supported_parameters.max_chars) || null;
   }
-  return (PROMPT_CAPS[kind] && PROMPT_CAPS[kind][id]) || null;
+  return ruleFor(PROMPT_CAPS[kind], id) || null;
 }
 
 /**
