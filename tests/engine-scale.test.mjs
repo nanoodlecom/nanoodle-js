@@ -7,19 +7,21 @@ import { graphOf } from "./harness/stub-provider.mjs";
 const opts = { quiet: true, apiKey: "" };
 const each = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 
+const LIMIT = 1.8; // rescanning every wire for each step measured 1.96
+
 const chain = (n) => graphOf([["t", "text", { text: "x" }], ...each(n, (i) => ["j" + i, "join"])],
   each(n, (i) => `${i ? "j" + (i - 1) : "t"}.text > j${i}.a`));
 
 test("running a chain, a wide graph and a failed chain is linear", async () => {
-  await assertLinear("chain", 4000, (n) => { const wf = Workflow.fromJSON(chain(n), opts); return () => wf.run(); });
+  await assertLinear("chain", 4000, (n) => { const wf = Workflow.fromJSON(chain(n), opts); return () => wf.run(); }, LIMIT);
   await assertLinear("wide", 4000, (n) => {
     const wf = Workflow.fromJSON(graphOf(each(n, (i) => ["t" + i, "text", { text: "x" }])), opts);
     return () => wf.run();
-  });
+  }, LIMIT);
   await assertLinear("cancelled chain", 4000, (n) => {
     const wf = Workflow.fromJSON(chain(n), opts);
     return () => wf.run({}, { signal: AbortSignal.abort("no") }).catch(() => {});
-  });
+  }, LIMIT);
 });
 
 test("supplying every input and setting by name is linear", async () => {
@@ -30,5 +32,5 @@ test("supplying every input and setting by name is linear", async () => {
     const inputs = Object.fromEntries(each(n, (i) => [i % 2 ? `t${i}.text` : `Name ${i}`, "v"]));
     const settings = Object.fromEntries(each(n, (i) => [i % 2 ? `j${i}.sep` : `Join ${i}.sep`, "-"]));
     return () => wf.run(inputs, { settings });
-  });
+  }, LIMIT);
 });

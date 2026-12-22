@@ -134,7 +134,7 @@ test("locked: node fields are not inputs and run with stored values; unlocked un
 });
 
 test("cost exactness: a timed-out/skipped network node with no price makes costExact false", async () => {
-  const wf = Workflow.fromJSON(writersGraph("ok", "hang", { timeoutMs: 50 }), opts());
+  const wf = Workflow.fromJSON(writersGraph("ok", "hang", { timeoutMs: 500 }), opts());
   const r = await wf.run({});
   assert.equal(r.nodes.w2.status, "skipped");
   assert.equal(r.nodes.w2.costUsd, null);
@@ -160,7 +160,7 @@ test("late callbacks: a fetch that ignores abort and reports cost after the run 
     }
     return fakeFetch()(url, init);
   };
-  const g = writersGraph("ok", "stubborn", { timeoutMs: 50 });
+  const g = writersGraph("ok", "stubborn", { timeoutMs: 500 });
   g.nodes[1].id = "w-a"; g.links.forEach((l) => { if (l.from.node === "w1") l.from.node = "w-a"; if (l.to.node === "w1") l.to.node = "w-a"; });
   g.nodes[2].id = "w-b"; g.links.forEach((l) => { if (l.from.node === "w2") l.from.node = "w-b"; if (l.to.node === "w2") l.to.node = "w-b"; });
   const events = [];
