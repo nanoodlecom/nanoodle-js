@@ -7,10 +7,14 @@
  */
 import { NanoodleError } from "./errors.mjs";
 import { throwIfAborted } from "./deadline.mjs";
-import { fetchAtHome, neverSent, patientOptions, SUBMIT_TIMEOUT_MS, withinLimit } from "./http.mjs";
-import { b64ImageMime, bytesToDataUrl } from "./media.mjs";
+import { fetchAtHome, patientOptions, SUBMIT_TIMEOUT_MS, withinLimit } from "./http.mjs";
+import { b64ImageMime, bytesToBase64, bytesToDataUrl, downloadMedia, isPageType, sniffMime } from "./media.mjs";
+import { wiredText } from "./values.mjs";
 
 export const ENDPOINT_DEF_URL = "http://127.0.0.1:8787/v1/chat/completions";
+/** The endpoint answered, but with nothing this mode can use. */
+const noResult = (message) => new NanoodleError(message, { code: "empty-result" });
+
 export const ENDPOINT_MODES = ["chat", "image", "video", "audio", "json"];
 
 export function endpointOutPort(n, out) {
@@ -262,34 +266,47 @@ function endpointNotJsonError(mode, ct, raw) {
 function endpointParseChat(j) {
   const msg = (j && j.choices && j.choices[0] && j.choices[0].message) || {};
   const txt = msg.content;
-  if (txt == null) throw new NanoodleError("no text in response — return " + endpointShapeHint("chat"));
-  return { text: typeof txt === "string" ? txt : txt.map((p) => p.text || "").join("") };
+  if (txt == null) throw noResult("no text in response — return " + endpointShapeHint("chat"));
+  return { text: Array.isArray(txt) ? txt.map((p) => p?.text || "").join("") : wiredText(txt) };
 }
 
-function endpointParseImage(j) {
-  const urls = ((j && j.data) || []).map((d) => {
-    if (d.b64_json) return "data:" + b64ImageMime(d.b64_json) + ";base64," + d.b64_json;
-    return d.url;
+/**
+ * A link in the endpoint's answer. A relative one belongs to the endpoint, never to NanoGPT, whose
+ * key it could otherwise be fetched with.
+ */
+function endpointLink(link, base) {
+  if (/^data:/i.test(link)) return link;
+  let u = null;
+  try { u = new URL(String(link), base); } catch { /* reported below */ }
+  if (u?.protocol !== "http:" && u?.protocol !== "https:") throw new NanoodleError("the endpoint's result is not an http(s) link", { code: "download" });
+  return /^https?:/i.test(link) ? link : u.href;
+}
+
+function endpointParseImage(j, base) {
+  const items = Array.isArray(j?.data) ? j.data : [];
+  const urls = items.map((d) => {
+    if (d?.b64_json) return "data:" + b64ImageMime(d.b64_json) + ";base64," + d.b64_json;
+    return d?.url ? endpointLink(d.url, base) : null;
   }).filter(Boolean);
-  if (!urls.length) throw new NanoodleError("no image in response — return " + endpointShapeHint("image"));
+  if (!urls.length) throw noResult("no image in response — return " + endpointShapeHint("image"));
   return { image: urls[0], images: urls };
 }
 
-function endpointParseVideo(j) {
+function endpointParseVideo(j, base) {
   const out = (j && j.data && j.data.output) || (j && j.output) || {};
   const url = (j && (j.url || j.videoUrl))
     || (out.video && out.video.url)
     || out.url
     || (Array.isArray(out.video) ? (out.video[0] && out.video[0].url) : null)
     || (j && j.data && j.data.url);
-  if (!url) throw new NanoodleError('no video url in response — return { "url" } or NanoGPT { output: { video: { url } } }');
-  return { video: url };
+  if (!url) throw noResult('no video url in response — return { "url" } or NanoGPT { output: { video: { url } } }');
+  return { video: endpointLink(url, base) };
 }
 
-function endpointParseAudioJson(j) {
+function endpointParseAudioJson(j, base) {
   const url = (j && (j.url || j.audioUrl)) || (j && j.data && (j.data.url || j.data.audioUrl));
-  if (!url) throw new NanoodleError('no audio url in response — return { "url" } or a binary audio body');
-  return { audio: url };
+  if (!url) throw noResult('no audio url in response — return { "url" } or a binary audio body');
+  return { audio: endpointLink(url, base) };
 }
 
 function endpointLooksLikeEcho(j) {
@@ -299,6 +316,9 @@ function endpointLooksLikeEcho(j) {
   if (!Object.prototype.hasOwnProperty.call(j, "data") && !Object.prototype.hasOwnProperty.call(j, "json")) return false;
   return j.url != null || j.origin != null || j.method != null;
 }
+
+/** A value as text: structure becomes indented JSON. */
+const endpointText = (v) => (v !== null && typeof v === "object" ? JSON.stringify(v, null, 2) : String(v));
 
 function endpointJsonModeText(v) {
   if (typeof v === "string") {
@@ -316,43 +336,45 @@ function endpointJsonModeText(v) {
       const inner = (Object.prototype.hasOwnProperty.call(v, "json") && v.json != null) ? v.json : v.data;
       if (inner !== v) return endpointJsonModeText(inner);
     }
-    if (v.text != null) return String(v.text);
-    try { return JSON.stringify(v, null, 2); } catch { return String(v); }
+    return endpointText(v.text ?? v);
   }
   return v == null ? "" : String(v);
 }
 
 function endpointParseJsonMode(j) {
-  if (j && j.text != null && !endpointLooksLikeEcho(j)) return { text: String(j.text) };
+  if (j && j.text != null && !endpointLooksLikeEcho(j)) return { text: endpointText(j.text) };
   if (endpointLooksLikeEcho(j)) {
     return { text: endpointJsonModeText((Object.prototype.hasOwnProperty.call(j, "json") && j.json != null) ? j.json : j.data) };
   }
   if (j && Object.prototype.hasOwnProperty.call(j, "data")) return { text: endpointJsonModeText(j.data) };
-  throw new NanoodleError('json mode expected { "text" } or { "data": ... } — not a chat/completions wrapper');
+  throw noResult('json mode expected { "text" } or { "data": ... } — not a chat/completions wrapper');
 }
 
-async function endpointParseResponse(mode, r) {
+async function endpointParseResponse(mode, r, base) {
   const ct = (r.headers && r.headers.get && r.headers.get("content-type")) || "";
   if (mode === "audio" && !/json/i.test(ct)) {
     const bytes = new Uint8Array(await r.arrayBuffer());
-    let mime = ct.split(";")[0].trim().toLowerCase();
-    if (!mime || mime === "application/octet-stream" || mime === "binary/octet-stream") mime = "audio/mpeg";
-    return { audio: bytesToDataUrl(bytes, mime) };
+    const mime = ct.split(";")[0].trim().toLowerCase();
+    if (!bytes.length || isPageType(mime)) throw noResult(`no audio in response (${bytes.length ? mime : "empty"}) — return ` + endpointShapeHint(mode));
+    if (mime && !/^(?:application|binary)\/octet-stream$/.test(mime)) return { audio: bytesToDataUrl(bytes, mime) };
+    const sniffed = sniffMime(bytes);
+    return { audio: bytesToDataUrl(bytes, /^audio\//.test(sniffed ?? "") ? sniffed : "audio/mpeg") };
   }
-  let raw = "";
-  try { raw = await r.text(); } catch { raw = ""; }
-  if (!String(raw).trim()) {
-    throw new NanoodleError("empty response — the endpoint returned no body; check the URL and mode");
-  }
+  const raw = await r.text();
+  if (!raw.trim()) throw noResult("empty response — the endpoint returned no body; check the URL and mode");
   let j;
-  try { j = JSON.parse(raw); } catch {
-    throw new NanoodleError(endpointNotJsonError(mode, ct, raw));
+  try { j = JSON.parse(raw); } catch { throw noResult(endpointNotJsonError(mode, ct, raw)); }
+  try {
+    if (mode === "chat") return endpointParseChat(j);
+    if (mode === "image") return endpointParseImage(j, base);
+    if (mode === "video") return endpointParseVideo(j, base);
+    if (mode === "audio") return endpointParseAudioJson(j, base);
+    return endpointParseJsonMode(j);
+  } catch (e) {
+    // Some servers report an error with status 200. Theirs says more than ours.
+    const said = e?.code === "empty-result" && j?.error ? endpointApiMessage(raw) : null;
+    throw said ? noResult(`the endpoint answered with an error: ${said}`) : e;
   }
-  if (mode === "chat") return endpointParseChat(j);
-  if (mode === "image") return endpointParseImage(j);
-  if (mode === "video") return endpointParseVideo(j);
-  if (mode === "audio") return endpointParseAudioJson(j);
-  return endpointParseJsonMode(j);
 }
 
 function endpointUrlIsLocal(url) {
@@ -377,43 +399,42 @@ function endpointFetchError(e, url) {
   return "blocked — CORS (Access-Control-Allow-Origin + OPTIONS) or Chrome local-network permission";
 }
 
+/** Chat messages carry a sound's bytes, so a hosted one is fetched first, without anyone's login. */
+async function inlineHostedAudio(inp, { fetch, signal }) {
+  if (!/^https?:/i.test(String(inp.audio ?? ""))) return inp;
+  const { bytes } = await downloadMedia(inp.audio, { fetch, signal, what: "the audio for the endpoint" });
+  return { ...inp, audio: "data:;base64," + bytesToBase64(bytes) };
+}
+
 /**
- * POST the mode's body and parse the reply.
- * @param {{ fetch?: typeof fetch, signal?: AbortSignal, onSend?: Function, submitTimeoutMs?: number|null }} [io]
- *   onSend: as in NanoClient. Any answer settles it: what the user's own server costs is not
- *   part of this run. A request that got no answer may have been billed further on.
+ * POST the mode's body and parse the reply. What the user's own server costs is not part of a run,
+ * so nothing here counts towards one.
+ * @param {{ fetch?: typeof fetch, signal?: AbortSignal, submitTimeoutMs?: number|null }} [io]
  */
 export async function runEndpoint(n, inp, io = {}) {
-  const target = endpointResolveTarget(n, inp || {});
-  const url = target.url;
+  inp = inp || {};
+  const { url, mode } = endpointResolveTarget(n, inp);
   const ok = endpointUrlOk(url);
-  if (ok !== true) throw new NanoodleError(ok);
-  const mode = target.mode;
-  const body = endpointRequestBody(mode, n, inp || {});
-  const headers = endpointHeaders(n.fields && n.fields.auth);
+  if (ok !== true) throw new NanoodleError(ok, { code: "invalid-setting" });
   const doFetch = io.fetch || globalThis.fetch;
+  const given = mode === "chat" ? await inlineHostedAudio(inp, { fetch: doFetch, signal: io.signal }) : inp;
+  const payload = JSON.stringify(endpointRequestBody(mode, n, given));
+  const headers = endpointHeaders(n.fields && n.fields.auth);
   const patience = await patientOptions(doFetch);
   const ms = io.submitTimeoutMs === undefined ? SUBMIT_TIMEOUT_MS : io.submitTimeoutMs;
   return withinLimit(async ({ signal }) => {
-    const payload = JSON.stringify(body);
-    const settle = io.onSend?.();
-    let r;
     try {
-      r = await fetchAtHome(doFetch, url, { method: "POST", headers, body: payload, signal, ...patience }, { keepMethod: true });
+      const r = await fetchAtHome(doFetch, url, { method: "POST", headers, body: payload, signal, ...patience }, { keepMethod: true });
+      if (!r.ok) {
+        const errBody = (await r.text().catch(() => "")).slice(0, 800);
+        throw new NanoodleError(endpointHttpError(r.status, errBody), { code: "http", status: r.status });
+      }
+      return await endpointParseResponse(mode, r, url);
     } catch (e) {
-      if (neverSent(e?.cause) || e?.code === "redirect") settle?.();
       throwIfAborted(signal);
       if (e instanceof NanoodleError && !browserHidesReason(e.cause)) throw e;
       if (e?.name === "AbortError") throw e;
       throw new NanoodleError(endpointFetchError(e.cause ?? e, url), { code: "network", cause: e });
     }
-    if (!r.ok) {
-      settle?.();
-      const errBody = (await r.text().catch(() => "")).slice(0, 800);
-      throw new NanoodleError(endpointHttpError(r.status, errBody), { code: "http", status: r.status });
-    }
-    const out = await endpointParseResponse(mode, r);
-    settle?.();
-    return out;
-  }, { signal: io.signal, ms, message: `no answer from ${new URL(url).origin} within ${ms / 1000}s — it may still be working on the request` });
+  }, { signal: io.signal, ms, message: `no answer from ${new URL(url).origin} within ${ms / 1000}s — the endpoint may have done the work` });
 }

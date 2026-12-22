@@ -5,7 +5,6 @@
  */
 import { isBranchDecider } from "./branches.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
-import { endpointOutPort } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
@@ -24,10 +23,7 @@ function mediaOutputKeys(node, out) {
   const keys = [];
   const add = (k) => { if (k && !keys.includes(k)) keys.push(k); };
   if (!out || typeof out !== "object") return keys;
-  if (node.type === "endpoint") {
-    const p = endpointOutPort(node, out);
-    if (MEDIA_OUT_TYPES.has(p.type)) add(p.name);
-  } else if (node.type === "vframes") {
+  if (node.type === "vframes") {
     for (const k of Object.keys(out)) if (/^frame\d+$/.test(k)) add(k);
   } else {
     for (const p of NODE_TYPES[node.type]?.outputs || []) {
@@ -44,10 +40,10 @@ function mediaOutputKeys(node, out) {
 /**
  * Resolve provider-relative content URLs on a node's media outputs before they
  * are stored or wired onward. One fetch per distinct URL (image + images[]).
- * `runId` names the paid job when its result cannot be collected.
+ * `runId` names the paid job when its result cannot be collected. `foreign` values are left alone.
  */
-async function publishNodeMedia(client, node, out, { signal, runId }) {
-  if (!out || typeof out !== "object" || Array.isArray(out)) return out;
+async function publishNodeMedia(client, node, out, { signal, runId, foreign }) {
+  if (foreign || !out || typeof out !== "object" || Array.isArray(out)) return out;
   const keys = mediaOutputKeys(node, out);
   if (!keys.length) return out;
   const cache = new Map();
@@ -85,6 +81,24 @@ async function publishNodeMedia(client, node, out, { signal, runId }) {
     }
   }
   return copy || out;
+}
+
+/**
+ * The steps whose output a custom endpoint wrote, also when a local step only passes it on. Their
+ * links are never read with the user's NanoGPT key: the endpoint would choose what the key opens.
+ */
+function foreignSteps(order, inbound) {
+  const foreign = new Set();
+  for (const n of order) {
+    const { network } = NODE_TYPES[n.type];
+    if (n.type === "endpoint" || (!network && inbound.get(n.id).some((l) => foreign.has(l.from.node)))) foreign.add(n.id);
+  }
+  return foreign;
+}
+
+function foreignLink(value) {
+  if (/^(?:https?|data|blob):/i.test(value)) return value;
+  throw new NanoodleError("a custom endpoint's answer is wired in as media, but it is not a web link or a file", { code: "invalid-input" });
 }
 
 /** Bound an async stage even when injected I/O ignores AbortSignal. Always observe late rejection. */
@@ -136,6 +150,7 @@ class GraphRun {
     Object.assign(this, plan, { client, catalog, promptCaps, warn });
     this.controller = controller;
     this.signal = controller.signal;
+    this.foreign = foreignSteps(this.order, this.inbound);
     this.emit = progressEmitter(onProgress);
     this.slots = slots(maxConcurrency);
     // Without a key every paid call settles its own invoice, which needs its own abort signal.
@@ -261,10 +276,10 @@ class GraphRun {
       if (!isFieldWire(n, link)) {
         const media = HANDED_MEDIA_PORT.test(port);
         inp[port] = !media ? wiredText(value)
+          : typeof value !== "string" || !value ? value
+          : this.foreign.has(link.from.node) ? foreignLink(value)
           // Resolve an upstream provider's content URL before the consumer builds its payload.
-          : typeof value === "string" && value
-            ? await withSignal(() => this.client.resolveContentUrl(value, { signal: this.signal }), this.signal)
-            : value;
+          : await withSignal(() => this.client.resolveContentUrl(value, { signal: this.signal }), this.signal);
       }
       // Custom endpoint url/mode: a Choice path like "/post" must ride inp so
       // endpointResolveTarget can join it onto the typed host.
@@ -305,7 +320,7 @@ class GraphRun {
     const out = await withSignal(async () => {
       const rawOut = await RUNNERS[n.type](nodeForRun, resolved.inp, this.contextFor(step));
       throwIfAborted(step.signal);
-      return publishNodeMedia(this.client, nodeForRun, rawOut, { signal: step.signal, runId: rec.runId });
+      return publishNodeMedia(this.client, nodeForRun, rawOut, { signal: step.signal, runId: rec.runId, foreign: this.foreign.has(n.id) });
     }, step.signal);
     throwIfAborted(step.signal);
     step.final = true;
@@ -392,7 +407,6 @@ class GraphRun {
       // local media (resize/combine/…) and custom endpoints — same fetch + signal as network I/O
       fetch: client.fetch,
       signal,
-      onSend: io.onSend,
       submitTimeoutMs: client.submitTimeoutMs,
       paysPerCall: this.canPay,
       catalog: this.catalog,

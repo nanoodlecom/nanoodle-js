@@ -133,7 +133,9 @@ test("the submit limit covers the body, and applies to a custom endpoint", async
   const endpoint = graph("endpoint", { url: srv.url + "/x", mode: "json", prompt: "hi" });
   const e = await failure(load(endpoint, srv, { timeouts: { submit: 60 } }).run());
   assert.equal(e.code, "timeout");
-  assert.equal(e.result.costExact, false);
+  // Its own server's work is not NanoGPT spending, but the caller should know it may have happened.
+  assert.equal(e.result.costExact, true);
+  assert.match(e.message, /may have done the work/);
 });
 
 test("Node's own five-minute limit does not cut off a slow answer", async (t) => {

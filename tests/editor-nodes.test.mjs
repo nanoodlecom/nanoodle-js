@@ -264,9 +264,9 @@ test("endpoint sink publishes the port chosen by a wired mode on each run", asyn
   assert.deepEqual(wf.outputs[0].ports, [{ name: "text", type: "text" }]);
 });
 
-test("endpoint sink uses a wired route prefix ahead of the authored mode and publishes provider media", async () => {
-  const content = "https://nano-gpt.com/api/generate-video/content?job=fixture";
-  const media = "https://cdn.example/movie.mp4";
+test("endpoint sink uses a wired route prefix ahead of the authored mode, and its links stay at the endpoint", async () => {
+  // Read from NanoGPT with the key, this path would let an endpoint choose what the key opens.
+  const media = "https://custom.example/api/generate-video/content?job=fixture";
   const requests = [];
   const wf = Workflow.fromJSON({
     nodes: [
@@ -276,16 +276,12 @@ test("endpoint sink uses a wired route prefix ahead of the authored mode and pub
     links: [{ id: "route", from: { node: "choice", port: "text" }, to: { node: "e", port: "url" } }],
   }, { apiKey: "fixture", fetch: async (url, { method, body, headers }) => {
     requests.push([method, url]);
-    if (url === "https://custom.example/movie?format=mp4") {
-      assert.deepEqual(JSON.parse(body), { model: "local", prompt: "hi" });
-      assert.equal(headers.Authorization, undefined);
-      return Response.json({ url: "/api/generate-video/content?job=fixture" });
-    }
-    assert.equal(url, content);
-    return Response.redirect(media, 302);
+    assert.deepEqual(JSON.parse(body), { model: "local", prompt: "hi" });
+    assert.equal(headers.Authorization, undefined);
+    return Response.json({ url: "/api/generate-video/content?job=fixture" });
   } });
   const result = await wf.run();
-  assert.deepEqual(requests, [["POST", "https://custom.example/movie?format=mp4"], ["GET", content]]);
+  assert.deepEqual(requests, [["POST", "https://custom.example/movie?format=mp4"]]);
   assert(result.get("Result") instanceof MediaRef);
   assert.equal(result.get("Result").url, media);
   assert.deepEqual(result.nodes.e.out, { video: media });
