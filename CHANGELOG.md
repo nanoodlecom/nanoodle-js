@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.17.0 (unreleased)
+## 0.17.0 (2026-12-22)
 
 ### Changes you may notice
 - **A run that is certain to fail stops before anything is billed.** A step with no model, missing text or media, a Choice without options, a Pick with fewer than two images, a list or object given as text, a missing ffmpeg or Chromium and an unusable `--out` folder are all reported first. Steps behind a gate or branch, or with `onError: "skip"`, are not checked in advance.
@@ -8,7 +8,7 @@
 - **`costExact` is `false` only when a request that can bill was sent and no price came back.** A step that failed before sending no longer makes the total inexact. A custom endpoint is not NanoGPT spending, so it never does.
 - **Bad files are refused.** `links` that is not an array, two steps with one ID, or a file that is not UTF-8 is a load error. A byte-order mark is accepted.
 - A saved number that is not a number counts as unset (`"5abc"` was read as 5). A wired one is an `invalid-setting` error.
-- **The API key never follows a redirect to another host.** Such a request fails with the code `redirect`. Redirects within the host work as before.
+- **The API key never follows a redirect to another origin.** Such a request fails with the code `redirect`. Redirects within the same origin are followed, except in browsers, which do not say where they lead. From http to https counts as another origin: use the https address.
 - **A picture wired to a model that cannot see, or sound to one that cannot hear, is refused before paying** when a catalog is given. LLM steps used to drop it and pay for an answer about nothing.
 - **A slow answer is waited for: 30 minutes, for the provider and for a custom endpoint.** Node gave up after five minutes and lost the paid answer. Set `timeouts.submit` to change it.
 - An error answer such as a 500 or 429 without a price makes `costExact` `false`, since the work may have been billed. A 401, 402, 403 or 404 does not. A price on an error answer is counted.
@@ -32,7 +32,13 @@
 - Results that arrived before `--timeout` ran out are written to disk. They used to be dropped.
 - An input or setting of a locked step is refused with the code `locked`. An input was `unknown-input`.
 - A wire into `onError`, or into `branch` of a Decide step, is reported on load and refused by `run()` with the code `unsupported-target-port`.
-- A cycle is a warning when the graph is loaded. `run()` still refuses it.
+- A cycle is reported in `loadWarnings` and by `inspect`, not in `warnings`. `run()` still refuses it.
+- An injected `fetch` gets `redirect: "manual"` on every provider request, not only when it reads a result.
+- A custom endpoint address that is not allowed is refused before anything is billed. A wired one is checked when it arrives.
+- An API key with a line break or a non-ASCII character is refused with the code `auth`, and is never printed.
+- Clips and pictures saved in the graph that are too large to send, and uploaded clips wired to Clean voice, are refused before anything is billed.
+- `timeouts.video`, `audio` and `model3d`: 0 means no limit. Bad values are refused with `invalid-timeout`.
+- Output file names are cut to 100 characters, and Windows device names such as `CON` get a leading `_`.
 - A Choice whose options come from another step can be left out of the inputs, and is checked when the options are known.
 - A blank value for a media input means no file. A required input keeps its saved one.
 - `quiet: true` silences the warning about a shortened prompt as well. It is in `result.promptTrims`.
@@ -57,6 +63,13 @@
 - A 3D step that accepts text or an image takes an image as `nodeId.image`.
 
 ### Fixed
+- **Lipsync sends its request again only when the provider refused it** (400, 413 or 422). A gateway timeout or a server error could start, and bill, a second job.
+- **x402 payment works with a browser's own `fetch`.** A busy or failed completion check is repeated until the invoice ends, instead of losing what was paid.
+- A companion file, or one of several pictures, that cannot be collected is left out with a `download` warning. It used to fail the paid step.
+- A price in the headers counts even when the run ends before the body does. A refusal after a 301, 302 or 303 on a submit makes `costExact` `false`.
+- A learned prompt limit is kept for the model that was asked.
+- Media steps work when the temporary folder's path has a `%`.
+- A crafted SVG answer or a very long endpoint address no longer takes the process hostage.
 - Combine, Soundtrack, Render 3D and Depth shift work with ffmpeg builds that have no libx264. OpenH264 and the platform's own encoder are tried too.
 - Photos are used the way the camera held them. Resize, masks, Decide and composites ignored the orientation of a JPEG or did so depending on the ffmpeg version.
 - Joining matching clips with `dedup: false` keeps picture and sound together. Each clip used to add to the delay.

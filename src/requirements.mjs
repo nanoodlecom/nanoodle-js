@@ -7,6 +7,7 @@ import { extraParams, filledText } from "./audio-params.mjs";
 import { catItem, chatModelCan, model3dInputMods, modelId, MODEL3D_IMAGE_DEFAULT, videoInputMods } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
+import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
 import { loraParams } from "./lora.mjs";
@@ -150,6 +151,11 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
   }
   if (type === "choice" && known("options") && !choiceOptions(f).length) {
     throw missing("no options — this Choice has no options to pick from");
+  }
+  // A wired address is checked when it arrives.
+  if (type === "endpoint" && known("url", "mode") && !ports.has("url") && !ports.has("mode")) {
+    const ok = endpointUrlOk(endpointResolveTarget({ ...node, fields: f }).url);
+    if (ok !== true) throw new NanoodleError(ok, { code: "invalid-setting" });
   }
   if (type === "cleanvoice") {
     const source = ["audio", "video"].find(has);

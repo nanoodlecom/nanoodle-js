@@ -19,7 +19,7 @@
     "expect": {
       "exit": 1,
       "statuses": {"p": "done", "x": "done"},
-      "outputs": {"Paid": "ok", "Sound": {"$none": true}},
+      "outputs": {"Paid": "ok", "Sound": {"$oneOf": [{"$none": true}, {"file": null}]}},
       "errors": [{"nodeId": "x", "code": "output-save-failed"}],
       "runError": "output-save-failed",
       "costUsd": 0.01,

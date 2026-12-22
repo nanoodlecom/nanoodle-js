@@ -163,15 +163,15 @@ These cost nothing and are repeated after status 408, 409, 425, 429 or 5xx or a 
 
 Video, 3D and some audio answers name a job. The executor reports its id at once and asks for its status every 5 seconds, or every 3 for audio (`--poll-interval-ms`).
 
-- A check that fails, breaks off, is not JSON or is redirected to another host counts as failed. A good one sets the count back to zero.
+- A check that fails, breaks off, is not JSON or is redirected to another origin counts as failed. A good one sets the count back to zero.
 - After 60 failed checks in a row, or 60 in a row with a status word that nobody knows, the step fails with `poll-timeout`. The message names the job. The job may still finish.
 - A check answered with another 4xx status, such as 401 or 404, ends the step at once.
 - A failed job has the code `job-failed` and the provider's reason. A finished job without a usable link has `empty-result`. Price and job id are kept in both cases.
 
 ### Redirects and keys
 
-- A redirect within the provider's address is followed. A redirected request keeps its key, method and body.
-- A redirect to another host is an error with the code `redirect`. Neither the key nor the request goes there.
+- A redirect within the provider's origin (scheme, host and port) is followed with the key. After a 307 or 308 the request keeps its method and body. After a 301, 302 or 303 it becomes a GET. Browsers do not say where a redirect leads, so there it is an error.
+- A redirect to another origin, also from http to https, is an error with the code `redirect`. Neither the key nor the request goes there.
 - A finished result at one of the provider's content paths is fetched with the key: `/api/generate-video/content`, `/api/images/content`, `/v1/audio/content` and `/v1/media/content`. If it leads to a file host, that link is the result, and the key does not go there.
 - Other API addresses in an answer are never fetched. The step fails with `download`.
 - Hosted files in your graph are fetched without the key.

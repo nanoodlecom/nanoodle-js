@@ -96,6 +96,6 @@ test("the CLI names the host behind a failed run", async () => {
     p.on("close", (status) => resolve({ status, stderr }));
   });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /✖ LLM \(n2\): network error talking to http:\/\/127\.0\.0\.1:1/);
+  assert.match(r.stderr, /✖ LLM \(n2\): could not reach http:\/\/127\.0\.0\.1:1/);
   assert.doesNotMatch(r.stderr, /fetch failed/);
 });

@@ -6,7 +6,7 @@ export const CONTRACT = 1;
 /** Codes in a report are lowercase words with dashes. A system or library code of another shape is in the message. */
 function reportCode(code) {
   if (code === "aborted") return "cancelled"; // only Ctrl-C stops a CLI run
-  return /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(code) ? code : "error";
+  return /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(code ?? "") ? code : "error";
 }
 
 /** The library speaks to JavaScript callers. Say the same thing in terms of this CLI. */

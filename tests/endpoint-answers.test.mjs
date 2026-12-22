@@ -44,11 +44,13 @@ test("an answer without a result has the code empty-result and costs nothing", a
   }
 });
 
-test("an address that is not allowed is a bad setting, and nothing is sent", async () => {
+test("an address that is not allowed is refused before the run", async () => {
   for (const url of ["http://example.com/x", "ftp://example.com", "https://me:pw@example.com/"]) {
-    const { outcome, requests } = await run({ url }, assert.fail);
-    assert.equal(outcome.code, "invalid-setting");
-    assert.equal(requests.length, 0);
+    const graph = { nodes: [{ id: "e", type: "endpoint", fields: { url, prompt: "p" } }], links: [] };
+    const refused = await Workflow.fromJSON(graph, { fetch: assert.fail }).run().then(assert.fail, (e) => e);
+    assert.equal(refused.code, "invalid-setting");
+    assert.equal(refused.nodeId, "e");
+    assert.equal(refused.result, undefined, "no step ran");
   }
 });
 

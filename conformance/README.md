@@ -16,7 +16,7 @@ The originals live in nanoodle-js. The other repos hold byte-identical copies.
 ## Run it
 
 ```sh
-node conformance/run.mjs --cmd "node bin/nanoodle.mjs"
+node conformance/run.mjs --cmd "node -- bin/nanoodle.mjs"
 node conformance/run.mjs --cmd "PYTHONPATH=src python -m nanoodle"
 node conformance/run.mjs --cmd "target/release/nanoodle-rs" --lacks x402,estimate
 ```
@@ -24,7 +24,7 @@ node conformance/run.mjs --cmd "target/release/nanoodle-rs" --lacks x402,estimat
 Give several commands to get a table:
 
 ```sh
-node conformance/run.mjs --cmd "node ../nanoodle-js/bin/nanoodle.mjs" --name js --cmd "target/release/nanoodle-rs" --name rs
+node conformance/run.mjs --cmd "node -- ../nanoodle-js/bin/nanoodle.mjs" --name js --cmd "target/release/nanoodle-rs" --name rs
 ```
 
 | Option | Meaning |
@@ -44,6 +44,8 @@ Exit code: 0 all passed or skipped, 1 something failed or no case matched, 2 wro
 The 3D picture cases (`media/render3d`) need Chromium on PATH or in `NANOODLE_CHROME`; without it they are skipped. To check ffmpeg builds that have no libx264, run `--filter media/` once with such a build first on PATH.
 
 No provider is called. Each case gets its own mock on 127.0.0.1, an empty home and working folder, and an environment without your keys. Proxy variables point at a trap that reports requests to real addresses. A program that ignores proxy variables gets past the trap, but it only ever has the key `test-key`.
+
+Write `node --` for the JavaScript one. Node reads `--env-file` itself otherwise, and two cases fail.
 
 ## A new executor
 

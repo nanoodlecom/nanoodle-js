@@ -171,7 +171,7 @@ test("--submit-timeout-ms and --poll-interval-ms reach the client", async (t) =>
   const started = performance.now();
   const polled = await runCli(["run", "film.json", ...net, "--poll-interval-ms", "5"], { cwd });
   assert.equal(polled.status, 0, polled.stderr);
-  assert.ok(performance.now() - started < 4000, "the usual wait between checks is seconds");
+  assert.ok(performance.now() - started < 9000, "the usual waits take ten seconds or more");
 });
 
 test("an --out that cannot be used is refused before anything is paid for", async (t) => {

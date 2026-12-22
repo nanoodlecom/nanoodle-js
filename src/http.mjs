@@ -15,6 +15,8 @@ const MAYBE_DELIVERED = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "UND_E
 const TLS_CODE = /CERT|SELF_SIGNED|UNABLE_TO_(?:GET|VERIFY)/;
 // fetch refuses to build such a request, and its message can quote the whole header, key included.
 const BAD_HEADER = "INVALID_HEADER";
+// fetch refuses some port numbers outright, in browsers and in Node, and gives that no code.
+const BLOCKED_PORT = "BLOCKED_PORT";
 const BAD_HEADER_RE = /invalid header value|\bByteString\b|ISO-8859-1/i;
 
 function envValue(name) {
@@ -26,7 +28,7 @@ export const isNode = () => !!globalThis.process?.versions?.node;
 /** Did this fetch failure happen before the request left the machine? Then nothing can have billed. */
 export function neverSent(e) {
   const code = typeof e?.cause?.code === "string" ? e.cause.code : "";
-  return code === BAD_HEADER || NOT_DELIVERED.has(code) || TLS_CODE.test(code);
+  return code === BAD_HEADER || e?.cause?.message === "bad port" || NOT_DELIVERED.has(code) || TLS_CODE.test(code);
 }
 
 /**
@@ -41,13 +43,14 @@ export function networkError(e, url) {
     e = Object.assign(new TypeError("invalid header value"), { cause: { code: BAD_HEADER } });
   }
   const cause = e && e.cause;
-  const code = (cause && typeof cause.code === "string" && cause.code) || "";
+  const code = (cause && typeof cause.code === "string" && cause.code) || (cause?.message === "bad port" ? BLOCKED_PORT : "");
   let origin = String(url);
   try { origin = new URL(url).origin; } catch { /* keep the raw string */ }
   let message;
   if (neverSent(e)) {
     const why = code === "ENOTFOUND" || code === "EAI_AGAIN" ? `the host name did not resolve (${code})`
       : code === BAD_HEADER ? "a header (the key, for one) holds a line break or another character that cannot be sent"
+      : code === BLOCKED_PORT ? "fetch does not allow this port. Use another one"
       : code === "ECONNREFUSED" ? "the connection was refused (ECONNREFUSED)"
       : code === "UND_ERR_CONNECT_TIMEOUT" ? "the connection timed out (UND_ERR_CONNECT_TIMEOUT)"
       : TLS_CODE.test(code) ? `the TLS certificate was not accepted (${code}) — behind a proxy that inspects TLS, set NODE_EXTRA_CA_CERTS to its certificate`

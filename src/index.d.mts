@@ -125,7 +125,7 @@ export type ErrorCode =
   | "unknown-node-type" | "cycle" | "missing-wire-node" | "invalid-source-port" | "invalid-target-port"
   | "unsupported-target-port" | "competing-input-wires" | "decide-branch"
   | "upstream-failed" | "inputs-skipped" | "gated" | "unsupported-model-input" | "body-too-large"
-  | "missing-tool" | "media-failed" | "output-save-failed" | "short-link" | "x402"
+  | "missing-tool" | "media-failed" | "output-save-failed" | "short-link" | "x402" | "x402-expired"
   | (string & {});
 
 export type NodeStatus = "done" | "error" | "gated" | "skipped";

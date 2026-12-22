@@ -54,15 +54,30 @@
     "note": "plain http to a public host is refused",
     "graph": {
       "nodes": [
-        {"id": "e0", "type": "endpoint", "name": "R0", "fields": {"url": "http://example.com/x", "prompt": "p"}},
-        {"id": "e1", "type": "endpoint", "name": "R1", "fields": {"url": "http://8.8.8.8/x", "prompt": "p"}},
-        {"id": "e2", "type": "endpoint", "name": "R2", "fields": {"url": "http://172.15.0.1/x", "prompt": "p"}},
-        {"id": "e3", "type": "endpoint", "name": "R3", "fields": {"url": "http://172.32.0.1/x", "prompt": "p"}},
-        {"id": "e4", "type": "endpoint", "name": "R4", "fields": {"url": "http://11.0.0.1/x", "prompt": "p"}},
-        {"id": "e5", "type": "endpoint", "name": "R5", "fields": {"url": "http://100.64.0.1/x", "prompt": "p"}},
-        {"id": "e6", "type": "endpoint", "name": "R6", "fields": {"url": "http://[2001:db8::1]/x", "prompt": "p"}}
+        {"id": "u0", "type": "text", "fields": {"text": "http://example.com/x"}},
+        {"id": "e0", "type": "endpoint", "name": "R0", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u1", "type": "text", "fields": {"text": "http://8.8.8.8/x"}},
+        {"id": "e1", "type": "endpoint", "name": "R1", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u2", "type": "text", "fields": {"text": "http://172.15.0.1/x"}},
+        {"id": "e2", "type": "endpoint", "name": "R2", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u3", "type": "text", "fields": {"text": "http://172.32.0.1/x"}},
+        {"id": "e3", "type": "endpoint", "name": "R3", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u4", "type": "text", "fields": {"text": "http://11.0.0.1/x"}},
+        {"id": "e4", "type": "endpoint", "name": "R4", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u5", "type": "text", "fields": {"text": "http://100.64.0.1/x"}},
+        {"id": "e5", "type": "endpoint", "name": "R5", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u6", "type": "text", "fields": {"text": "http://[2001:db8::1]/x"}},
+        {"id": "e6", "type": "endpoint", "name": "R6", "fields": {"url": "{{other}}/x", "prompt": "p"}}
       ],
-      "links": []
+      "links": [
+        {"id": "le0", "from": {"node": "u0", "port": "text"}, "to": {"node": "e0", "port": "url"}},
+        {"id": "le1", "from": {"node": "u1", "port": "text"}, "to": {"node": "e1", "port": "url"}},
+        {"id": "le2", "from": {"node": "u2", "port": "text"}, "to": {"node": "e2", "port": "url"}},
+        {"id": "le3", "from": {"node": "u3", "port": "text"}, "to": {"node": "e3", "port": "url"}},
+        {"id": "le4", "from": {"node": "u4", "port": "text"}, "to": {"node": "e4", "port": "url"}},
+        {"id": "le5", "from": {"node": "u5", "port": "text"}, "to": {"node": "e5", "port": "url"}},
+        {"id": "le6", "from": {"node": "u6", "port": "text"}, "to": {"node": "e6", "port": "url"}}
+      ]
     },
     "expect": {
       "exit": 1,
@@ -92,14 +107,27 @@
     "note": "addresses that only look like this computer are refused",
     "graph": {
       "nodes": [
-        {"id": "e0", "type": "endpoint", "name": "R0", "fields": {"url": "http://127.0.0.2:{{otherPort}}/x", "prompt": "p"}},
-        {"id": "e1", "type": "endpoint", "name": "R1", "fields": {"url": "http://0.0.0.0:{{otherPort}}/x", "prompt": "p"}},
-        {"id": "e2", "type": "endpoint", "name": "R2", "fields": {"url": "http://[::ffff:127.0.0.1]:{{otherPort}}/x", "prompt": "p"}},
-        {"id": "e3", "type": "endpoint", "name": "R3", "fields": {"url": "http://localhost.:{{otherPort}}/x", "prompt": "p"}},
-        {"id": "e4", "type": "endpoint", "name": "R4", "fields": {"url": "http://localhost.example.com/x", "prompt": "p"}},
-        {"id": "e5", "type": "endpoint", "name": "R5", "fields": {"url": "http://box.local.:8080/x", "prompt": "p"}}
+        {"id": "u0", "type": "text", "fields": {"text": "http://127.0.0.2:{{otherPort}}/x"}},
+        {"id": "e0", "type": "endpoint", "name": "R0", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u1", "type": "text", "fields": {"text": "http://0.0.0.0:{{otherPort}}/x"}},
+        {"id": "e1", "type": "endpoint", "name": "R1", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u2", "type": "text", "fields": {"text": "http://[::ffff:127.0.0.1]:{{otherPort}}/x"}},
+        {"id": "e2", "type": "endpoint", "name": "R2", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u3", "type": "text", "fields": {"text": "http://localhost.:{{otherPort}}/x"}},
+        {"id": "e3", "type": "endpoint", "name": "R3", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u4", "type": "text", "fields": {"text": "http://localhost.example.com/x"}},
+        {"id": "e4", "type": "endpoint", "name": "R4", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u5", "type": "text", "fields": {"text": "http://box.local.:8080/x"}},
+        {"id": "e5", "type": "endpoint", "name": "R5", "fields": {"url": "{{other}}/x", "prompt": "p"}}
       ],
-      "links": []
+      "links": [
+        {"id": "le0", "from": {"node": "u0", "port": "text"}, "to": {"node": "e0", "port": "url"}},
+        {"id": "le1", "from": {"node": "u1", "port": "text"}, "to": {"node": "e1", "port": "url"}},
+        {"id": "le2", "from": {"node": "u2", "port": "text"}, "to": {"node": "e2", "port": "url"}},
+        {"id": "le3", "from": {"node": "u3", "port": "text"}, "to": {"node": "e3", "port": "url"}},
+        {"id": "le4", "from": {"node": "u4", "port": "text"}, "to": {"node": "e4", "port": "url"}},
+        {"id": "le5", "from": {"node": "u5", "port": "text"}, "to": {"node": "e5", "port": "url"}}
+      ]
     },
     "expect": {
       "exit": 1,
@@ -127,12 +155,21 @@
     "note": "an octal first number, an underscore and a backslash do not pass as a private address",
     "graph": {
       "nodes": [
-        {"id": "e0", "type": "endpoint", "name": "R0", "fields": {"url": "http://010.0.0.1:8080/x", "prompt": "p"}},
-        {"id": "e1", "type": "endpoint", "name": "R1", "fields": {"url": "http://1_0.0.0.1:8080/x", "prompt": "p"}},
-        {"id": "e2", "type": "endpoint", "name": "R2", "fields": {"url": "http://example.com\\@127.0.0.1:{{otherPort}}/x", "prompt": "p"}},
-        {"id": "e3", "type": "endpoint", "name": "R3", "fields": {"url": "http://192.168.1.300/x", "prompt": "p"}}
+        {"id": "u0", "type": "text", "fields": {"text": "http://010.0.0.1:8080/x"}},
+        {"id": "e0", "type": "endpoint", "name": "R0", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u1", "type": "text", "fields": {"text": "http://1_0.0.0.1:8080/x"}},
+        {"id": "e1", "type": "endpoint", "name": "R1", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u2", "type": "text", "fields": {"text": "http://example.com\\@127.0.0.1:{{otherPort}}/x"}},
+        {"id": "e2", "type": "endpoint", "name": "R2", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u3", "type": "text", "fields": {"text": "http://192.168.1.300/x"}},
+        {"id": "e3", "type": "endpoint", "name": "R3", "fields": {"url": "{{other}}/x", "prompt": "p"}}
       ],
-      "links": []
+      "links": [
+        {"id": "le0", "from": {"node": "u0", "port": "text"}, "to": {"node": "e0", "port": "url"}},
+        {"id": "le1", "from": {"node": "u1", "port": "text"}, "to": {"node": "e1", "port": "url"}},
+        {"id": "le2", "from": {"node": "u2", "port": "text"}, "to": {"node": "e2", "port": "url"}},
+        {"id": "le3", "from": {"node": "u3", "port": "text"}, "to": {"node": "e3", "port": "url"}}
+      ]
     },
     "expect": {
       "exit": 1,
@@ -156,10 +193,15 @@
     "note": "a user name or password in the address is refused, also over https",
     "graph": {
       "nodes": [
-        {"id": "e0", "type": "endpoint", "name": "R0", "fields": {"url": "https://u:p@example.com/x", "prompt": "p"}},
-        {"id": "e1", "type": "endpoint", "name": "R1", "fields": {"url": "http://u@127.0.0.1:{{otherPort}}/x", "prompt": "p"}}
+        {"id": "u0", "type": "text", "fields": {"text": "https://u:p@example.com/x"}},
+        {"id": "e0", "type": "endpoint", "name": "R0", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u1", "type": "text", "fields": {"text": "http://u@127.0.0.1:{{otherPort}}/x"}},
+        {"id": "e1", "type": "endpoint", "name": "R1", "fields": {"url": "{{other}}/x", "prompt": "p"}}
       ],
-      "links": []
+      "links": [
+        {"id": "le0", "from": {"node": "u0", "port": "text"}, "to": {"node": "e0", "port": "url"}},
+        {"id": "le1", "from": {"node": "u1", "port": "text"}, "to": {"node": "e1", "port": "url"}}
+      ]
     },
     "expect": {
       "exit": 1,
@@ -173,14 +215,24 @@
     "note": "only http and https are allowed",
     "graph": {
       "nodes": [
-        {"id": "e0", "type": "endpoint", "name": "R0", "fields": {"url": "ftp://localhost/x", "prompt": "p"}},
-        {"id": "e1", "type": "endpoint", "name": "R1", "fields": {"url": "file:///etc/passwd", "prompt": "p"}},
-        {"id": "e2", "type": "endpoint", "name": "R2", "fields": {"url": "ws://127.0.0.1:{{otherPort}}/x", "prompt": "p"}},
-        {"id": "e3", "type": "endpoint", "name": "R3", "fields": {"url": "127.0.0.1:{{otherPort}}/x", "prompt": "p"}},
-        {"id": "e4", "type": "endpoint", "name": "R4", "fields": {"url": "not a url", "prompt": "p"}},
-        {"id": "e5", "type": "endpoint", "name": "R5", "fields": {"url": "", "prompt": "p"}}
+        {"id": "u0", "type": "text", "fields": {"text": "ftp://localhost/x"}},
+        {"id": "e0", "type": "endpoint", "name": "R0", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u1", "type": "text", "fields": {"text": "file:///etc/passwd"}},
+        {"id": "e1", "type": "endpoint", "name": "R1", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u2", "type": "text", "fields": {"text": "ws://127.0.0.1:{{otherPort}}/x"}},
+        {"id": "e2", "type": "endpoint", "name": "R2", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u3", "type": "text", "fields": {"text": "127.0.0.1:{{otherPort}}/x"}},
+        {"id": "e3", "type": "endpoint", "name": "R3", "fields": {"url": "{{other}}/x", "prompt": "p"}},
+        {"id": "u4", "type": "text", "fields": {"text": "not a url"}},
+        {"id": "e4", "type": "endpoint", "name": "R4", "fields": {"url": "{{other}}/x", "prompt": "p"}}
       ],
-      "links": []
+      "links": [
+        {"id": "le0", "from": {"node": "u0", "port": "text"}, "to": {"node": "e0", "port": "url"}},
+        {"id": "le1", "from": {"node": "u1", "port": "text"}, "to": {"node": "e1", "port": "url"}},
+        {"id": "le2", "from": {"node": "u2", "port": "text"}, "to": {"node": "e2", "port": "url"}},
+        {"id": "le3", "from": {"node": "u3", "port": "text"}, "to": {"node": "e3", "port": "url"}},
+        {"id": "le4", "from": {"node": "u4", "port": "text"}, "to": {"node": "e4", "port": "url"}}
+      ]
     },
     "expect": {
       "exit": 1,
@@ -189,8 +241,7 @@
         "e1": {"status": "error", "error": {"$re": "."}},
         "e2": {"status": "error", "error": {"$re": "."}},
         "e3": {"status": "error", "error": {"$re": "."}},
-        "e4": {"status": "error", "error": {"$re": "."}},
-        "e5": {"status": "error", "error": {"$re": "."}}
+        "e4": {"status": "error", "error": {"$re": "."}}
       },
       "requests": [],
       "errors": [
@@ -198,8 +249,7 @@
         {"nodeId": "e1", "code": "invalid-setting"},
         {"nodeId": "e2", "code": "invalid-setting"},
         {"nodeId": "e3", "code": "invalid-setting"},
-        {"nodeId": "e4", "code": "invalid-setting"},
-        {"nodeId": "e5", "code": "invalid-setting"}
+        {"nodeId": "e4", "code": "invalid-setting"}
       ]
     }
   },
@@ -214,5 +264,29 @@
       "links": [{"id": "l1", "from": {"node": "u", "port": "text"}, "to": {"node": "e", "port": "url"}}]
     },
     "expect": {"exit": 1, "statuses": {"e": "error"}, "errors": [{"nodeId": "e", "code": "invalid-setting"}], "requests": []}
+  },
+  {
+    "name": "stored-public-http-before-paying",
+    "note": "a saved address that is not allowed stops the run before another step is paid for",
+    "graph": {
+      "nodes": [
+        {"id": "paid", "type": "llm", "name": "Paid", "fields": {"model": "m-paid", "prompt": "hi"}},
+        {"id": "e", "type": "endpoint", "name": "Reply", "fields": {"url": "http://example.com/x", "prompt": "p"}}
+      ],
+      "links": []
+    },
+    "expect": {"exit": 1, "runError": "invalid-setting", "refused": "e"}
+  },
+  {
+    "name": "stored-blank-before-paying",
+    "note": "so does a missing one",
+    "graph": {
+      "nodes": [
+        {"id": "paid", "type": "llm", "name": "Paid", "fields": {"model": "m-paid", "prompt": "hi"}},
+        {"id": "e", "type": "endpoint", "name": "Reply", "fields": {"url": "", "prompt": "p"}}
+      ],
+      "links": []
+    },
+    "expect": {"exit": 1, "runError": "invalid-setting", "refused": "e"}
   }
 ]
