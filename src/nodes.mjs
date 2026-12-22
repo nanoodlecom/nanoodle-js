@@ -3,7 +3,9 @@ import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { catItem, chatModelCan, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT } from "./catalog.mjs";
-import { IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE, optionalNode } from "./graph.mjs";
+import { IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
+import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts } from "./requirements.mjs";
+import { choiceOptions, wholeNumber } from "./values.mjs";
 import { MEDIA_INLINE_MAX } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
@@ -11,14 +13,15 @@ import {
   compositeImages, depthShiftVideo,
 } from "./local-media.mjs";
 import { assetOutputs } from "./client.mjs";
-import { decideRun, decideImageLimits } from "./decide.mjs";
+import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 
+export { IMG_INPUT_ROLES } from "./requirements.mjs";
+
+/** The model id, trimmed and otherwise verbatim — endpoint choice is by node TYPE. */
 function mdl(n) {
-  const m = String((n.fields && n.fields.model) || "").trim();
-  if (!m) throw new NanoodleError(`pick a model first (node ${n.id})`);
-  return m; // model strings pass through VERBATIM — endpoint choice is by node TYPE
+  return String(n.fields?.model || "").trim();
 }
 
 /** Local-media opts from the workflow ctx (custom fetch + AbortSignal). */
@@ -61,35 +64,6 @@ function collectPorts(inp, re) {
 }
 
 /**
- * Edit models that demand a FIXED, ORDERED set of input images. Nothing in the live catalog
- * declares a minimum — a full 215-model scan (2026-07-31) found no min_items/min_input_images
- * field, only free text — so the roles live here. The order IS the slot order: role 1 = the
- * `image` port, role 2 = `image2`, … (flux vto auto-detects the wearer either way, but a
- * garment-first send drifts the identity toward the garment photo's model).
- */
-export const IMG_INPUT_ROLES = {
-  "flux-pro/v1/vto": ["person", "garment"],
-};
-
-const imgSlot = (i) => (i === 1 ? "image" : "image" + i); // slot index → EDIT_IMG_RE port name
-
-/**
- * Refuse a role-model edit BEFORE the paid call unless every slot is wired. Read the RAW inp
- * keys, never collectPorts: that compacts (.filter(Boolean)), so wiring only `image2` promotes
- * the garment into the person slot and buys a silently wrong result.
- */
-function guardInputRoles(model, inp) {
-  const roles = IMG_INPUT_ROLES[String(model || "").trim()];
-  if (!roles) return;
-  const missing = roles.filter((r, i) => !inp[imgSlot(i + 1)]);
-  if (!missing.length) return;
-  const slots = roles.map((r, i) => `${r} (${imgSlot(i + 1)})`).join(", ");
-  throw new NanoodleError(
-    `${model} needs ${roles.length} images: ${slots} — ${roles.length - missing.length} wired (missing: ${missing.join(", ")})`,
-  );
-}
-
-/**
  * edit/inpaint surface EVERY image a model returns. `image` stays the first — the
  * long-standing single-output contract, unchanged for existing graphs — `images`
  * carries them all in response order (mirroring the image node's variations
@@ -106,11 +80,8 @@ function multiOut(res) {
   return out;
 }
 
-function promptOf(n, inp, errMsg) {
-  const raw = inp.prompt != null ? inp.prompt : n.fields.prompt != null ? n.fields.prompt : "";
-  const p = String(raw).trim();
-  if (!p && errMsg) throw new NanoodleError(errMsg);
-  return p;
+function promptOf(n, inp) {
+  return String(inp.prompt ?? n.fields.prompt ?? "").trim();
 }
 
 /**
@@ -121,10 +92,10 @@ function promptOf(n, inp, errMsg) {
 function audioInputPart(url) {
   if (typeof url !== "string" || !url) return null;
   if (!/^data:/i.test(url)) {
-    throw new NanoodleError("audio input must be a data: URL — download the clip and inline it before building the chat part");
+    throw new NanoodleError("audio input must be a data: URL — download the clip and inline it before building the chat part", { code: "invalid-input" });
   }
   if (url.length > MEDIA_INLINE_MAX) {
-    throw new NanoodleError("audio clip is too large to inline (~4 MB send limit) — use a shorter clip");
+    throw new NanoodleError("audio clip is too large to inline (~4 MB send limit) — use a shorter clip", { code: "body-too-large" });
   }
   const comma = url.indexOf(",");
   const head = comma >= 0 ? url.slice(0, comma) : "";
@@ -158,20 +129,20 @@ function normalizeLoraUrl(raw) {
   let u = String(raw || "").trim();
   if (!u) return "";
   if (/\b(civitai\.com|civitai\.red|civit\.ai)\b/i.test(u)) {
-    throw new NanoodleError("CivitAI links can't be fetched directly — download the .safetensors and re-host it (e.g. on HuggingFace), then paste that URL.");
+    throw new NanoodleError("CivitAI links can't be fetched directly — download the .safetensors and re-host it (e.g. on HuggingFace), then paste that URL.", { code: "invalid-setting" });
   }
   if (/(^|\/\/|\.)huggingface\.co\//i.test(u)) {
     u = u.replace("/blob/", "/resolve/");
     if (!/\/resolve\/.+\.safetensors(\?|$)/i.test(u)) {
-      throw new NanoodleError("Link the .safetensors file on HuggingFace: open it and use Copy download link (…/resolve/main/your-lora.safetensors).");
+      throw new NanoodleError("Link the .safetensors file on HuggingFace: open it and use Copy download link (…/resolve/main/your-lora.safetensors).", { code: "invalid-setting" });
     }
     return u;
   }
   if (/^[\w.-]+\/[\w.-]+$/.test(u)) {
-    throw new NanoodleError("That looks like a HuggingFace repo id — open the .safetensors file and copy its download link (…/resolve/main/your-lora.safetensors).");
+    throw new NanoodleError("That looks like a HuggingFace repo id — open the .safetensors file and copy its download link (…/resolve/main/your-lora.safetensors).", { code: "invalid-setting" });
   }
   if (!/^https?:\/\//i.test(u)) {
-    throw new NanoodleError("LoRA must be a direct https URL to a .safetensors file (HuggingFace or any host).");
+    throw new NanoodleError("LoRA must be a direct https URL to a .safetensors file (HuggingFace or any host).", { code: "invalid-setting" });
   }
   return u;
 }
@@ -295,9 +266,9 @@ function imgExtra(n) {
   if (s != null && String(s).trim() !== "" && !isNaN(Number(s))) e.seed = Number(s);
   if (n.fields.model === "custom-civitai") {
     const air = normalizeCustomCivitaiAir(n.fields.customCivitaiAir);
-    if (!air) throw new NanoodleError("select a CivitAI model — pick a preset or paste an AIR (civitai:/runware:/persona:…)");
+    if (!air) throw new NanoodleError("select a CivitAI model — pick a preset or paste an AIR (civitai:/runware:/persona:…)", { code: "invalid-setting" });
     if (!isValidCustomAir(air)) {
-      throw new NanoodleError("AIR must look like civitai:MODEL@VERSION, runware:id@rev, or persona:MODEL@VERSION");
+      throw new NanoodleError("AIR must look like civitai:MODEL@VERSION, runware:id@rev, or persona:MODEL@VERSION", { code: "invalid-setting" });
     }
     e.customCivitaiAir = air;
     // snake_case only — negativePrompt (camelCase) is silently dropped by the API; same-seed
@@ -489,7 +460,7 @@ function audioParams(n, ctx) {
   }
   if ((f.extraJson || "").trim()) {
     try { Object.assign(body, JSON.parse(f.extraJson)); }
-    catch { throw new NanoodleError("advanced params: invalid JSON in extraJson"); }
+    catch { throw new NanoodleError("advanced params: invalid JSON in extraJson", { code: "invalid-setting" }); }
   }
   // Re-enforce the surface-one-track contract AFTER extraJson (twin of the app runtime): advanced
   // params can reintroduce number_of_songs / generation_count / n and bill N songs while the runner
@@ -522,7 +493,7 @@ function chatMessages(n, prompt, imgs, audioPart) {
 
 function guardRefsSize(imgs) {
   if (imgs.reduce((s, u) => s + (u ? u.length : 0), 0) > MEDIA_INLINE_MAX) {
-    throw new NanoodleError("reference images too large (~4 MB combined limit) — use fewer or smaller images");
+    throw new NanoodleError("reference images too large (~4 MB combined limit) — use fewer or smaller images", { code: "body-too-large" });
   }
 }
 
@@ -543,51 +514,20 @@ function articleMedia(value) {
     ? "https://nanoodle.com/" + value : value;
 }
 
-/**
- * Per-node executors. Each: async run(node, inp, ctx) → out map keyed by output port name.
- * `node.fields` already carries wired field overrides + user inputs + settings.
- * ctx = { chat, image, video, audio, transcribe, progress } (cost/poll wired by the engine).
- */
-export const RUNNERS = {
+const STEPS = {
   "slice-3d": slice3d,
   "sprite-stack-render": renderSpriteStack,
   async text(n) { return { text: n.fields.text || "" }; },
 
-  async upload(n) {
-    if (!n.fields.image) {
-      if (optionalNode(n)) return { image: "" }; // skipped optional input — consumers drop empty media (collectPorts)
-      throw new NanoodleError("no image — this Image input has no image");
-    }
-    return { image: articleMedia(n.fields.image) };
-  },
-  async aupload(n) {
-    if (!n.fields.audio) {
-      if (optionalNode(n)) return { audio: "" };
-      throw new NanoodleError("no audio — this Audio input has no clip");
-    }
-    return { audio: articleMedia(n.fields.audio) };
-  },
-  async vupload(n) {
-    if (!n.fields.video) {
-      if (optionalNode(n)) return { video: "" };
-      throw new NanoodleError("no video — this Video input has no clip");
-    }
-    return { video: articleMedia(n.fields.video) };
-  },
-  async mupload(n) {
-    if (!n.fields.model) {
-      if (optionalNode(n)) return { model: "" };
-      throw new NanoodleError("no 3D file — drop a .glb first");
-    }
-    return { model: n.fields.model };
-  },
+  // An empty optional upload yields "", which consumers drop (collectPorts).
+  async upload(n) { return { image: articleMedia(n.fields.image || "") }; },
+  async aupload(n) { return { audio: articleMedia(n.fields.audio || "") }; },
+  async vupload(n) { return { video: articleMedia(n.fields.video || "") }; },
+  async mupload(n) { return { model: n.fields.model || "" }; },
 
   async choice(n) {
-    const opts = String(n.fields.options || "").split("\n").map((s) => s.trim()).filter(Boolean);
-    const sel = n.fields.selected;
-    const val = sel != null && opts.indexOf(sel) >= 0 ? sel : opts[0] || "";
-    if (!val) throw new NanoodleError("no options — this Choice has no options to pick from");
-    return { text: val };
+    const options = choiceOptions(n.fields), selected = String(n.fields.selected ?? "");
+    return { text: options.includes(selected) ? selected : options[0] };
   },
 
   async join(n, inp) {
@@ -598,7 +538,6 @@ export const RUNNERS = {
   // ---- local media (pure-JS first like the browser; ffmpeg soft fallback) ----
 
   async resize(n, inp, ctx) {
-    if (!inp.image) throw new NanoodleError("no image input");
     const media = mediaOpts(ctx);
     return {
       image: await resizeCropImage(inp.image, n.fields.mode || "fit", n.fields.width, n.fields.height, media),
@@ -606,7 +545,6 @@ export const RUNNERS = {
   },
 
   async vframes(n, inp, ctx) {
-    if (!inp.video) throw new NanoodleError("no video input");
     const media = mediaOpts(ctx);
     return extractVideoFrames(inp.video, {
       count: n.fields.frames,
@@ -622,7 +560,6 @@ export const RUNNERS = {
 
   async composite(n, inp, ctx) {
     const urls = collectPorts(inp, EDIT_IMG_RE);
-    if (urls.length < 2) throw new NanoodleError("composite: wire at least two images");
     const media = mediaOpts(ctx);
     return {
       image: await compositeImages(urls, {
@@ -634,9 +571,8 @@ export const RUNNERS = {
   },
 
   async render3d(n, inp, ctx) {
-    if (!inp.model) throw new NanoodleError("render3d: connect a model first");
     // Keep the headless driver and its module-relative assets out of the classic browser bundle.
-    if (!globalThis.process?.versions?.node) throw new NanoodleError("render3d requires a Node.js executor with Chromium");
+    if (!globalThis.process?.versions?.node) throw new NanoodleError("render3d requires a Node.js executor with Chromium", { code: "missing-tool" });
     const { render3dMedia } = await import("./render3d.mjs");
     const media = mediaOpts(ctx);
     return render3dMedia(inp.model, n.fields || {}, { ...media, onProgress: ctx && ctx.progress });
@@ -650,23 +586,18 @@ export const RUNNERS = {
       .sort((a, b) => portIdx(a) - portIdx(b) || a.localeCompare(b));
     // Repeating a take on a later port is an edit. Keep every wired clip.
     const clips = keys.map(k => inp[k]).filter(Boolean);
-    if (clips.length < 2) throw new NanoodleError("wire at least two clips to combine");
     const dedup = n.fields.dedup == null || /^(true|1)$/i.test(String(n.fields.dedup));
     const media = mediaOpts(ctx);
     return { video: await concatVideos(clips, dedup, { ...media, onProgress: ctx && ctx.progress }) };
   },
 
   async soundtrack(n, inp, ctx) {
-    if (!inp.video) throw new NanoodleError("no video input");
-    if (!inp.audio) throw new NanoodleError("no audio input");
     const loop = /^(true|1)$/i.test(String(n.fields.loop));
     const media = mediaOpts(ctx);
     return { video: await muxSoundtrack(inp.video, inp.audio, loop, { ...media, onProgress: ctx && ctx.progress }) };
   },
 
   async depthshift(n, inp, ctx) {
-    if (!inp.image) throw new NanoodleError("no image input");
-    if (!inp.depth) throw new NanoodleError("no depth input — wire a depth map (e.g. model3d's depth port from MoGe)");
     const media = mediaOpts(ctx);
     const video = await depthShiftVideo(inp.image, inp.depth, {
       frames: +n.fields.frames || 24,
@@ -678,14 +609,12 @@ export const RUNNERS = {
   },
 
   async trim(n, inp, ctx) {
-    if (!inp.audio) throw new NanoodleError("no audio input");
     const start = parseFloat(n.fields.start) || 0;
     const length = parseFloat(n.fields.length);
     return { audio: await trimAudioToWav(inp.audio, start, Number.isFinite(length) ? length : 30, 16000, mediaOpts(ctx)) };
   },
 
   async extractaudio(n, inp, ctx) {
-    if (!inp.video) throw new NanoodleError("no video input");
     const start = parseFloat(n.fields.start) || 0;
     const lenRaw = parseFloat(n.fields.length);
     const length = (Number.isFinite(lenRaw) && lenRaw > 0) ? lenRaw : 0;
@@ -693,7 +622,7 @@ export const RUNNERS = {
   },
 
   async llm(n, inp, ctx) {
-    const prompt = promptOf(n, inp, "no prompt");
+    const prompt = promptOf(n, inp);
     // Wired image ports: a text-only chat model can't see the pictures and NanoGPT still
     // bills the image tokens, so drop them for a KNOWN text-only model and note it —
     // mirrors play's chatModelCan("vision") / editor modelSupportsImages gate (permissive
@@ -725,7 +654,6 @@ export const RUNNERS = {
   },
 
   async vision(n, inp, ctx) {
-    if (!inp.image) throw new NanoodleError("no image input");
     const q = (n.fields.q || "Describe this image.").trim();
     const img = await fitImage(inp.image, ctx, "image");
     const messages = [{
@@ -739,16 +667,15 @@ export const RUNNERS = {
   // A closed yes/no gate throws a NanoodleError with code "decide-gate" — downstream skips, unbilled.
   async decide(n, inp, ctx) {
     const model = mdl(n);
-    const it = catItem(ctx.catalog, "chat", model);
-    // a catalog row WITHOUT decision_input (e.g. the non-detailed /api/v1/models list) is "unknown", not text-only
-    const lim = decideImageLimits(it && it.decision_input, !!(it && it.decision_input));
+    const lim = decideLimits(ctx.catalog, model);
     const fit = (u, maxDim, budget) => fitImageJpeg(u, maxDim, budget, mediaOpts(ctx));
-    return decideRun(n.fields || {}, model, inp.text, collectPorts(inp, IMG_PORT_RE), lim, (body) => ctx.decide(body), fit);
+    return decideRun(n.fields || {}, model, inp.text, collectPorts(inp, IMG_PORT_RE), lim, (body) => ctx.decide(body), fit,
+      { stopOnFailure: ctx.paysPerCall === true });
   },
 
   async image(n, inp, ctx) {
-    const prompt = promptOf(n, inp, "no prompt");
-    let want = Math.max(1, parseInt(n.fields.variations, 10) || 1);
+    const prompt = promptOf(n, inp);
+    let want = Math.max(1, wholeNumber(n.fields.variations, 1));
     // clamp to the model's real max output (catalog item present but silent → 1, the
     // conservative default; absent → unclamped) so we never bill for surplus images
     const catIt = catItem(ctx.catalog, "image", mdl(n));
@@ -759,9 +686,7 @@ export const RUNNERS = {
   },
 
   async edit(n, inp, ctx) {
-    guardInputRoles(n.fields.model, inp); // role models: refuse holes before spending
     let imgs = collectPorts(inp, EDIT_IMG_RE);
-    if (!imgs.length) throw new NanoodleError("no image input");
     // cap to the model's max_input_images (item present but silent → 1; absent → no cap):
     // a baked graph can carry more refs than a later-swapped model composites
     const m = catItem(ctx.catalog, "image", n.fields.model);
@@ -774,8 +699,6 @@ export const RUNNERS = {
       }
     }
     const prompt = promptOf(n, inp);
-    if (!prompt && !/upscal/i.test(n.fields.model || "")
-        && !(n.fields.model === "ideogram/vector" && n.fields.modelOpts?.vector_operation === "convert")) throw new NanoodleError("no edit instruction");
     imgs = await Promise.all(imgs.map((u) => fitImage(u, ctx, "source image")));
     guardRefsSize(imgs);
     const src = imgs.length > 1 ? imgs : imgs[0]; // array → multi-image composite; string → single edit
@@ -785,9 +708,7 @@ export const RUNNERS = {
   async inpaint(n, inp, ctx) {
     const source = inp.image != null ? inp.image : n.fields.image;
     const rawMask = inp.mask != null ? inp.mask : n.fields.mask;
-    if (!source) throw new NanoodleError("no image — supply the image to repaint");
-    if (!rawMask) throw new NanoodleError("no mask — supply a B/W mask (white = repaint)");
-    const prompt = promptOf(n, inp, "no prompt — say what to paint into the masked area");
+    const prompt = promptOf(n, inp);
     // Match play.html maskToSource: composite mask onto black at the source's pixel size.
     // ctx.maskToSource lets a browser host inject its canvas compositor (handles JPEG/WebP
     // sources the pure-PNG path can't, where ffmpeg isn't an option).
@@ -796,14 +717,13 @@ export const RUNNERS = {
   },
 
   async tvideo(n, inp, ctx) {
-    const prompt = promptOf(n, inp, "no prompt");
+    const prompt = promptOf(n, inp);
     const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: n.fields.modelOpts || {}, wantAssets: true };
     applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx);
     return videoOut(await ctx.video(mdl(n), prompt, opts, null));
   },
 
   async ivideo(n, inp, ctx) {
-    if (!inp.image) throw new NanoodleError("no image input");
     const prompt = promptOf(n, inp);
     const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: n.fields.modelOpts || {}, wantAssets: true };
     if (inp.endframe) opts.last_image = await fitImage(inp.endframe, ctx, "end frame");
@@ -811,15 +731,14 @@ export const RUNNERS = {
   },
 
   async vedit(n, inp, ctx) {
-    if (!inp.video) throw new NanoodleError("no video input");
     const prompt = promptOf(n, inp);
     const extra = { ...(n.fields.modelOpts || {}) };
     const item = catItem(ctx && ctx.catalog, "video", n.fields.model);
     const sp = item?.supported_parameters || {};
     if (item && !(sp.parameters || sp).background_image) delete extra.background_image;
     else if (inp.background) {
-      if ((extra.output_format || "mp4") !== "mp4") throw new NanoodleError("Choose MP4 to use a background image.");
-      if (!/^https:\/\/\S+$/i.test(inp.background)) throw new NanoodleError("Use the sample background or connect an image with a public HTTPS URL.");
+      if ((extra.output_format || "mp4") !== "mp4") throw new NanoodleError("Choose MP4 to use a background image.", { code: "invalid-setting" });
+      if (!/^https:\/\/\S+$/i.test(inp.background)) throw new NanoodleError("Use the sample background or connect an image with a public HTTPS URL.", { code: "invalid-input" });
       extra.background_image = inp.background;
     }
     // A model the catalog KNOWS lacks the keyframes param never receives one —
@@ -851,9 +770,7 @@ export const RUNNERS = {
     // catalog image_to_video false — e.g. HeyGen Avatar V) run from the preset + audio alone, and a
     // wired image is NOT forwarded. Catalog miss / no catalog keeps the portrait requirement.
     // Twin of play's built-in lipsync runner (nanoodle #733).
-    const needsPortrait = avatarNeedsPortrait(ctx && ctx.catalog, String((n.fields && n.fields.model) || "").trim());
-    if (needsPortrait && !inp.image) throw new NanoodleError("no image input");
-    if (!inp.audio) throw new NanoodleError("no audio input");
+    const needsPortrait = avatarNeedsPortrait(ctx && ctx.catalog, n.fields.model);
     const prompt = promptOf(n, inp);
     // Avatar models cap audio length (LongCat = 30s) and the cap isn't reliably in the catalog,
     // so submit the audio as-is first (a remote song rides full-length as a url). If the model
@@ -898,25 +815,24 @@ export const RUNNERS = {
         } else if (/\blarge\b|MEDIA_INLINE|~4 MB|inline/i.test(msg)) {
           trimSec = 15; // oversize local clip → safe default (a 30s guess can re-trip a 30s-cap avatar)
         } else if (/left.{0,6}audio|right.{0,6}audio|left and right/i.test(msg)) {
-          throw new NanoodleError("This avatar model needs two separate audio tracks (multi-speaker). Pick a single-speaker avatar model.");
+          throw new NanoodleError("This avatar model needs two separate audio tracks (multi-speaker). Pick a single-speaker avatar model.", { code: "unsupported-model-input" });
         } else throw e;
       }
     }
   },
 
   async music(n, inp, ctx) {
-    const text = promptOf(n, inp, "no prompt — describe the track");
+    const text = promptOf(n, inp);
     return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx)) };
   },
 
   async tts(n, inp, ctx) {
-    const text = promptOf(n, inp, "no text — give the Speech node something to say");
+    const text = promptOf(n, inp);
     return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx)) };
   },
 
   async remix(n, inp, ctx) {
-    if (!inp.audio) throw new NanoodleError("no audio — wire a source track into the audio port");
-    const text = promptOf(n, inp, "no prompt — describe the cover / extension first");
+    const text = promptOf(n, inp);
     const model = mdl(n);
     const params = audioParams(n, ctx);
     const hosted = /^https?:/i.test(inp.audio);
@@ -928,7 +844,7 @@ export const RUNNERS = {
     } else {
       // Leave the generic Remix/inline-audio transport unchanged.
       if (!hosted && inp.audio.length > MEDIA_INLINE_MAX) {
-        throw new NanoodleError("source audio is too large to inline (~4 MB send limit) — use a shorter clip");
+        throw new NanoodleError("source audio is too large to inline (~4 MB send limit) — use a shorter clip", { code: "body-too-large" });
       }
       params.audio = inp.audio;
     }
@@ -936,7 +852,6 @@ export const RUNNERS = {
   },
 
   async transcribe(n, inp, ctx) {
-    if (!inp.audio) throw new NanoodleError("no audio input");
     return { text: await ctx.transcribe(mdl(n), inp.audio, (n.fields.language || "auto").trim()) };
   },
 
@@ -964,10 +879,6 @@ export const RUNNERS = {
     if (prompt && !mods.text && ctx && ctx.progress) {
       ctx.progress("This model takes an image only — the prompt stays, but this run ignores it.");
     }
-    if (mods.mesh && !mesh) throw new NanoodleError("Connect a model first.");
-    if (!mods.mesh && mods.image && !mods.text && !image) throw new NanoodleError("Connect an image first.");
-    if (!mods.mesh && mods.text && !mods.image && !prompt) throw new NanoodleError("Add a prompt first.");
-    if (!mods.mesh && mods.image && mods.text && !image && !prompt) throw new NanoodleError("Add a prompt or connect an image first.");
     const extra = { ...(n.fields.modelOpts || {}) };
     if (mesh) extra.model_url = mesh; // the wire wins over a static modelOpts copy
     // Multi-view (Edge Styles S4): image2… wires are ordered views for the
@@ -977,9 +888,6 @@ export const RUNNERS = {
     // or on a single-image model the extra wires are ignored, with a note.
     let singleImage = image || null;
     const views = collectPorts(inp, EDIT_IMG_RE);
-    if (!mesh && mods.image && views.length && !image) {
-      throw new NanoodleError("connect the first view to the image port before adding other views");
-    }
     if (!mesh && mods.image && views.length > 1) {
       const spec = model3dViewSpec(model, ctx);
       if (spec && views.length >= spec.min) {
@@ -1011,16 +919,21 @@ export const RUNNERS = {
 
   // 🔌 Custom endpoint: POST to the graph's own URL. ctx.fetch so tests can point it at a mock.
   async endpoint(n, inp, ctx) {
-    return runEndpoint(n, inp, { fetch: ctx && ctx.fetch, signal: ctx && ctx.signal });
+    return runEndpoint(n, inp, { fetch: ctx && ctx.fetch, signal: ctx && ctx.signal, onSend: ctx && ctx.onSend });
   },
 };
 
 /**
- * Does this avatar/lipsync model need a portrait image? True unless the model is in the
- * opt-in catalog and is preset-only (no image_to_video — audio→video talking avatars such as
- * HeyGen Avatar V). Catalog miss → true (the long-standing portrait requirement).
- * Mirrors play's built-in lipsync runner: raw `capabilities.image_to_video` or a normalized `i2v`.
+ * Per-node executors. Each: async run(node, inp, ctx) → out map keyed by output port name.
+ * `node.fields` already carries wired field overrides + user inputs + settings.
+ * ctx = { chat, image, video, audio, transcribe, progress } (cost/poll wired by the engine).
+ * Every runner checks its requirements first, so callers that drive one directly are covered too.
  */
+export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
+  checkRequirements(type, n, { ports: deliveredPorts(inp), catalog: ctx?.catalog });
+  return run(n, inp, ctx);
+}]));
+
 // Video-edit models that take a character/reference still AND a driver video but no text prompt
 // (architecture image+video->video: Wan 2.2 Animate replace/animate, Kling / PixVerse motion
 // control, P-Video Animate). Text+image+video "unified" models are excluded: for them an image
@@ -1052,9 +965,4 @@ export function vEditTakesKeyframes(catalog, model) {
 export function keyframeTimeOf(n) {
   const t = Number(n && n.fields && n.fields.keyframeTime);
   return Number.isFinite(t) && t > 0 ? t : 0;
-}
-
-function avatarNeedsPortrait(catalog, model) {
-  const m = catItem(catalog, "video", model);
-  return !m || !!((m.capabilities || {}).image_to_video) || !!m.i2v;
 }

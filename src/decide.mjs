@@ -39,22 +39,24 @@ export function decideImageLimits(di, known) {
 export function decideQuestionFor(mode, f, nImgs) {
   const q = String((f && f.question) || "").trim() || decideDefaultQuestion(mode);
   if (mode === "pick") {
-    if (nImgs < 2) throw new NanoodleError("pick needs at least two images — wire 2 or more into the image ports");
+    if (nImgs < 2) throw new NanoodleError("pick needs at least two images — wire 2 or more into the image ports", { code: "missing-input" });
     const c = {};
     for (let i = 1; i <= nImgs; i++) c["image_" + i] = "image " + i;
     return { type: "choice", instructions: q, criteria: c };
   }
   if (mode === "choose") {
     const labels = decideLines(f && f.options).filter((x, i, a) => a.indexOf(x) === i);
-    if (labels.length < 2) throw new NanoodleError("add at least two labels to choose from (one per line)");
-    if (labels.length > 255) throw new NanoodleError("too many labels — 255 at most");
+    if (labels.length < 2) throw new NanoodleError("add at least two labels to choose from (one per line)", { code: "missing-input" });
+    if (labels.length > 255) throw new NanoodleError("too many labels — 255 at most", { code: "invalid-input" });
     const cc = {};
     labels.forEach((x) => { cc[x] = null; });
     return { type: "choice", instructions: q, criteria: cc };
   }
   if (mode === "score") {
     const lv = decideLines((f && f.levels != null && String(f.levels).trim()) ? f.levels : DECIDE_SCALE_DEFAULT);
-    if (lv.length < 2 || lv.length > 10) throw new NanoodleError("the scale needs 2 to 10 levels, worst first (one per line)");
+    if (lv.length < 2 || lv.length > 10) {
+      throw new NanoodleError("the scale needs 2 to 10 levels, worst first (one per line)", { code: lv.length < 2 ? "missing-input" : "invalid-input" });
+    }
     return { type: "score", instructions: q, criteria: lv };
   }
   return { type: "noul", instructions: q };
@@ -129,17 +131,16 @@ export function decideMergeOrders(js, orders) {
   };
 }
 /**
- * The whole run. send(body) POSTs /api/v1/decisions and returns the JSON; fit(url, maxDim, budget)
- * returns a data: URL that fits (inlining remote URLs as needed).
+ * The whole run, after checkRequirements has accepted the setup. send(body) POSTs /api/v1/decisions and returns the JSON; fit(url, maxDim, budget)
+ * returns a data: URL that fits (inlining remote URLs as needed). stopOnFailure: give up on the
+ * other request as soon as one fails. A wallet that pays per call can then still be stopped; with
+ * a key both requests are already billed, so by default each one's cost is heard first.
  */
-export async function decideRun(f, model, text, imgs, lim, send, fit) {
+export async function decideRun(f, model, text, imgs, lim, send, fit, { stopOnFailure = false } = {}) {
   const mode = decideMode(f);
   text = String(text == null ? "" : text).trim();
   imgs = (imgs || []).filter(Boolean);
-  if (imgs.length && !lim) throw new NanoodleError("this decision model can’t see images — pick one that can (e.g. PPLX Decider or Clef)");
-  if (lim && imgs.length > lim.maxImages) throw new NanoodleError("this decision model takes at most " + lim.maxImages + " images — unwire the extras");
   const q = decideQuestionFor(mode, f, imgs.length);
-  if (!text && !imgs.length && !String((f && f.question) || "").trim()) throw new NanoodleError("nothing to judge — wire text or an image into Decide");
   const sent = [];
   if (imgs.length) {
     const budget = Math.floor(lim.maxEncodedBytes * 0.95 / imgs.length);
@@ -149,9 +150,10 @@ export async function decideRun(f, model, text, imgs, lim, send, fit) {
   if (mode === "pick") {
     // decision models lean toward the first image they see: ask in order and reversed, average
     const fwd = sent.map((x, i) => i), rev = fwd.slice().reverse();
-    const both = await Promise.all([fwd, rev].map((ord) =>
-      send({ model, state: decideState(text, ord.map((i) => sent[i])), questions: { answer: q } })));
-    j = decideMergeOrders(both, [fwd, rev]);
+    const asked = [fwd, rev].map((ord) =>
+      send({ model, state: decideState(text, ord.map((i) => sent[i])), questions: { answer: q } }));
+    if (!stopOnFailure) await Promise.allSettled(asked);
+    j = decideMergeOrders(await Promise.all(asked), [fwd, rev]);
   } else {
     j = await send({ model, state: decideState(text, sent), questions: { answer: q } });
   }

@@ -21,10 +21,10 @@ export function cleanVoiceSource(inp, f) {
   const link = String((f && f.url) || "").trim();
   const url = a || v || link;
   const video = a ? false : (v ? true : CLEANVOICE_VIDEO_EXT.test(link));
-  if (!url) throw new NanoodleError("no audio — wire audio or a video in, or paste a public link to the recording");
+  if (!url) throw new NanoodleError("no audio — wire audio or a video in, or paste a public link to the recording", { code: "missing-input" });
   if (!/^https?:\/\//i.test(url)) {
     throw new NanoodleError(
-      "Clean voice needs a hosted file — NanoGPT downloads it from a public link, and a clip uploaded or made in your browser has none. Wire a generated video or track, or paste a public https link to the recording.");
+      "Clean voice needs a hosted file — NanoGPT downloads it from a public link, and a clip uploaded or made in your browser has none. Wire a generated video or track, or paste a public https link to the recording.", { code: "invalid-input" });
   }
   return { url, video };
 }

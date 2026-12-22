@@ -249,7 +249,7 @@ export function assertInlineMediaSize(url, what = "media") {
   if (typeof url === "string" && url.startsWith("data:") && url.length > MEDIA_INLINE_MAX) {
     throw new NanoodleError(
       what + ": media is too large to send inline (~4 MB max). nanoodle sends media as base64 in the request body " +
-      "(NanoGPT has no upload endpoint) — use a smaller file.");
+      "(NanoGPT has no upload endpoint) — use a smaller file.", { code: "body-too-large" });
   }
 }
 
@@ -271,7 +271,7 @@ export function coerceMediaInput(value, what, opts = {}) {
     else {
       throw new NanoodleError(
         what + ": expected a data: URL, an http(s) URL, bytes, or mediaFromFile(path) — got a plain string. " +
-        "For a local file use mediaFromFile(\"" + value.slice(0, 60) + "\").");
+        "For a local file use mediaFromFile(\"" + value.slice(0, 60) + "\").", { code: "invalid-input" });
     }
   } else if (value instanceof Uint8Array) url = bytesToDataUrl(value);
   else if (typeof Buffer !== "undefined" && Buffer.isBuffer && Buffer.isBuffer(value)) {
@@ -282,7 +282,7 @@ export function coerceMediaInput(value, what, opts = {}) {
       : new Uint8Array(value.data);
     url = bytesToDataUrl(data, value.mime);
   } else {
-    throw new NanoodleError(what + ": unsupported media value (" + typeof value + ")");
+    throw new NanoodleError(what + ": unsupported media value (" + typeof value + ")", { code: "invalid-input" });
   }
   if (enforceInlineMax) assertInlineMediaSize(url, what);
   return url;

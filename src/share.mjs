@@ -184,7 +184,7 @@ export async function decodeShareFragment(fragment, opts = {}) {
           app: {
             ...(typeof payload.name === "string" && payload.name ? { name: payload.name } : {}),
             ...(typeof payload.lang === "string" && payload.lang ? { lang: payload.lang } : {}),
-            hasFiles: !!payload.files,
+            hasFiles: !!payload.files && Object.keys(payload.files).length > 0,
           },
         };
       }

@@ -1,0 +1,486 @@
+/**
+ * Runs a prepared graph: each step starts when everything it depends on has settled, at most
+ * `maxConcurrency` at a time. Workflow.run() resolves names, values and preflight checks first
+ * (workflow.mjs); what a step does is in nodes.mjs.
+ */
+import { isBranchDecider } from "./branches.mjs";
+import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
+import { endpointOutPort } from "./endpoint.mjs";
+import { NanoodleError } from "./errors.mjs";
+import { NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
+import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
+import { RUNNERS } from "./nodes.mjs";
+import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
+import { wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
+
+/** Steps in flight at once unless the caller says otherwise. The same in every executor. */
+export const DEFAULT_MAX_CONCURRENCY = 32;
+
+/** Ports whose value is media a later node will fetch or inline. */
+const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|background|model|sheet|paletteImage)$|^(?:img|image|vid|clip|ref|frame)\d*$/;
+const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
+
+function mediaOutputKeys(node, out) {
+  const keys = [];
+  const add = (k) => { if (k && !keys.includes(k)) keys.push(k); };
+  if (!out || typeof out !== "object") return keys;
+  if (node.type === "endpoint") {
+    const p = endpointOutPort(node, out);
+    if (MEDIA_OUT_TYPES.has(p.type)) add(p.name);
+  } else if (node.type === "vframes") {
+    for (const k of Object.keys(out)) if (/^frame\d+$/.test(k)) add(k);
+  } else {
+    for (const p of NODE_TYPES[node.type]?.outputs || []) {
+      if (MEDIA_OUT_TYPES.has(p.type)) add(p.name);
+    }
+  }
+  if (node.type === "model3d") {
+    for (const k of Object.keys(out)) if (/^model\d+$/.test(k)) add(k);
+  }
+  if (Array.isArray(out.images)) add("images");
+  return keys;
+}
+
+/**
+ * Resolve provider-relative content URLs on a node's media outputs before they
+ * are stored or wired onward. One fetch per distinct URL (image + images[]).
+ */
+async function publishNodeMedia(client, node, out, signal) {
+  if (!out || typeof out !== "object" || Array.isArray(out)) return out;
+  const keys = mediaOutputKeys(node, out);
+  if (!keys.length) return out;
+  const cache = new Map();
+  const resolve = async (value) => {
+    if (typeof value === "string") {
+      if (!value) return value;
+      if (cache.has(value)) return cache.get(value);
+      throwIfAborted(signal);
+      const resolved = await client.resolveContentUrl(value, { signal });
+      cache.set(value, resolved);
+      return resolved;
+    }
+    if (Array.isArray(value)) {
+      let changed = false;
+      const next = [];
+      for (const item of value) {
+        const r = await resolve(item);
+        if (r !== item) changed = true;
+        next.push(r);
+      }
+      return changed ? next : value;
+    }
+    return value;
+  };
+  let copy = null;
+  for (const k of keys) {
+    const resolved = await resolve(out[k]);
+    if (resolved !== out[k]) {
+      if (!copy) copy = { ...out };
+      copy[k] = resolved;
+    }
+  }
+  return copy || out;
+}
+
+/** Bound an async stage even when injected I/O ignores AbortSignal. Always observe late rejection. */
+function withSignal(work, signal) {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortReason(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+    Promise.resolve().then(async () => {
+      throwIfAborted(signal);
+      const value = await work();
+      throwIfAborted(signal);
+      return value;
+    }).then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+/** A listener that throws, or an async one that rejects, never disturbs a run that may have been paid for. */
+function progressEmitter(onProgress) {
+  if (!onProgress) return () => {};
+  return (evt) => {
+    try {
+      const pending = onProgress(evt);
+      if (typeof pending?.then === "function") pending.then(undefined, () => {});
+    } catch { /* see above */ }
+  };
+}
+
+/** A counting semaphore. Steps hold a slot only while they work, never while they wait for each other. */
+function slots(limit) {
+  let free = limit, next = 0;
+  const waiting = [];
+  return {
+    /** undefined when a slot was free, else a promise for one. */
+    take() {
+      if (free > 0) { free--; return undefined; }
+      return new Promise((resolve) => waiting.push(resolve));
+    },
+    give() {
+      if (next < waiting.length) waiting[next++]();
+      else free++;
+    },
+  };
+}
+
+const newRecord = (status) => ({ status, out: null, error: null, costUsd: null, ms: null, runId: null });
+
+class GraphRun {
+  constructor({ client, catalog, promptCaps, warn, plan, controller, maxConcurrency, onProgress }) {
+    Object.assign(this, plan, { client, catalog, promptCaps, warn });
+    this.controller = controller;
+    this.signal = controller.signal;
+    this.emit = progressEmitter(onProgress);
+    this.slots = slots(maxConcurrency);
+    // Without a key every paid call settles its own invoice, which needs its own abort signal.
+    this.canPay = !client.apiKey && !!client.payment;
+    this.nodes = Object.fromEntries(plan.graph.nodes.map((n) => [n.id, null]));
+    this.settled = new Map();
+    this.closedGates = new Map();
+    this.errors = [];
+    this.gated = [];
+    this.payments = [];
+    this.promptTrims = [];
+    this.cost = { total: 0, exact: true, balance: null };
+    this.over = false;
+  }
+
+  async execute() {
+    for (const n of this.order) {
+      if (NODE_TYPES[n.type].note) { this.nodes[n.id] = newRecord("skipped"); continue; }
+      this.nodes[n.id] = newRecord("pending");
+      this.settled.set(n.id, this.runNode(n));
+    }
+    const ends = await Promise.allSettled(this.settled.values());
+    // Late callbacks from a runner that ignored its abort signal must not change the result.
+    this.over = true;
+    // runNode settles its own record. If it could not, the step still failed.
+    let i = 0;
+    for (const id of this.settled.keys()) {
+      const { reason } = ends[i++];
+      if (this.nodes[id].status !== "pending") continue;
+      const n = this.byId.get(id), message = reason?.message ?? "the step stopped without a result";
+      Object.assign(this.nodes[id], { status: "error", error: message });
+      this.errors.push({ nodeId: id, name: displayName(n), message });
+    }
+    const place = new Map(this.order.map((n, index) => [n.id, index]));
+    const inGraphOrder = (a, b) => place.get(a.nodeId) - place.get(b.nodeId);
+    for (const list of [this.errors, this.gated, this.promptTrims]) list.sort(inGraphOrder);
+    for (const gate of this.gated) gate.skipped.sort((a, b) => place.get(a) - place.get(b));
+  }
+
+  /** Run one step to a settled record. Dependents read the record, so this does not reject. */
+  async runNode(n) {
+    const rec = this.nodes[n.id];
+    const step = {
+      n, rec, name: displayName(n), final: false, unpriced: 0, startedAt: 0,
+      signal: this.signal, controller: null, timer: null, unlink: null,
+      payments: [], openPayments: new Set(),
+    };
+    let holding = false;
+    try {
+      throwIfAborted(this.signal);
+      const supplied = await this.gather(step);
+      if (!supplied) return;
+      const turn = this.slots.take();
+      holding = true;
+      if (turn) await turn;
+      throwIfAborted(this.signal);
+      await this.work(step, supplied);
+    } catch (e) {
+      await this.fail(step, e);
+    } finally {
+      if (holding) this.slots.give();
+      step.final = true;
+      if (step.unpriced > 0) this.cost.exact = false;
+      if (step.timer) clearTimeout(step.timer);
+      step.unlink?.();
+    }
+  }
+
+  skip({ n, rec, name }, reason, detail = {}) {
+    rec.status = "skipped";
+    rec.skipReason = reason;
+    this.emit({ type: "node-skipped", nodeId: n.id, name, reason, ...detail });
+  }
+
+  /** Wait for the step's wires. Returns the values they carry, or null when the step is skipped. */
+  async gather(step) {
+    const { n, rec } = step;
+    let inbound = this.inbound.get(n.id);
+    for (const l of inbound) await this.settled.get(l.from.node);
+    if (this.branches) {
+      inbound = this.branches.activeLinks(n.id, (id) => (this.nodes[id]?.status === "done" ? this.nodes[id].out : null));
+      if (inbound === null) { this.skip(step, "branch"); return null; }
+    }
+    const supplied = [], skipped = [];
+    let failed = null, gatedBy = null;
+    for (const link of inbound) {
+      const source = this.nodes[link.from.node];
+      if (source.status === "done") {
+        const value = source.out?.[link.from.port];
+        if (value != null) supplied.push({ link, value });
+      } else if (source.skipReason === "error") skipped.push(link.from.node);
+      else if (source.status === "gated") gatedBy ??= link.from.node;
+      else if (source.gatedBy) gatedBy ??= source.gatedBy;
+      else if (source.status === "error") failed ??= link.from.node;
+    }
+    throwIfAborted(this.signal);
+    // a real failure upstream wins over a gate (the browser runners agree): that is an error
+    if (failed) throw new NanoodleError("upstream failed: " + this.nameOf(failed), { code: "upstream-failed" });
+    // onError:"skip" upstreams leave their ports undefined. A node whose EVERY wire comes from
+    // a skipped node has nothing left to work with — fail clearly.
+    if (inbound.length && skipped.length === inbound.length) {
+      throw new NanoodleError("all inputs were skipped after failing: " +
+        [...new Set(skipped.map((id) => this.nameOf(id)))].join(", "), { code: "inputs-skipped" });
+    }
+    if (gatedBy) {
+      rec.gatedBy = gatedBy;
+      this.closedGates.get(gatedBy)?.skipped.push(n.id);
+      this.skip(step, "gated", { gatedBy });
+      return null;
+    }
+    const conflict = competingInputIssues(supplied.map(({ link }) => link))[0];
+    if (conflict) throw new NanoodleError(conflict, { code: COMPETING_INPUT_WIRES });
+    return supplied;
+  }
+
+  /** Sort wired values into port inputs and field overrides. */
+  async resolveInputs(n, supplied) {
+    const inp = {};
+    let fields = this.fields.get(n.id);
+    for (const { link, value } of supplied) {
+      const port = link.to.port;
+      if (!isFieldWire(n, link)) {
+        const media = HANDED_MEDIA_PORT.test(port);
+        inp[port] = !media ? wiredText(value)
+          // Resolve an upstream provider's content URL before the consumer builds its payload.
+          : typeof value === "string" && value
+            ? await withSignal(() => this.client.resolveContentUrl(value, { signal: this.signal }), this.signal)
+            : value;
+      }
+      // Custom endpoint url/mode: a Choice path like "/post" must ride inp so
+      // endpointResolveTarget can join it onto the typed host.
+      else if (n.type === "endpoint" && (port === "url" || port === "mode")) inp[port] = wiredText(value);
+      else fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
+    }
+    // The floor applies to the resolved frame count, which a wire can override.
+    // The extractor still uses the requested stride and range.
+    if (n.type === "vframes") {
+      const floor = wiredFramesFloor({ links: this.outbound.get(n.id) }, n.id);
+      const count = Math.max(1, Math.min(MAX_FRAMES, wholeNumber(fields.frames, 1)));
+      if (floor > count) fields = { ...fields, frames: String(floor) };
+    }
+    // Whether a Decide routes is fixed by the graph: the plan was built on it.
+    if (n.type === "decide" && fields.branch !== n.fields.branch) fields = { ...fields, branch: n.fields.branch };
+    return { inp, fields };
+  }
+
+  async work(step, supplied) {
+    const { n, rec, name } = step;
+    const resolved = await this.resolveInputs(n, supplied);
+    throwIfAborted(this.signal);
+    // Prompt length caps (see prompt-caps.mjs). Many image/video models reject an over-long
+    // prompt at the route, and in a graph the prompt is WRITTEN by an upstream LLM — so a
+    // caller has nothing to shorten. Trim it to fit rather than send a request certain to 400,
+    // and report it below. The graph's own prompts are never rewritten to avoid this.
+    const { fields, trimmed } = withFittedPrompt(n, resolved.fields, { catalog: this.catalog, learned: this.promptCaps });
+    this.startStep(step, fields.timeoutMs);
+    // A fitted prompt changed what this run pays for — never silent, even headless.
+    if (trimmed) {
+      this.promptTrims.push({ nodeId: n.id, name, ...trimmed });
+      this.emit({ type: "prompt-trimmed", nodeId: n.id, name, ...trimmed });
+      this.warn(`node ${n.id}: prompt trimmed ${trimmed.from} → ${trimmed.to} characters — ` +
+        `${fields.model} rejects prompts over ${trimmed.cap}`);
+      throwIfAborted(step.signal);
+    }
+    const nodeForRun = { ...n, fields };
+    const out = await withSignal(async () => {
+      const rawOut = await RUNNERS[n.type](nodeForRun, resolved.inp, this.contextFor(step));
+      throwIfAborted(step.signal);
+      return publishNodeMedia(this.client, nodeForRun, rawOut, step.signal);
+    }, step.signal);
+    throwIfAborted(step.signal);
+    step.final = true;
+    rec.status = "done";
+    rec.out = out;
+    rec.ms = Date.now() - step.startedAt;
+    this.emit({ type: "node-done", nodeId: n.id, name, ms: rec.ms, costUsd: rec.costUsd });
+  }
+
+  /** Start the step's clock. Its deadline covers progress callbacks, the runner and media publication. */
+  startStep(step, storedTimeout) {
+    const { n, rec, name } = step;
+    step.startedAt = Date.now();
+    // Incoming wires can override the stored timeout after preflight.
+    const timeoutMs = normalizeTimeoutMs(storedTimeout, `node ${n.id} timeoutMs`);
+    if (timeoutMs != null || this.canPay) {
+      step.controller = new AbortController();
+      const onRunAbort = () => step.controller.abort(this.signal.reason);
+      this.signal.addEventListener("abort", onRunAbort, { once: true });
+      step.unlink = () => this.signal.removeEventListener("abort", onRunAbort);
+      step.signal = step.controller.signal;
+      step.timer = startDeadline(step.controller, timeoutMs, `node timed out after ${timeoutMs}ms`, this.signal);
+    }
+    rec.started = true;
+    this.emit({ type: "node-start", nodeId: n.id, name });
+    throwIfAborted(step.signal);
+  }
+
+  /** What a runner may use: the provider calls, wired to this step's cost, job id, events and signal. */
+  contextFor(step) {
+    const { n, rec, name, signal } = step;
+    const { client, cost } = this;
+    const frozen = () => this.over || step.final;
+    const report = (evt) => {
+      if (frozen()) return;
+      this.emit(evt);
+      throwIfAborted(signal);
+    };
+    const io = {
+      signal,
+      onSend: () => {
+        if (frozen()) return undefined;
+        step.unpriced++;
+        return () => { if (!frozen()) step.unpriced--; };
+      },
+      onCost: (c) => {
+        if (!c || frozen()) return;
+        if (step.unpriced > 0) step.unpriced--;
+        // A host can report costs through its own ctx hooks, so the total checks
+        // them too: only a finite, non-negative figure is money spent.
+        if (typeof c.usd === "number" && Number.isFinite(c.usd) && c.usd >= 0) {
+          rec.costUsd = (rec.costUsd || 0) + c.usd;
+          cost.total += c.usd;
+        } else cost.exact = false;
+        if (c.balance != null) cost.balance = c.balance;
+      },
+      onPoll: (info) => report({ type: "poll", nodeId: n.id, name, ...info }),
+      onRunId: (job) => {
+        if (frozen()) return;
+        const runId = job && typeof job === "object" ? (job.runId || job.id) : job;
+        if (runId == null) return;
+        rec.runId = runId;
+        report({ type: "node-run-id", nodeId: n.id, name, runId });
+      },
+      ...(this.canPay ? {
+        trackPayment: (record, drained) => {
+          record.nodeId = n.id;
+          step.payments.push(record);
+          this.payments.push(record);
+          step.openPayments.add(drained);
+          drained.then(() => step.openPayments.delete(drained));
+        },
+      } : {}),
+    };
+    return {
+      chat: (messages, model, opts) => client.chat(messages, model, opts, io),
+      decide: (body) => client.decide(body, io),
+      image: (args) => client.image(args, io),
+      video: (model, prompt, opts, imageDataUrl) => client.video(model, prompt, opts, imageDataUrl, io),
+      audio: (model, input, extra) => client.audio(model, input, extra, io),
+      transcribe: (model, audioUrl, language) => client.transcribe(model, audioUrl, language, io),
+      fetchMedia: (url) => client.fetchMediaDataUrl(url, io),
+      // local media (resize/combine/…) and custom endpoints — same fetch + signal as network I/O
+      fetch: client.fetch,
+      signal,
+      onSend: io.onSend,
+      paysPerCall: this.canPay,
+      catalog: this.catalog,
+      progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
+    };
+  }
+
+  async fail(step, failure) {
+    const { n, rec, name } = step;
+    let e = failure;
+    step.final = true;
+    if (rec.started) rec.ms = Date.now() - step.startedAt;
+    enforceDeadline(step.signal);
+    if (this.signal.aborted) e = reportedAbort(this.signal);
+    else if (step.signal.aborted) e = reportedAbort(step.signal);
+    // A node can make concurrent paid calls. Close the losing branch's
+    // transport, then wait only for any wallet callbacks already entered.
+    if (this.canPay && step.controller && !step.signal.aborted) step.controller.abort(e);
+    if (step.openPayments.size) {
+      await Promise.all(step.openPayments);
+      enforceDeadline(this.signal);
+      if (this.signal.aborted) e = reportedAbort(this.signal);
+    }
+    // ⚖️ Decide gate answered no: a settled, billed decision — not an error. Downstream skips.
+    if (e?.gate === true && !this.signal.aborted) return this.closeGate(step, e);
+
+    // A prompt-length rejection is free (nothing generated) and, once banked, preventable: the
+    // next run budgets the LLM above this node and fits whatever is left. Say that, rather than
+    // relaying "please shorten it" about a prompt the caller never wrote.
+    let message = e?.message ?? String(e);
+    if (learnPromptCap(this.promptCaps, n, message)) {
+      message += " — noted: nanoodle keeps this model's prompt inside that limit from now on, so running again should succeed";
+    }
+    const code = typeof e?.code === "string" ? { code: e.code } : {};
+    const error = { nodeId: n.id, name, ...code, ...this.paymentReference(step, failure) };
+    message += paymentAdvice(step.payments, e);
+    rec.error = message;
+    this.errors.push({ ...error, message });
+    // fields.onError:"skip" — a failed (or timed-out) node is recorded and skipped; its
+    // dependents see undefined ports. A run-level abort/timeout is never skipped.
+    if (this.fields.get(n.id).onError === "skip" && !isBranchDecider(n) && !this.signal.aborted) {
+      rec.skippedOnError = true; // older name for skipReason "error"
+      rec.out = {};
+      this.skip(step, "error", { error: message, ...code });
+      return;
+    }
+    rec.status = "error";
+    this.emit({ type: "node-error", nodeId: n.id, name, error: message, ...code });
+  }
+
+  closeGate({ n, rec, name }, e) {
+    rec.status = "gated";
+    rec.out = e.out || null;
+    rec.gate = { yes: typeof e.decision?.yes === "number" ? e.decision.yes : null, message: e.message };
+    const gate = { nodeId: n.id, name, ...rec.gate, skipped: [] };
+    this.gated.push(gate);
+    this.closedGates.set(n.id, gate);
+    this.emit({ type: "node-gated", nodeId: n.id, name, message: e.message, yes: rec.gate.yes, costUsd: rec.costUsd });
+  }
+
+  /** The x402 payment a failed step should be traced by, as fields for its errors[] entry. */
+  paymentReference({ payments }, failure) {
+    const reference = this.canPay && typeof failure?.paymentId === "string" ? failure : null;
+    const payment = reference ? payments.find((p) => p.paymentId === reference.paymentId)
+      : payments.length === 1 ? payments[0] : null;
+    if (!payment && !reference) return {};
+    const { paymentId, statusUrl, completeUrl, stage, status, requestId } = reference || {};
+    return {
+      paymentId: paymentId ?? payment?.paymentId,
+      statusUrl: statusUrl ?? payment?.statusUrl,
+      completeUrl: completeUrl ?? payment?.completeUrl,
+      stage: stage ?? payment?.stage,
+      status: status ?? payment?.httpStatus ?? null,
+      requestId: requestId ?? payment?.requestId ?? null,
+    };
+  }
+
+  nameOf(id) { return displayName(this.byId.get(id)); }
+}
+
+function paymentAdvice(payments, e) {
+  let advice = "";
+  for (const p of payments) {
+    if (e?.paymentId === p.paymentId) continue; // the typed transport error already gives that reference
+    if (p.status === "callback-failed") advice += " The wallet callback failed and may already have sent a transfer.";
+    advice += ` Payment ${p.paymentId}. Check ${p.statusUrl || "the payment status"} before paying again.`;
+  }
+  return advice;
+}
+
+/**
+ * Execute a prepared plan and return what happened: { nodes, errors, gated, payments, promptTrims,
+ * cost }. Never rejects for a failed step; the caller decides what a failure means.
+ */
+export async function executeGraph(options) {
+  const run = new GraphRun(options);
+  await run.execute();
+  return run;
+}

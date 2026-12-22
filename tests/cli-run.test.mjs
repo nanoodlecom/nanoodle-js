@@ -8,6 +8,7 @@
  * Fully offline — all network goes to the mock server via NANOGPT_BASE_URL.
  */
 import test from "node:test";
+import { createServer } from "node:http";
 import { readStackApng } from "../src/sprite-sequence.mjs";
 import { MP4CAT } from "../src/mp4cat.mjs";
 import assert from "node:assert/strict";
@@ -232,10 +233,10 @@ test("CLI reports preflight failures as one zero-cost run summary", async (t) =>
     { file: "missing-node-type.json", message: /node at position 2 has a missing or invalid type/, code: "invalid-node-record" },
     { file: "missing-node-id.json", message: /node at position 1 has a missing or invalid id/, code: "invalid-node-record" },
     { file: "null-node.json", message: /node at position 1 must be an object/, code: "invalid-node-record" },
-    { file: "required.json", message: /missing required input.*writer\.prompt/, json: false },
+    { file: "required.json", message: /missing required input.*writer\.prompt/, code: "missing-input", nodeId: "writer", json: false },
     { file: "deadline.json", message: /node writer timeoutMs expects milliseconds/, code: "invalid-timeout" },
-    { file: "unknown.json", message: /unknown node type/, nodeId: "future", nodeType: "future-node" },
-    { file: "valid.json", args: ["--set", "missing.model=foo"], message: /unknown setting/ },
+    { file: "unknown.json", message: /unknown node type/, code: "unknown-node-type", nodeId: "future", nodeType: "future-node" },
+    { file: "valid.json", args: ["--set", "missing.model=foo"], message: /unknown setting/, code: "unknown-setting" },
     { file: "valid.json", args: ["--input", "writer.prompt=@missing.txt"], message: /missing\.txt/, code: "ENOENT" },
     { file: "valid.json", args: ["--env-file", "missing.env"], message: /--env-file: cannot read missing\.env/, code: "ENOENT" },
   ];
@@ -362,12 +363,21 @@ test("CLI retains the run summary and other outputs when a hosted media download
   assert.deepEqual(srv.requests.map(req => req.method + " " + req.path), ["POST /v1/images/generations", "GET /media/missing"]);
 });
 
-test("CLI reports a failed output directory without losing the run summary", async (t) => {
+test("CLI reports an output directory lost during the run without losing the run summary", async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), "nanoodle-cli-output-error-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await writeFile(join(cwd, "blocked"), "existing file");
+  // The folder is usable when the run starts. A folder that is not is refused before the run
+  // (cli-errors.test.mjs).
+  const service = createServer(async (req, res) => {
+    await writeFile(join(cwd, "blocked"), "existing file");
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ choices: [{ message: { content: "done" } }] }));
+  });
+  await new Promise((ready) => service.listen(0, "127.0.0.1", ready));
+  t.after(() => service.close());
   await writeFile(join(cwd, "graph.json"), JSON.stringify({
     nodes: [
+      { id: "service", type: "endpoint", name: "Service", fields: { url: `http://127.0.0.1:${service.address().port}/`, mode: "chat", prompt: "x" } },
       { id: "inline", type: "upload", name: "Inline", fields: { image: "data:image/png;base64," + PNG_B64 } },
       { id: "note", type: "text", name: "Note", fields: { text: "keep this output" } },
     ],
@@ -377,7 +387,7 @@ test("CLI reports a failed output directory without losing the run summary", asy
   });
   assert.equal(r.status, 1, r.stderr);
   const summary = JSON.parse(r.stdout);
-  assert.deepEqual(summary.outputs, { Inline: null, Note: "keep this output" });
+  assert.deepEqual(summary.outputs, { Service: "done", Inline: null, Note: "keep this output" });
   assert.equal(summary.nodes.inline.status, "done");
   assert.equal(summary.errors.length, 1);
   assert.equal(summary.errors[0].code, "output-save-failed");

@@ -1,11 +1,12 @@
 import { model3dInputMods } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { NODE_TYPES, displayName, lockedNode, optionalNode, topoSort, wiredFramesFloor, MAX_FRAMES } from "./graph.mjs";
+import { NODE_TYPES, displayName, lockedNode, nodeName, optionalNode, topoSort, wiredFramesFloor, MAX_FRAMES } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
 import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
+import { MEDIA_INPUT_KINDS, choiceOptions, scalarText, wholeNumber } from "./values.mjs";
 
-export { INPUT_SPECS, SETTING_SPECS };
+export { INPUT_SPECS, SETTING_SPECS, MEDIA_INPUT_KINDS };
 
 // Allocate the final key, not just a count of the unsuffixed name: an authored
 // "Out 2" can otherwise collide with the suffix generated for a second "Out".
@@ -64,8 +65,6 @@ function wireIndex(graph) {
 
 /* ============================== INPUTS ============================== */
 
-export const MEDIA_INPUT_KINDS = new Set(["image", "audio", "video", "model3d", "inpaint"]);
-
 /**
  * Derive the workflow's user inputs: INPUT_SPECS fields not fed by a wire, plus the
  * inpaint / choice special cases. Each entry gets a unique friendly `key`.
@@ -78,7 +77,7 @@ export function deriveInputs(graph, catalog = null) {
     const cur = n.fields[field];
     return {
       nodeId: n.id, field, label, kind, optional: !!optional || optionalNode(n),
-      def: cur != null && String(cur) !== "" ? cur : specDef,
+      def: cur != null && String(cur) !== "" ? scalarText(cur) : specDef,
       title: displayName(n), _node: n,
     };
   };
@@ -107,12 +106,12 @@ export function deriveInputs(graph, catalog = null) {
       continue;
     }
     if (n.type === "choice") {
-      const options = String(n.fields.options || "").split("\n").map((s) => s.trim()).filter(Boolean);
+      const options = choiceOptions(n.fields);
       const e = { ...mk(n, "selected", "Choice", "choice", false), options };
       // The play page renders this input as a <select>, which always holds a value: an unset or
       // stale `selected` shows (and submits) the FIRST option — mirror that here, matching the
       // choice runner's own fallback, instead of tripping the upfront required-input check.
-      if (e.def == null || !options.includes(String(e.def))) e.def = options[0];
+      if (e.def == null || !options.includes(e.def)) e.def = options[0];
       entries.push(e);
       continue;
     }
@@ -149,7 +148,7 @@ export function deriveInputs(graph, catalog = null) {
   for (const e of entries) {
     const nodeEntries = byNode.get(e.nodeId);
     const required = nodeEntries.filter((x) => !x.optional);
-    const custom = (e._node.name || "").trim();
+    const custom = nodeName(e._node);
     const names = (required.length === 1 && required[0] === e) ||
                   (required.length === 0 && nodeEntries.length === 1);
     e.key = allocate(custom && names ? custom : e.label, e);
@@ -158,66 +157,98 @@ export function deriveInputs(graph, catalog = null) {
   return entries;
 }
 
+const ambiguousName = (message) => new NanoodleError(message, { code: "ambiguous-name" });
+
 function ambiguous(userKey, candidates) {
-  return new NanoodleError(
+  return ambiguousName(
     `input "${userKey}" is ambiguous — matches ${candidates.map((c) => `${c.nodeId}.${c.field} ("${c.key}")`).join(", ")}; ` +
     "use the nodeId.field form to disambiguate");
+}
+
+function groupBy(items, ...keysOf) {
+  const groups = new Map();
+  for (const item of items) {
+    for (const key of new Set(keysOf.map((keyOf) => keyOf(item)))) {
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    }
+  }
+  return groups;
+}
+
+const clean = (text) => String(text).trim().toLowerCase();
+
+/**
+ * A photo input for a text-or-image 3D step. It is not listed, so that the step's one listed
+ * input keeps its name as the key, but the runner takes it and `nodeId.image` addresses it.
+ */
+function unlistedInputs(graph, inputs, catalog) {
+  const steps = graph.nodes.filter((n) => n.type === "model3d" && !lockedNode(n));
+  if (!steps.length) return [];
+  const taken = new Set(inputs.filter((i) => i.field === "image").map((i) => i.nodeId));
+  for (const { to } of graph.links) if (to.port === "image") taken.add(to.node);
+  return steps.filter((n) => !taken.has(n.id) && model3dInputMods(catalog, n.fields.model).image).map((n) => ({
+    key: `${n.id}.image`, nodeId: n.id, field: "image", label: "Image", kind: "image", optional: true, title: displayName(n),
+  }));
+}
+
+/** Everything resolveInputKey looks up, built once so that many keys cost one pass over the graph. */
+export function inputLookup(graph, inputs, catalog = null) {
+  return {
+    byKey: groupBy(inputs, (i) => i.key.toLowerCase()),
+    byAddress: groupBy([...inputs, ...unlistedInputs(graph, inputs, catalog)], (i) => clean(`${i.nodeId}.${i.field}`)),
+    wiredTo: groupBy(graph.links.filter(({ to }) => to.node != null).map(({ to }) => to), (to) => clean(`${to.node}.${to.port}`)),
+    byNode: groupBy(inputs, (i) => clean(i.nodeId)),
+    byName: groupBy(inputs, ((names) => (i) => names.get(i.nodeId))(new Map(graph.nodes.map((n) => [n.id, nodeName(n).toLowerCase()])))),
+    byLabel: groupBy(inputs, (i) => i.label.toLowerCase(), (i) => i.field.toLowerCase()),
+  };
 }
 
 /**
  * Resolve a user-supplied input name to a derived input entry (case-insensitive, trimmed).
  * Order: derived key → nodeId.field / bare nodeId → node custom name → label/field if unique.
+ * Resolving many names: pass one `lookup` from inputLookup.
  */
-export function resolveInputKey(graph, inputs, userKey) {
+export function resolveInputKey(graph, inputs, userKey, lookup = inputLookup(graph, inputs)) {
   const spelling = String(userKey).trim();
   const norm = spelling.toLowerCase();
-  const byKey = inputs.filter((i) => i.key.toLowerCase() === norm);
+  const found = (group) => group.get(norm) || [];
+  const byKey = found(lookup.byKey);
   if (byKey.length === 1) return byKey[0];
 
   const dot = spelling.lastIndexOf(".");
   if (dot > 0) {
     const head = spelling.slice(0, dot);
     const field = spelling.slice(dot + 1).toLowerCase();
-    const canonical = new Map(inputs.filter(i => `${i.nodeId}.${i.field}`.trim().toLowerCase() === norm)
-      .map(i => [i.nodeId, i]));
-    for (const { to } of graph.links) {
-      if (to.node != null && `${to.node}.${to.port}`.trim().toLowerCase() === norm) {
-        canonical.set(to.node, null);
-      }
-    }
+    const canonical = new Map(found(lookup.byAddress).map((i) => [i.nodeId, i]));
+    for (const to of found(lookup.wiredTo)) canonical.set(to.node, null);
     const addressed = canonical.has(head) ? [head] : [...canonical.keys()];
     if (addressed.length === 1) {
       const input = canonical.get(addressed[0]);
       if (input) return input;
-      throw new NanoodleError(`"${userKey}" is wired from another node in this workflow and can't be supplied as an input`);
+      throw new NanoodleError(`"${userKey}" is wired from another node in this workflow and can't be supplied as an input`, { code: "wired" });
     }
     if (addressed.length > 1) {
       const keys = addressed.map(id => {
         const input = canonical.get(id);
         return input ? `${id}.${input.field}` : `${id}.${field} (wired)`;
       });
-      throw new NanoodleError(`input "${userKey}" is ambiguous — matches ${keys.join(", ")}`);
+      throw ambiguousName(`input "${userKey}" is ambiguous — matches ${keys.join(", ")}`);
     }
   }
-  const byNode = inputs.filter(i => i.nodeId.trim().toLowerCase() === norm);
+  const byNode = found(lookup.byNode);
   const exact = byNode.filter(i => i.nodeId === spelling);
   const addressed = exact.length ? exact : byNode;
   if (addressed.length === 1) return addressed[0];
   if (addressed.length > 1) throw ambiguous(userKey, addressed);
 
-  const named = graph.nodes.filter((n) => (n.name || "").trim().toLowerCase() === norm);
-  if (named.length) {
-    const cand = inputs.filter((i) => named.some((n) => n.id === i.nodeId));
-    if (cand.length === 1) return cand[0];
-    if (cand.length > 1) throw ambiguous(userKey, cand);
+  for (const named of [norm ? found(lookup.byName) : [], found(lookup.byLabel)]) {
+    if (named.length === 1) return named[0];
+    if (named.length > 1) throw ambiguous(userKey, named);
   }
 
-  const byLabel = inputs.filter((i) => i.label.toLowerCase() === norm || i.field.toLowerCase() === norm);
-  if (byLabel.length === 1) return byLabel[0];
-  if (byLabel.length > 1) throw ambiguous(userKey, byLabel);
-
   const avail = inputs.map((i) => `"${i.key}"`).join(", ") || "(none)";
-  throw new NanoodleError(`unknown input "${userKey}" — available inputs: ${avail}`);
+  throw new NanoodleError(`unknown input "${userKey}" — available inputs: ${avail}`, { code: "unknown-input" });
 }
 
 /* ============================== OUTPUTS ============================== */
@@ -251,7 +282,7 @@ export function deriveOutputs(graph) {
     let ports = t.outputs.map((p) => ({ ...p }));
     // vframes grows frame1..frameN from max(fields.frames, wired floor) (mirrors browser)
     if (n.type === "vframes") {
-      const authored = Math.max(1, Math.min(MAX_FRAMES, parseInt(n.fields && n.fields.frames, 10) || 1));
+      const authored = Math.max(1, Math.min(MAX_FRAMES, wholeNumber(n.fields?.frames, 1)));
       const count = Math.max(authored, wiredFramesFloor(wires.outgoing(n.id), n.id));
       ports = [];
       for (let i = 1; i <= count; i++) ports.push({ name: "frame" + i, type: "image" });
@@ -267,7 +298,7 @@ export function deriveOutputs(graph) {
 
 /**
  * Derive overridable settings: SETTING_SPECS fields that aren't wired.
- * @returns [{ key, nodeId, field, kind, label, def, options?, title }]
+ * @returns [{ key, nodeId, field, kind, label, def, options?, open?, min?, max?, title, locked? }]
  */
 export function deriveSettings(graph) {
   const out = [];
@@ -293,6 +324,7 @@ export function deriveSettings(graph) {
         ...(min != null ? { min } : {}),
         ...(s.max != null ? { max: s.max } : {}),
         title: displayName(n),
+        ...(lockedNode(n) ? { locked: true } : {}), // listed for reading; run() refuses to override it
       });
     }
     if (n.type === "image" && n.fields && n.fields.model === "custom-civitai") {
@@ -302,53 +334,53 @@ export function deriveSettings(graph) {
   return out;
 }
 
+/** Everything resolveSettingKey looks up, built once so that many keys cost one pass over the graph. */
+export function settingLookup(graph, settings) {
+  const titles = new Map(graph.nodes.map((n) => [n.id, displayName(n).toLowerCase()]));
+  return {
+    byKey: groupBy(settings, (s) => s.key.toLowerCase()),
+    byTitle: groupBy(settings, (s) => `${titles.get(s.nodeId)}.${s.field.toLowerCase()}`),
+    byField: groupBy(settings, (s) => s.field.toLowerCase(), (s) => s.label.toLowerCase()),
+    wiredTo: groupBy(graph.links.map(({ to }) => to), (to) => `${to.node}.${to.port}`.toLowerCase()),
+    wiredTitles: new Set(graph.links.map(({ to }) => `${titles.get(to.node)}.${to.port.toLowerCase()}`)),
+  };
+}
+
 /**
  * Resolve a settings key: "nodeId.field" → "customName.field" / "Title.field" → bare field/label if unique.
- * Refuses wired fields with a clear error.
+ * Refuses wired fields with a clear error. Resolving many names: pass one `lookup` from settingLookup.
  */
-export function resolveSettingKey(graph, settings, userKey) {
+export function resolveSettingKey(graph, settings, userKey, lookup = settingLookup(graph, settings)) {
   const spelling = String(userKey).trim();
   const norm = spelling.toLowerCase();
+  const found = (group) => group.get(norm) || [];
+  const several = (keys) => ambiguousName(`setting "${userKey}" is ambiguous — matches ${keys.join(", ")}`);
   const dot = spelling.lastIndexOf(".");
   if (dot >= 0) {
-    const spelledHead = spelling.slice(0, dot);
-    const head = spelledHead.toLowerCase(), field = spelling.slice(dot + 1).toLowerCase();
-    const wiredError = `setting "${userKey}": that field is wired from another node and can't be overridden`;
-    const canonical = new Map(settings.filter((s) => s.key.toLowerCase() === norm).map((s) => [s.nodeId, s]));
-    const wired = new Set();
-    for (const { to } of graph.links) {
-      if (to.port.toLowerCase() !== field) continue;
-      wired.add(to.node);
-      // A wire reserves the canonical address even when the settings list omits it.
-      if (`${to.node}.${to.port}`.toLowerCase() === norm) canonical.set(to.node, null);
-    }
+    const head = spelling.slice(0, dot), field = norm.slice(dot + 1);
+    const wired = () => new NanoodleError(`setting "${userKey}": that field is wired from another node and can't be overridden`, { code: "wired" });
+    // A wire reserves the canonical address even when the settings list omits it.
+    const canonical = new Map(found(lookup.byKey).map((s) => [s.nodeId, s]));
+    for (const to of found(lookup.wiredTo)) canonical.set(to.node, null);
 
-    const addressed = canonical.has(spelledHead) ? [spelledHead] : [...canonical.keys()];
+    const addressed = canonical.has(head) ? [head] : [...canonical.keys()];
     if (addressed.length === 1) {
       const spec = canonical.get(addressed[0]);
       if (spec) return spec;
-      throw new NanoodleError(wiredError);
+      throw wired();
     }
-    if (addressed.length > 1) {
-      const keys = addressed.map((id) => canonical.get(id)?.key ?? `${id}.${field} (wired)`);
-      throw new NanoodleError(`setting "${userKey}" is ambiguous — matches ${keys.join(", ")}`);
-    }
+    if (addressed.length > 1) throw several(addressed.map((id) => canonical.get(id)?.key ?? `${id}.${field} (wired)`));
 
-    const nodes = graph.nodes.filter((n) => displayName(n).toLowerCase() === head);
-    const cand = settings.filter((s) => nodes.some((n) => n.id === s.nodeId) && s.field.toLowerCase() === field);
-    if (cand.length === 1) return cand[0];
-    if (cand.length > 1) {
-      throw new NanoodleError(`setting "${userKey}" is ambiguous — matches ${cand.map((c) => c.key).join(", ")}`);
-    }
-    if (nodes.some((n) => wired.has(n.id))) throw new NanoodleError(wiredError);
+    const titled = found(lookup.byTitle);
+    if (titled.length === 1) return titled[0];
+    if (titled.length > 1) throw several(titled.map((s) => s.key));
+    if (lookup.wiredTitles.has(norm)) throw wired();
   }
 
-  const byField = settings.filter((s) => s.field.toLowerCase() === norm || s.label.toLowerCase() === norm);
+  const byField = found(lookup.byField);
   if (byField.length === 1) return byField[0];
-  if (byField.length > 1) {
-    throw new NanoodleError(`setting "${userKey}" is ambiguous — matches ${byField.map((c) => c.key).join(", ")}`);
-  }
+  if (byField.length > 1) throw several(byField.map((s) => s.key));
 
   const avail = settings.map((s) => s.key).join(", ") || "(none)";
-  throw new NanoodleError(`unknown setting "${userKey}" — available settings: ${avail}`);
+  throw new NanoodleError(`unknown setting "${userKey}" — available settings: ${avail}`, { code: "unknown-setting" });
 }

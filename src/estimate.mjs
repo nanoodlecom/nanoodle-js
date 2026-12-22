@@ -44,6 +44,7 @@
 // only when every price field that applies to its request was read by the
 // pricing path.
 
+import { wholeNumber } from "./values.mjs";
 import { REF_PORT_RE, EDIT_IMG_RE, isInputPort } from "./graph.mjs";
 import { catItem, pricingAdvertisesRefs, model3dInputMods } from "./catalog.mjs";
 import { cleanVoiceEstSeconds, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
@@ -1354,7 +1355,7 @@ function nodeUnitUsd(node, catItem, graph) {
   if (kind === "image") {
     const sp = m.supported_parameters || {}, maxOut = sp.max_output_images || 1, fixed = sp.fixed_image_count || 0;
     // Only the Image step asks for variations (n). Edit and Inpaint request one image: the runner sends n=1.
-    const asked = node.type === "image" ? Math.max(1, parseInt(f.variations, 10) || 1) : 1;
+    const asked = node.type === "image" ? Math.max(1, wholeNumber(f.variations, 1)) : 1;
     const count = fixed > 1 ? fixed : Math.min(maxOut, asked);   // fixed>1 = the model dictates the count; fixed 1 falls through to the variations clamp
     // The size the run sends: the node's, else (blank or zero, isUnset) the runner's 1024x1024.
     const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};

@@ -67,6 +67,7 @@ export function wiredFramesFloor(graph, nodeId) {
 /**
  * Node-type registry (execution-relevant subset of the app's NODE_TYPES).
  * flags: local (pure logic / on-device media) | network (calls NanoGPT) | note.
+ * defaultModel: runs without a chosen model; every other network step needs one.
  * extraSourcePorts lists runtime outputs that are absent from the standard port list.
  * Local media: pure-JS first (MP4CAT / PCM-WAV / PNG); ffmpeg on PATH is the heavy fallback.
  */
@@ -89,7 +90,7 @@ export const NODE_TYPES = {
   decide:  { title: "Decide",          inputs: ["text"], outputs: [{ name: "text", type: "text" }, { name: "image", type: "image" }], extraSourcePorts: ["yes", "no", "decision"], network: true }, // img1… candidates (IMG_PORT_RE)
   tvideo:  { title: "Text→Video",      inputs: [], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
   ivideo:  { title: "Image→Video",     inputs: ["image", "endframe"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
-  model3d: { title: "3D model",        inputs: ["image", "model"], outputs: [{ name: "model", type: "model3d" }, { name: "depth", type: "image" }, { name: "normals", type: "image" }, { name: "mask", type: "image" }, { name: "points", type: "model3d" }, { name: "assets", type: "text" }], network: true },
+  model3d: { title: "3D model",        inputs: ["image", "model"], outputs: [{ name: "model", type: "model3d" }, { name: "depth", type: "image" }, { name: "normals", type: "image" }, { name: "mask", type: "image" }, { name: "points", type: "model3d" }, { name: "assets", type: "text" }], network: true, defaultModel: true },
   vedit:   { title: "Video edit",      inputs: ["video", "image", "keyframe", "background"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
   vframes: { title: "Video → frames",  inputs: ["video"], outputs: [{ name: "frame1", type: "image" }], local: true, framesOut: true }, // dynamic frame1..N
   render3d: { title: "Render 3D",      inputs: ["model"], outputs: [{ name: "image", type: "image" }, { name: "video", type: "video" }], local: true },
@@ -104,16 +105,21 @@ export const NODE_TYPES = {
   trim:    { title: "Trim audio",      inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], local: true },
   extractaudio: { title: "Extract audio", inputs: ["video"], outputs: [{ name: "audio", type: "audio" }], local: true },
   transcribe: { title: "Transcribe",   inputs: ["audio"], outputs: [{ name: "text", type: "text" }], network: true },
-  cleanvoice: { title: "Clean voice", inputs: ["audio", "video"], outputs: [{ name: "audio", type: "audio" }], network: true },
+  cleanvoice: { title: "Clean voice", inputs: ["audio", "video"], outputs: [{ name: "audio", type: "audio" }], network: true, defaultModel: true },
   // Custom URL — not a NanoGPT call, so `network` stays unset (no API key required).
   // Output port follows the selected route mode (see deriveOutputs / endpointOutPort).
   endpoint: { title: "Custom endpoint", inputs: ["text", "image", "audio", "video"], outputs: [{ name: "text", type: "text" }], extraSourcePorts: ["image", "audio", "video", "images"] },
   comment: { title: "Comment",         inputs: [], outputs: [], note: true, local: true },
 };
 
+/** The author's own name for a node, trimmed. "" when it has none. */
+export function nodeName(node) {
+  return typeof node.name === "string" ? node.name.trim() : "";
+}
+
 /** Display name: node.name (trimmed) → type title → type → "?". */
 export function displayName(node) {
-  const nm = (node.name || "").trim();
+  const nm = nodeName(node);
   if (nm) return nm;
   const t = NODE_TYPES[node.type];
   return (t && t.title) || node.type || "?";
@@ -140,6 +146,14 @@ export function lockedNode(node) {
 export function isInputPort(node, port) {
   const t = NODE_TYPES[node.type];
   return t?.inputs?.includes(port) || DYNAMIC_INPUTS.get(node.type)?.some((re) => re.test(port));
+}
+
+/** Does this wire set a field of its target, rather than supply one of its data inputs? */
+export function isFieldWire(target, { from, to }) {
+  if (!isInputPort(target, to.port)) return true;
+  // The editor uses the same name for a mesh input and the model picker.
+  // A text/Choice wire selects a generator, a 3D output supplies geometry.
+  return target.type === "model3d" && to.port === "model" && from.port === "text";
 }
 
 /** Check the possible source ports without depending on what a particular run emits. */
@@ -229,12 +243,15 @@ export function assertNodeRecord(node, index) {
     issue = "has a missing or invalid id (expected a non-empty string or finite number)";
   } else if (!Object.hasOwn(node, "type") || !nonblankString(node.type)) {
     issue = "has a missing or invalid type (expected a non-empty string)";
+  } else if (node.fields != null && (typeof node.fields !== "object" || Array.isArray(node.fields))) {
+    issue = "has invalid fields (expected an object)";
   }
   if (issue) throw new NanoodleError(`node at position ${index + 1} ${issue}`, { code: "invalid-node-record" });
 }
 
 /**
  * Load raw parsed graph JSON into an executable graph (mirrors the app's applyGraphData):
+ * - a links value that is not an array is rejected; missing or null means no wires
  * - malformed node records are rejected with their position in the nodes array
  * - `audio` type aliases to `tts` (legacy saves)
  * - unknown node types are KEPT but flagged (`unknown: true`) + a warning; run() fails fast on them
@@ -245,7 +262,11 @@ export function assertNodeRecord(node, index) {
  */
 export function materialize(data) {
   if (!data || typeof data !== "object" || !Array.isArray(data.nodes)) {
-    throw new NanoodleError("not a nanoodle graph: expected an object with a nodes array (the noodle-graph.json save)");
+    throw new NanoodleError("not a nanoodle graph: expected an object with a nodes array (the noodle-graph.json save)", { code: "invalid-graph" });
+  }
+  // Treating a keyed or broken list as "no wires" would run, and bill, disconnected steps.
+  if (data.links != null && !Array.isArray(data.links)) {
+    throw new NanoodleError("not a nanoodle graph: links must be an array", { code: "invalid-graph" });
   }
   const warnings = [];
   const nodes = [];
@@ -253,10 +274,12 @@ export function materialize(data) {
   for (const [index, raw] of data.nodes.entries()) {
     assertNodeRecord(raw, index);
     const id = String(raw.id);
-    if (seenIds.has(id)) throw new NanoodleError(`duplicate node id "${id}" — every node must have a unique id`);
+    if (seenIds.has(id)) throw new NanoodleError(`duplicate node id "${id}" — every node must have a unique id`, { code: "invalid-graph" });
     seenIds.add(id);
     const type = raw.type === "audio" ? "tts" : raw.type === "decide-branch" ? "decide" : raw.type;
-    const n = { id, type, name: raw.name, fields: { ...(raw.fields || {}) } };
+    // A numeric name is a name someone typed. Nothing else but text is one.
+    const name = Number.isFinite(raw.name) ? String(raw.name) : typeof raw.name === "string" ? raw.name : undefined;
+    const n = { id, type, name, fields: { ...(raw.fields || {}) } };
     if (raw.type === "decide-branch") n.fields.branch = true;
     if (!Object.hasOwn(NODE_TYPES, type)) {
       n.unknown = true;
@@ -326,7 +349,7 @@ export function topoSort(graph) {
   if (order.length !== graph.nodes.length) {
     const sorted = new Set(order);
     const cyclic = graph.nodes.filter((n) => !sorted.has(n)).map((n) => `${displayName(n)} (${n.id})`);
-    throw new NanoodleError("workflow has a cycle involving: " + cyclic.join(", "));
+    throw new NanoodleError("workflow has a cycle involving: " + cyclic.join(", "), { code: "cycle" });
   }
   return order;
 }

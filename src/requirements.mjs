@@ -1,0 +1,174 @@
+/**
+ * What each step must be given before it can work. One set of rules, asked twice: by the preflight,
+ * before a run sends anything, and by the step itself once its wires have delivered.
+ */
+import { catItem, model3dInputMods, MODEL3D_IMAGE_DEFAULT } from "./catalog.mjs";
+import { cleanVoiceSource } from "./cleanvoice.mjs";
+import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
+import { NanoodleError } from "./errors.mjs";
+import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
+import { choiceOptions } from "./values.mjs";
+
+const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio input";
+
+/** Ports that must carry a value, with the message when one does not. */
+const REQUIRED_PORTS = {
+  resize: { image: IMAGE },
+  vision: { image: IMAGE },
+  ivideo: { image: IMAGE },
+  vedit: { video: VIDEO },
+  vframes: { video: VIDEO },
+  extractaudio: { video: VIDEO },
+  soundtrack: { video: VIDEO, audio: AUDIO },
+  trim: { audio: AUDIO },
+  transcribe: { audio: AUDIO },
+  lipsync: { audio: AUDIO },
+  remix: { audio: "no audio — wire a source track into the audio port" },
+  depthshift: { image: IMAGE, depth: "no depth input — wire a depth map (e.g. model3d's depth port from MoGe)" },
+  render3d: { model: "render3d: connect a model first" },
+  "slice-3d": { model: "Wire a 3D model into Slice 3D." },
+  "sprite-stack-render": { sheet: "Wire the Slice 3D sheet into Sprite stack render." },
+};
+
+/** Fields that must hold a value unless the author marked the node optional. */
+const REQUIRED_MEDIA_FIELD = {
+  upload: ["image", "no image — this Image input has no image"],
+  aupload: ["audio", "no audio — this Audio input has no clip"],
+  vupload: ["video", "no video — this Video input has no clip"],
+  mupload: ["model", "no 3D file — drop a .glb first"],
+};
+
+const NO_PROMPT = {
+  inpaint: "no prompt — say what to paint into the masked area",
+  music: "no prompt — describe the track",
+  tts: "no text — give the Speech node something to say",
+  remix: "no prompt — describe the cover / extension first",
+};
+const PROMPT_STEPS = new Set(["llm", "image", "tvideo", ...Object.keys(NO_PROMPT)]);
+
+/**
+ * Edit models that demand a FIXED, ORDERED set of input images. Nothing in the live catalog
+ * declares a minimum — a full 215-model scan (2026-07-31) found no min_items/min_input_images
+ * field, only free text — so the roles live here. The order IS the slot order: role 1 = the
+ * `image` port, role 2 = `image2`, … (flux vto auto-detects the wearer either way, but a
+ * garment-first send drifts the identity toward the garment photo's model).
+ */
+export const IMG_INPUT_ROLES = {
+  "flux-pro/v1/vto": ["person", "garment"],
+};
+const imgSlot = (i) => (i === 1 ? "image" : "image" + i); // slot index → EDIT_IMG_RE port name
+
+const filled = (value) => value != null && String(value).trim() !== "";
+const missing = (message) => new NanoodleError(message, { code: "missing-input" });
+
+/**
+ * Does this avatar/lipsync model need a portrait image? True unless the model is in the
+ * opt-in catalog and is preset-only (no image_to_video — audio→video talking avatars such as
+ * HeyGen Avatar V). Catalog miss → true (the long-standing portrait requirement).
+ * Mirrors play's built-in lipsync runner: raw `capabilities.image_to_video` or a normalized `i2v`.
+ */
+export function avatarNeedsPortrait(catalog, model) {
+  const m = catItem(catalog, "video", String(model ?? "").trim());
+  return !m || !!((m.capabilities || {}).image_to_video) || !!m.i2v;
+}
+
+/** The image limits of a Decide model, or null when the catalog says it takes none. */
+export function decideLimits(catalog, model) {
+  const input = catItem(catalog, "chat", String(model ?? "").trim())?.decision_input;
+  // a catalog row WITHOUT decision_input (e.g. the non-detailed /api/v1/models list) is "unknown", not text-only
+  return decideImageLimits(input, !!input);
+}
+
+/** The ports a run delivered, for checkRequirements: port → whether its value is usable. */
+export function deliveredPorts(inp) {
+  return new Map(Object.entries(inp || {}).filter(([, value]) => value != null).map(([port, value]) => [port, filled(value)]));
+}
+
+/**
+ * Throw when a step cannot work with what it has.
+ * @param {string} type node type
+ * @param {object} node its `fields` as they will run
+ * @param {{ ports: Map<string, boolean>, pending?: Set<string>, catalog?: object }} given
+ *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
+ *   about them is known yet.
+ */
+export function checkRequirements(type, node, { ports, pending = new Set(), catalog = null }) {
+  const f = node.fields || {};
+  const known = (...fields) => fields.every((field) => !pending.has(field));
+  const has = (port) => ports.get(port) === true;
+  const count = (...families) => [...ports].filter(([port, ok]) => ok && families.some((re) => re.test(port))).length;
+  // A wire decides the value even when it delivers a blank; only an unwired port falls back to the field.
+  const hasPortOrField = (name) => !known(name) || (ports.get(name) ?? filled(f[name]));
+
+  const spec = NODE_TYPES[type];
+  if (spec?.network && !spec.defaultModel && known("model") && !filled(f.model)) {
+    throw new NanoodleError(`pick a model first (node ${node.id})`, { code: "no-model" });
+  }
+
+  const field = REQUIRED_MEDIA_FIELD[type];
+  if (field && known("optional", field[0]) && !filled(f[field[0]]) && !optionalNode(node)) throw missing(field[1]);
+
+  if (type === "lipsync" && known("model") && avatarNeedsPortrait(catalog, f.model) && !has("image")) throw missing(IMAGE);
+  if (type === "edit") checkEditImages(f, { known, has, count });
+  for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
+  if (type === "composite" && count(EDIT_IMG_RE) < 2) throw missing("composite: wire at least two images");
+  if (type === "combine" && count(CLIP_PORT_RE, VID_PORT_RE) < 2) throw missing("wire at least two clips to combine");
+  if (type === "inpaint") {
+    if (!hasPortOrField("image")) throw missing("no image — supply the image to repaint");
+    if (!hasPortOrField("mask")) throw missing("no mask — supply a B/W mask (white = repaint)");
+  }
+  if (type === "choice" && known("options") && !choiceOptions(f).length) {
+    throw missing("no options — this Choice has no options to pick from");
+  }
+  if (type === "cleanvoice" && known("url") && !has("audio") && !has("video")) cleanVoiceSource({}, f);
+  if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), catalog });
+  if (type === "model3d" && known("model")) checkModel3d(f, { known, has, count, hasPortOrField, catalog });
+  if (PROMPT_STEPS.has(type) && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
+}
+
+function checkEditImages(f, { known, has, count }) {
+  // Read the slots themselves: compacting them would promote a lone `image2` garment into the
+  // person slot and buy a silently wrong result.
+  const roles = known("model") && IMG_INPUT_ROLES[String(f.model || "").trim()];
+  if (roles) {
+    const holes = roles.filter((_, i) => !has(imgSlot(i + 1)));
+    if (holes.length) {
+      const slots = roles.map((role, i) => `${role} (${imgSlot(i + 1)})`).join(", ");
+      throw missing(`${f.model} needs ${roles.length} images: ${slots} — ${roles.length - holes.length} wired (missing: ${holes.join(", ")})`);
+    }
+  }
+  if (!count(EDIT_IMG_RE)) throw missing(IMAGE);
+  // Upscalers and vector conversion work without an instruction.
+  if (known("model", "modelOpts", "prompt") && !has("prompt") && !filled(f.prompt) && !/upscal/i.test(f.model || "")
+      && !(f.model === "ideogram/vector" && f.modelOpts?.vector_operation === "convert")) {
+    throw missing("no edit instruction");
+  }
+}
+
+function checkDecide(f, { known, has, images, catalog }) {
+  if (images && known("model")) {
+    const limits = decideLimits(catalog, f.model);
+    if (!limits) throw new NanoodleError("this decision model can’t see images — pick one that can (e.g. PPLX Decider or Clef)", { code: "unsupported-model-input" });
+    if (images > limits.maxImages) throw new NanoodleError("this decision model takes at most " + limits.maxImages + " images — unwire the extras", { code: "unsupported-model-input" });
+  }
+  // The question builder already knows which setups cannot be asked.
+  if (known("mode", "branch", "options", "levels")) decideQuestionFor(decideMode(f), f, images);
+  if (known("question") && !has("text") && !images && !filled(f.question)) {
+    throw missing("nothing to judge — wire text or an image into Decide");
+  }
+}
+
+function checkModel3d(f, { has, count, hasPortOrField, catalog }) {
+  const takes = model3dInputMods(catalog, String(f.model || "").trim() || MODEL3D_IMAGE_DEFAULT);
+  if (takes.mesh) {
+    if (!has("model")) throw missing("Connect a model first.");
+    return;
+  }
+  const image = takes.image && hasPortOrField("image"), prompt = takes.text && hasPortOrField("prompt");
+  if (!image && !prompt) {
+    throw missing(!takes.text ? "Connect an image first." : !takes.image ? "Add a prompt first." : "Add a prompt or connect an image first.");
+  }
+  if (takes.image && !image && count(EDIT_IMG_RE)) {
+    throw missing("connect the first view to the image port before adding other views");
+  }
+}

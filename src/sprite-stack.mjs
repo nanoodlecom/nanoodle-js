@@ -100,7 +100,6 @@ function encodeTurntable(draw, fields, signal) {
 }
 
 export async function slice3d(node, inp, ctx) {
-  if (!inp.model) throw new Error("Wire a 3D model into Slice 3D.");
   const fields = node.fields || {};
   const defaults = fields.preset === "character" ? CHARACTER_SLICE_DEFAULTS : {};
   const size = number(fields, "resolution", defaults.resolution ?? 48, 16, 128, true);
@@ -200,7 +199,6 @@ async function renderSequence(sequence, fields, yaw, signal, readPose) {
 }
 
 export async function renderSpriteStack(node, inp, ctx) {
-  if (!inp.sheet) throw new Error("Wire the Slice 3D sheet into Sprite stack render.");
   const fields = node.fields || {},
     bytes = await readMedia(inp.sheet, ctx);
   const yaw = number(fields, "yaw", 35, -3600, 3600);
