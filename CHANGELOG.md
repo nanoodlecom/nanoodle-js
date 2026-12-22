@@ -8,11 +8,23 @@
 - **`costExact` is `false` only when a request that can bill was sent and no price came back.** A step that failed before sending no longer makes the total inexact. A custom endpoint call that timed out or lost its connection now does.
 - **Bad files are refused.** `links` that is not an array, two steps with one ID, or a file that is not UTF-8 is a load error. A byte-order mark is accepted.
 - A saved number that is not a number counts as unset (`"5abc"` was read as 5). A wired one is an `invalid-setting` error.
+- **The API key never follows a redirect to another host.** Such a request fails with the code `redirect`. Redirects within the host work as before.
+- **A picture wired to a model that cannot see, or sound to one that cannot hear, is refused before paying** when a catalog is given. LLM steps used to drop it and pay for an answer about nothing.
+- **A slow answer is waited for: 30 minutes, for the provider and for a custom endpoint.** Node gave up after five minutes and lost the paid answer. Set `timeouts.submit` to change it.
+- An error answer such as a 500 or 429 without a price makes `costExact` `false`, since the work may have been billed. A 401, 402, 403 or 404 does not. A price on an error answer is counted.
+- A job is given up after 60 status checks in a row that fail or name no known status. The code is `poll-timeout` and the message names the job. Set `maxPollFailures` to change it.
+- `extraJson` that is not a JSON object, an unusable LoRA link or CivitAI id, more than 10 score levels and more than 255 labels are reported before the run pays for anything.
+- A finished result is no longer refused for its size. Only requests have a limit, now counted in bytes.
+- `RunError.code` is the code of the step that failed first. An answer that cannot be read as JSON is a `NanoodleError` with the code `empty-result`, and the parser's error is its `cause`.
 - `errors` is in graph order, and each entry has a `code` when the cause is known, including `upstream-failed` and `inputs-skipped`.
 - Aborting with a plain `controller.abort()` reports the code `aborted` instead of a number. The original reason is the error's `cause`.
 
 ### Added
 - `result.promptTrims`, `skipReason` on steps skipped by a gate or after failing, `ms` on failed steps, and `code` on `node-error` and `node-skipped` events.
+- `result.warnings`, with an `input-dropped` entry for each wired picture that a model does not take.
+- `timeouts.submit` and `maxPollFailures` on `Workflow` and `NanoClient`.
+- Prices in the `x-nanogpt-pricing` header.
+- Requests to the provider carry the User-Agent `nanoodle-js/VERSION`.
 - Stable codes on input, setting, media and preflight errors.
 - A 3D step that accepts text or an image takes an image as `nodeId.image`.
 
@@ -20,6 +32,15 @@
 - When one of the two orders of a Decide Pick fails, the cost of the other is still counted.
 - An async `onProgress` that rejects no longer ends the process.
 - The CLI gives the real reason for a skipped step instead of "gate undefined said no".
+- A finished result, and a hosted file to send, is fetched again after a passing error, up to three times. One 503 used to lose a paid result. If it still fails, the message names the job.
+- A 409 or 425 on a status check no longer ends a paid job.
+- One bad item in an image answer no longer loses the others.
+- The provider's reason for a failed job is shown wherever it is in the answer.
+- A 502 that mentions a "load balancer" is no longer reported as out of balance.
+- A web page or an empty answer is not saved as audio.
+- Choose sends labels that are numbers in your order.
+- Spaces around a model id no longer switch off its LoRA, catalog and prompt-limit rules.
+- A prompt cut to a model's limit does not end on half of an emoji.
 - Large graphs run, and resolve many inputs or settings, in time proportional to their size.
 
 ## 0.16.1 (2026-12-20)

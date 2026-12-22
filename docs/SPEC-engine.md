@@ -249,7 +249,8 @@ also transcribes both takes and compares the words.
   takes precedence. Clear it if you want to follow the wire. A local
   clip uses `audio` when there is no saved override. Check a model's
   source requirements before using a local file.
-- Advanced audio settings in `extraJson` must parse as JSON. Music and
+- Advanced audio settings in `extraJson` must be a JSON object, as text or
+  already parsed. Music and
   Remix remove song-count overrides because each step keeps one track.
   Every other key goes out as written and replaces the step's own
   setting of the same name, `model` and `duration` included, with
@@ -295,7 +296,8 @@ When reading a model response, the runner checks these sources in order.
 2. The first available `costUsd`, `cost` or `amount` in `x_nanogpt_pricing`.
 3. `metadata.cost`.
 4. A numeric `cost`, including zero.
-5. The `x-cost` or `x-nano-cost` response header.
+5. The `x-cost`, `x-nano-cost` or `x-nanogpt-pricing` response header. The last
+   holds the same object as `x_nanogpt_pricing`, as JSON text.
 
 Only a finite figure of zero or more counts as a cost. A negative, NaN,
 infinite or blank figure, or text that is not a plain decimal number
@@ -318,6 +320,10 @@ Edit or Avatar step that sends no length is priced at the catalog's
 default length, although the provider may bill the input's length. The
 [README](../README.md) lists what the estimate reads.
 
+An error answer can cost money too. A price in its headers is counted. Without
+one, a 401, 402, 403 or 404 costs nothing, because the provider refuses those
+before it works, and any other status leaves `costExact` `false`.
+
 For the remaining balance, `x-remaining-balance` takes precedence over
 `remainingBalance` in the JSON. A balance and the cost of a single step
 answer different questions.
@@ -327,6 +333,40 @@ retrying. When a job reaches a deadline, it may still be running at the
 provider. Check the job ID and any recorded charges before submitting
 another request.
 
+`result.warnings` lists what a run left out to go on, as
+`{ code, message, nodeId }`. `input-dropped` is a wired picture that the model
+does not take, or one over its limit. A picture wired to an LLM or Vision step,
+or sound wired to an LLM step, is refused before anything is paid when the
+catalog says that the model cannot see or hear.
+
+### Codes of a failed request
+
+| Code | Meaning |
+| --- | --- |
+| `auth`, `funds`, `blocked`, `http` | The provider answered with an error status. `status` holds it. |
+| `network` | No answer, or one that broke off. |
+| `redirect` | The request was sent on to another host and not followed. |
+| `timeout` | A limit ended the wait. What was sent may have been billed. |
+| `poll-timeout` | Too many status checks in a row failed or named no known status. |
+| `job-failed` | The provider says that the job failed, and why. |
+| `empty-result` | An answer without a usable result. It may have been billed. |
+| `download` | A finished result, or a file to send, could not be fetched. The message names the job. |
+| `body-too-large` | The request is over about 4 MB and was not sent. |
+| `invalid-setting`, `unsupported-model-input` | Refused before anything was sent. |
+
+## Requests
+
+A request that can bill is sent once. It is never repeated, whatever goes
+wrong. Status checks, finished results and hosted files to send are asked for
+again after a 408, 409, 425, 429 or 5xx answer or a lost connection: files up
+to three times, status checks until 60 in a row have failed
+(`maxPollFailures`).
+
+The API key stays on the host it was meant for. A redirect within that host is
+followed, one to another host is an error. A finished result on the provider's
+own host is fetched with the key. If it leads to a file host, that link is the
+output, and nothing is sent there.
+
 ## Deadlines
 
 `wf.run(inputs, { timeoutMs, signal })` accepts a run timeout in
@@ -334,11 +374,14 @@ milliseconds and an abort signal. `0` or no value means no limit. The error's
 `code` is `timeout`, or `aborted` unless the signal's reason has its own code. A node can also have `fields.timeoutMs`.
 By default, the client polls video every five seconds with no overall
 video limit, audio every three seconds for up to five minutes, and
-3D jobs for up to 25 minutes. Configure the applicable client timeouts
+3D jobs for up to 25 minutes. A request that can bill may take 30 minutes to
+answer (`timeouts.submit` in milliseconds, 0 for no limit), and so may a custom
+endpoint. Node's own limit of five minutes does not apply, unless you pass your
+own `fetch`. Configure the applicable client timeouts
 for your environment. A run timeout can end the wait sooner.
 
 ## Implementation and tests
 
 - [Loading and checks](../src/workflow.mjs), [step requirements](../src/requirements.mjs), [execution](../src/engine.mjs) and [branch tests](../tests/decider-branches.test.mjs)
-- [Request assembly](../src/nodes.mjs), [client and polling](../src/client.mjs) and [request tests](../tests/payloads.test.mjs)
+- [Request assembly](../src/nodes.mjs), [client and polling](../src/client.mjs), [redirects, limits and retries](../src/http.mjs), [what single models need](../src/model-rules.mjs) and [request tests](../tests/payloads.test.mjs), [transport tests](../tests/transport.test.mjs)
 - [Video and 3D assets](../tests/assets-surfacing.test.mjs), [sprite playback](../tests/sprite-video.test.mjs) and [local media tests](../tests/local-media.test.mjs)

@@ -525,6 +525,8 @@ generation.
 - `result.costExact` — `false` if any call omitted a price or reported one that is
   not a cost (negative, NaN, infinite, or text that is not a plain decimal
   number); the total is then a floor
+- `result.warnings` — what the run left out to go on, as `{ code, message, nodeId }`,
+  such as a reference picture over the model's limit
 - `result.remainingBalance` — freshest balance the API reported
 - `result.nodes[nodeId].runId` — provider job ID for async video, 3D, and audio
   jobs, or `null`. Available on failures too through `RunError.result`; an
@@ -676,10 +678,8 @@ still treats nonempty `modelOpts` as free-form settings.
 
 The run reads the first catalog entry with a model's id, and so does the
 estimate. Where the catalog lists the id again with another entry, each entry
-is priced and the dearest is a guess. Some of the runner's catalog checks look
-the model up by its id as written, others by the trimmed id the request sends;
-where one of them finds no entry or another one (an id written with spaces,
-say), the item is a guess. A 3D model priced by its input is priced for the
+is priced and the dearest is a guess. Spaces around a model id are ignored by
+the request, the runner's catalog checks and the estimate alike. A 3D model priced by its input is priced for the
 input the runner sends: views only to a model that takes images and whose
 entry declares a view list they reach the minimum of, and not beside a mesh
 the model takes, and an image only to a model that takes one. Where that
