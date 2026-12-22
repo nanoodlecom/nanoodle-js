@@ -44,7 +44,13 @@ export function parseNanoInvoice(body, baseUrl) {
   const nano = pool.find((a) => a && a.scheme === "nano" && /^nano_[a-z0-9]+$/.test(String(a.payTo || "")));
   if (!nano) return null;
   const paymentId = nano.paymentId || (pay && pay.paymentId) || null;
-  const abs = (u) => (u ? new URL(u, baseUrl).href : null);
+  // What fetch cannot open is null. Nobody should be asked to pay when the answer could not be collected.
+  const abs = (u) => {
+    if (typeof u !== "string" || !u.trim()) return null;
+    let url;
+    try { url = new URL(u, baseUrl); } catch { return null; }
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : null;
+  };
   const amountRaw = String(nano.maxAmountRequired || nano.amount || "");
   const usd = nano.maxAmountRequiredUSD != null ? Number(nano.maxAmountRequiredUSD)
     : nano.amountUsd != null ? Number(nano.amountUsd)
@@ -61,6 +67,7 @@ export function parseNanoInvoice(body, baseUrl) {
     /** ready-to-scan/click nano: URI */
     uri: "nano:" + nano.payTo + (amountRaw ? "?amount=" + amountRaw : ""),
     expiresAt: toMs(nano.expiresAt != null ? nano.expiresAt : pay && pay.expiresAt),
+    /** null when the provider gave none that can be opened */
     statusUrl: abs(nano.statusUrl || nano.callbackUrl || (pay && pay.statusUrl) || (paymentId && "/api/x402/status/" + paymentId)),
     completeUrl: abs(nano.completeUrl || (pay && pay.completeUrl) || (paymentId && "/api/x402/complete/" + paymentId)),
     explorerUrl: (nano.extra && nano.extra.explorerUrl) || null,

@@ -708,13 +708,13 @@ const label = (v) => JSON.stringify(v, (k, x) => (x === undefined ? "<undefined>
 
 test("strict mode prices no step that sends free-form settings, whatever the keys and the node type", async () => {
   // Not empty: an object with an own key (one holding undefined too), a list with an item, text that is
-  // not blank and does not parse to {}, and any other value that is not null or false. A video or 3D step
-  // sends modelOpts text one character per key, so there any modelOpts text but "" is not empty either.
+  // not blank and does not parse to {}, and any other value that is not null or false. modelOpts that
+  // is text sends nothing, but strict mode does not vouch for a graph that holds it, whatever the text.
   const notEmpty = [{ seed: 7 }, { a: undefined }, ["x"], "x", '{"seed":7}', "[]", "null", true, 0, 5];
   const asText = { modelOpts: [" ", "{}"], extraJson: [] };
   const tv = { id: "n", type: "tvideo", fields: { model: "v/clip", prompt: "x", modelOpts: "{}" } };
   const sent = await sentBody(tv, EVERY.cats);
-  assert.equal(sent["0"] + sent["1"], "{}");
+  assert.equal("0" in sent, false, "text must not go out one character per key");
   let checked = 0;
   for (const [type, model] of Object.entries(EVERY.models)) {
     const node = (fields) => ({ id: "n", type, fields: { model, prompt: "x", ...fields } });

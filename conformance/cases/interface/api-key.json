@@ -228,5 +228,17 @@
         "$re": "^(?![\\s\\S]*sk-one)"
       }
     }
+  },
+  {
+    "name": "control-character",
+    "note": "a key with a control character is refused before the run and not repeated",
+    "apiKey": "s3cret\u0007key",
+    "graph": { "nodes": [{ "id": "w", "type": "llm", "name": "Out", "fields": { "model": "m", "prompt": "hi" } }], "links": [] },
+    "expect": {
+      "exit": 1,
+      "refused": true,
+      "runError": { "code": "auth", "message": { "$not": { "$contains": "s3cret" } } },
+      "stderr": { "$not": { "$contains": "s3cret" } }
+    }
   }
 ]

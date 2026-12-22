@@ -8,7 +8,7 @@
  */
 import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { discard, isPassingStatus, MAX_HOPS, redirectTarget, retryGet } from "./http.mjs";
+import { discard, download, isPassingStatus, MAX_HOPS, redirectTarget, retryGet } from "./http.mjs";
 import { bytesToDataUrl, isPageType, mediaTypeOf, redactUrl } from "./media.mjs";
 
 /** The exact paths that answer with a file. A prefix is not enough. */
@@ -36,6 +36,11 @@ function fileId(url) {
   return id && /^[\w.-]{1,128}$/.test(id) ? id : null;
 }
 
+/** A result's link as an address anybody can place: a relative one belongs to the provider. */
+export function absoluteLink(link, baseUrl) {
+  return parseLink(String(link).trim(), baseUrl)?.href ?? String(link);
+}
+
 /** True for a content path, false for a public link. Throws for the rest of the provider's API. */
 function needsKey(url, origin) {
   if (url.origin !== origin || !/^\/(?:api|v1)(?:\/|$)/.test(url.pathname)) return false;
@@ -55,9 +60,10 @@ function parseLink(link, baseUrl) {
  *
  * The file's size does not matter here: only a request body has a limit, and the client checks it.
  * Errors have code "download", name the address without its query, and the job when `runId` is
- * given, so a result that was paid for can still be found.
+ * given, so a result that was paid for can still be found. The whole link, which may be signed, is
+ * only in their `url`.
  */
-export async function resolveProviderMediaUrl(url, { baseUrl, fetch: fetchFn = globalThis.fetch, authHeaders, apiKey, signal, runId } = {}) {
+export async function resolveProviderMediaUrl(url, { baseUrl, fetch: fetchFn = globalThis.fetch, authHeaders, apiKey, signal, runId, idleMs } = {}) {
   if (typeof url !== "string") return url;
   const link = url.trim();
   if (!link || /^(?:data|blob):/i.test(link)) return link;
@@ -66,13 +72,13 @@ export async function resolveProviderMediaUrl(url, { baseUrl, fetch: fetchFn = g
   if (!start) return link;
   const { origin } = new URL(base);
 
-  const read = async (current) => {
+  const read = (current) => download(async (get) => {
     let response;
     try {
-      response = await fetchFn(current.href, { method: "GET", headers: { ...authHeaders }, redirect: "manual", signal });
+      response = await fetchFn(current.href, { method: "GET", headers: { ...authHeaders }, redirect: "manual", signal: get.signal, ...get.options });
       if (response.ok && !redirectTarget(response, current.href)) {
         // The body is part of the attempt: a connection can drop halfway.
-        return { response, bytes: new Uint8Array(await response.arrayBuffer()) };
+        return { response, bytes: await get.read(response) };
       }
     } catch (e) {
       throwIfAborted(signal);
@@ -82,7 +88,7 @@ export async function resolveProviderMediaUrl(url, { baseUrl, fetch: fetchFn = g
     }
     if (isPassingStatus(response.status)) throw await refused(response, current);
     return { response };
-  };
+  }, { fetch: fetchFn, signal, what: redactUrl(current), idleMs });
   const refused = async (response, current) => {
     const said = scrubSecrets(await response.text().catch(() => ""), apiKey);
     return new NanoodleError(`couldn't fetch ${redactUrl(current)} (HTTP ${response.status})${said ? ": " + said : ""}`,
@@ -117,6 +123,6 @@ export async function resolveProviderMediaUrl(url, { baseUrl, fetch: fetchFn = g
     const file = runId == null ? fileId(start) : null;
     const where = runId != null ? ` — the finished result is NanoGPT job ${runId}` : file ? ` — NanoGPT file id ${file}` : "";
     throw new NanoodleError(e.message + where,
-      { code: "download", ...(e.status ? { status: e.status } : {}), cause: e });
+      { code: "download", url: start.href, ...(e.status ? { status: e.status } : {}), cause: e });
   }
 }

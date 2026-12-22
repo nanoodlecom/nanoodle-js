@@ -67,5 +67,18 @@
       "errors": [{"nodeId": "v", "code": "cancelled"}],
       "requestCount": {"min": 4}
     }
+  },
+  {
+    "name": "balance-that-is-no-number",
+    "note": "a balance or price too large for a number is unknown: a report never holds Infinity",
+    "graph": { "nodes": [{ "id": "w", "type": "llm", "name": "Out", "fields": { "model": "m", "prompt": "hi" } }], "links": [] },
+    "routes": [
+      {
+        "path": "^/api/v1/chat/completions$",
+        "text": "{\"choices\":[{\"message\":{\"content\":\"ok\"}}],\"cost\":1e999,\"remainingBalance\":1e999}",
+        "headers": { "content-type": "application/json" }
+      }
+    ],
+    "expect": { "outputs": { "Out": "ok" }, "costUsd": 0, "costExact": false, "report": { "remainingBalance": null } }
   }
 ]

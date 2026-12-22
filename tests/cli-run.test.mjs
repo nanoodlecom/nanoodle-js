@@ -543,7 +543,7 @@ test("CLI --pay JSON reports the original payment after a completion failure", a
     status: 402, json: { accepts: [{ scheme: "nano", payTo: "nano_test", paymentId: "pay_cli", amount: "1" }] },
   });
   srv.script("POST /api/x402/complete/pay_cli", {
-    status: 502, headers: { "x-request-id": "request_cli" }, json: { error: "private provider error" },
+    status: 400, headers: { "x-request-id": "request_cli" }, json: { error: "private provider error" },
   });
   const cwd = await mkdtemp(join(tmpdir(), "nanoodle-cli-pay-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));

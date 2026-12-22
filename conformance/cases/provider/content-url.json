@@ -338,5 +338,26 @@
         {"path": "/api/v1/audio/transcriptions", "form": {"file": {"$media": "audio/mpeg", "same": "data:audio/mpeg;base64,SUQzBAAAAAAAAAAA"}}}
       ]
     }
+  },
+  {
+    "name": "only-the-authorization-header",
+    "note": "a content download carries the key once, in Authorization",
+    "graph": { "nodes": [{ "id": "i", "type": "image", "name": "Pic", "fields": { "model": "m1", "prompt": "p" } }], "links": [] },
+    "assets": { "red": { "png": [8, 6, "#ff0000"] } },
+    "routes": [
+      { "method": "POST", "path": "^/v1/images/generations$", "json": { "data": [{ "url": "/v1/media/content?id=a1" }], "cost": 0.3 } },
+      { "path": "^/v1/media/content", "asset": "red" }
+    ],
+    "expect": {
+      "outputs": { "Pic": { "$media": "image/png" } },
+      "requests": [
+        { "method": "POST", "path": "/v1/images/generations" },
+        {
+          "method": "GET",
+          "path": "/v1/media/content?id=a1",
+          "headers": { "authorization": "Bearer test-key", "x-api-key": { "$absent": true } }
+        }
+      ]
+    }
   }
 ]

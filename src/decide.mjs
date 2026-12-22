@@ -71,9 +71,18 @@ export function decideState(text, imgs) {
   });
   return s;
 }
+const noAnswer = () => new NanoodleError("the decision model returned no answer", { code: "empty-result" });
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const isFigure = (value) => (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) && Number.isFinite(+value);
+/** Does the answer hold what its mode reads? Without it a made-up verdict would go downstream. */
+function isUsable(mode, ans) {
+  if (!isRecord(ans) || !ans.type) return false;
+  if (mode === "pick" || mode === "choose") return ["string", "number"].includes(typeof ans.choice) && ans.choice !== "";
+  return isFigure(mode === "score" ? ans.score : ans.noul);
+}
 /** API answer → node outputs: text, image (pick: the winner; else the first image, passed through), decision detail. */
 export function decideOutputs(mode, ans, q, imgs, usage, model) {
-  if (!ans || !ans.type) throw new NanoodleError("the decision model returned no answer", { code: "empty-result" });
+  if (!isUsable(mode, ans)) throw noAnswer();
   const d = { mode, model, cost: (usage && typeof usage.cost === "number") ? usage.cost : null, rows: [] };
   const probs = ans.probabilities || {};
   if (mode === "pick") {
@@ -117,7 +126,7 @@ export function decideMergeOrders(js, orders) {
   let cost = 0, costKnown = true;
   js.forEach((j, r) => {
     const a = j && j.answers && j.answers.answer;
-    if (!a || !a.probabilities) throw new NanoodleError("the decision model returned no answer", { code: "empty-result" });
+    if (!isRecord(a) || !isRecord(a.probabilities) || !Object.values(a.probabilities).some(isFigure)) throw noAnswer();
     orders[r].forEach((orig, k) => { sum[orig] += (+a.probabilities["image_" + (k + 1)] || 0) / js.length; });
     if (j.usage && typeof j.usage.cost === "number") cost += j.usage.cost; else costKnown = false;
   });

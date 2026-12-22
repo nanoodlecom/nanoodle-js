@@ -21,10 +21,13 @@ export async function assertWritable(dir) {
 
 const NAME_MAX = 100;
 
-/** A step's name as a file name: no signs that a system refuses, not too long, and not a Windows device. */
+/**
+ * A step's name as a file name: no signs that a system refuses, not a Windows device, and not too
+ * long. Only ASCII is left, so its length in bytes is the same.
+ */
 function fileName(name) {
-  const base = name.replace(/[^\w.-]+/g, "_").slice(0, NAME_MAX);
-  return /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(base) ? "_" + base : base;
+  const base = name.replace(/[^\w.-]+/g, "_");
+  return (/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(base) ? "_" + base : base).slice(0, NAME_MAX);
 }
 
 /** Files under --out. `save` returns the path, or null after noting the failure in `errors`. */
@@ -126,7 +129,7 @@ export async function saveResults(wf, result, steps, { dir, signal, say }) {
         paths[port] = frame ? frameFiles[final.key][frame - 1]
           : suffix ? extraOutputs[node.id][port] : outputs[final.key];
       } else {
-        paths[port] = await folder.save(node.id, node.id, "step-" + node.id.slice(0, 80), value, { suffix, step: true });
+        paths[port] = await folder.save(node.id, node.id, "step-" + node.id, value, { suffix, step: true });
       }
     }
   }

@@ -28,12 +28,20 @@ export { vEditTakesImage } from "./catalog.mjs";
 
 /**
  * Did the provider turn the request down before taking it on? Only then may it be sent again.
- * A gateway's 5xx, a lost connection, a timeout or a payment leave that open, whatever they say.
+ * A gateway's 5xx, a lost connection, a timeout, a redirect, a job id or a payment leave that open,
+ * whatever they say, and a refusal with a price was billed.
  */
 function submitRefused(e) {
-  if (!e || e.runId != null || e.paymentId != null) return false;
-  return e.code === "body-too-large" || [400, 413, 422].includes(e.status);
+  if (!e || e.runId != null || e.paymentId != null || e.redirected || e.costUsd > 0) return false;
+  return e.code === "body-too-large" || [400, 413, 415, 422].includes(e.status);
 }
+
+/** Match a refusal's words whole: "enlarge" is not "large". The words of an ERROR_CODE count too. */
+const words = (source) => new RegExp(`(?<![a-z0-9])(?:${source})(?![a-z0-9])`, "i");
+const AUDIO_CAP_RE = words("up to\\s+(\\d+(?:\\.\\d+)?)\\s*seconds?");
+const AUDIO_DURATION_RE = words("audio.{0,15}duration");
+const TOO_LARGE_RE = words("large|inline|4 MB");
+const TWO_VOICES_RE = words("left.{0,6}audio|right.{0,6}audio|left and right");
 
 /** Say that a wired extra was left out. A run also reports it as a warning; other hosts may only show progress. */
 function noteDropped(ctx, message) {
@@ -76,7 +84,7 @@ function collectPorts(inp, re) {
   return Object.keys(inp)
     .filter((k) => re.test(k))
     .sort((a, b) => portIdx(a) - portIdx(b))
-    .map((k) => inp[k])
+    .flatMap((k) => inp[k])
     .filter(Boolean);
 }
 
@@ -133,9 +141,16 @@ function llmOpts(n) {
   // A blank or zero cap (" ", "0") is no cap, as the estimate prices it (isUnset).
   if (!isUnset(f.maxTokens) && Number.isFinite(+f.maxTokens)) o.max_tokens = Math.trunc(+f.maxTokens);
   if (f.format === "JSON") o.response_format = { type: "json_object" };
-  if (f.reasoningEffort && f.reasoningEffort !== "default") o.reasoning_effort = f.reasoningEffort;
+  const effort = f.reasoningEffort == null || typeof f.reasoningEffort === "object" ? "" : String(f.reasoningEffort);
+  if (effort && effort !== "default") o.reasoning_effort = effort;
   if (f.showThinking === true || f.showThinking === "true") o.showThinking = true;
   return o;
+}
+
+/** The model's own keys. Only an object has any: spreading text would send each character as a key. */
+function modelOpts(n) {
+  const opts = n.fields.modelOpts;
+  return opts && typeof opts === "object" && !Array.isArray(opts) ? opts : {};
 }
 
 /** The size an image request sends: the node's, else 1024x1024 when it is blank or zero (isUnset), as the estimate prices it. */
@@ -477,25 +492,27 @@ const STEPS = {
 
   async tvideo(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: n.fields.modelOpts || {}, wantAssets: true };
+    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: modelOpts(n), wantAssets: true };
     applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx);
     return videoOut(await ctx.video(mdl(n), prompt, opts, null));
   },
 
   async ivideo(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: n.fields.modelOpts || {}, wantAssets: true };
+    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: modelOpts(n), wantAssets: true };
     if (inp.endframe) opts.last_image = await fitImage(inp.endframe, ctx, "end frame");
     return videoOut(await ctx.video(mdl(n), prompt, opts, await fitImage(inp.image, ctx, "source image")));
   },
 
   async vedit(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    const extra = { ...(n.fields.modelOpts || {}) };
+    const extra = { ...modelOpts(n) };
     const item = catItem(ctx && ctx.catalog, "video", n.fields.model);
     const sp = item?.supported_parameters || {};
-    if (item && !(sp.parameters || sp).background_image) delete extra.background_image;
-    else if (inp.background) {
+    if (item && !(sp.parameters || sp).background_image) {
+      delete extra.background_image;
+      if (inp.background) noteDropped(ctx, "background image ignored — this model doesn't take one");
+    } else if (inp.background) {
       if ((extra.output_format || "mp4") !== "mp4") throw new NanoodleError("Choose MP4 to use a background image.", { code: "invalid-setting" });
       if (!/^https:\/\/\S+$/i.test(inp.background)) throw new NanoodleError("Use the sample background or connect an image with a public HTTPS URL.", { code: "invalid-input" });
       extra.background_image = inp.background;
@@ -558,7 +575,7 @@ const STEPS = {
           // a hosted song's CDN may refuse byte downloads (browser CORS) — surface the model's
           // cap and the way out instead of a bare "Failed to fetch"
           if (/^https?:/i.test(inp.audio)) {
-            throw new NanoodleError("This avatar model accepts about " + Math.round(trimSec) + "s of audio, but the source track can't be downloaded to trim (the provider's audio CDN blocks it). Shorten it at the source — e.g. set the Music node's length to " + Math.round(trimSec) + "s or less — or use a Speech node (its audio can be trimmed).", { code: "download", cause: e });
+            throw new NanoodleError("This avatar model accepts about " + Math.round(trimSec) + "s of audio, but the source track can't be downloaded to trim (the provider's audio CDN blocks it). Shorten it at the source — e.g. set the Music node's length to " + Math.round(trimSec) + "s or less — or use a Speech node (its audio can be trimmed).", { code: "download", url: inp.audio, cause: e });
           }
           throw e;
         }
@@ -567,19 +584,19 @@ const STEPS = {
         opts = audioSourceOpts(inp.audio);
       }
       Object.assign(opts, videoDims(n, ctx));
-      opts.extra = n.fields.modelOpts || {};
+      opts.extra = modelOpts(n);
       try {
         return { video: await ctx.video(mdl(n), prompt, opts, img) };
       } catch (e) {
         if (attempt > 0) throw e;
         if (!submitRefused(e)) throw e; // it may have been accepted, or paid for: no second job
         const msg = e.message || "";
-        const cap = /up to\s+(\d+(?:\.\d+)?)\s*second/i.exec(msg);
-        if (cap && /INVALID_AUDIO_DURATION|audio.{0,15}duration/i.test(msg)) {
+        const cap = AUDIO_CAP_RE.exec(msg);
+        if (cap && AUDIO_DURATION_RE.test(msg)) {
           trimSec = Math.min(60, Math.max(1, parseFloat(cap[1]) - 0.1)); // the model told us its real cap
-        } else if (/\blarge\b|MEDIA_INLINE|~4 MB|inline/i.test(msg)) {
+        } else if (TOO_LARGE_RE.test(msg)) {
           trimSec = 15; // oversize local clip → safe default (a 30s guess can re-trip a 30s-cap avatar)
-        } else if (/left.{0,6}audio|right.{0,6}audio|left and right/i.test(msg)) {
+        } else if (TWO_VOICES_RE.test(msg)) {
           throw new NanoodleError("This avatar model needs two separate audio tracks (multi-speaker). Pick a single-speaker avatar model.", { code: "unsupported-model-input" });
         } else throw e;
       }
@@ -641,7 +658,7 @@ const STEPS = {
     if (prompt && !mods.text && ctx && ctx.progress) {
       ctx.progress("This model takes an image only — the prompt stays, but this run ignores it.");
     }
-    const extra = { ...(n.fields.modelOpts || {}) };
+    const extra = { ...modelOpts(n) };
     if (mesh) extra.model_url = mesh; // the wire wins over a static modelOpts copy
     // Multi-view (Edge Styles S4): image2… wires are ordered views for the
     // models whose catalog declares an images/image_urls array. The array

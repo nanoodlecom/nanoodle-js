@@ -3,8 +3,8 @@ import { costFromHeaders, costWithHeaders } from "./cost.mjs";
 import { abortReason, normalizeTimeoutMs, orAborted, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import {
-  answerError, discard, fetchAtHome, isNode, isPassingStatus, networkError, neverSent, patientOptions, sleep,
-  SUBMIT_TIMEOUT_MS, withinLimit,
+  answerError, discard, fetchAtHome, isNode, isPassingStatus, networkError, patientOptions, sleep,
+  SUBMIT_TIMEOUT_MS, Trip, withinLimit,
 } from "./http.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { failureReason, jobStage, model3dStatusUrl, parseStatusAssets, statusOf } from "./job-status.mjs";
@@ -50,6 +50,34 @@ const emptyResult = (message) => new NanoodleError(message, { code: "empty-resul
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
+/** The JSON object in the text of an error answer, or null. */
+function recordIn(text) {
+  try { const value = JSON.parse(text); return isRecord(value) ? value : null; } catch { return null; }
+}
+
+/**
+ * The io of one request that can bill, with its Trip. At most one cost is reported for it. When the
+ * final answer names no price, or never ends, the last one seen on the way counts: from a redirect,
+ * or from the headers of an answer whose body did not arrive.
+ */
+function submitCall(io) {
+  let price = null, forget = null, told = false;
+  const drop = () => { forget?.(); forget = null; };
+  const onPrice = (stated) => {
+    drop();
+    price = stated;
+    if (!told) forget = io.onPrice?.(stated) ?? null;
+    return drop;
+  };
+  const onCost = (cost) => {
+    drop();
+    if (told) return;
+    told = true;
+    io.onCost?.(cost.usd == null && price?.usd != null ? { usd: price.usd, balance: cost.balance ?? price.balance } : cost);
+  };
+  return { ...io, trip: new Trip(onPrice), onPrice, onCost, priced: () => price?.usd != null, settle: () => { if (price?.usd != null) onCost(price); } };
+}
+
 /** Does this text take more bytes than a request body may have? Counting is only needed near the limit. */
 function overInlineMax(text) {
   if (text.length > MEDIA_INLINE_MAX) return true;
@@ -86,8 +114,9 @@ function paidResponseError(response, payment) {
 }
 
 /**
- * NanoGPT transport. Each call takes `io` hooks: onSend() just before a request that can bill
- * leaves (it may return a function, called if the request turns out never to have left), onCost
+ * NanoGPT transport. Each call takes `io` hooks: onSend(neverLeft) just before a request that can
+ * bill leaves (it may return a function, called if the request turns out to have cost nothing;
+ * neverLeft() tells at any time whether it is certain that nothing has left yet), onCost
  * with what the answer said it cost, onPrice with a price in the headers while the rest is still
  * under way (it may return a function, called right before the onCost that counts), onRunId and
  * onPoll for jobs, and an abort `signal`.
@@ -96,14 +125,17 @@ function paidResponseError(response, payment) {
  * request that can bill may take to answer (0: no limit, for all of them). `maxPollFailures` is
  * how many status checks in a row may fail before a job is given up.
  */
+/** How base64 begins. Text that begins otherwise holds no picture. */
+const BASE64_START = /^\s*[\w+/-]\s*[\w+/-]/;
+
 export class NanoClient {
   constructor({ apiKey, baseUrl = "https://nano-gpt.com", fetch = globalThis.fetch, pollIntervals = {}, timeouts = {}, maxPollFailures = MAX_POLL_FAILURES, payment } = {}) {
     // non-enumerable: console.log/util.inspect/JSON.stringify of a client (or a Workflow holding
     // one) must never print the key
-    Object.defineProperty(this, "apiKey", { value: apiKey, writable: true, enumerable: false, configurable: true });
+    Object.defineProperty(this, "apiKey", { value: typeof apiKey === "string" ? apiKey.trim() : apiKey, writable: true, enumerable: false, configurable: true });
     assertPaymentOption(payment); // a callback or nothing — never a seed/private key
     this.payment = payment || null;
-    this.baseUrl = String(baseUrl).replace(/\/+$/, "");
+    this.baseUrl = String(baseUrl).trim().replace(/\/+$/, "");
     this.fetch = fetch;
     this.pollIntervals = { video: 5000, audio: 3000, x402: 3000, ...pollIntervals };
     this.timeouts = waitLimits(timeouts);
@@ -115,6 +147,18 @@ export class NanoClient {
   _assertKey() {
     if (this.apiKey && !/^[\x20-\x7e]*$/.test(String(this.apiKey).trim())) {
       throw new NanoodleError("the API key holds a line break or a character that no key has — check your NanoGPT key / NANOGPT_API_KEY", { code: "auth" });
+    }
+  }
+
+  /** Refuse an address that is not http(s). It is not quoted: it may hold a login. */
+  _assertBaseUrl() {
+    let url = null;
+    try { url = new URL(this.baseUrl); } catch { /* reported below */ }
+    if (!url || !/^https?:$/.test(url.protocol) || !/^https?:\/\//i.test(this.baseUrl)) {
+      throw new NanoodleError("the base URL is not an http(s) address — check baseUrl / NANOGPT_BASE_URL", { code: "invalid-setting" });
+    }
+    if (url.username || url.password) {
+      throw new NanoodleError("the base URL holds a user name or password, which cannot be sent — check baseUrl / NANOGPT_BASE_URL", { code: "invalid-setting" });
     }
   }
 
@@ -137,32 +181,35 @@ export class NanoClient {
    * until the deposit is seen → return the replayed result, or re-send the
    * original request stamped with the settled payment id. Each API call pays
    * at most once; a second 402 after settling is an error, never a second send.
-   * `call.unsent` takes back onSend's count: nothing was billed.
+   * `call.unsent` takes back onSend's count: nothing was billed. An answer of 402 costs nothing
+   * until the wallet is asked. After that every ending without a price is an unknown cost.
    */
   async _paidFetch(url, init, call) {
-    const { signal, limit, trackPayment } = call;
+    const { signal, limit, trackPayment, trip } = call;
     throwIfAborted(signal);
-    call.unsent = call.onSend?.();
+    const takeBack = call.onSend?.(() => trip.neverLeft());
+    let counted = true;
+    call.unsent = () => { if (counted) takeBack?.(); counted = false; };
     let r;
     try {
-      r = await fetchAtHome(this.fetch, url, init, { onHandled: () => { call.handled = true; } });
+      r = await fetchAtHome(this.fetch, url, init, { trip });
     } catch (e) {
-      if (neverSent(e?.cause) && !call.handled) call.unsent?.();
+      if (trip.neverLeft(e?.cause)) call.unsent();
       throw e;
     }
-    if (r.status !== 402 || !this.payment || this.apiKey || call.handled) return r;
+    if (r.status !== 402 || !this.payment || this.apiKey || trip.handled) return r;
+    const free = !trip.redirected;
+    if (free) call.unsent();
     let body = null;
     try { body = await r.json(); } catch { /* fall through to the generic funds error */ }
     const invoice = body && parseNanoInvoice(body, this.baseUrl);
     if (typeof invoice?.paymentId !== "string" || !invoice.paymentId || !invoice.completeUrl) {
-      call.unsent?.();
       throw new NanoodleError(
         "payment required, but the 402 response offered no usable Nano option" +
         (body ? " — " + JSON.stringify(body).slice(0, 200) : ""), { code: "x402", status: 402 });
     }
     throwIfAborted(signal);
     if (invoice.expiresAt && invoice.expiresAt <= Date.now()) {
-      call.unsent?.();
       throw new NanoodleError("payment window expired before payment (" + invoice.paymentId + ", to " + invoice.payTo + ") — request a fresh invoice",
         { code: "x402-expired", paymentId: invoice.paymentId, statusUrl: invoice.statusUrl, completeUrl: invoice.completeUrl, stage: "payment" });
     }
@@ -171,6 +218,7 @@ export class NanoClient {
       stage: "payment", status: "callback-pending", redeemed: false, httpStatus: null, requestId: null,
     };
     throwIfAborted(signal);
+    if (free) call.onSend?.();
     // From here on every ending has to name the payment, and paying takes as long as it takes.
     limit.release();
     try {
@@ -206,7 +254,7 @@ export class NanoClient {
 
   /** After the wallet has paid: the answer that the payment bought. */
   async _paidResult(url, init, invoice, payment, call) {
-    const { signal, limit } = call;
+    const { signal, limit, trip } = call;
     payment.stage = "completion";
     const result = await this._settle402(invoice, payment, call, init.dispatcher);
     if (result) {
@@ -220,19 +268,21 @@ export class NanoClient {
     payment.httpStatus = null;
     payment.requestId = null;
     limit.restart();
-    const replay = await fetchAtHome(this.fetch, url, { ...init, headers: { ...init.headers, "x-x402-payment-id": invoice.paymentId } });
+    const replay = await fetchAtHome(this.fetch, url, { ...init, headers: { ...init.headers, "x-x402-payment-id": invoice.paymentId } }, { trip });
     notePaymentResponse(payment, replay);
-    if (!replay.ok) throw paidResponseError(replay, payment);
+    if (!replay.ok) {
+      call.onPrice(costFromHeaders(replay));
+      throw paidResponseError(replay, payment);
+    }
     payment.redeemed = true;
     throwIfAborted(signal);
     return replay;
   }
 
-  async _settle402(invoice, payment, { signal, limit }, dispatcher) {
-    // The complete endpoint doubles as the poll: 402 = not seen on-chain yet. It is asked for minutes
-    // while a person pays, so a check that fails for a passing reason is repeated, as for a job.
+  async _settle402(invoice, payment, { signal, limit, onPrice }, dispatcher) {
+    // The complete endpoint doubles as the poll: 402 = not seen on-chain yet. Asking again never pays
+    // again, so whatever may pass is asked again until the invoice ends.
     const { fetch } = this; // unbound: a browser's fetch refuses to be called as a method
-    let failed = 0;
     const deadline = invoice.expiresAt || Date.now() + 15 * 60 * 1000;
     while (true) {
       throwIfAborted(signal);
@@ -245,7 +295,7 @@ export class NanoClient {
         });
       } catch (e) {
         throwIfAborted(signal);
-        if (++failed >= this.maxPollFailures || Date.now() >= deadline) throw e;
+        if (Date.now() >= deadline) throw e;
         await sleep(this.pollIntervals.x402, signal);
         continue;
       }
@@ -282,12 +332,14 @@ export class NanoClient {
         return null;
       }
       if (cr.status !== 402) {
-        if (!isPassingStatus(cr.status) || ++failed >= this.maxPollFailures || Date.now() >= deadline) throw paidResponseError(cr, payment);
+        if (!isPassingStatus(cr.status) || Date.now() >= deadline) {
+          onPrice(costFromHeaders(cr));
+          throw paidResponseError(cr, payment);
+        }
         await discard(cr);
         await sleep(this.pollIntervals.x402, signal);
         continue;
       }
-      failed = 0;
       await cr.text().catch(() => {}); // drain the "not verified yet" body
       if (Date.now() >= deadline) {
         throw paymentError(payment, "Payment window expired before the Nano deposit was detected.", "x402-expired");
@@ -298,32 +350,57 @@ export class NanoClient {
 
   /**
    * One POST that can bill, sent once and never repeated. read(response) takes a good answer,
-   * within the same time limit.
+   * with the io to report its cost to, within the same time limit. `startsJob`: the answer names a job.
    */
-  async _submit(path, { headers, body }, io, read) {
-    const patience = await patientOptions(this.fetch);
+  async _submit(path, { headers, body }, io, read, { startsJob = false } = {}) {
+    const call = submitCall(io);
+    const patience = await patientOptions(this.fetch, call.trip);
+    const seconds = this.submitTimeoutMs / 1000;
     return withinLimit(async (limit) => {
-      const call = { ...io, signal: limit.signal, limit };
+      Object.assign(call, { signal: limit.signal, limit });
       const r = await this._paidFetch(this.baseUrl + path,
         { method: "POST", headers: { ...headers, ...this._headers() }, body, signal: limit.signal, ...patience }, call);
-      if (r.ok) return read(r);
-      const cost = costFromHeaders(r);
-      if (cost.usd != null) io.onCost?.(cost);
-      // A refusal after a redirect to a result page is about that page. The POST itself was taken.
-      else if (REFUSED_BEFORE_WORK.has(r.status) && !call.handled) call.unsent?.();
-      throw await answerError(r, this.apiKey);
+      if (r.ok) return await read(r, call);
+      throw await this._refusal(r, call, startsJob);
     }, {
       signal: io.signal, ms: this.submitTimeoutMs,
-      message: `no answer from ${this.baseUrl} within ${this.submitTimeoutMs / 1000}s — the request may have been billed`,
+      message: () => (call.trip.neverLeft() ? `could not connect to ${this.baseUrl} within ${seconds}s — nothing was sent`
+        : `no complete answer from ${this.baseUrl} within ${seconds}s — the request may have been billed`),
+    }).catch((e) => {
+      if (call.trip.neverLeft()) call.unsent?.();
+      call.settle();
+      throw e;
     });
   }
 
-  async _postJson(path, body, io, read, { stringify = JSON.stringify } = {}) {
+  /** An error answer to a submit, as an error. Its price is counted, wherever it stands. */
+  async _refusal(r, call, startsJob) {
+    const stated = costFromHeaders(r);
+    if (stated.usd != null) call.onPrice(stated);
+    const said = await r.text().catch(() => "");
+    const body = recordIn(said);
+    const cost = costWithHeaders(body, r);
+    // After a redirect the status speaks for the new address, not for the one that took the request.
+    const free = REFUSED_BEFORE_WORK.has(r.status) && !call.trip.redirected;
+    if (cost.usd != null || call.priced()) call.onCost(cost);
+    else if (free) call.unsent?.();
+    const error = await answerError(r, this.apiKey, said);
+    if (cost.usd > 0) error.costUsd = cost.usd;
+    if (call.trip.redirected) error.redirected = true;
+    const runId = startsJob ? body?.runId ?? body?.id : null;
+    if (typeof runId === "string" && runId) {
+      error.runId = runId;
+      call.onRunId?.(runId);
+    }
+    return error;
+  }
+
+  async _postJson(path, body, io, read, { stringify = JSON.stringify, startsJob } = {}) {
     const payload = stringify(body);
     if (overInlineMax(payload)) {
       throw new NanoodleError("request body is too large (~4 MB max) — nanoodle sends media inline as base64; use smaller/shorter media", { code: "body-too-large" });
     }
-    return this._submit(path, { headers: { "Content-Type": "application/json" }, body: payload }, io, read);
+    return this._submit(path, { headers: { "Content-Type": "application/json" }, body: payload }, io, read, { startsJob });
   }
 
   /** The JSON object in a billed answer. Its price counts even when the body cannot be used. */
@@ -416,7 +493,7 @@ export class NanoClient {
     // The legacy spellings (max_completion_tokens, max_output_tokens,
     // maxTokens) are never read here, so they can never leak into the body.
     if (opts.max_tokens != null) body.max_tokens = opts.max_tokens;
-    const j = await this._postJson("/api/v1/chat/completions", body, io, (r) => this._billedJson(r, io));
+    const j = await this._postJson("/api/v1/chat/completions", body, io, (r, call) => this._billedJson(r, call));
     const msg = j.choices?.[0]?.message || {};
     // empty-string content is a billed-but-empty reply, not a protocol failure — return it
     // (showThinking can still surface msg.reasoning), matching the editor/play built-in parsers
@@ -434,7 +511,7 @@ export class NanoClient {
    * their author's order, because decision models lean on it.
    */
   async decide(body, io = {}) {
-    return this._postJson("/api/v1/decisions", body, io, (r) => this._billedJson(r, io, { usageCost: true }), { stringify: stringifyInOrder });
+    return this._postJson("/api/v1/decisions", body, io, (r, call) => this._billedJson(r, call, { usageCost: true }), { stringify: stringifyInOrder });
   }
 
   /** POST /v1/images/generations (NOTE: not /api/v1). Returns data: / https URL(s).
@@ -449,11 +526,11 @@ export class NanoClient {
     if (imageDataUrl) body.imageDataUrl = imageDataUrl; // string OR array (edit multi-reference)
     if (maskDataUrl) body.maskDataUrl = maskDataUrl; // white = repaint
     Object.assign(body, imageModelOpts(extra));
-    const j = await this._postJson("/v1/images/generations", body, io, (r) => this._billedJson(r, io));
+    const j = await this._postJson("/v1/images/generations", body, io, (r, call) => this._billedJson(r, call));
     // One unusable item does not lose the others, which are billed all the same.
     const pairs = (Array.isArray(j.data) ? j.data : []).filter(isRecord)
       .map((d) => {
-        const inline = typeof d.b64_json === "string" && d.b64_json;
+        const inline = typeof d.b64_json === "string" && BASE64_START.test(d.b64_json) && d.b64_json;
         const url = inline ? "data:" + b64ImageMime(inline) + ";base64," + inline : d.url;
         return typeof url === "string" && url ? { url, layer: d.layer != null ? d.layer : null } : null;
       })
@@ -505,14 +582,14 @@ export class NanoClient {
     if (opts.keyframes && opts.keyframes.length) body.keyframes = opts.keyframes; // wired keyframes win last (over any stored modelOpts copy)
     let runId = resume || null;
     if (!runId) {
-      runId = await this._postJson("/api/generate-video", body, io, async (r) => {
-        const j = await this._billedJson(r, io);
+      runId = await this._postJson("/api/generate-video", body, io, async (r, call) => {
+        const j = await this._billedJson(r, call);
         if (!j.runId && !j.id) throw emptyResult("no runId returned");
         const id = String(j.runId || j.id);
         // Told here, where it still happens when the caller stopped waiting: the job is paid for.
         if (onRunId) onRunId(id);
         return id;
-      });
+      }, { startsJob: true });
     }
 
     return this._withJob(runId, signal, async () => {
@@ -551,11 +628,11 @@ export class NanoClient {
       delete body.input;
       delete body.prompt;
     }
-    const { url, job } = await this._postJson("/api/v1/audio/speech", body, io, async (r) => {
-      const answer = await this._readAudio(r, extra, io);
+    const { url, job } = await this._postJson("/api/v1/audio/speech", body, io, async (r, call) => {
+      const answer = await this._readAudio(r, extra, call);
       if (answer.job && onRunId) onRunId(answer.job); // also when the caller stopped waiting, as for video
       return answer;
-    });
+    }, { startsJob: true });
     return url || this._pollAudio(model, job, { onPoll, signal });
   }
 
@@ -604,7 +681,7 @@ export class NanoClient {
     if (isDataUrl(audioUrl)) {
       ({ bytes, mime } = dataUrlBytes(audioUrl));
     } else {
-      const downloaded = await downloadMedia(audioUrl, { fetch: this.fetch, signal: io.signal, what: "the audio to transcribe" });
+      const downloaded = await downloadMedia(audioUrl, { fetch: this.fetch, signal: io.signal, what: "the audio to transcribe", noPage: true });
       const r = downloaded.response;
       bytes = downloaded.bytes;
       mime = ((r.headers && r.headers.get && r.headers.get("content-type")) || "audio/mpeg").split(";")[0];
@@ -618,7 +695,7 @@ export class NanoClient {
     fd.append("model", model);
     if (language) fd.append("language", language);
     // no explicit Content-Type — fetch sets the multipart boundary
-    const j = await this._submit("/api/v1/audio/transcriptions", { body: fd }, io, (r) => this._billedJson(r, io));
+    const j = await this._submit("/api/v1/audio/transcriptions", { body: fd }, io, (r, call) => this._billedJson(r, call));
     const text = j.transcription ?? j.text ?? j.data?.transcription ?? j.data?.text;
     if (text == null) throw emptyResult("no transcription in response");
     return Array.isArray(text) ? text.join(",") : wiredText(text);
@@ -629,7 +706,7 @@ export class NanoClient {
    * Used when a chat audio part needs base64 bytes but the upstream node produced an https URL.
    */
   async fetchMediaDataUrl(url, { signal } = {}) {
-    const { bytes, response: r } = await downloadMedia(url, { fetch: this.fetch, signal, what: "media to inline" });
+    const { bytes, response: r } = await downloadMedia(url, { fetch: this.fetch, signal, what: "media to inline", noPage: true });
     return bytesToDataUrl(bytes, mediaTypeOf(r) || undefined); // sniffs magic bytes when the CDN's content-type is generic
   }
 
@@ -638,8 +715,11 @@ export class NanoClient {
    * paid job in an error.
    */
   async resolveContentUrl(url, { signal, runId } = {}) {
+    const { Authorization, "User-Agent": agent } = this._headers();
     return resolveProviderMediaUrl(url, {
-      baseUrl: this.baseUrl, fetch: this.fetch, authHeaders: this._headers(), apiKey: this.apiKey, signal, runId,
+      baseUrl: this.baseUrl, fetch: this.fetch, apiKey: this.apiKey, signal, runId,
+      // The one header a file host needs to know the caller by.
+      authHeaders: { ...(Authorization ? { Authorization } : {}), ...(agent ? { "User-Agent": agent } : {}) },
     });
   }
 

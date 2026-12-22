@@ -34,8 +34,8 @@ export function costFromJson(j) {
     : pUsd != null ? pUsd
     : mUsd != null ? mUsd
     : jUsd;
-  const balance = typeof j.remainingBalance === "number" ? j.remainingBalance
-    : p && typeof p.remainingBalance === "number" ? p.remainingBalance
+  const balance = Number.isFinite(j.remainingBalance) ? j.remainingBalance
+    : p && Number.isFinite(p.remainingBalance) ? p.remainingBalance
     : null;
   return { usd, balance };
 }
@@ -59,7 +59,7 @@ export function costFromHeaders(r) {
   const b = parseFloat(g("x-remaining-balance") || "");
   return {
     usd: reportedUsd(g("x-cost")) ?? reportedUsd(g("x-nano-cost")) ?? pricingHeaderUsd(g("x-nanogpt-pricing")),
-    balance: isNaN(b) ? null : b,
+    balance: Number.isFinite(b) ? b : null,
   };
 }
 

@@ -300,13 +300,16 @@ async function encodeJoin(files, dedup, dir, signal) {
 /* ---------- soundtrack ---------- */
 
 // An old audio track may run past the last picture. Count only the video
-// stream, ignoring attached covers. Streaming Matroska can omit duration,
-// so take the last decoded time from a video-only null pass in that case.
+// stream, ignoring attached covers. Streaming Matroska can omit duration, so
+// take the end of the last picture in that case. A null pass is the last
+// resort: before ffmpeg 7 its clock stops where the last picture begins.
 async function pictureDuration(file, signal) {
   try {
     const { streams } = await ffprobe(["-select_streams", "V:0", "-show_entries", "stream=duration"], file, { signal });
     const duration = parseFloat(streams?.[0]?.duration);
     if (duration > 0) return duration;
+    const end = await lastPictureEnd(file, signal);
+    if (end > 0) return end;
   } catch (e) {
     if (isFinal(e) && e.code !== "missing-tool") throw e;
   }
@@ -314,6 +317,20 @@ async function pictureDuration(file, signal) {
   const micros = Number([...report.matchAll(/^out_time_us=(\d+)/gm)].at(-1)?.[1]);
   if (!(micros > 0)) throw failed("video has no readable duration");
   return micros / 1e6;
+}
+
+/** When the last picture ends, counted from the start of the file, or NaN when its pictures carry no times. */
+async function lastPictureEnd(file, signal) {
+  const { packets, format } = await ffprobe(["-select_streams", "V:0", "-show_entries", "packet=pts_time,duration_time:format=start_time"], file, { signal });
+  let last = -Infinity, before = -Infinity, length = NaN;
+  for (const packet of packets ?? []) {
+    const at = parseFloat(packet.pts_time);
+    if (at > last) { before = last; last = at; length = parseFloat(packet.duration_time); }
+    else if (at > before) before = at;
+  }
+  if (!(length > 0)) length = last - before;
+  const end = last + length - (parseFloat(format?.start_time) || 0);
+  return Number.isFinite(end) ? end : NaN;
 }
 
 /** Keep the complete picture. After the replacement track ends, loop or play silence. */

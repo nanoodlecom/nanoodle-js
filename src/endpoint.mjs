@@ -419,7 +419,7 @@ function endpointFetchError(e, url) {
 /** Chat messages carry a sound's bytes, so a hosted one is fetched first, without anyone's login. */
 async function inlineHostedAudio(inp, { fetch, signal }) {
   if (!/^https?:/i.test(String(inp.audio ?? ""))) return inp;
-  const { bytes } = await downloadMedia(inp.audio, { fetch, signal, what: "the audio for the endpoint" });
+  const { bytes } = await downloadMedia(inp.audio, { fetch, signal, what: "the audio for the endpoint", noPage: true });
   return { ...inp, audio: "data:;base64," + bytesToBase64(bytes) };
 }
 

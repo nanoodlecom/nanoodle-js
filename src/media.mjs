@@ -1,6 +1,6 @@
 import { NanoodleError } from "./errors.mjs";
 import { throwIfAborted } from "./deadline.mjs";
-import { retryGet } from "./http.mjs";
+import { discard, download, retryGet } from "./http.mjs";
 
 /** NanoGPT's edge rejects request bodies over ~4.5 MB; media rides inline as base64 (no upload endpoint). */
 export const MEDIA_INLINE_MAX = 4.4 * 1024 * 1024;
@@ -184,45 +184,35 @@ export function dataUrlBytes(url) {
  * is tried again from scratch. Errors have code "download" and stay redacted even when fetch puts a
  * signed URL in its exception. More than `maxBytes` is refused as soon as it is known.
  */
-export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes } = {}) {
+export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes, idleMs, noPage = false } = {}) {
   if (typeof fetchFn !== "function") throw new NanoodleError("can't download media: no fetch available", { code: "download" });
   try {
-    return await retryGet(async () => {
-      const r = await fetchFn(url, { signal });
+    return await retryGet(() => download(async (get) => {
+      const r = await fetchFn(url, { signal: get.signal, ...get.options });
       if (!r.ok) {
         throw new NanoodleError(`couldn't download ${what} (${r.status}): ${redactUrl(url)}`, { code: "download", status: r.status });
       }
-      return { bytes: maxBytes ? await readAtMost(r, maxBytes, what, signal) : new Uint8Array(await r.arrayBuffer()), response: r };
-    }, signal);
+      if (maxBytes && Number(r.headers?.get?.("content-length")) > maxBytes) {
+        await discard(r);
+        throw tooLarge(what, maxBytes);
+      }
+      const bytes = await get.read(r, (total) => { if (total > maxBytes) throw tooLarge(what, maxBytes); });
+      // For a file that goes into a request: a page is what a server sends when it has no file to give.
+      if (noPage && (!bytes.length || isPageType(mediaTypeOf(r)))) {
+        throw new NanoodleError(`couldn't download ${what}: ${redactUrl(url)} answered with ${bytes.length ? "a page or message" : "nothing"} instead of a file`, { code: "download" });
+      }
+      return { bytes, response: r };
+    }, { fetch: fetchFn, signal, what: `${what} from ${redactUrl(url)}`, idleMs }), signal);
   } catch (e) {
     throwIfAborted(signal);
+    if (e?.code === "download") throw Object.assign(e, { url: String(url) });
     if (e instanceof NanoodleError || e?.name === "AbortError" || e?.code === "aborted") throw e;
-    throw new NanoodleError(`couldn't download ${what}: ${redactUrl(url)}`, { code: "download" });
+    throw new NanoodleError(`couldn't download ${what}: ${redactUrl(url)}`, { code: "download", url: String(url) });
   }
 }
 
 const tooLarge = (what, maxBytes) =>
   new NanoodleError(`${what} exceeds ${Math.round(maxBytes / 1024 / 1024)} MiB`, { code: "media-failed", tooLarge: true });
-
-/** The body of an answer, given up on once it is larger than allowed. */
-async function readAtMost(response, maxBytes, what, signal) {
-  if (Number(response.headers?.get?.("content-length")) > maxBytes) {
-    await response.body?.cancel();
-    throw tooLarge(what, maxBytes);
-  }
-  const parts = [];
-  let total = 0;
-  for await (const part of response.body ?? []) {
-    throwIfAborted(signal);
-    total += part.byteLength;
-    if (total > maxBytes) throw tooLarge(what, maxBytes); // leaving the loop cancels the body
-    parts.push(part);
-  }
-  const bytes = new Uint8Array(total);
-  let at = 0;
-  for (const part of parts) { bytes.set(part, at); at += part.byteLength; }
-  return bytes;
-}
 
 /** The bytes behind a media value: a data: URL, a web link (fetched without credentials) or a MediaRef. */
 export async function mediaBytes(value, { fetch, signal, what = "media", maxBytes } = {}) {

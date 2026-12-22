@@ -243,7 +243,7 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
     const { file, turn, w, h } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     const { cw, ch, dw, dh } = planFor(w, h);
     const scale = dw === cw && dh === ch ? [`scale=${cw}:${ch}`]
-      : [`scale=${cw}:${ch}:force_original_aspect_ratio=increase`, `crop=${cw}:${ch}`];
+      : [`scale=${cw}:${ch}:force_original_aspect_ratio=increase`, `crop=${cw}:${ch}:exact=1`];
     const out = file + ".out.jpg";
     await ffmpeg(["-i", file, "-vf", [...turn, ...scale].join(","), "-frames:v", "1", "-q:v", "2", out], { signal });
     return bytesToDataUrl(await readOutput(out), JPEG);
@@ -356,9 +356,11 @@ export async function maskToSource(maskUrl, sourceUrl, { fetch, signal } = {}) {
     const { w, h } = await reading("the source image", () => writePicture(dir, "source", source, String(sourceUrl), signal));
     const { file, turn } = await reading("the mask", () => writePicture(dir, "mask", mask, String(maskUrl), signal));
     const out = file + ".out.png";
+    // ffmpeg makes a plain picture in even sizes only: 3x5 would come out as 2x4.
     await reading("the mask", () => ffmpeg([
-      "-f", "lavfi", "-i", `color=c=black:s=${w}x${h}:d=1`, "-i", file, "-filter_complex",
-      `[1:v]${[...turn, `scale=${w}:${h}:flags=bilinear`].join(",")},format=rgba[m];[0:v][m]overlay=0:0:format=auto`,
+      "-f", "lavfi", "-i", `color=c=black:s=${w + w % 2}x${h + h % 2}:d=1`, "-i", file, "-filter_complex",
+      `[1:v]${[...turn, `scale=${w}:${h}:flags=bilinear`].join(",")},format=rgba[m];[0:v]format=rgba[b];` +
+      `[b][m]overlay=0:0:format=rgb,crop=${w}:${h}:0:0:exact=1`,
       "-frames:v", "1", out,
     ], { signal }));
     return bytesToDataUrl(await readOutput(out), PNG);

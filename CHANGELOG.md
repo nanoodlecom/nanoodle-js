@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.17.1 (2026-12-22)
+
+### Changes you may notice
+- **Lipsync no longer repeats a refusal that names a price or a job, or that came after a redirect.** Such a request was billed or may have been. A status 415 now counts as a refusal like 400, 413 and 422, and the words of the answer are matched whole.
+- **The link of a lost result is kept in `url`**, on the error of a step that failed with `download` and on the `download` warning of a file that was left out. It may be signed, so it is in no message. Each lost picture has its own warning.
+- **SIGHUP and SIGQUIT stop a run like Ctrl-C**, with a report and the job ids. Closing the terminal used to end it without a word. A run started with `nohup` goes on.
+- **A closed or full stdout or stderr no longer ends a run.** It finishes and saves its files. The exit code is 1 when the report could not be written.
+- After Ctrl-C, results that still have to be downloaded get five more seconds. What is missing is reported with its link.
+- **A download that brings no data for five minutes is given up** with the code `download`.
+- `costExact` stays `true` whenever no byte of the request left: also after a TLS or proxy failure, and when the run was stopped while it was connecting. It is `false` after a 401, 402, 403 or 404 that followed a redirect. A price that came with a redirect counts when the final answer names none.
+- An x402 payment is waited for until the invoice ends, whatever passing errors come. `maxPollFailures` no longer cuts that short. An invoice with an unusable `completeUrl` is refused before the wallet is asked.
+- A finished result is downloaded with `Authorization` only, without `x-api-key`.
+- Text on a media port that is no link and no file is an `invalid-input` error before the request.
+- `NanoClient` and `Workflow` trim the key and the base URL. A base URL that is not http(s) or holds a login is refused with `invalid-setting` before the run, and is not quoted.
+- A Decide answer without a usable value is an `empty-result`. A missing probability used to count as "no".
+
+### Fixed
+- A list of pictures wired into one port: Edit sends all of them, a custom endpoint gets the list, and other steps use the first.
+- A wire that brings nothing leaves the saved value, read as if there were no wire.
+- Soundtrack no longer drops the last picture of a streamed WebM clip with ffmpeg 6.
+- A stopped step never follows a redirect that arrives later.
+- Inpaint no longer refuses a small wired picture because the one saved in the step is too large to send.
+- A JPEG that is cropped to an odd width or height keeps its last column and row. An Inpaint mask that is not a PNG, or belongs to such a source, has the exact size too, and a source one pixel wide works.
+- `modelOpts` that is text sends nothing. It used to send each character as a key of a paid request. A `reasoningEffort` that is a number goes out as text.
+- Video edit warns when it leaves out a wired `background` that the model does not take.
+- A link to sound that answers with a web page or nothing fails the step with `download`. The page used to be sent in a paid request.
+- An answer whose `b64_json` is no base64 is an `empty-result`, not a broken picture.
+- `--set` refuses a number outside its limits for every step, also for one that may fail.
+- A Windows device name with a leading `_` stays within 100 characters, and `remainingBalance` is `null` instead of an infinite number.
+
 ## 0.17.0 (2026-12-22)
 
 ### Changes you may notice

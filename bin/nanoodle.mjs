@@ -21,6 +21,7 @@ import { HELP, USAGE } from "./help.mjs";
 import { initCommand } from "./init.mjs";
 import { inspectCommand } from "./inspect.mjs";
 import { runCommand } from "./run.mjs";
+import { surviveLostOutput } from "./stdio.mjs";
 
 async function main([command, ...argv]) {
   if (command === "--version") return console.log(`nanoodle ${VERSION}`);
@@ -35,6 +36,7 @@ async function main([command, ...argv]) {
   return command === "run" ? runCommand(options) : inspectCommand(options);
 }
 
+surviveLostOutput();
 main(process.argv.slice(2)).catch((e) => {
   if (e instanceof UsageError) {
     console.error(`${e.message}\n\n${USAGE}\nnanoodle --help explains every flag.`);

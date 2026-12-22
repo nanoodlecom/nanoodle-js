@@ -75,11 +75,11 @@ Milliseconds go up to 2147483647.
 | 0 | Success. A closed gate is a success. | yes |
 | 1 | The run failed, was refused, or a file could not be read or saved. | yes |
 | 2 | The command was typed wrong. Nothing ran. | no. The reason is on stderr. |
-| 130 | Stopped with Ctrl-C or SIGTERM. | yes, with everything that finished |
+| 130 | Stopped with Ctrl-C, SIGTERM, SIGHUP or SIGQUIT. | yes, with everything that finished. A second signal may leave none. |
 
 ## The run report
 
-These keys are always there, also when the run was refused.
+These keys are always there, also when the run was refused. The report is valid JSON: a number that is not finite is `null`.
 
 | Key | Meaning |
 | --- | --- |
@@ -88,11 +88,11 @@ These keys are always there, also when the run was refused.
 | `costUsd` | What the provider said the run cost, in US dollars. |
 | `costExact` | `false` when a price is missing, so that `costUsd` is a minimum. [Exact rules](SPEC-engine.md#cost). |
 | `remainingBalance` | The last balance that the provider reported, or `null`. |
-| `errors` | One entry per failed step: `nodeId`, `name`, `code`, `message`. The order follows the graph. `nodeId` and `name` are `null` when no single step is to blame. |
+| `errors` | One entry per failed step: `nodeId`, `name`, `code`, `message`. The order follows the graph. `nodeId` and `name` are `null` when no single step is to blame. A lost link is in `url`. |
 | `gated` | Closed Decide gates: `nodeId`, `name`, `yes` (0 to 1), `message`, and `skipped`, the ids of the steps that did not run. |
 | `promptTrims` | Prompts that were shortened: `nodeId`, `name`, `from`, `to`, `cap`, all in characters. |
 | `payments` | x402 payments that were asked for. Check these before you pay again. |
-| `warnings` | `code`, `message` and, when a step is concerned, `nodeId`. |
+| `warnings` | `code`, `message` and, when a step is concerned, `nodeId`. The link of a file that was left out is in `url`. |
 | `runError` | `null` on success, otherwise `code` and `message`. |
 | `nodes` | Every step by id. Empty when the run was refused. |
 
@@ -122,7 +122,8 @@ Other keys may be added. Ignore the ones you do not know.
 ### Files
 
 - Pictures, sound, video and 3D files are saved under `--out`. The report has the path as given, such as `renders/Poster.png`. Text outputs are in the report itself.
-- The name is the output key with every character outside `A-Z a-z 0-9 _ . -` replaced by `_`. Files from `--save-step` are called `step-ID`.
+- The name is the output key with every run of characters outside `A-Z a-z 0-9 _ . -` replaced by one `_`. Files from `--save-step` are called `step-ID`.
+- A name is cut to 100 characters and 180 bytes, never within a character. A name that Windows keeps for a device, such as `CON` or `nul.txt`, gets a leading `_` on every system and counts it. What tells files apart, such as `_2` or `_frame2`, is added after that.
 - A file is never replaced. If `Poster.png` exists, the new one is `Poster_2.png`. Use the path in the report.
 - The folder is made when there is something to save. One that cannot be written is reported before anything is paid for.
 - A result that cannot be saved is `null`, with an `output-save-failed` entry in `errors`. That entry has the result itself as `url` or `text`. Such a link can be signed, so keep it private. The step stays `done` and its cost counts.
@@ -403,18 +404,18 @@ These cost nothing when they stop the run before it starts. A step behind a gate
 | `funds` | Not enough balance. | no with status 402, otherwise see `costExact` | Top up. |
 | `blocked` | A traffic check in front of the provider refused the request. | no | Wait, or use another network. |
 | `http` | Another error status. The message has the status and the provider's words. | see `costExact` | Read the message. After a 5xx the work may have been billed. |
-| `network` | No answer, or the connection broke. | no when it was refused, otherwise maybe | Check `costExact`. |
+| `network` | No answer, or the connection broke. | no when nothing was sent, otherwise maybe | Check `costExact`. |
 | `redirect` | The request was sent on to another host. It was not followed. | maybe | Check the base URL. |
 | `timeout` | A time limit ended the wait. | maybe | Look for the job in `runId` first. |
-| `cancelled` | Ctrl-C, SIGTERM or the caller stopped the run. | maybe | Look for the job in `runId` first. |
+| `cancelled` | Ctrl-C, another signal or the caller stopped the run. | maybe | Look for the job in `runId` first. |
 | `job-failed` | The provider's job failed. | maybe | Read the reason. |
 | `poll-timeout` | 60 status checks in a row gave no usable answer. The job may still finish. | yes | Look for the job first. |
-| `download` | A file or a finished result could not be fetched. The message names the address and the job. | maybe | The result may still be at that address. |
+| `download` | A file or a finished result could not be fetched. The message names the address and the job. `url` has the whole link. | maybe | The result may still be at that address. |
 | `empty-result` | The answer had nothing usable in it. | yes | Costs again. |
 | `media-failed` | A local step could not read or process a file. | no | Use another file. |
 | `decide-branch` | A branching Decide got no clear answer, or `yes`/`no` wires leave a Decide that does not branch. | maybe | Set `branch`, or ask again. |
-| `x402` | A payment did not go through, or the invoice was not usable. | maybe | Check `payments` before you pay again. |
-| `x402-expired` | The invoice ran out before it was paid. | no | Run again for a new invoice. |
+| `x402` | A payment did not go through, the invoice was not usable, or the answer after a deposit was an error. | maybe | Check `payments` before you pay again. |
+| `x402-expired` | The invoice ran out before a deposit was seen. | no, unless one was sent | Check `payments`, then run again for a new invoice. |
 | `output-save-failed` | A result could not be written, or `--out` cannot be used. | the steps before it | Free the folder. The result is in the error as `url` or `text`. |
 
 ### Because of another step
@@ -439,7 +440,7 @@ A warning does not stop `inspect`. The codes in the first row refuse a run.
 | `media-placeholder` | A file field held something that is not a file. It counts as empty. |
 | `share-link-recovered` | The link was damaged. The steps and wires could be read. Copy it again to be sure. |
 | `input-dropped` | A wired file was left out because the model does not take it. |
-| `download` | A file beside the main result could not be collected. The step still counts as done. |
+| `download` | A file beside the main result, or one of several pictures, could not be collected. Its link is in `url`. The step still counts as done. |
 | `graph` | Another remark about the graph. |
 
 ## Progress events
@@ -474,7 +475,14 @@ This is the only list. Anything else that differs is a bug.
 | `--timeout N` | milliseconds, the same as `--timeout-ms` | seconds. `0` starts no work | not there. Use `--timeout-ms` |
 | `--env-file` | Node.js reads this flag too, and stops with exit code 9 when the file is missing. `node -- bin/nanoodle.mjs` avoids that. | the other variables of the file are used as well | — |
 | Pay per run without an account (x402, `--pay`) | yes, with a QR code | yes | no |
+| SIGHUP that was ignored at the start | Node.js forgets it. It is noticed when the parent process ignores SIGHUP, and for `nohup` started from bash, zsh or ksh. | stays ignored | stays ignored |
 | Cost estimate before a run | yes, `estimateGraphCost` | yes, `estimate_graph_cost` | no |
+| Pixels after a picture was decoded or resized | ffmpeg's | Pillow's. A few levels apart | its own. A few levels apart |
+| A video wired where a picture belongs, in a local step | its first picture is used | `media-failed` | its first picture is used |
+| Line breaks inside an uploaded form field | sent as CRLF | sent as they are | sent as they are |
+| A Slice 3D step with a bad model and a bad palette | either problem may be named first | either problem may be named first | either problem may be named first |
+| `competing-input-wires` warnings on a graph that is refused anyway | one | sometimes more than one | one |
+| A picture count that is far too large to be real, such as 1e300 | sent as it is | sent as it is | sent as the largest whole number it can hold |
 | Longest wait for a video job | none | none | 60 minutes |
 | Extra commands | `init` writes a starter workflow | none | `load` counts steps and lists problems |
 | Names in the library | `costUsd` | `cost_usd` | `cost_usd` |

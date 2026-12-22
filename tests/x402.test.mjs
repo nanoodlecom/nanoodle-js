@@ -194,22 +194,22 @@ function completeStub(completeRes, replayRes = () => jsonRes(402, fresh402())) {
 const rawRes = (status, contentType, text) => new Response(text, { status, headers: { "content-type": contentType } });
 
 test("x402 chat: reports failed completion or replay after one payment", async () => {
-  const providerError = () => jsonRes(500, { error: "Insufficient balance for private prompt" }, { "x-request-id": "req_x402-test" });
+  const providerError = () => jsonRes(400, { error: "Insufficient balance for private prompt" }, { "x-request-id": "req_x402-test" });
   for (const stage of ["completion", "replay"]) {
     const completion = stage === "completion" ? providerError : () => jsonRes(200, { status: "completed" });
     const { c, hits } = completeStub(completion, providerError);
     await assert.rejects(c.chat([{ role: "user", content: "hi" }], "m"), (error) => {
       assert.equal(error.code, "x402");
       assert.equal(error.stage, stage);
-      assert.equal(error.status, 500);
+      assert.equal(error.status, 400);
       assert.equal(error.requestId, "req_x402-test");
       assert.match(error.paymentId, /^pay_/);
-      assert.match(error.message, /failed \(HTTP 500, request req_x402-test\)/);
+      assert.match(error.message, /failed \(HTTP 400, request req_x402-test\)/);
       assert.doesNotMatch(error.message, /balance|private prompt|top up/i);
       return true;
     });
     assert.equal(hits.paid, 1);
-    assert.equal(hits.complete, stage === "completion" ? 3 : 1, "a failed check is repeated");
+    assert.equal(hits.complete, 1);
     assert.equal(hits.rePost, Number(stage === "replay"));
   }
 });

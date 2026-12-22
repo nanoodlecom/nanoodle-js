@@ -267,7 +267,10 @@ export class Workflow {
       if (!this.client.apiKey && !this.client.payment && plan.hasNetwork) {
         throw new NanoodleError("no API key — pass { apiKey } to Workflow.load/fromJSON, set NANOGPT_API_KEY, or pass { payment } for accountless x402 runs (this workflow calls the NanoGPT API)", { code: "no-key" });
       }
-      if (plan.hasNetwork) this.client._assertKey();
+      if (plan.hasNetwork) {
+        this.client._assertKey();
+        this.client._assertBaseUrl();
+      }
       ran = await executeGraph({
         client: this.client, catalog: this.catalog, promptCaps: this._promptCaps, warn: (message) => this._say(message),
         plan, controller, maxConcurrency, onProgress,
@@ -328,7 +331,8 @@ export class Workflow {
     for (const n of graph.nodes) normalizeFields(n, fields.get(n.id), pending.get(n.id));
     this._fillInputs(fields, new Set(suppliedInputs.map(({ entry }) => entry)), defaults);
 
-    for (const n of graph.nodes) forNode(n.id, () => normalizeTimeoutMs(fields.get(n.id).timeoutMs, `node ${n.id} timeoutMs`));
+    // A wired timeout is read when it arrives.
+    for (const n of graph.nodes) if (!pending.get(n.id).has("timeoutMs")) forNode(n.id, () => normalizeTimeoutMs(fields.get(n.id).timeoutMs, `node ${n.id} timeoutMs`));
 
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
@@ -345,7 +349,7 @@ export class Workflow {
       }
       for (const tool of neededTools(n.type, fields.get(n.id), given)) tools.push({ node: n, tool });
     }
-    return { graph, byId, order, branches, inbound, outbound, fields, tools, hasNetwork };
+    return { graph, byId, order, branches, inbound, outbound, fields, tools, hasNetwork, defaults };
   }
 
   _resolveInputs(inputs) {

@@ -2,6 +2,7 @@
  * How a field's value is read, in one place: text fields carry strings, number fields carry a
  * finite number or nothing. Inspection, overrides, wires and runners all go through here.
  */
+import { normalizeTimeoutMs } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { coerceMediaInput } from "./media.mjs";
@@ -75,6 +76,28 @@ export function normalizeFields(node, fields, wired) {
 }
 
 /**
+ * A stored value whose wire brought nothing, as it would have been read without the wire: with the
+ * default of an input when it is unset. The run is under way, so what cannot be read counts as unset
+ * instead of stopping it.
+ */
+export function storedFieldValue(node, field, value, { defaults = true } = {}) {
+  const read = readableValue(node, field, value);
+  if (!defaults || (read != null && read !== "")) return read;
+  const { def } = INPUT_SPECS[node.type]?.find(({ f }) => f === field) ?? {};
+  return def != null && String(def) !== "" ? def : read;
+}
+
+function readableValue(node, field, value) {
+  if (field === "timeoutMs") {
+    try { normalizeTimeoutMs(value, field); return value; } catch { return undefined; }
+  }
+  const kind = FIELD_KINDS.get(node.type)?.get(field);
+  if (kind === "number") return jsNumber(value) ?? undefined;
+  if (kind === "text") return isObject(value) ? undefined : scalarText(value);
+  return value;
+}
+
+/**
  * A value arriving on a wire that overrides `field`. Unlike a stored value, a number that does not
  * parse is an error: something upstream produced it, and dropping it would bill for another setting.
  */
@@ -104,7 +127,7 @@ const BOOLEAN_WORDS = new Map([
 
 /**
  * Why a setting override can't run as given, or null. Only what is knowable offline:
- * a number that doesn't parse, a flag that isn't yes/no, and a value outside a closed
+ * a number that doesn't parse or is outside its limits, a flag that isn't yes/no, and a value outside a closed
  * option list. Model ids and model-dependent lists (sizes, durations) are left to the
  * provider. The value the graph already stores is always accepted.
  */
@@ -116,6 +139,9 @@ export function settingValueProblem(entry, value, node) {
   const shown = JSON.stringify(String(value));
   if (entry.kind === "number" && jsNumber(s) == null) {
     return `setting "${entry.key}" expects a number — got ${shown}`;
+  }
+  if (entry.kind === "number" && (jsNumber(s) < entry.min || jsNumber(s) > entry.max)) {
+    return `setting "${entry.key}" expects ${jsNumber(s) < entry.min ? `at least ${entry.min}` : `at most ${entry.max}`} — got ${shown}`;
   }
   if (entry.kind === "boolean" && !BOOLEAN_WORDS.has(s.toLowerCase())) {
     return `setting "${entry.key}" expects true or false — got ${shown}`;

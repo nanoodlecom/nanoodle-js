@@ -1,6 +1,6 @@
 # How a run works
 
-The JavaScript, Python and Rust executors run a workflow in the same way: the same requests, step statuses, outputs, cost and error codes. This page says what that way is. The [conformance kit](../conformance/README.md) checks it with about 1,500 cases. The [known differences](SPEC-report.md#known-differences) are listed in one place.
+The JavaScript, Python and Rust executors run a workflow in the same way: the same requests, step statuses, outputs, cost and error codes. This page says what that way is. The [conformance kit](../conformance/README.md) checks it with about 1,600 cases. The [known differences](SPEC-report.md#known-differences) are listed in one place.
 
 Three rules come before all others:
 
@@ -87,7 +87,7 @@ A `decide` step in yes/no mode can control what follows.
 - A closed gate is a result, not a failure. The run succeeds. The output it held back is `null`.
 - On a route, the chosen port passes on the text that was judged, or the answer when there was none. Steps on the other route are `skipped` with the reason `branch`.
 - A step after both routes runs with the one that was taken.
-- An answer that is not a probability between 0 and 1 fails the step. Neither route opens.
+- With `branch`, an answer that is not a probability between 0 and 1 fails the step with `decide-branch`. Neither route opens.
 - Only `true` and `"true"` switch `gate` on. `yes` and `no` ports need `branch: true`.
 - When both a real failure and a closed gate reach a step, it is an `error`.
 
@@ -106,7 +106,19 @@ A `decide` step in yes/no mode can control what follows.
 
 A limit ends the waiting, not the work at the provider. What was sent may still be billed. Its job id stays in the report as `runId`.
 
-Ctrl-C and SIGTERM stop the run in the same way. Finished outputs are saved, the report is printed and the exit code is 130. A second Ctrl-C quits at once.
+The limit for one request covers the whole answer, from connecting to its last byte. A step that has ended, for whatever reason, sends nothing more. It does not follow a redirect that arrives later either.
+
+A finished result or a hosted file that sends no data for five minutes is given up with `download`. As long as data arrives, a download may take any time.
+
+### Stopping a run
+
+Ctrl-C, SIGTERM, SIGHUP and SIGQUIT stop the run in the same way, where the system has them. A SIGHUP that was ignored when the program started, as with `nohup`, stays ignored.
+
+- Finished outputs are saved, the report is printed and the exit code is 130.
+- Hosted results that are not here yet get five more seconds. What is still missing then is an `output-save-failed` error with its `url`.
+- A second signal quits at once. It prints no report, or a complete one: never one that leaves out a finished output, a price or a job id that was known.
+
+A closed or full stdout or stderr does not stop a run. It goes on and saves its files.
 
 ## Cost
 
@@ -118,10 +130,15 @@ Ctrl-C and SIGTERM stop the run in the same way. Finished outputs are saved, the
 | Every request came back with a price. Zero is a price. | stays `true` |
 | An answer without a price | `false` |
 | The connection broke after sending, or the time ran out | `false` |
-| The connection was refused, or the host name does not exist | stays `true` |
+| No byte of the request left: the host name does not exist, the connection, TLS or a proxy failed, the port is not allowed, or the run was stopped while it was connecting | stays `true` |
 | Status 401, 402, 403 or 404 without a price | stays `true`. The provider refuses these before any work. |
+| The same status, or a failed connection, after a redirect | `false`. The first address may have taken the request. |
 | Any other error status without a price | `false` |
 | An error status with a price | the price is counted |
+| A price in the headers of an answer whose body never ends | the price is counted |
+| A price on a redirect, and none on the final answer | the price of the redirect is counted |
+| A deposit was sent (x402) and no price came back | `false` |
+| Status 402, and no wallet was asked to pay | stays `true` |
 | A custom endpoint, whatever happened | stays `true`. The numbers are about NanoGPT only. |
 
 The price of an answer is the first of these that is a finite number of zero or more:
@@ -133,7 +150,7 @@ The price of an answer is the first of these that is a finite number of zero or 
 5. `cost` in the body, when it is zero
 6. the headers `x-cost`, `x-nano-cost`, and `x-nanogpt-pricing` (an object as JSON text)
 
-`remainingBalance` is the last balance that the provider reported.
+`remainingBalance` is the last balance that the provider reported. A price or balance that is not a finite number counts as missing.
 
 ## Requests
 
@@ -148,11 +165,18 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 | `music`, `remix`, `tts`, `cleanvoice` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
 | `transcribe` | `POST /api/v1/audio/transcriptions` as a form with a file |
 
-Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.17.0`, `nanoodle-py/0.10.0` or `nanoodle-rs/0.4.0`.
+Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.17.1`, `nanoodle-py/0.10.0` or `nanoodle-rs/0.4.0`. The download of a finished result carries `Authorization` without `x-api-key`.
+
+Spaces and line breaks around the key and the base URL are removed. A key with a control character or a character outside ASCII is refused with `auth`, and a base URL that is not `http` or `https` with `invalid-setting`. Both happen before the run, and the value is not printed. Half of a surrogate pair in a text goes out as an escape such as `\ud83d`.
 
 ### Sent once
 
-A request that can bill is never sent again, whatever goes wrong. There is one exception. When a `lipsync` request is rejected because its audio is too long, and no job was started, the audio is cut and the request is sent once more.
+A request that can bill is never sent again, whatever goes wrong. There is one exception. When a `lipsync` request is rejected because its audio is too long or too large, the audio is cut and the request is sent once more. That needs all of these:
+
+- The request never left because of its size, or the answer was 400, 413, 415 or 422 without a redirect before it.
+- The answer names no job, and no price above zero in its headers or its body. A refusal with a price was billed.
+- Nothing was paid for it with x402.
+- The words of the answer say so. They are matched whole: "enlarge" is not "large".
 
 These cost nothing and are repeated after status 408, 409, 425, 429 or 5xx or a lost connection:
 
@@ -167,6 +191,22 @@ Video, 3D and some audio answers name a job. The executor reports its id at once
 - After 60 failed checks in a row, or 60 in a row with a status word that nobody knows, the step fails with `poll-timeout`. The message names the job. The job may still finish.
 - A check answered with another 4xx status, such as 401 or 404, ends the step at once.
 - A failed job has the code `job-failed` and the provider's reason. A finished job without a usable link has `empty-result`. Price and job id are kept in both cases.
+
+### Results that are lost
+
+A result can be paid for and finished, and its link can still lead nowhere. What could be fetched is kept.
+
+- The main result decides. Without it the step fails with `download`. The message names the job, or the id of the file.
+- A file beside it, or one of several pictures, is left out with a `download` warning for each. The step is done.
+- When the chosen picture is lost, the first that arrived takes its place. `layers` keeps only the notes of the pictures in `images`, in the same order.
+- The whole link is in `url` of the error or warning. It may be signed, so no message has its query, and nothing of it goes to stderr.
+
+### Payments without an account (x402)
+
+- The provider answers 402 with an invoice, the wallet is asked once, and the executor asks the invoice's `completeUrl` for the result. An invoice whose `completeUrl` is not a usable http(s) address is refused before the wallet is asked.
+- That question is repeated after 402, 408, 409, 425, 429, 5xx and a lost connection, until the invoice ends.
+- Any other error status after the deposit is final, and so is one that is still there at the end. The code is `x402`, the message names the payment, and the request is never sent again.
+- When the invoice ends and the deposit was never seen, the code is `x402-expired`.
 
 ### Redirects and keys
 
@@ -193,6 +233,11 @@ A length, size or token limit is empty when it is missing, blank, `false`, `0`, 
 
 Without a catalog, `resolution` is never sent.
 
+### Media on a wire
+
+- A picture step can pass on all its pictures as a list, on the port `images`. `edit` sends all of them in order, a custom endpoint gets the list, and every other step uses the first.
+- A value on a media port that is no link and no file is refused with `invalid-input` before the request.
+
 ## What each kind of step sends
 
 ### Text
@@ -212,6 +257,7 @@ Without a catalog, `resolution` is never sent.
 | `score` | two to ten lines in `levels`, worst first | a number from 1, with up to two decimals |
 | `yesno` | text, a picture or a question | `yes` or `no` |
 
+- An answer that is not an object, or lacks what the mode reads, is `empty-result`. It was paid for.
 - `pick` asks twice, the second time in reverse order, and averages the answers. That is two prices.
 - Pictures are made smaller to fit the model's limits.
 - The port `decision` has the details as compact JSON: `mode`, `model`, `cost`, `rows`, and, depending on the mode, `yes`, `pick`, `score`, `levels` and `confidence`. `branch` is there only when the step branches.

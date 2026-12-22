@@ -17,9 +17,9 @@ export function normalizeTimeoutMs(value, label) {
 // synchronous code or a chain of microtasks keeps the event loop busy.
 const checks = new WeakMap();
 
-export function startDeadline(controller, timeoutMs, message, parentSignal) {
+export function startDeadline(controller, timeoutMs, message, parentSignal, code = "timeout") {
   const until = timeoutMs == null ? Infinity : performance.now() + timeoutMs;
-  const expire = () => controller.abort(new NanoodleError(message, { code: "timeout" }));
+  const expire = () => controller.abort(new NanoodleError(typeof message === "function" ? message() : message, { code }));
   const signal = controller.signal;
   checks.set(signal, () => {
     enforceDeadline(parentSignal);
