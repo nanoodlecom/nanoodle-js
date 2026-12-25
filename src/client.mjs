@@ -725,6 +725,7 @@ export class NanoClient {
       const onCost = (cost) => { priced = cost.usd != null; call.onCost(cost); };
       const answer = await this._billedJson(r, { ...call, onCost }, { pricedLater: (body) => !!transcriptJob(body) });
       job = transcriptJob(answer, fields);
+      if (job && priced !== (job.cost != null)) job.priced = priced; // a price in a header is not in the job
       if (job) io.onRunId?.(job); // also when the caller stopped waiting, as for video
       return answer;
     };
@@ -743,22 +744,23 @@ export class NanoClient {
         answer = await upload(form);
       }
     }
-    return job ? this._pollTranscription(job, { ...io, priced }) : answer;
+    return job ? this._pollTranscription(job, io) : answer;
   }
 
   /** The upload of a transcription. The file MUST be the field "file". */
   async _soundForm(params, source, { signal } = {}) {
+    const tooBig = () => new NanoodleError("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip or a public https link", { code: "body-too-large" });
     let bytes, mime;
     if (isDataUrl(source)) {
       ({ bytes, mime } = dataUrlBytes(source));
     } else {
-      const { bytes: loaded, response: r } = await downloadMedia(source, { fetch: this.fetch, signal, what: "the audio to transcribe", noPage: true });
+      const { bytes: loaded, response: r } = await downloadMedia(source, {
+        fetch: this.fetch, signal, what: "the audio to transcribe", noPage: true, maxBytes: TRANSCRIBE_MAX_BYTES,
+      }).catch((e) => { throw e?.tooLarge ? tooBig() : e; });
       bytes = loaded;
       mime = ((r.headers && r.headers.get && r.headers.get("content-type")) || "audio/mpeg").split(";")[0];
     }
-    if (bytes.length > TRANSCRIBE_MAX_BYTES) {
-      throw new NanoodleError("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip or a public https link", { code: "body-too-large" });
-    }
+    if (bytes.length > TRANSCRIBE_MAX_BYTES) throw tooBig();
     const ext = ((mime || "audio/mp3").split("/")[1] || "mp3").split(";")[0];
     const form = new FormData(); // no explicit Content-Type: fetch sets the multipart boundary
     form.append("file", new Blob([bytes], { type: mime || "audio/mpeg" }), "audio." + ext);
@@ -771,10 +773,12 @@ export class NanoClient {
 
   /**
    * Wait for a transcription job. The provider asks for up to 30 minutes and says how long to wait
-   * between checks. `priced`: the submit already said what it cost, so nothing is counted here.
+   * between checks. When the submit already said what it cost, nothing is counted here. `priced` in the job
+   * tells that where its own `cost` does not.
    */
-  async _pollTranscription(accepted, { onPoll, onCost, signal, priced = accepted.cost != null } = {}) {
-    const job = typeof accepted === "object" ? accepted : { runId: accepted };
+  async _pollTranscription(accepted, { onPoll, onCost, signal } = {}) {
+    let { priced, ...job } = typeof accepted === "object" ? accepted : { runId: accepted };
+    priced ??= job.cost != null;
     const runId = String(job.runId), every = this.pollIntervals.transcribe;
     return this._withJob(runId, signal, async () => {
       let headers;

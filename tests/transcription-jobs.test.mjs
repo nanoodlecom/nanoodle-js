@@ -86,16 +86,29 @@ test("a job is picked up again after a refused check, and is submitted and count
   assert.deepEqual(costs, [0.0043]);
 });
 
-test("a price from the first answer is not counted again when the job is picked up", async () => {
-  const { client } = clientWith({
-    [SUBMIT]: [() => json({ runId: "r1", cost: 0.02 })],
-    [STATUS]: [() => json({ error: "no" }, { status: 404 }), () => json({ status: "completed", text: "hello", cost: 0.02 })],
+for (const [where, body, init] of [["in the first answer", { cost: 0.02 }], ["in its headers", {}, { headers: { "x-cost": "0.02" } }]]) {
+  test(`a price ${where} is not counted again when the job is picked up`, async () => {
+    const { client, calls } = clientWith({
+      [SUBMIT]: [() => json({ runId: "r1", ...body }, init)],
+      [STATUS]: [() => json({ error: "no" }, { status: 404 }), () => json({ status: "completed", text: "hello", cost: 0.02 })],
+    });
+    const costs = [], onCost = (c) => costs.push(c.usd);
+    let job;
+    await assert.rejects(client.transcription("m", LINK, {}, { onCost, onRunId: (j) => { job = j; } }), { code: "http" });
+    assert.equal((await client.transcription("m", LINK, {}, { onCost, resume: job })).text, "hello");
+    assert.deepEqual(costs, [0.02]);
+    assert.deepEqual(calls.filter((c) => c.path === STATUS).map((c) => JSON.parse(c.body)), Array(2).fill({ runId: "r1", ...body }));
   });
-  const costs = [], onCost = (c) => costs.push(c.usd);
-  let job;
-  await assert.rejects(client.transcription("m", LINK, {}, { onCost, onRunId: (j) => { job = j; } }), { code: "http" });
-  assert.equal((await client.transcription("m", LINK, {}, { onCost, resume: job })).text, "hello");
-  assert.deepEqual(costs, [0.02]);
+}
+
+test("a file that is too large to upload is not read to its end", async () => {
+  const { client, sent } = clientWith({ [SUBMIT]: [refused()], [LINK]: [() => new Response(new ReadableStream({
+    pull(stream) { read += 1024 * 1024; stream.enqueue(new Uint8Array(1024 * 1024)); },
+  }), { headers: { "content-type": "audio/mpeg" } })] });
+  let read = 0;
+  await assert.rejects(client.transcription("m", LINK), { status: 400 });
+  assert.equal(sent().length, 1);
+  assert.ok(read < 10 * 1024 * 1024, `${read} bytes were read`);
 });
 
 test("a failed job is let go, one that takes too long is kept", async () => {

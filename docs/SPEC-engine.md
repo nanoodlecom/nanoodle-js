@@ -243,6 +243,7 @@ A result can be paid for and finished, and its link can still lead nowhere. What
 
 - The provider answers 402 with an invoice, the wallet is asked once, and the executor asks the invoice's `completeUrl` for the result. An invoice whose `completeUrl` is not a usable http(s) address is refused before the wallet is asked.
 - That question is repeated after 402, 408, 409, 425, 429, 5xx and a lost connection, until the invoice ends.
+- Its answer can be the result, and then the request is not sent again. A job is a result too, whether its id is `runId` or `run_id`: it was paid for, and only its status is asked for. An answer that only confirms the payment has neither, and then the request is sent once more with `x-x402-payment-id`.
 - Any other error status after the deposit is final, and so is one that is still there at the end. The code is `x402`, the message names the payment, and the request is never sent again.
 - When the invoice ends and the deposit was never seen, the code is `x402-expired`.
 
@@ -257,7 +258,7 @@ A result can be paid for and finished, and its link can still lead nowhere. What
 
 ### Size
 
-A request body holds about 4.4 MiB, and an audio file to transcribe 3.5 MiB. A picture that is too large is made smaller. Anything else over the limit is refused with `body-too-large` before it is sent. Results have no size limit.
+A request body holds about 4.4 MiB, and an audio file to transcribe 3.5 MiB. A picture that is too large is made smaller. Anything else over the limit is refused with `body-too-large` before it is sent. A hosted sound that has to be uploaded is not downloaded further than its limit. Results have no size limit.
 
 The pictures of a request go out as they are when each of their data URLs has at most 4,482,662 characters (the limit less 128 KiB for the rest of the request) and the whole request is within the limit. Otherwise they are made smaller. Links are never touched.
 

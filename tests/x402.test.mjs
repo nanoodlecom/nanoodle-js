@@ -60,6 +60,7 @@ test("looksLikeResult: replayed API bodies yes, settle receipts no", () => {
   assert.ok(looksLikeResult(CHAT_OK));
   assert.ok(looksLikeResult({ data: [{ b64_json: "x" }] }));
   assert.ok(!looksLikeResult({ status: "completed", paymentId: "pay_x" }));
+  assert.ok(looksLikeResult({ status: "pending", run_id: "f2c1", request_id: "f2c1" }), "a transcription that answers later");
   assert.ok(!looksLikeResult(null));
   // A paid decision replays as { answers, usage } — that IS the result.
   // Missing it makes the client resend and the API answer 402 (payment
