@@ -131,7 +131,7 @@ Source, by task:
 | `decide`, `endpoint`, `cleanvoice`, `audio-params`, `air`, `lora`, `image-options` | Request details of single steps |
 | `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
 | `estimate` | [Price forecast](ESTIMATE.md) |
-| `media`, `local-media`, `image-ops`, `image-fit`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
+| `media`, `local-media`, `image-ops`, `image-fit`, `audio-ops`, `audio-mix`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*` | Local 3D |
 | `chromium` | Opens one of our pages in a local Chromium, for `render3d` and `page-drawing` |
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |

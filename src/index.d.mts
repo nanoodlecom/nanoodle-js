@@ -101,6 +101,8 @@ export interface WorkflowSetting {
   open?: true;
   min?: number;
   max?: number;
+  /** [field, value]: it does something only while that field of the step has that value. */
+  when?: [string, any];
   title: string;
   /** The author locked this step. run() refuses to change it. */
   locked?: true;
@@ -475,6 +477,7 @@ export interface FieldSpec {
   optional?: boolean;
   min?: number;
   max?: number;
+  when?: [string, any];
 }
 export const INPUT_SPECS: Record<string, FieldSpec[]>;
 export const SETTING_SPECS: Record<string, FieldSpec[]>;

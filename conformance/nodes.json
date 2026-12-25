@@ -1302,6 +1302,68 @@
     }
    ]
   },
+  "mixaudio": {
+   "title": "Mix audio",
+   "runs": "local",
+   "aliases": [],
+   "portAliases": {},
+   "inputPorts": [],
+   "inputPortFamilies": [
+    "^audio\\d*$"
+   ],
+   "unsupportedInputPorts": [],
+   "wireableFields": [
+    "mode",
+    "timeoutMs"
+   ],
+   "outputs": [
+    {
+     "name": "audio",
+     "type": "audio"
+    }
+   ],
+   "extraOutputPorts": [],
+   "outputPortFamilies": [],
+   "required": [
+    {
+     "ports": [
+      "audio*"
+     ]
+    }
+   ],
+   "needs": [
+    "ffmpeg"
+   ],
+   "inputs": [],
+   "settings": [
+    {
+     "field": "mode",
+     "label": "Play them",
+     "kind": "select",
+     "options": [
+      "together",
+      "sequence"
+     ],
+     "default": "together"
+    }
+   ],
+   "conditionalSettings": [
+    {
+     "field": "volume*",
+     "label": "Volume * (%)",
+     "kind": "number",
+     "default": "100",
+     "when": "the audio port with that number is wired"
+    },
+    {
+     "field": "start*",
+     "label": "Start * (s)",
+     "kind": "number",
+     "default": "0",
+     "when": "the audio port with that number is wired"
+    }
+   ]
+  },
   "model3d": {
    "title": "3D model",
    "runs": "network",
@@ -1941,8 +2003,11 @@
    "inputPortFamilies": [],
    "unsupportedInputPorts": [],
    "wireableFields": [
+    "audioVolume",
+    "keepSound",
     "loop",
-    "timeoutMs"
+    "timeoutMs",
+    "videoVolume"
    ],
    "outputs": [
     {
@@ -1974,6 +2039,32 @@
      "label": "Loop audio to fill video",
      "kind": "boolean",
      "default": false
+    },
+    {
+     "field": "keepSound",
+     "label": "Keep the video’s own sound",
+     "kind": "boolean",
+     "default": false
+    },
+    {
+     "field": "videoVolume",
+     "label": "Video volume (%)",
+     "kind": "number",
+     "when": [
+      "keepSound",
+      true
+     ],
+     "default": "100"
+    },
+    {
+     "field": "audioVolume",
+     "label": "New audio volume (%)",
+     "kind": "number",
+     "when": [
+      "keepSound",
+      true
+     ],
+     "default": "100"
     }
    ]
   },

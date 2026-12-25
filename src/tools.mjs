@@ -11,6 +11,7 @@ const H264 = "an H.264 encoder", CHROMIUM = "chromium";
 const NEEDS = {
   extractaudio: () => ["ffmpeg"],
   soundtrack: () => ["ffmpeg"],
+  mixaudio: () => ["ffmpeg"],
   vframes: () => ["ffmpeg", "ffprobe"],
   depthshift: () => ["ffmpeg", H264],
   // Matching clips are joined without ffmpeg when every picture stays.

@@ -2,6 +2,7 @@
  * Video: taking frames out, joining clips, replacing the sound, and the depth-shift loop. Matching
  * MP4 files are joined here; everything else needs ffmpeg.
  */
+import { mixSoundtrack } from "./audio-mix.mjs";
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, ffprobe, h264Args, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
@@ -380,14 +381,21 @@ async function pictureDuration(file, signal) {
   return micros / 1e6;
 }
 
-/** Keep the complete picture. After the replacement track ends, loop or play silence. */
-export async function muxSoundtrack(videoUrl, audioUrl, loop = false, { fetch, onProgress, signal } = {}) {
+/**
+ * Keep the complete picture. After the replacement track ends, loop or play silence.
+ * `volumes`: keep the video's own sound too, both at these factors: { video, audio }.
+ */
+export async function muxSoundtrack(videoUrl, audioUrl, loop = false, { volumes, fetch, onProgress, signal } = {}) {
   return withTemp(async (dir) => {
     onProgress?.("adding soundtrack…");
     const video = await inputFile(dir, "video", videoUrl, { fetch, signal });
-    const audio = await inputFile(dir, "audio", audioUrl, { fetch, signal });
+    let audio = await inputFile(dir, "audio", audioUrl, { fetch, signal });
     const out = `${dir}/out.mp4`;
-    const duration = String(await pictureDuration(video, signal));
+    const seconds = await pictureDuration(video, signal), duration = String(seconds);
+    if (volumes) {
+      audio = await mixSoundtrack(video, audio, { seconds, loop, volumes }, dir, signal);
+      loop = false;
+    }
     // A repeated MP3 can include encoder delay in its timestamps on every
     // pass. Count decoded samples instead so the AAC clock has no holes.
     const clock = "asettb=1/sr,asetpts=N" + (loop ? "" : ",apad=whole_dur=" + duration);

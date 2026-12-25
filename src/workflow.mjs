@@ -82,14 +82,14 @@ function isPlainObject(v) {
 }
 
 /**
- * Does this clip only feed Trim steps, whose output is what reaches a request, or avatars, for which
- * soundOverLimit looks?
+ * Does this clip only feed Trim and Mix steps, whose output is what reaches a request, or avatars, for
+ * which soundOverLimit looks?
  */
 function isCheckedLater(entry, outbound, byId) {
   if (entry.kind !== "audio" || byId.get(entry.nodeId)?.type !== "aupload") return false;
   const destinations = outbound.get(entry.nodeId);
   return destinations.length > 0 && destinations.every(({ from, to }) =>
-    from.port === "audio" && to.port === "audio" && ["trim", "lipsync"].includes(byId.get(to.node)?.type));
+    from.port === "audio" && to.port === "audio" && ["trim", "mixaudio", "lipsync"].includes(byId.get(to.node)?.type));
 }
 
 /** An optional media input left empty: its wire will deliver a blank, not a file. */

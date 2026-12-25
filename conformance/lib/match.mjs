@@ -1,12 +1,12 @@
 // Compare a value with an expectation. The rules are listed in ../README.md.
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
-import { EXT, mediaInfo, pixelReader, sniff } from "./media.mjs";
+import { EXT, mediaInfo, pixelReader, sampleReader, sniff } from "./media.mjs";
 
 const OPERATORS = new Set(["$re", "$not", "$any", "$absent", "$none", "$type", "$near", "$tol", "$len", "$min", "$max",
   "$contains", "$unordered", "$oneOf", "$json", "$exact", "$media"]);
 const MEDIA_KEYS = new Set(["$media", "width", "height", "seconds", "tol", "frames", "codec", "audio", "rate", "channels",
-  "bytes", "same", "pixels", "filename", "pixfmt", "peak", "lag"]);
+  "bytes", "same", "pixels", "samples", "filename", "pixfmt", "peak", "lag"]);
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 export const typeOf = (v) => v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
@@ -27,7 +27,7 @@ export function checkMatcher(want, at) {
     if (op && !known.has(k)) bad.push(`${at}: unknown matcher key "${k}"`);
     if (k === "$re") try { new RegExp(v, "s"); } catch (e) { bad.push(`${at}: ${e.message}`); }
     if (op && ["$any", "$absent", "$none"].includes(k) && v !== true) bad.push(`${at}: ${k} takes only true`);
-    if (op && ["$type", "$media", "$re", "$near", "pixels"].includes(k)) continue;
+    if (op && ["$type", "$media", "$re", "$near", "pixels", "samples"].includes(k)) continue;
     bad.push(...checkMatcher(v, `${at}.${k}`));
   }
   return bad;
@@ -158,6 +158,13 @@ async function media(actual, want, at, ctx) {
     for (const k of facts) {
       const tol = k === "seconds" ? want.tol ?? 0.1 : k === "peak" ? 1 : k === "lag" ? 0.03 : 0;
       need(k, typeof want[k] === "number" || isObject(want[k]) ? inRange(info[k], want[k], tol) : info[k] === want[k], info[k]);
+    }
+    if (want.samples) {
+      const read = await sampleReader(m.bytes);
+      for (const [second, channel, level, tol = 2] of want.samples) {
+        const got = read(second, channel);
+        if (!(Math.abs(got - level) <= tol)) out.push({ at: `${at}.samples(${second} s, channel ${channel})`, expected: `${level} ± ${tol}`, actual: got });
+      }
     }
     if (want.pixels) {
       const readers = new Map();

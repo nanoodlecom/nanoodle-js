@@ -2,6 +2,7 @@ Small files the media cases need and the runner cannot make itself.
 
 - `ramp.mp4`: 10 grey pictures at 10 per second, 32x32. Picture n has luma 26 + 20n, so its colour tells its number. No sound, no B-frames.
 - `ramp-sound.mp4`: the same with B-frames and a 1 s tone. `ramp-long-sound.mp4`: 1 s of picture, 2 s of sound.
+- `strange-sound.mp4`: 2 red pictures at 5 per second, 32x32, and a sound track in a format that nobody knows (`zzzz`).
 - `ramp-vfr.mp4`: 8 pictures at 0, 0.1, 0.2, 1.0, 1.1, 1.2, 1.3 and 1.4 s.
 - `ramp-cut.mp4`: `ramp.mp4` with an edit list that ends it after 0.5 s. Pictures 5 to 9 are in the file but are not shown.
 - `recorded.webm`: the same 10 greys, recorded by Chrome (VP8) at 0, 0.175, 0.226, 0.439, 0.499, 0.533, 0.628, 0.778, 0.82 and 0.895 s. It states no frame rate, and a length that ends where the last picture starts.

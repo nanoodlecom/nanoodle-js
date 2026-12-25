@@ -3,13 +3,14 @@
  * before a run sends anything, and by the step itself once its wires have delivered.
  */
 import { airParams } from "./air.mjs";
+import { LONGEST_MIX, MIX_TOO_LONG, NO_SOUND, startOf } from "./audio-mix.mjs";
 import { extraParams, filledText } from "./audio-params.mjs";
 import { catItem, chatModelCan, model3dInputMods, modelId, MODEL3D_IMAGE_DEFAULT, videoInputMods } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
+import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, SOUND_PORT_RE, VID_PORT_RE, optionalNode } from "./graph.mjs";
 import { checkWords } from "./lettering.mjs";
 import { loraParams } from "./lora.mjs";
 import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
@@ -170,6 +171,12 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
   for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
   if (type === "composite" && count(EDIT_IMG_RE) < 2) throw missing("composite: wire at least two images");
   if (type === "combine" && count(CLIP_PORT_RE, VID_PORT_RE) < 2) throw missing("wire at least two clips to combine");
+  if (type === "mixaudio") {
+    if (!count(SOUND_PORT_RE)) throw missing(NO_SOUND);
+    const together = known("mode") && f.mode !== "sequence";
+    const late = [...ports].some(([port, ok]) => ok && SOUND_PORT_RE.test(port) && startOf(f[port.replace("audio", "start")]) >= LONGEST_MIX);
+    if (together && late) throw new NanoodleError(MIX_TOO_LONG, { code: "invalid-setting" });
+  }
   if (type === "inpaint") {
     if (!hasPortOrField("image")) throw missing("no image — supply the image to repaint");
     if (!hasPortOrField("mask")) throw missing("no mask — supply a B/W mask (white = repaint)");
