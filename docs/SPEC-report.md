@@ -533,6 +533,7 @@ This is the only list. Anything else that differs is a bug.
 | Pay per run without an account (x402, `--pay`) | yes, with a QR code | yes | no |
 | SIGHUP that was ignored at the start | Node.js forgets it. It is noticed when the parent process ignores SIGHUP, and for `nohup` started from bash, zsh or ksh. | stays ignored | stays ignored |
 | Cost estimate before a run | yes, `estimateGraphCost` | yes, `estimate_graph_cost` | no |
+| The estimate for a video model whose price in the catalog is only a minimum or a part of the real one | the price in the catalog, with a guess that says so when it is a minimum | for nine of them the price per second that was measured | — |
 | Pixels after a picture was decoded or resized, except by [the rule for PNG](SPEC-engine.md#how-pictures-are-drawn) | those of ffmpeg, libvips and libavif | Pillow's. A few levels apart | its own. A few levels apart |
 | The sound of `soundtrack` with `keepSound` | — | a sample may differ by one step before it is encoded, and the encoder makes more of it | the same |
 | The last digits of the sizes in the `layout` of Slice 3D, for a model that moves | — | may differ | may differ |
