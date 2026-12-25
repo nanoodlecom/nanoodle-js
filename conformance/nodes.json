@@ -711,7 +711,8 @@
     "prompt",
     "seed",
     "size",
-    "timeoutMs"
+    "timeoutMs",
+    "variations"
    ],
    "wireableFieldFamilies": [
     "^modelOpts\\.[0-9A-Za-z_][0-9A-Za-z_-]*$"
@@ -726,7 +727,9 @@
     "images",
     "layers"
    ],
-   "outputPortFamilies": [],
+   "outputPortFamilies": [
+    "^picture[1-9]\\d?$"
+   ],
    "required": [
     {
      "ports": [
@@ -765,6 +768,12 @@
      "label": "Aspect ratio",
      "kind": "select",
      "default": ""
+    },
+    {
+     "field": "variations",
+     "label": "Variations",
+     "kind": "number",
+     "default": "1"
     },
     {
      "field": "seed",
@@ -1042,7 +1051,9 @@
    "extraOutputPorts": [
     "images"
    ],
-   "outputPortFamilies": [],
+   "outputPortFamilies": [
+    "^picture[1-9]\\d?$"
+   ],
    "required": [],
    "needs": [],
    "inputs": [
@@ -1142,7 +1153,8 @@
     "prompt",
     "seed",
     "size",
-    "timeoutMs"
+    "timeoutMs",
+    "variations"
    ],
    "wireableFieldFamilies": [
     "^modelOpts\\.[0-9A-Za-z_][0-9A-Za-z_-]*$"
@@ -1157,7 +1169,9 @@
     "images",
     "layers"
    ],
-   "outputPortFamilies": [],
+   "outputPortFamilies": [
+    "^picture[1-9]\\d?$"
+   ],
    "required": [
     {
      "ports": [
@@ -1225,6 +1239,12 @@
      "label": "Aspect ratio",
      "kind": "select",
      "default": ""
+    },
+    {
+     "field": "variations",
+     "label": "Variations",
+     "kind": "number",
+     "default": "1"
     },
     {
      "field": "seed",
@@ -1407,9 +1427,11 @@
    "unsupportedInputPorts": [],
    "wireableFields": [
     "backgroundColor",
+    "backing",
     "color",
     "finish",
     "font",
+    "shape",
     "text",
     "timeoutMs"
    ],
@@ -1476,10 +1498,34 @@
      "default": "#efe6d2"
     },
     {
+     "field": "backing",
+     "label": "Background (when none is wired)",
+     "kind": "select",
+     "options": [
+      "color",
+      "transparent"
+     ],
+     "default": "color"
+    },
+    {
      "field": "backgroundColor",
      "label": "Background color (when no background is wired)",
      "kind": "color",
+     "when": [
+      "backing",
+      "color"
+     ],
      "default": "#27456b"
+    },
+    {
+     "field": "shape",
+     "label": "Shape (when a background is wired)",
+     "kind": "select",
+     "options": [
+      "background",
+      "square"
+     ],
+     "default": "square"
     }
    ]
   },
@@ -2020,11 +2066,17 @@
    "aliases": [],
    "portAliases": {},
    "inputPorts": [
-    "image"
+    "background",
+    "image",
+    "material"
    ],
    "inputPortFamilies": [],
    "unsupportedInputPorts": [],
    "wireableFields": [
+    "backColor",
+    "backTexture",
+    "codeColor",
+    "codeTexture",
     "look",
     "place",
     "text",
@@ -2052,7 +2104,7 @@
    "needsWhen": [
     {
      "program": "chrome",
-     "when": "look is not plain, or the picture is an SVG. The default look is not plain"
+     "when": "look is not plain, a side has a texture, a color or a picture of its own, or the picture is an SVG. The default look is not plain"
     }
    ],
    "inputs": [
@@ -2077,6 +2129,86 @@
       "plain"
      ],
      "default": "snow"
+    },
+    {
+     "field": "codeTexture",
+     "label": "Code texture (instead of the look’s, when no material is wired)",
+     "kind": "select",
+     "options": [
+      "plain",
+      "hedge",
+      "grass",
+      "moss",
+      "snow",
+      "ice",
+      "sand",
+      "slate",
+      "blackMarble",
+      "whiteMarble",
+      "paving",
+      "concrete",
+      "brick",
+      "terracotta",
+      "plaster",
+      "walnut",
+      "oak",
+      "paleWood",
+      "cork",
+      "velvet",
+      "linen",
+      "cotton",
+      "denim",
+      "wool",
+      "leather",
+      "rust"
+     ],
+     "default": ""
+    },
+    {
+     "field": "codeColor",
+     "label": "Code color (instead of the texture’s, when no material is wired)",
+     "kind": "color",
+     "default": ""
+    },
+    {
+     "field": "backTexture",
+     "label": "Background texture (instead of the look’s, when no background is wired)",
+     "kind": "select",
+     "options": [
+      "plain",
+      "hedge",
+      "grass",
+      "moss",
+      "snow",
+      "ice",
+      "sand",
+      "slate",
+      "blackMarble",
+      "whiteMarble",
+      "paving",
+      "concrete",
+      "brick",
+      "terracotta",
+      "plaster",
+      "walnut",
+      "oak",
+      "paleWood",
+      "cork",
+      "velvet",
+      "linen",
+      "cotton",
+      "denim",
+      "wool",
+      "leather",
+      "rust"
+     ],
+     "default": ""
+    },
+    {
+     "field": "backColor",
+     "label": "Background color (instead of the texture’s, when no background is wired)",
+     "kind": "color",
+     "default": ""
     },
     {
      "field": "place",

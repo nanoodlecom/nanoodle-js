@@ -17,6 +17,7 @@ import { checkMissingFiles, checkStillRender } from "./missing-outputs.mjs";
 import { feedsGlbStep, moveViews } from "./model3d-request.mjs";
 import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
+import { outputOf } from "./picture-sets.mjs";
 import { storedSettings } from "./planned-settings.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
 import { withoutQuietWires } from "./quiet-wires.mjs";
@@ -85,7 +86,7 @@ async function publishNodeMedia(files, node, out, { foreign, leftOut }) {
       const chosen = await files.collect(out.image);
       published.image = chosen.error ? kept[0].value : chosen.value;
       pictures.forEach(({ error }, i) => {
-        if (error) leftOut(`picture ${i + 1} of ${pictures.length} could not be collected and is left out (${error.message})`, error.url);
+        if (error) leftOut(`picture ${i + 1} of ${pictures.length} could not be collected and is left out (${error.message})`, error.url, `picture${i + 1}`);
       });
       return published;
     }
@@ -294,7 +295,7 @@ class GraphRun {
     for (const link of inbound) {
       const source = this.nodes[link.from.node];
       if (source.status === "done") {
-        const value = source.out?.[link.from.port];
+        const value = this.valueOf(link);
         if (value != null) supplied.push({ link, value });
       } else if (source.skipReason === "error") skipped.push(link.from.node);
       else if (source.status === "gated") gatedBy ??= link.from.node;
@@ -329,8 +330,10 @@ class GraphRun {
     }
     checkMissingFiles(inbound, {
       out: (id) => (this.nodes[id].status === "done" ? this.nodes[id].out : null),
+      brings: (link) => this.carries(link),
       lost: ({ from }) => this.lostFiles.get(`${from.node}.${from.port}`) ?? this.lostFiles.get(from.node + "."),
-      is3d: (id) => this.byId.get(id).type === "model3d",
+      typeOf: (id) => this.byId.get(id).type,
+      made: (id) => (this.nodes[id].out.images?.length ?? 1) + this.lostPictures(id),
       nameOf: (id) => this.nameOf(id),
     });
     checkStillRender(inbound, (id) => this.byId.get(id).type === "render3d" && this.nodes[id].out?.image != null, (link) => this.carries(link));
@@ -339,7 +342,14 @@ class GraphRun {
     return withoutQuietWires(n, this.fields.get(n.id), supplied, (id) => ({ node: this.byId.get(id), out: this.nodes[id].out }));
   }
 
-  carries({ from }) { return this.nodes[from.node]?.out?.[from.port] != null; }
+  /** What a wire brings, nothing while its step has no result. */
+  valueOf({ from: { node, port } }) {
+    return outputOf(this.byId.get(node).type, this.nodes[node]?.out, port, (k) => this.lostFiles.has(`${node}.picture${k}`));
+  }
+
+  carries(link) { return this.valueOf(link) != null; }
+
+  lostPictures(id) { return [...this.lostFiles.keys()].filter((key) => key.startsWith(`${id}.picture`)).length; }
 
   /**
    * A wire from a custom endpoint that returned nothing for this step: its mode can be switched to another kind of

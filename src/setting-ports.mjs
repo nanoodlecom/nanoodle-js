@@ -2,10 +2,11 @@
  * The settings that a text wire can fill, by step type. A Choice, a Text, a Decide or a chat model sets a length, a
  * shape, a voice or an option of the model that way. How the text is read: wired-settings.mjs.
  */
+const PICTURE = ["size", "aspect", "variations", "seed"];
 const VIDEO = ["resolution", "aspect", "size", "duration", "fps", "num_samples"];
 const PIECE = ["start", "length"];
 const SETTING_PORTS = {
-  image: ["size", "aspect", "variations", "seed"], edit: ["size", "aspect", "seed"], inpaint: ["size", "aspect", "seed"],
+  image: PICTURE, edit: PICTURE, inpaint: PICTURE,
   tvideo: VIDEO, ivideo: VIDEO, vedit: VIDEO, lipsync: VIDEO,
   music: ["duration", "num_samples", "seed", "response_format"],
   remix: ["duration", "response_format", "music_mode", "strength", "repainting_start", "repainting_end"],

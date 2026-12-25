@@ -1,6 +1,7 @@
 /**
- * QR code: what it holds, and the black and white look, alone and on a picture. The other looks are drawn in a
- * browser (page-drawing.mjs). The website's module writes the code itself for both.
+ * QR code: what it holds, and the black and white look, alone and on a picture. The other looks, and a code with a
+ * texture, a color or a picture of its own, are drawn in a browser (page-drawing.mjs). The website's module writes the code
+ * itself for both.
  */
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
@@ -8,6 +9,7 @@ import { headless } from "./ffmpeg.mjs";
 import { isNode } from "./http.mjs";
 import { drawnPicture, encodePngRgba, loadPixels } from "./image-ops.mjs";
 import { bytesToDataUrl } from "./media.mjs";
+import { textureMix } from "./texture-recipe.mjs";
 
 const NO_TEXT = "Type a link or some text for the QR code.";
 const TOO_LONG = "That’s too long for a QR code. Use a shorter link.";
@@ -35,6 +37,22 @@ export function qrContents(text) {
   const holds = bare ? "https://" + words : words;
   if (!fits(holds)) throw tooLong();
   return holds;
+}
+
+/** The settings that change a side of the look: the code, or what is behind it. */
+export const SIDE_FIELDS = ["codeTexture", "codeColor", "backTexture", "backColor"];
+
+/** Does this code have more of its own than a look? Its pictures count too: `has` says whether a port brings one. */
+export const ownSides = (fields, has) => has("material") || has("background") || SIDE_FIELDS.some((field) => fields[field]);
+
+/** Refuse a texture that was not made by the Texture maker, or not saved whole. A picture on `port` takes its place. */
+export function checkSides(fields, has) {
+  for (const [field, port] of [["codeTexture", "material"], ["backTexture", "background"]]) {
+    const own = fields[field];
+    if (own && typeof own === "object" && !has(port) && !textureMix(own)) {
+      throw new NanoodleError(`${field} does not hold a whole Texture maker recipe. Make the texture again, or choose one by its name.`, { code: "invalid-setting" });
+    }
+  }
 }
 
 /** The error of a look that lacks its browser, with the way out that needs none. */

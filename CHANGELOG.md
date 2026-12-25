@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.0 (unreleased)
+
+### Added
+- **Every picture of a set has an output of its own.** `image`, `edit` and `inpaint` have the outputs `picture1` to `picture99` beside `image` and `images`. A wire from a picture that the step is not set to make stops the run before anything is paid, and one from a picture that the model did not make fails the step that waits for it.
+- **`edit` and `inpaint` make variations**, as `image` does. The new setting `variations` is held to what the model makes, takes a wire, and counts in the estimate.
+- **Lettering has a see-through ground and other shapes.** `backing: transparent` gives a PNG of the words and their shadow alone. `shape: background` gives the picture the shape of the wired background, up to 2048 pixels.
+- **A QR code can be made of anything.** `codeTexture`, `codeColor`, `backTexture` and `backColor` change the code and what is behind it, and a picture wired to `material` or `background` takes their place. Colors that a camera could not tell apart are moved apart, with the warning `qr-colors`. So is a light code on a dark ground.
+- **A text on a wire can set options that the catalog leaves out**: `quality` and `background` of the GPT Image models, and the conversion of `ideogram/vector` into lines. The estimate knows the price of that conversion.
+- **FLUX.3 Klein takes a LoRA on `edit` too.** The estimate is then a guess, because no list says what a LoRA adds.
+
+### Changed
+- **`vframes` keeps the see-through parts of a clip.** Such a picture is a PNG, or a WebP when it is very large. It used to be a JPEG with the parts painted. That needs an ffmpeg with `libvpx` for VP8 and VP9. All other pictures are JPEG as before.
+- **A cutout works as a mask for `inpaint`.** A picture with see-through parts and colors is painted over in its shape. Its dark parts used to be kept.
+- A run with `variations` above 1, or with a wire from `picture2` or later, asks NanoGPT for its public list of image models first when `--catalog` does not have the model. That is free.
+- The estimate of a GPT Image model is a guess when its `quality` is above the default, and exact at every other one.
+
 ## 0.20.0 (unreleased)
 
 ### Added

@@ -58,6 +58,25 @@ export const GAME_BUILDERS = {
  */
 export const ASPECT_RATIO_MODELS = { "bria/fibo-generate-1.5/text-to-image": "1:1" };
 
+const LEVELS = ["low", "medium", "high"], GROUND = { values: ["auto", "opaque", "transparent"], default: "auto" };
+/**
+ * Settings that the provider documents and its catalog leaves out, as of 2026-12-25: [ids, name → as supported_parameters has it].
+ * What a catalog row declares itself comes first (image-options.mjs).
+ */
+export const UNDECLARED_IMAGE_OPTIONS = [
+  [/^gpt-image-1$/, { quality: { values: LEVELS, default: "high" }, background: GROUND }],
+  [/^gpt-image-2$/, { quality: { values: LEVELS, default: "medium" } }],
+  [/^openai\/gpt-image-2\.5\//, { quality: { values: [...LEVELS, "xhigh", "max"], default: "high" }, background: GROUND }],
+  [/^ideogram\/vector$/, { vector_operation: { values: ["generate", "convert"], default: "generate" }, mode: { values: ["default", "simple"], default: "default", applies_to: ["convert"] } }],
+];
+
+/** Models that turn a picture into an SVG for another price than the one listed: it holds while the catalog lists `listed`, for any size. */
+export const CONVERSION_PRICES = { "ideogram/vector": { listed: 0.272, usd: 0.17 } };
+/** The listed price of these is for the quality they start with. A higher one costs more, and no list says how much. */
+export const QUALITY_PRICED_RE = /gpt-image/;
+/** With a LoRA these cost more than listed, and no list says how much. */
+export const LORA_PRICED_RE = /flux-3\/klein/;
+
 /** Sizes that a picture model takes beside the resolutions in its catalog row. */
 export const EXTRA_IMAGE_SIZES = { "gpt-image-2.6-flare": ["960x960"], "gpt-image-2.6-sunburst": ["960x960"] };
 
@@ -112,7 +131,7 @@ export const LORA_SLOTS = { flux2dev: 4, flux2klein: 3, zimage: 3, ltx: 3, krea:
  * A video model of a known family takes LoRAs. An image model must also be one of these: some of a
  * family's edit and base models refuse the parameters.
  */
-export const IMAGE_LORA_RE = /flux-2-klein|flux-3\/klein\/(?:base\/)?text-to-image|minimax-h3\/(?:text-to-image|image-edit)|p-h3-image|(?:^|[-/])lora(?:$|[-/])/i;
+export const IMAGE_LORA_RE = /flux-2-klein|flux-3\/klein\/(?:base\/)?(?:text-to-image|edit-image)|minimax-h3\/(?:text-to-image|image-edit)|p-h3-image|(?:^|[-/])lora(?:$|[-/])/i;
 export const IMAGE_NO_LORA_RE = /inpaint/i;
 
 /* ---- AIR ids: custom-civitai, and catalog models named by their AIR (air.mjs) ---- */

@@ -3,6 +3,7 @@ import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { planBranches } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues, staticCompetingInputIssues } from "./input-wires.mjs";
+import { pictureNumber } from "./picture-sets.mjs";
 import { isSettingPort } from "./setting-ports.mjs";
 import { splitNames } from "./split-text.mjs";
 
@@ -91,7 +92,8 @@ export function wiredFramesFloor(graph, nodeId) {
  * Node-type registry (execution-relevant subset of the app's NODE_TYPES).
  * flags: local (pure logic / on-device media) | network (calls NanoGPT) | note.
  * defaultModel: runs without a chosen model; every other network step needs one.
- * extraSourcePorts lists runtime outputs that are absent from the standard port list.
+ * extraSourcePorts lists runtime outputs that are absent from the standard port list. The picture steps also have picture1 to
+ * picture99 (picture-sets.mjs).
  * A video step lists every input a model can add to it. Which of them a model takes is in video-reference.mjs.
  * Local media: pure-JS first (MP4CAT / PCM-WAV / PNG); ffmpeg on PATH is the heavy fallback.
  */
@@ -126,7 +128,7 @@ export const NODE_TYPES = {
   combine: { title: "Combine videos",  inputs: [], outputs: [{ name: "video", type: "video" }], local: true },
   composite: { title: "Composite images", inputs: [], outputs: [{ name: "image", type: "image" }], local: true }, // image, image2, … (EDIT_IMG_RE)
   mask:    { title: "Mask",            inputs: ["image"], outputs: [{ name: "image", type: "image" }], local: true },
-  qr:      { title: "QR code",         inputs: ["image"], outputs: [{ name: "image", type: "image" }], local: true },
+  qr:      { title: "QR code",         inputs: ["image", "material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
   lettering: { title: "Lettering",     inputs: ["material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
   vlettering: { title: "Video lettering", inputs: ["video", "background", "audio", "material"], outputs: [{ name: "video", type: "video" }], local: true },
   soundtrack: { title: "Soundtrack",   inputs: ["video", "audio"], outputs: [{ name: "video", type: "video" }], local: true },
@@ -200,7 +202,7 @@ export function outputPorts(node) {
 /** Check the possible source ports without depending on what a particular run emits. */
 function isSourcePort(source, port) {
   const type = NODE_TYPES[source.type];
-  return outputPorts(source).some(output => output.name === port) || type?.extraSourcePorts?.includes(port) ||
+  return outputPorts(source).some(output => output.name === port) || type?.extraSourcePorts?.includes(port) || pictureNumber(source.type, port) > 0 ||
     (source.type === "model3d" && /^model(?:[2-9]|[1-9]\d+)$/.test(port)) ||
     (type?.framesOut && FRAME_PORT_RE.test(port) && Number(port.slice(5)) <= MAX_FRAMES);
 }

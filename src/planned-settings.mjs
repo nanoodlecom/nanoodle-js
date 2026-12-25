@@ -55,11 +55,11 @@ const settingWires = (type, wires) => wires.filter(({ to }) => isSettingPort(typ
 
 /**
  * Does this step wait for the list with its model? Without it nothing says how to read a text for a setting, or whether
- * the model takes a voice sample.
+ * the model takes a voice sample. `counts`: how many pictures it makes matters (picture-sets.mjs).
  */
-export function lacksList(type, model, wires, catalog) {
+export function lacksList(type, model, wires, catalog, counts) {
   const kind = MODEL_KINDS[type], hasSample = type === "tts" && wires.some(({ to }) => to.port === "audio");
-  if (!kind || !(settingWires(type, wires).length || (hasSample && isUnknownSampler(model, catalog)))) return false;
+  if (!kind || !(counts || settingWires(type, wires).length || (hasSample && isUnknownSampler(model, catalog)))) return false;
   return model === undefined ? !catalog?.[kind]?.length : model !== "" && !catItem(catalog, kind, model);
 }
 

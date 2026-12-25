@@ -3,6 +3,7 @@ import { modelId } from "./catalog.mjs";
 import { findProgram, h264Args, headless, missingProgram } from "./ffmpeg.mjs";
 import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE } from "./graph.mjs";
 import { isSvgUrl } from "./media.mjs";
+import { ownSides } from "./qr-code.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { dropsSeam } from "./video-ops.mjs";
 import { needsConverting } from "./voice-sample.mjs";
@@ -22,7 +23,7 @@ const NEEDS = {
   render3d: (f, { known }) => [CHROMIUM, ...(known("mode") && f.mode === "video" ? ["ffmpeg", H264] : [])],
   lettering: () => [CHROMIUM],
   vlettering: (f, { ports }) => [CHROMIUM, "ffmpeg", H264, ...(ports.get("video") ? ["ffprobe"] : [])],
-  qr: (f, { known }) => (known("look") && f.look !== "plain" ? [CHROMIUM] : []),
+  qr: (f, { known, ports }) => ((known("look") && f.look !== "plain") || ownSides(f, (port) => ports.get(port)) ? [CHROMIUM] : []),
   upload: (f, { known }) => (known("image") && textureRecipe(f.image) ? [CHROMIUM] : []),
   // The model and the playtest see still pictures of a video.
   game: (f, { ports }) => [CHROMIUM, ...([...ports.keys()].some((port) => VID_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : [])],

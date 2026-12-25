@@ -164,6 +164,7 @@ The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidan
 | `edit` | prompt | textarea | — | — |
 | `edit` | size | select | `1024x1024` | suggested: 1024x1024, 1024x1536, 1536x1024, auto |
 | `edit` | aspect | select | blank | — |
+| `edit` | variations | number | `1` | — |
 | `edit` | seed | number | — | — |
 | `endpoint` | url | text | `http://127.0.0.1:8787/v1/chat/completions` | — |
 | `endpoint` | mode | select | `chat` | suggested: chat, image, video, audio, json |
@@ -184,6 +185,7 @@ The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidan
 | `image` | customCivitaiAir | text | blank | — (when model is custom-civitai) |
 | `inpaint` | size | select | `1024x1024` | suggested: 1024x1024, 1024x1536, 1536x1024, auto |
 | `inpaint` | aspect | select | blank | — |
+| `inpaint` | variations | number | `1` | — |
 | `inpaint` | seed | number | — | — |
 | `ivideo` | prompt | textarea | — | — |
 | `ivideo` | size | select | blank | — |
@@ -196,7 +198,9 @@ The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidan
 | `lettering` | font | select | `rounded` | rounded, varsity, slab, serif, script, western, blackletter, retro |
 | `lettering` | finish | select | `patch` | patch, thread, inlay |
 | `lettering` | color | color | `#efe6d2` | — |
-| `lettering` | backgroundColor | color | `#27456b` | — |
+| `lettering` | backing | select | `color` | color, transparent |
+| `lettering` | backgroundColor | color | `#27456b` | — (when backing is color) |
+| `lettering` | shape | select | `square` | background, square |
 | `lipsync` | prompt | textarea | — | — |
 | `lipsync` | resolution | select | blank | — |
 | `lipsync` | fps | select | blank | — |
@@ -220,6 +224,10 @@ The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidan
 | `music` | negative_prompt | textarea | — | — |
 | `music` | seed | number | — | — |
 | `qr` | look | select | `snow` | snow, lawn, marble, walnut, velvet, cotton, plain |
+| `qr` | codeTexture | select | blank | plain, hedge, grass, moss, snow, ice, sand, slate, blackMarble, whiteMarble, paving, concrete, brick, terracotta, plaster, walnut, oak, paleWood, cork, velvet, linen, cotton, denim, wool, leather, rust |
+| `qr` | codeColor | color | blank | — |
+| `qr` | backTexture | select | blank | plain, hedge, grass, moss, snow, ice, sand, slate, blackMarble, whiteMarble, paving, concrete, brick, terracotta, plaster, walnut, oak, paleWood, cork, velvet, linen, cotton, denim, wool, leather, rust |
+| `qr` | backColor | color | blank | — |
 | `qr` | place | select | `bottom right` | bottom right, bottom left, top right, top left, center |
 | `remix` | lyrics | textarea | — | — |
 | `remix` | duration | number | — | — |

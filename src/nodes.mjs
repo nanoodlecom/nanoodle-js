@@ -34,7 +34,8 @@ import { splitText } from "./split-text.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { maskImage } from "./mask.mjs";
 import { inputMedia } from "./public-link.mjs";
-import { orPlain, plainQr } from "./qr-code.mjs";
+import { orPlain, ownSides, plainQr } from "./qr-code.mjs";
+import { picturesAsked } from "./picture-sets.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { transcriptFields, transcriptSource, transcriptText } from "./transcript.mjs";
 import { portName, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withVideoWires } from "./video-reference.mjs";
@@ -189,18 +190,18 @@ function collectPorts(inp, re) {
 }
 
 /**
- * edit/inpaint surface EVERY image a model returns. `image` stays the first — the
- * long-standing single-output contract, unchanged for existing graphs — `images`
+ * edit/inpaint surface EVERY image a model returns. `image` is the picked one
+ * (fields.sel), or the first, `images`
  * carries them all in response order (mirroring the image node's variations
  * output), and when response items carry layer metadata (layer-decomposition
  * models), `layers` carries it aligned by index with `images`. Fixed-batch
  * models (midjourney fixed_image_count: 4) surface their variants the same way;
  * nothing a model returns is dropped silently anymore.
  */
-function multiOut(res) {
+function multiOut(res, { sel }) {
   if (typeof res === "string") return { image: res, images: [res] }; // a host-injected ctx.image that ignores multi/items → already one url
   const urls = Array.isArray(res) ? res : res.urls; // …or one that honors multi but not `items` → bare urls
-  const out = { image: urls[0], images: urls };
+  const out = { image: urls[wholeNumber(sel, 0)] ?? urls[0], images: urls };
   if (!Array.isArray(res) && res.layers) out.layers = res.layers;
   return out;
 }
@@ -305,8 +306,8 @@ async function openHost(ctx, step, three, size) {
 }
 
 /**
- * What ctx.image gets for a picture step: its size, and as `extra` the model knobs, LoRA, seed, AIR and the settings the
- * catalog lists. `source`: the first picture of an edit, which can decide the shape (matchSource).
+ * What ctx.image gets for a picture step: its size, how many pictures as `n`, and as `extra` the model knobs, LoRA, seed,
+ * AIR and the settings the catalog lists. `source`: the first picture of an edit, which can decide the shape (matchSource).
  */
 async function imageRequest(n, ctx, source) {
   const e = { ...imageModelOpts(n.fields.modelOpts), ...loraParams(n) };
@@ -317,7 +318,7 @@ async function imageRequest(n, ctx, source) {
   let settings = imageSettings(n, row, e);
   if (settings.open) settings = imageSettings(n, row, e, await sourceSize(source, ctx));
   const { size, ...own } = ownSettings(n, ctx, settings);
-  return { size, extra: Object.assign(e, own) };
+  return { size, n: picturesAsked(n, row), extra: Object.assign(e, own) };
 }
 
 /** The request keys of a Music, Speech or Remix step. */
@@ -509,10 +510,9 @@ const STEPS = {
 
   async lettering(n, inp, ctx) {
     const { drawLettering } = await headless(() => import("./page-drawing.mjs"));
-    const { text, font, finish, color, backgroundColor } = n.fields, { material, background } = inp;
-    return {
-      image: await drawLettering({ text, font: word(font), finish: word(finish), color, backgroundColor }, { material, background }, mediaOpts(ctx)),
-    };
+    const { text, font, finish, color, backing, backgroundColor, shape } = n.fields, { material, background } = inp;
+    const settings = { text, font: word(font), finish: word(finish), color, backing: word(backing), backgroundColor, shape: word(shape) };
+    return { image: await drawLettering(settings, { material, background }, mediaOpts(ctx)) };
   },
 
   async vlettering(n, inp, ctx) {
@@ -521,11 +521,16 @@ const STEPS = {
   },
 
   async qr(n, inp, ctx) {
-    const { text, look, place, seed } = n.fields, media = mediaOpts(ctx);
-    if (word(look) === "plain") return { image: await plainQr(text, inp.image, word(place), media) };
+    const { text, look, codeTexture, codeColor, backTexture, backColor, place, seed } = n.fields, { image, material, background } = inp;
+    const media = mediaOpts(ctx), own = ownSides(n.fields, (port) => inp[port]);
+    if (word(look) === "plain" && !own) return { image: await plainQr(text, image, word(place), media) };
     const { drawQr } = await headless(() => import("./page-drawing.mjs"));
-    try { return { image: await drawQr({ text, look: word(look), place: word(place), seed }, inp.image, media) }; }
-    catch (e) { throw e.code === "missing-tool" ? orPlain(e) : e; }
+    const settings = { text, look: word(look), codeTexture, codeColor, backTexture, backColor, place: word(place), seed };
+    try {
+      const { picture, note } = await drawQr(settings, { picture: image, material, background }, media);
+      if (note) noteChanged(ctx, "qr-colors", note);
+      return { image: picture };
+    } catch (e) { throw e.code === "missing-tool" && !own ? orPlain(e) : e; }
   },
 
   async combine(n, inp, ctx) {
@@ -629,14 +634,7 @@ const STEPS = {
   },
 
   async image(n, inp, ctx) {
-    const prompt = promptOf(n, inp);
-    let want = Math.max(1, wholeNumber(n.fields.variations, 1));
-    // clamp to the model's real max output (catalog item present but silent → 1, the
-    // conservative default; absent → unclamped) so we never bill for surplus images.
-    // Some models make, and bill, the same number whatever they are asked for.
-    const catIt = catItem(ctx.catalog, "image", mdl(n)), { max_output_images: most, fixed_image_count: fixed } = catIt?.supported_parameters ?? {};
-    if (catIt) want = fixed > 1 ? fixed : Math.min(want, most || 1);
-    const urls = await ctx.image({ prompt, model: mdl(n), ...await imageRequest(n, ctx), n: want, multi: true });
+    const urls = await ctx.image({ prompt: promptOf(n, inp), model: mdl(n), ...await imageRequest(n, ctx), multi: true });
     const sel = Math.min(Math.max(0, wholeNumber(n.fields.sel, 0)), urls.length - 1);
     return { image: urls[sel], images: urls };
   },
@@ -658,7 +656,7 @@ const STEPS = {
     return multiOut(await sendPictures(n, imgs.map((url) => ({ url, what: "source image" })), { text: textLength(prompt) }, ctx, (urls) => {
       const src = urls.length > 1 ? urls : urls[0]; // array → multi-image composite; string → single edit
       return ctx.image({ prompt, model: mdl(n), imageDataUrl: src, ...request, multi: true, items: true });
-    }));
+    }), n.fields);
   },
 
   async inpaint(n, inp, ctx) {
@@ -672,13 +670,13 @@ const STEPS = {
     const maskFor = (picture) => (ctx.maskToSource || maskToSource)(rawMask, picture, mediaOpts(ctx));
     const mask = await maskFor(source);
     const paint = (image, over) => ctx.image({ prompt, model: mdl(n), imageDataUrl: image, maskDataUrl: over, ...request, multi: true, items: true });
-    if (source === original) return multiOut(await paint(source, mask));
+    if (source === original) return multiOut(await paint(source, mask), n.fields);
     // A copy that was drawn for the model can take more room than the file it was drawn from: a small AVIF is a large PNG.
     const drawn = await pictureSize(source);
     return multiOut(await sendPictures(n, [{ url: source, what: "source image" }], { image: inlineLength(mask), text: textLength(prompt) }, ctx, async ([image]) => {
       const sent = image === source ? drawn : await pictureSize(image);
       return paint(image, sent?.w === drawn?.w && sent?.h === drawn?.h ? mask : await maskFor(image));
-    }));
+    }), n.fields);
   },
 
   async tvideo(n, inp, ctx) {

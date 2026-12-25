@@ -119,7 +119,7 @@ test("the examples in SPEC-report.md fit the schema, one for each outcome", () =
 test("every error and warning code in the source is in SPEC-report.md", () => {
   const spec = read("docs/SPEC-report.md");
   // Words on the same lines that are no codes, and one code that never leaves the library.
-  const other = new Set(["payment", "failed", "nothing", "string", "function", "mp4", "exit", "close", "decide-gate"]);
+  const other = new Set(["payment", "failed", "nothing", "string", "function", "mp4", "exit", "close", "decide-gate", "material", "background"]);
   const missing = new Set();
   let found = 0;
   const look = (file, lines) => {
@@ -168,7 +168,8 @@ test("the node tables in SPEC-format.md are conformance/nodes.json", () => {
       assert.deepEqual(single.sort(), node.inputPorts.filter((p) => !node.unsupportedInputPorts.includes(p)).sort(), type + " input ports");
       assert.equal(covered.size, families.length, type + " input port families");
       const made = [...node.outputs.map((o) => o.name), ...node.extraOutputPorts];
-      const expected = node.outputNames ? ["one for each [name](#split-text)"] : type === "vframes" ? ["frame1…frame48"] : node.outputPortFamilies.length ? [...made, "model2…"] : made;
+      const expected = node.outputNames ? ["one for each [name](#split-text)"] : type === "vframes" ? ["frame1…frame48"]
+        : node.outputPortFamilies.length ? [...made, type === "model3d" ? "model2…" : "picture1…picture99"] : made;
       assert.deepEqual(names(outputs).sort(), expected.sort(), type + " output ports");
       const known = new Set([...node.settings, ...node.inputs, ...(node.conditionalSettings ?? [])].map((s) => s.field).concat(node.wireableFields));
       for (const common of ["timeoutMs", "optional"]) known.delete(common);

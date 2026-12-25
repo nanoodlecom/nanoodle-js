@@ -226,8 +226,8 @@ These run on your computer and cost nothing. Some need [another program](SPEC-en
 | `render3d` | Render 3D | model | image, video | mode, width, height, background, azimuth, elevation, distance, turntable, duration, fps, clipAxis, clipPos, clipSweep, explode, isolate, animClip, animTime | model |
 | `composite` | Composite images | image, image2… | image | layout, scale, x, y, gap, background | two pictures |
 | `mask` | Mask | image | image | from, level, grow, invert | image |
-| `qr` | QR code | image | image | text, look, place | text |
-| `lettering` | Lettering | material, background | image | text, font, finish, color, backgroundColor | text |
+| `qr` | QR code | image, material, background | image | text, look, codeTexture, codeColor, backTexture, backColor, place | text |
+| `lettering` | Lettering | material, background | image | text, font, finish, color, backing, backgroundColor, shape | text |
 | `vlettering` | Video lettering | video, background, audio, material | video | text, finish, font, color, backgroundColor, size, place, start, ending, aspect, duration | text |
 | `depthshift` | Depth Shift | image, depth | video | shiftX, shiftY, frames, fps | image, depth |
 | `comment` | Comment | — | — | — | — |
@@ -248,9 +248,9 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | `build3d` | Build 3D | image, image2…, mesh | model, image, sheet, report | model, prompt, rounds, reasoningEffort | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `vision` | Vision | image | text | model, q | image |
 | `decide` | Decide | text, img1… | text, image, yes, no, decision | model, mode, question, options, levels, gate, branch | see [Decide](SPEC-engine.md#decide) |
-| `image` | Image | — | image, images | model, prompt, size, variations, seed, sel, aspect, negativePrompt, steps, guidance, promptExpansion, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | prompt |
-| `edit` | Edit | image, image2… | image, images, layers | model, prompt, size, seed, aspect, matchSource, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | image, and a prompt for most models |
-| `inpaint` | Inpaint | image, mask | image, images, layers | model, prompt, image, mask, size, seed, aspect, matchSource, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | image, mask, prompt |
+| `image` | Image | — | image, images, picture1…picture99 | model, prompt, size, variations, seed, sel, aspect, negativePrompt, steps, guidance, promptExpansion, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | prompt |
+| `edit` | Edit | image, image2… | image, images, picture1…picture99, layers | model, prompt, size, variations, seed, aspect, matchSource, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | image, and a prompt for most models |
+| `inpaint` | Inpaint | image, mask | image, images, picture1…picture99, layers | model, prompt, image, mask, size, variations, seed, aspect, matchSource, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | image, mask, prompt |
 | `tvideo` | Text→Video | ref1…, refvideo1…, refaudio1…, presenter_image, presenter_audio, guest_image, guest_audio, multi_prompt, keyframes | video, matte, cutout, assets | model, prompt, duration, aspect, size, resolution, fps, num_samples, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | prompt |
 | `ivideo` | Image→Video | image, endframe, ref1…, refvideo1…, refaudio1…, multi_prompt, element_list, keyframes | video, matte, cutout, assets | model, prompt, duration, aspect, size, resolution, fps, num_samples, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | image |
 | `vedit` | Video edit | video, image, keyframe, background, endframe, audio, ref1…, refvideo1…, refaudio1…, presenter_image, presenter_audio, guest_image, guest_audio | video, matte, cutout, assets | model, prompt, duration, aspect, size, resolution, fps, num_samples, keyframeTime, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | video, and audio when the catalog says so |
@@ -265,7 +265,8 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 - A video model takes some of the ports of its step, not all. [The catalog says which](SPEC-engine.md#the-extra-inputs-of-a-video-step).
 - On `model3d`, a text wire into `model` picks the model, also one from a `split` or a `decide`, whatever its port is called. A 3D wire into `model` supplies a mesh to work on.
 - A model takes only some of these fields. [Which ones go out](SPEC-engine.md#settings-that-only-some-models-take) is up to its row in the catalog, which can also give `num_samples` another name.
-- `edit` and `inpaint` may hold `steps`, `guidance` and `promptExpansion` too. They go out like those of `image`, but they are no settings and take no wire.
+- `picture1` to `picture99` are the pictures of [a set](SPEC-engine.md#picture-sets) one by one.
+- `edit` and `inpaint` may hold `sel`, `steps`, `guidance` and `promptExpansion` too. They count like those of `image`, but they are no settings and take no wire.
 - `assets` is JSON text that lists every companion file with its label, link and kind.
 - `modelOpts` is an object and `loras` a list. By wire they arrive [as JSON text](SPEC-io.md#how-values-are-read).
 

@@ -40,9 +40,10 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A [document](#documents) that cannot be read, is too large, or is a PDF whose text is wired | `invalid-input`, `body-too-large` |
 | A `split` without names, or one whose [text is known](#split-text) and lacks what it takes | `invalid-setting`, `missing-input`, `invalid-input` |
 | A picture that is [known](#pictures-that-are-known-before-the-run) to have no see-through parts for a `mask` that goes by transparency, or to be too small for a [`qr`](#qr-codes) | `media-failed` |
+| A wire from a [picture](#picture-sets) that a step is not set to make | `missing-input` |
 | Words for `lettering` that are [too many](#lettering-and-texture-maker-recipes), or a text that is too long for a [`qr`](#qr-codes) | `invalid-input` |
 | Words for `vlettering` that all [start after the film ends](#video-lettering) | `invalid-input` |
-| A `finish` of `vlettering` that does not exist | `invalid-setting` |
+| A `finish` of `vlettering` that does not exist, or a texture for a [`qr`](#qr-codes) that is no whole recipe | `invalid-setting` |
 | A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
 | A picture, sound, clip or document wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
 | Media in the graph that is [too large](#size) for `llm`, `remix`, `transcribe` or `inpaint` | `body-too-large` |
@@ -195,7 +196,7 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 | `music`, `remix`, `tts`, `cleanvoice` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
 | `transcribe` | `POST /api/v1/audio/transcriptions`, then `POST /api/transcribe/status` when the answer is a job |
 
-Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.20.0`, `nanoodle-py/0.11.0` or `nanoodle-rs/0.5.0`. The download of a finished result carries `Authorization` without `x-api-key`.
+Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.21.0`, `nanoodle-py/0.11.0` or `nanoodle-rs/0.5.0`. The download of a finished result carries `Authorization` without `x-api-key`.
 
 Spaces and line breaks around the key and the base URL are removed. A key with a control character or a character outside ASCII is refused with `auth`, and a base URL that is not `http` or `https` with `invalid-setting`. Both happen before the run, and the value is not printed. Half of a surrogate pair in a text goes out as an escape such as `\ud83d`.
 
@@ -287,7 +288,7 @@ A result can be paid for and finished, and its link can still lead nowhere. What
 
 - The main result decides. Without it the step fails with `download`. The message names the job, or the id of the file. A 3D job without a mesh has no main result: it fails when there is no report and none of its files could be fetched.
 - A file beside it, or one of several pictures, is left out with a `download` warning for each. The step is done. That goes for a 3D file with no output of its own too. A next step that waits for an output that was not filled then fails with `download` and that link.
-- When the chosen picture is lost, the first that arrived takes its place. `layers` keeps only the notes of the pictures in `images`, in the same order.
+- When the chosen picture is lost, the first that arrived takes its place. The other pictures [keep their numbers](#picture-sets). `layers` keeps only the notes of the pictures in `images`, in the same order.
 - The whole link is in `url` of the error or warning. It may be signed, so no message has its query, and nothing of it goes to stderr.
 
 ### Payments without an account (x402)
@@ -628,14 +629,52 @@ The prompts, the checks and the repairs are the same code in every executor. nan
 
 ### Pictures
 
-- `image` sends model, prompt, size and the number of pictures (`variations`, but at most the `max_output_images` of its catalog entry). A model with a `fixed_image_count` above 1 makes that many whatever it is asked for, so that number is sent. `sel` picks the one on the port `image`, counted from 0. All of them are on `images`.
+- `image` sends model, prompt, size and the number of pictures. `edit` and `inpaint` send the same and their pictures. The number has [rules of its own](#picture-sets).
 - `edit` sends its pictures in port order. The order can carry meaning. These models need both of the first two pictures: `flux-pro/v1/vto`, `google/virtual-try-on` and `bria/virtual-try-on` a person and a garment, `bria/product-holding` a person and a product. When one is missing, the step is refused before it is paid for (`missing-input`). So is a list of several pictures in one of these places (`invalid-input`).
-- `inpaint` [draws](#how-pictures-are-drawn) the mask on black at the size of the picture. White is repainted.
+- `inpaint` [draws](#how-pictures-are-drawn) the mask on black at the size of the picture. White is repainted. A mask that is a [cutout](#cutouts-as-a-mask) becomes white first.
 - All three send the [settings that the model takes](#settings-that-only-some-models-take).
 - `matchSource: true` in `edit` and `inpaint` asks for [the shape of the first picture](#the-shape-of-the-source-picture).
 - A model with `prompt_length.status` `not_applicable` in the catalog works from the picture alone, such as one that removes the background. `edit` and `inpaint` need no instruction for it, and send none, also when the step holds one.
 - A model that needs a picture, a mask, a sound or a clip that the step has no input for is not refused, even when the catalog tells. The provider decides.
 - `modelOpts` adds the model's own keys. It cannot replace the model, prompt, size, count, picture or mask.
+
+### Picture sets
+
+`image`, `edit` and `inpaint` can make several pictures with one request.
+
+**How many.** `n` in the request, which the price is multiplied by, is the first of these that applies:
+
+1. Without a row for the model in the catalog: `variations`, a whole number, at least 1. Missing or blank is 1.
+2. The `fixed_image_count` of the row when it is above 1. Such a model makes that many whatever it is asked for.
+3. 1 when `modelOpts.vector_operation` is `convert`.
+4. `variations`, but at most the `max_output_images` of the row, and 1 when the row has none.
+
+**Outputs.** `images` has all of them, in the order of the answer. `picture1` to `picture99` have one each: `picture3` the third, whatever is chosen. `image` has the chosen one, `sel`, counted from 0; without `sel`, or when there is none at that place, the first. A picture that [could not be collected](#results-that-are-lost) leaves the numbers of the others alone.
+
+**Before the run** the number is known when the model has a row, unless one of these is true:
+
+- A wire still has to bring `model`, `modelOpts`, `modelOpts.vector_operation` or `modelOpts.nano_banana_3_mode`, or `variations` without a `fixed_image_count` above 1. A text that is [known](#checks-before-a-run) by then counts as saved.
+- The model takes a picture apart: its id has `layer` in it, in any case, or `modelOpts.nano_banana_3_mode` is `layer-decomposition`.
+- One picture is asked for without a `fixed_image_count` above 1, and the id has `sequential` in it, in any case.
+
+A step that is sure to run and has a wire from a higher number is then refused with `missing-input`, before anything is paid: `There will be no picture 3: Cats is set to make 2. Change that or remove the wire.` The wire is never left out, not even into an optional input.
+
+**After the run** a step that waits for a picture that was not made fails with `missing-input` and sends nothing: `There is no picture 3: Cats made 2. Wire another picture or remove the wire.` That holds also when another wire fills the same input. For a picture that was made and lost the code is `download`.
+
+**Without a row** a run asks NanoGPT for the list of image models before its first other request, as for [a wire into a setting](#text-wires-into-settings), when `variations` is above 1 or `picture2` or a later one is wired. When the list does not come or does not have the model, the run goes on by rule 1.
+
+### Settings that the catalog leaves out
+
+Some picture models take settings that their rows do not declare. These count as declared, as of 2026-12-25, for [wires](#text-wires-into-settings), for [a wired model](#settings-when-a-wire-names-the-model) and for the price. What a row declares itself under the same name wins. A default is never sent.
+
+| Model | Setting | Values |
+| --- | --- | --- |
+| `gpt-image-1` | `quality` | `low`, `medium`, `high` (default) |
+| `gpt-image-2` | `quality` | `low`, `medium` (default), `high` |
+| starts with `openai/gpt-image-2.5/` | `quality` | `low`, `medium`, `high` (default), `xhigh`, `max` |
+| `gpt-image-1` and starts with `openai/gpt-image-2.5/` | `background` | `auto` (default), `opaque`, `transparent` |
+| `ideogram/vector` | `vector_operation` | `generate` (default), `convert` |
+| `ideogram/vector` | `mode`, only with `convert` | `default` (default), `simple` |
 
 ### Video and 3D
 
@@ -892,8 +931,7 @@ A text on a wire can set what a control of the editor sets: a length, a shape, a
 
 | Steps | Ports |
 | --- | --- |
-| `image` | `size`, `aspect`, `variations`, `seed`, `modelOpts.<key>` |
-| `edit`, `inpaint` | `size`, `aspect`, `seed`, `modelOpts.<key>` |
+| `image`, `edit`, `inpaint` | `size`, `aspect`, `variations`, `seed`, `modelOpts.<key>` |
 | `tvideo`, `ivideo`, `vedit`, `lipsync` | `resolution`, `aspect`, `size`, `duration`, `fps`, `num_samples`, `modelOpts.<key>` |
 | `music` | `duration`, `num_samples`, `seed`, `response_format` |
 | `remix` | `duration`, `response_format`, `music_mode`, `strength`, `repainting_start`, `repainting_end` |
@@ -911,7 +949,7 @@ A text on a wire can set what a control of the editor sets: a length, a shape, a
 | --- | --- |
 | `size` of a picture, "size" | The list in `resolutions`. Without one, any text: `1024x1024` ("square"), `1024x1536` ("portrait"), `1536x1024` ("landscape") and `auto` are matched first, with these labels. |
 | `aspect` of a picture, "aspect" | The list in `aspect_ratio`, when it has several and some that are no size |
-| `variations`, "variations" | 1 to `max_output_images`, when that is above 1. With a `fixed_image_count` above 1 the wire does nothing. |
+| `variations`, "variations" | 1 to `max_output_images`, when that is above 1. With a `fixed_image_count` above 1, or for `edit` and `inpaint` with `vector_operation` `convert`, the wire does nothing. |
 | `seed`, "Seed" | A whole number |
 | `resolution` of a video, "resolution" | Its list. None when its label has the word `LoRA` and the step has no LoRA, except for `vedit`. |
 | `aspect` of a video, "aspect" | The list of `aspect_ratio`, `orientation` or `resolution_ratio`, the first that the model has. For `tvideo` and `ivideo` without a list `16:9`, `9:16` and `1:1`. |
@@ -961,7 +999,7 @@ For a setting without a list the number in the text counts, moved into its limit
 
 **What fits nothing** stops the step with `invalid-setting`: `{Setting} got “{value}” from its wire. Use one of these: {choices}.` The value is the text, cut after 60 UTF-16 units, but not inside a character, with `…` behind it. Up to 24 choices are named, with ` …` when there are more. For a list of more than 8 numbers with the same distance, and for limits, the end is `Use one number from {min} to {max}.`, without limits `Use one number.`
 
-**Without the model in the catalog** nobody can say what a text means. So the run asks NanoGPT for the list before its first other request: `/api/v1/image-models`, `/api/v1/video-models` or `/api/v1/audio-models`, without the key, once for each run and only for the kinds that are missing. It is a list that costs nothing. The rows that were given come first. When it has no such model either, or does not come within 30 seconds, the wire is refused with `invalid-setting`: `This model’s settings are not known, so the value from the wire can’t be used. Check your connection or pick another model.` A graph without such a wire asks for no list.
+**Without the model in the catalog** nobody can say what a text means. So the run asks NanoGPT for the list before its first other request: `/api/v1/image-models`, `/api/v1/video-models` or `/api/v1/audio-models`, without the key, once for each run and only for the kinds that are missing. It is a list that costs nothing. The rows that were given come first. When it has no such model either, or does not come within 30 seconds, the wire is refused with `invalid-setting`: `This model’s settings are not known, so the value from the wire can’t be used. Check your connection or pick another model.` A graph without such a wire asks for no list, except for a [set of pictures](#picture-sets).
 
 **Before the run** every wire into an option is checked, and every text that is [known](#checks-before-a-run) by then. A model that no list has is refused then too, unless all these wires may bring nothing. When its list is asked for, the other checks of the step wait for it, and still come before the first request that costs money.
 
@@ -972,7 +1010,7 @@ A wire into `model` can name another model than the one whose settings are saved
 Left out without a warning:
 
 - `llm`: `format` when `structured_output` is `false`, and `showThinking` when `reasoning` is `false`.
-- `image`, `edit` and `inpaint`: every key of `modelOpts` that the model does not declare in `supported_parameters`, with a value that it offers. A list of texts, or one under `values` or `options`, names the values. A range has `min` and `max`, or `minimum` and `maximum`. `"type": "boolean"` and `"type": "string"` take anything. These are no such settings: `resolutions`, `aspect_ratio`, `image_size`, `seed`, `loras`, `markup`, `negative_prompt`, `num_inference_steps`, `guidance_scale` and `enable_prompt_expansion`, names that start with `max_`, `min_`, `fixed_`, `target_`, `exact_`, `quote_`, `input_`, `optional_` or `prompt_`, and names that end in `_algorithms`, `_dimensions` or `_constraints`.
+- `image`, `edit` and `inpaint`: every key of `modelOpts` that the model does not declare in `supported_parameters`, or [here](#settings-that-the-catalog-leaves-out), with a value that it offers. A list of texts, or one under `values` or `options`, names the values. A range has `min` and `max`, or `minimum` and `maximum`. `"type": "boolean"` and `"type": "string"` take anything. These are no such settings: `resolutions`, `aspect_ratio`, `image_size`, `seed`, `loras`, `markup`, `negative_prompt`, `num_inference_steps`, `guidance_scale` and `enable_prompt_expansion`, names that start with `max_`, `min_`, `fixed_`, `target_`, `exact_`, `quote_`, `input_`, `optional_` or `prompt_`, and names that end in `_algorithms`, `_dimensions` or `_constraints`.
 - A setting with `applies_to` or `formats` needs one of those values in the choice that offers them, which can be `size`. The settings that a model lists under one value of a choice, such as `gif`, need that value. For all this the saved `size` counts.
 - `tvideo`, `ivideo`, `vedit` and `lipsync`: every key of `modelOpts` that is blank or has no entry in the parameters of the model, and every key whose [`showWhen`](#the-extra-inputs-of-a-video-step) does not hold with the options that are left, in their order. When an entry of the type `select`, `string` or `text` lists values, any other value goes too if the list has only one. Else it becomes the default, or the first in the list when the model names none, or the nearest when the default is not in the list.
 
@@ -999,7 +1037,7 @@ Some picture, video and sound models limit the length of a prompt. The executors
 
 ## Catalogs
 
-A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors fetch one only for a [text wire into a setting](#text-wires-into-settings) or a [voice sample](#a-voice-sample) of a model that is not in it. Without it nothing that depends on a model is checked, and [some settings](#settings-that-only-some-models-take) are left out with a warning. A model that is not in it is treated as unknown.
+A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors fetch one only for a [text wire into a setting](#text-wires-into-settings), a [voice sample](#a-voice-sample) or a [set of pictures](#picture-sets) of a model that is not in it. Without it nothing that depends on a model is checked, and [some settings](#settings-that-only-some-models-take) are left out with a warning. A model that is not in it is treated as unknown.
 
 The file is one of these:
 
@@ -1055,14 +1093,14 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `trimvideo`, `combine` with `dedup` on, which is the default | `ffmpeg`, `ffprobe`, an H.264 encoder |
 | `depthshift` | `ffmpeg`, an H.264 encoder |
 | `render3d` | Chromium or Chrome. For a video also `ffmpeg` and an H.264 encoder. |
-| `lettering`, and `qr` unless its `look` is `plain` | Chromium or Chrome |
+| `lettering`, and `qr` unless its `look` is `plain` and it has [no side of its own](#qr-codes) | Chromium or Chrome |
 | `vlettering` | Chromium or Chrome, `ffmpeg`, an H.264 encoder. With a clip also `ffprobe`. |
 | `upload` whose picture is a Texture maker recipe | Chromium or Chrome |
 | `resize`, `mask`, `qr`, `composite`, `depthshift` and every step that sends pictures to the provider, with an [SVG](#svg) | Chromium or Chrome |
 | `game`, `draw2d`, `build3d` | Chromium or Chrome, with its sandbox. For a `game` with a video also `ffmpeg` and `ffprobe`. |
 
 - Other formats need `ffmpeg` and `ffprobe` on `PATH`, version 4.4 or later. A step that finds them missing fails with `missing-tool`.
-- Chromium is found on `PATH`, in Playwright's folder, or at the path in `NANOODLE_CHROME` or `CHROME_PATH`. When a `qr` lacks it, the message also names the `look` that does without: `plain`.
+- Chromium is found on `PATH`, in Playwright's folder, or at the path in `NANOODLE_CHROME` or `CHROME_PATH`. When a `qr` without a side of its own lacks it, the message also names the `look` that does without: `plain`.
 - Chromium that does not start is `missing-tool`. One that ends in the middle of a step is `media-failed`.
 - The H.264 encoder is `libx264` when ffmpeg has it, then OpenH264, then an encoder of the graphics card or system. Each is tried on a test picture first.
 
@@ -1077,7 +1115,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | Step | Behaviour |
 | --- | --- |
 | `resize` | `fit` keeps the shape and never enlarges. `fill` covers the box and cuts both sides equally. `exact` ignores the shape. A PNG stays a PNG. Other pictures become JPEG, or PNG when some of the result is see-through. At most 8192 pixels a side. |
-| `vframes` | 1 to 48 pictures. From the end, `frame1` is the last picture and each next one is what is on screen `gap` seconds earlier. From the start, each is the first picture at or after its time. `stride` counts pictures instead and wins over `gap`. `startSec` and `endSec` are inclusive. A range of a WebM is [different](#reading-a-clip). A wire from `frame5` raises a lower count to 5, `0` too. Without such a wire a count outside 1 to 48 is refused as it was given. |
+| `vframes` | 1 to 48 pictures. From the end, `frame1` is the last picture and each next one is what is on screen `gap` seconds earlier. From the start, each is the first picture at or after its time. `stride` counts pictures instead and wins over `gap`. `startSec` and `endSec` are inclusive. A range of a WebM is [different](#reading-a-clip). A wire from `frame5` raises a lower count to 5, `0` too. JPEG, but not for [pictures with see-through parts](#see-through-parts-of-a-clip). Without such a wire a count outside 1 to 48 is refused as it was given. |
 | `combine` | Clips play in port order. The first clip sets the size, as it is shown. Others are fitted with black bars. `dedup` leaves out the first picture of each later clip, and its sound. Pictures keep their times. One clip with sound gives the whole video sound. |
 | `soundtrack` | Replaces the sound. The pictures, their times and their shape stay as they are, and the sound ends where the last one ends. `loop` repeats a short sound. `keepSound` [adds the new sound to the video's own](#adding-sounds-up). |
 | `mixaudio` | One WAV from several sounds, `together` or in `sequence`. See [adding sounds up](#adding-sounds-up). |
@@ -1089,8 +1127,8 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `sprite-stack-render` | Draws the strip as a turned stack. An animated strip or `turntable` also gives a video. |
 | `render3d` | A picture or a turntable video of a GLB or a self-contained glTF. For a video a `transparent` background is drawn as `#000000`, so that soft edges blend into it. A step that is wired to the video of a render set to a picture fails with `missing-input`, before the run when that is known by then. It does run when the picture of the same render, or another wire to the same port, goes to it too. |
 | `mask` | A [black and white picture](#masks) of what is solid or bright in another one, for `inpaint`. A PNG of the same size. |
-| `qr` | A [QR code](#qr-codes) in black and white or grown out of two materials, alone or on a picture. The other looks are a JPEG. Black and white is a PNG, but a JPEG on a picture that is neither a PNG nor an SVG. Alone it is 1024 × 1024 pixels. |
-| `lettering` | Words cut from one material and sewn on another. A JPEG of 1024 × 1024 pixels. |
+| `qr` | A [QR code](#qr-codes) in black and white or made of two materials, alone or on a picture. The other looks are a JPEG. Black and white is a PNG, but a JPEG on a picture that is neither a PNG nor an SVG. Alone it is 1024 × 1024 pixels. |
+| `lettering` | Words cut from one material and sewn on another. A JPEG of 1024 × 1024 pixels, unless it takes [the shape of its background](#lettering-and-texture-maker-recipes), or a PNG of the words alone. |
 | `vlettering` | [Words that move](#video-lettering), alone or over a clip or a picture. An MP4 of at most 3 minutes. |
 | `upload` | Hands on its picture. A Texture maker recipe is drawn first: a JPEG of 1024 × 1024 pixels for `size` 1024, otherwise of 512 × 512. |
 
@@ -1163,7 +1201,7 @@ A `mask` that goes by transparency fails with a picture that has no see-through 
 | `upload` that holds a JPEG | always | in its frame header, the first marker from `C0` to `CF` other than `C4`, `C8` and `CC` |
 | `upload` that holds a WebP whose first chunk is `VP8 ` | always | in that chunk |
 | `upload` with a [recipe](SPEC-format.md#texture-maker-recipes) | always | 1024 for `size` 1024, otherwise 512 |
-| `lettering` | always | 1024 |
+| `lettering` | unless `backing` is `transparent`, or not known yet, and no background is sure to come | 1024, but not known when `shape` is `background`, or not known yet, and a background is wired, or when it can have see-through parts |
 | `qr` | always | those of the picture it lies on, or 1024 |
 | `mask` | always | those of its own picture |
 | `resize` | when its own picture is known to have none | not known |
@@ -1193,6 +1231,16 @@ Two results are `media-failed`:
 | No pixel of the mask is white | `Nothing is white in this mask. Change the cut-off, or swap black and white.` |
 
 The first one stops the run before it starts when the [picture is known](#pictures-that-are-known-before-the-run) by then.
+
+#### Cutouts as a mask
+
+A picture without its background can be the `mask` of an `inpaint`: its shape counts, not its colors. The mask is first drawn onto a clear canvas at the size of the source, by the [rule for drawing](#how-pictures-are-drawn). Then every pixel is looked at. R, G, B and A are 0 to 255. A canvas of a browser keeps a color multiplied by its opacity, in whole numbers, so each color counts as round(round(c × A ÷ 255) × 255 ÷ A). *Low* and *high* are the lowest and the highest of the three.
+
+- *Clear*: some pixel has A below 250.
+- *White*: no pixel with A above 0 has a low below 250.
+- Of the pixels with A of 32 or more: *seen* is how many there are, *hued* how many of them have a high more than 24 above their low, *dark* the lowest high, and *light* the highest low.
+
+It is a cutout when it is clear, not white, and has hued > seen ÷ 100 or light − dark < 96. Then every pixel becomes white and keeps its opacity. In both cases the result is laid on black. So brush strokes, and masks in black, grey and white with see-through parts, stay as they are.
 
 ### Reading a clip
 
@@ -1232,6 +1280,16 @@ A range without a picture is `media-failed`: `No video frames in the requested r
 | 5.1 | The `setts` bitstream filter can set the length of the last picture (`duration`). For older versions `combine` ends the last clip with a second copy of its last picture, a full picture later, and adds `-enc_time_base 1/90000`. That copy may show up as one extra picture. |
 | 5.1 | ffprobe knows the section `stream_side_data`. `stream_side_data_list` works in every version. |
 | 7 | `-r` together with `-fps_mode vfr` is an error. |
+
+#### See-through parts of a clip
+
+The pictures of `vframes` keep the see-through parts of a clip. Each picture is judged by itself:
+
+1. All pixels opaque: a JPEG, as from any other clip.
+2. Otherwise a PNG with opacity. When its data URL is longer than 64 MiB (2²⁶ characters) divided by the number of pictures that the step takes, it is a WebP with opacity, of quality 90. An ffmpeg that writes no WebP leaves the PNG.
+3. When the data URLs together pass 64 MiB, and not all of them are JPEG, the step fails with `media-failed`: `These frames are larger than 64 MB together. Take fewer frames or use a smaller video.`
+
+Such a clip never becomes JPEG only because it is large. It is one whose first stream of pictures has a pixel format with opacity (`pix_fmt` such as `yuva420p` or `argb`), or is VP8 or VP9 with the tag `alpha_mode` (in any case) `1`. The decoders that ffmpeg takes for VP8 and VP9 leave that part out, and `pix_fmt` is then `yuv420p`. `-c:v libvpx` or `-c:v libvpx-vp9` before `-i` reads it. When ffmpeg lacks that decoder, the step fails with `missing-tool`. It counts the pictures as `ffprobe` lists them, so nothing else changes. They are written as PNG with `-pix_fmt rgba`. A matrix that the file does not name is BT.709 or BT.601 [as in a browser](#trimming-a-video), which has to be told to the `scale` filter with `in_color_matrix`, because a PNG is not written in it.
 
 ### Adding sounds up
 
@@ -1323,6 +1381,8 @@ The drawing decides how many letters there are. Before the run, and before Chrom
 
 **Material and background.** `material` is what the letters are made of, `background` what they lie on. A wired picture takes the place of `color` or `backgroundColor`. A port that brings nothing or a blank leaves the color. Any picture that Chromium can show will do, up to 64 MiB. Another file, also a video, is `media-failed`. A picture that wraps round without a seam, such as a Texture maker's, repeats at its own size. Any other is cropped to fill.
 
+**Ground and shape.** Without a picture for the background, `backing` decides: `color` lays the words on `backgroundColor`, `transparent` on nothing. That is a PNG, cut to the words and their shadow. With a picture, `shape` decides: `square` is 1024 × 1024 pixels, and `background` a JPEG in the shape of that picture, with its longer side moved into 1024 to 2048 and at most 4 times the shorter one. A setting of the other case has no effect. An unknown value of either counts as the default, `color` and `square`.
+
 **Fonts and finishes.** `font` and `finish` are read in any case. An unknown one that is saved or wired counts as the default. Letters that the font lacks, such as Greek or Japanese ones and emoji, come from the fonts of the computer and can look different on another one.
 
 **Recipes.** The picture of a [recipe](SPEC-format.md#texture-maker-recipes) is used wherever a saved picture would be: a saved picture, `--input` and a wire win over it, also a wire that brings a blank, unless it [leaves the field alone](#wires-that-leave-a-field-alone). A blank `--input` keeps it unless the step is `optional`. Chromium is looked for before the run only when the recipe is sure to be drawn. Equal recipes in several steps of one run are drawn once.
@@ -1392,6 +1452,19 @@ Both stop the run before it starts when the text is known by then.
 Four light squares are left free on every side. A code with this border has n squares a side: 4 × version + 25.
 
 **Looks.** `look` is `snow` unless it is set, also when an unknown one was saved or wired. `plain` is black and white, and every executor draws it by itself. The others are drawn by the editor's own module in a local headless Chromium, like [Lettering](#lettering-and-texture-maker-recipes). One takes half a minute or so on a computer without a graphics card. A `seed` in the fields, a whole number from 0, changes their details. It is 1 otherwise. The module reads its drawing back, and a code that would not scan is `media-failed`.
+
+**Sides of its own.** Either side of the look can be another material. The code itself takes the first of these that is there, and what is behind it the same from the names in brackets:
+
+1. The picture that is wired to `material` (`background`), cut to a square. A port that brings nothing or a blank does not count.
+2. The texture `codeTexture` (`backTexture`) in the color `codeColor` (`backColor`), or in its usual one. `plain` is that color without a texture. Without a color it is black for the code and white behind it.
+3. The side of the look, in the color `codeColor` (`backColor`) when there is one. The sides of `plain` are black and white without a texture.
+
+A color is six hexadecimal digits, read as [those of Lettering](SPEC-io.md#how-values-are-read). A texture is one of the names in the [table of settings](SPEC-io.md#defaults-and-limits), or a [recipe](SPEC-format.md#texture-maker-recipes) as an object in the file. Another name that is saved or wired is the side of the look, for `plain` that of `snow`. Of a recipe only `a`, `b`, the amounts and `wear` count, so `v`, `seed` and `size` may be missing. One where these are not whole is refused with `invalid-setting` before the run, unless a picture takes its place: `codeTexture does not hold a whole Texture maker recipe. Make the texture again, or choose one by its name.`
+
+With any of the six, also with the look `plain`, the browser draws the code: a JPEG. Two sides that a camera could not tell apart are moved apart in lightness. The module then says so, or that the code is light on dark. Either is a warning with the code `qr-colors`, and the step is done:
+
+- `The colors were too close to scan, so they were moved apart.`
+- `Light on dark: some scanner apps can’t read this. Try yours first.`
 
 **Alone.** `plain` is 1024 × 1024 pixels, pure white. A square has c = ⌊1024 ÷ n⌋ pixels a side and the border starts at ⌊(1024 − n × c) ÷ 2⌋ from the left and the top. Dark squares are pure black.
 

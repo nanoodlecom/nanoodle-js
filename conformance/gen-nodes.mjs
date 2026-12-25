@@ -83,7 +83,7 @@ const SVG = [{ program: "chrome", when: "a picture is an SVG" }];
 const NEEDS_WHEN = {
   combine: [{ program: "ffmpeg", when: "dedup is on, which is the default" }],
   upload: [{ program: "chrome", when: "its picture is drawn from a Texture maker recipe, the texture field" }],
-  qr: [{ program: "chrome", when: "look is not plain, or the picture is an SVG. The default look is not plain" }],
+  qr: [{ program: "chrome", when: "look is not plain, a side has a texture, a color or a picture of its own, or the picture is an SVG. The default look is not plain" }],
   tts: [{ program: "ffmpeg", when: "the voice sample is a file of another kind than WAV, for a model that gets the file" }],
   resize: SVG, mask: SVG, composite: SVG, inpaint: SVG, depthshift: SVG, decide: SVG,
 };
@@ -146,6 +146,7 @@ const FAMILIES = [
   (b) => ({ pattern: `^${b}\\d*$` }),
   (b) => ({ pattern: `^${b}(?:[2-9]|[1-9]\\d+)$` }),
   (b) => ({ pattern: `^${b}[1-9]\\d*$` }),
+  (b) => ({ pattern: `^${b}[1-9]\\d?$` }),
   (b) => ({ pattern: `^${b}[1-9]\\d*$`, max: MAX_FRAMES }), // the table gives maxFrames once, at the top
 ];
 const SUFFIXES = ["", "0", "1", "2", "9", "10", "19", "20", "01", "48", "49", "123"];
@@ -166,7 +167,7 @@ function namesAndFamilies(candidates, accepts, type) {
 }
 
 // Every quoted word in the port code is a possible port name, so new ones are found without a list here.
-const words = new Set(["graph.mjs", "io-specs.mjs", "setting-ports.mjs"].flatMap((f) =>
+const words = new Set(["graph.mjs", "io-specs.mjs", "picture-sets.mjs", "setting-ports.mjs"].flatMap((f) =>
   [...readFileSync(at(`../src/${f}`), "utf8").matchAll(/"([A-Za-z_][\w]*)"|\/\^([a-z]+)/g)].map((m) => m[1] ?? m[2])));
 
 const wire = (from, fromPort, to, toPort) => wireIssue(

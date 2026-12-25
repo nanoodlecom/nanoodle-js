@@ -14,9 +14,10 @@ import { checkStillRender } from "./missing-outputs.mjs";
 import { withModelLists } from "./model-lists.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
 import { moveViews } from "./model3d-request.mjs";
-import { checkRequirements, meshSource, plannedPictures, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
+import { checkPicturesPlanned, countsPictures, pictureNumber, plannedList } from "./picture-sets.mjs";
+import { checkRequirements, meshSource, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
 import { broughtTo, lacksList, plannedModel, plannedSettings, refuseUnread, sureText } from "./planned-settings.mjs";
-import { orPlain } from "./qr-code.mjs";
+import { orPlain, ownSides } from "./qr-code.mjs";
 import { knownPicture } from "./known-picture.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
@@ -147,7 +148,7 @@ function heldMedia({ from, to }, byId, fields, pending) {
 function svgFrom(link, byId, fields, pending) {
   const { node, port } = link.from, { type } = byId.get(node);
   if (type === "upload") return isSvgUrl(heldMedia(link, byId, fields, pending)) ? "file" : null;
-  const makes = ["image", "edit", "inpaint"].includes(type) && /^images?$/.test(port) && !pending.get(node).has("model");
+  const makes = ["image", "edit", "inpaint"].includes(type) && (/^images?$/.test(port) || pictureNumber(type, port)) && !pending.get(node).has("model");
   return makes && SVG_MODELS.has(String(fields.get(node).model ?? "").trim()) ? "result" : null;
 }
 
@@ -188,7 +189,7 @@ function rootCode(errors, nodes) {
 /** Refuse the run when a step that is sure to run lacks a program. A run that is stopped meanwhile is left to the engine. */
 async function checkTools(tools, signal) {
   const answers = new Map();
-  for (const { node, tool } of tools) {
+  for (const { node, tool, byLook } of tools) {
     if (signal.aborted) return;
     if (!answers.has(tool)) {
       try { answers.set(tool, await missingTool(tool, { signal })); }
@@ -198,7 +199,7 @@ async function checkTools(tools, signal) {
       }
     }
     const error = answers.get(tool);
-    if (error) throw atNode(node.type === "qr" ? orPlain(error) : error, node);
+    if (error) throw atNode(byLook ? orPlain(error) : error, node);
   }
 }
 
@@ -430,10 +431,12 @@ export class Workflow {
 
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
-    const pictures = { wiresTo: (id) => inbound.get(id), stepOf: (id) => byId.get(id), held: (wire) => heldMedia(wire, byId, fields, pending) };
+    const settled = new Map(graph.nodes.map((n) => [n.id, { node: { ...n, fields: fields.get(n.id) }, pending: pending.get(n.id) }]));
+    const pictures = { wiresTo: (id) => inbound.get(id), settled, held: (wire) => heldMedia(wire, byId, fields, pending) };
     const textOf = ({ from }) => sureText(byId.get(from.node), from.port, fields.get(from.node), inbound.get(from.node).length > 0);
     const modelOf = (n) => plannedModel(fields.get(n.id), fieldWires(n), textOf);
-    const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(({ from }) => !isEmptyUpload(byId.get(from.node), fields, pending)), catalog);
+    const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(({ from }) => !isEmptyUpload(byId.get(from.node), fields, pending)), catalog,
+      countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)));
     // A Decide can pass on nothing but its answer, an optional text can be blank, and an endpoint can return something else.
     const bringsText = (wire) => {
       const source = byId.get(wire.from.node), text = textOf(wire);
@@ -451,7 +454,7 @@ export class Workflow {
       const lists = new Map();
       for (const { from, to } of wires) {
         // Two sides of a Decide can share the port: then one that nobody knows leaves it open.
-        if (from.port === "images" && lists.get(to.port) !== 0) lists.set(to.port, plannedPictures(byId.get(from.node), fields.get(from.node), pending.get(from.node), catalog));
+        if (from.port === "images" && lists.get(to.port) !== 0) lists.set(to.port, plannedList(settled.get(from.node), catalog));
       }
       // The editor looks this far ahead for a film, which may stand behind steps that cost money. The other two are free,
       // and what they cannot do is certain.
@@ -464,6 +467,7 @@ export class Workflow {
       const later = new Set([...pending.get(n.id)].filter((port) => !Object.hasOwn(brought, port) && !set.known.has(port)));
       if (isWaiting) later.add("model"); // its list is asked for next, and then all this is checked again
       const own = { ...set.fields, ...brought };
+      settled.set(n.id, { node: { ...n, fields: own }, pending: later });
       // The ports of a 3D step show the sides of the saved model.
       const sides = n.type === "model3d" && forNode(n.id, () => moveViews(Object.fromEntries(ports), stored.model, own.model, catalog));
       const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, picture: () => knownPicture(n.id, pictures), pending: later, catalog,
@@ -477,8 +481,9 @@ export class Workflow {
       if (n.type === "vlettering" && !later.has("text") && hasTimes(own.text)) {
         films.push({ node: n, fields: Object.fromEntries(Object.entries(own).filter(([f]) => !later.has(f))), wired: [...ports.keys(), ...later] });
       }
-      for (const tool of neededTools(n.type, own, given)) tools.push({ node: n, tool });
+      for (const tool of neededTools(n.type, own, given)) tools.push({ node: n, tool, byLook: n.type === "qr" && !ownSides(own, (port) => ports.get(port)) });
     }
+    for (const n of certain) forNode(n.id, () => checkPicturesPlanned(inbound.get(n.id), { settled, nameOf: (id) => displayName(byId.get(id)), catalog }));
     const supplied = new Set(suppliedInputs.map(({ entry }) => entry.nodeId));
     const tooLong = soundOverLimit(graph.nodes, certain, supplied, inbound, (wire) => heldMedia(wire, byId, fields, pending));
     return { graph, byId, order, branches, inbound, outbound, fields, tools, films, tooLong, missingLists, hasNetwork, defaults };

@@ -49,9 +49,12 @@ An upload step that is still empty counts as filled, also when it is optional: t
 | Text steps | 1000 tokens in, 500 or `maxTokens` out. Never exact. `maxTokens` below 1 has no price. | a sound, a clip or a document is wired. It is billed by a length that is not known |
 | Image size | the size that the run sends: the one on the step when the model offers it, else its first size. With `matchSource` the size that goes with the picture | the list has no price for that size, or the sizes that `matchSource` can choose have different prices and the picture is not known |
 | Image settings | the prices of the chosen `rendering_speed`, and a web search on top | the list does not have that speed |
+| Image quality | the listed price, at every quality that the model takes | the id has `gpt-image` in it and the `quality` is above the default of the model, or above `high` when it states none: a higher one costs more, and no list says how much. Or the model does not take that quality |
+| `ideogram/vector` with `vector_operation` `convert` | $0.17, while the list has 0.272 for `auto` | the list has another price |
+| LoRA on an id with `flux-3/klein` in it | the listed price | always: it costs more, and no list says how much |
 | Price per block of megapixels (Topaz) | the rate of the algorithm for every started block, by the size of the picture and the factor, or by the target size | no algorithm is named and their prices differ, or the size of the picture is not known |
 | Price per megapixel of the source (MoGe) | every started megapixel, after the picture is made smaller for the model | the size of the picture is not known |
-| Number of pictures | `variations` on Image, one on Edit and Inpaint, or the fixed number of the model | — |
+| Number of pictures | [as many as the run asks for](SPEC-engine.md#picture-sets) | — |
 | Reference pictures | the extra charge in the list | the model bills actual use, or large references by tokens |
 | Video with references, an edit, a longer clip, motion from a clip | the rate that the list has for that job, and fees for pictures or for the request | it bills the length of a clip that goes in. Each clip then counts as long as the new video, up to the limit in the list. [All rules](SPEC-engine.md#what-the-inputs-of-a-video-step-cost) |
 | Video length | the length on the step, else the default in the list, at least the minimum the model bills. Models that bill whole seconds are rounded up. | see below |

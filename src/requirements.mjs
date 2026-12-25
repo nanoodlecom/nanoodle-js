@@ -20,7 +20,7 @@ import { checkJsonSettings, placePictures, planPictures } from "./model3d-reques
 import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, ruleFor } from "./model-rules.mjs";
 import { checkMaskSource } from "./mask.mjs";
 import { inputMedia } from "./public-link.mjs";
-import { checkQrPicture, qrContents } from "./qr-code.mjs";
+import { checkQrPicture, checkSides, qrContents } from "./qr-code.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
@@ -28,7 +28,7 @@ import { optionKey } from "./setting-ports.mjs";
 import { checkNames, splitText } from "./split-text.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
 import { transcriptFields, transcriptSource } from "./transcript.mjs";
-import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
+import { choiceOptions, jsNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
 import { checkQuote, checkVideoWires, decidesInputs, videoEntry } from "./video-reference.mjs";
 import { checkVoiceSample } from "./voice-sample.mjs";
@@ -165,14 +165,6 @@ export function deliveredLists(inp) {
   return new Map(Object.entries(inp || {}).filter(([, value]) => Array.isArray(value) && value.length > 1).map(([port, value]) => [port, value.length]));
 }
 
-/** How many pictures the `images` port of a step will bring, 0 as long as nobody knows. A list of one is only certain when the catalog knows the model. */
-export function plannedPictures(node, fields, pending, catalog) {
-  const makes = node.type === "image" && !pending.has("model") && !pending.has("variations")
-    && catItem(catalog, "image", modelId({ fields }))?.supported_parameters;
-  if (!makes || makes.fixed_image_count > 1) return 0;
-  return Math.min(Math.max(1, wholeNumber(fields.variations, 1)), makes.max_output_images || 1) === 1 ? 1 : 0;
-}
-
 /**
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
@@ -295,7 +287,10 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   checkLimits(type, f, known);
   const [fields, check] = SETTINGS_CHECK[type] || [];
   if (check && known(...fields)) check(f);
-  if (type === "qr" && known("text")) checkQrPicture(f.text, picture());
+  if (type === "qr") {
+    checkSides(f, has);
+    if (known("text")) checkQrPicture(f.text, picture());
+  }
 }
 
 /**

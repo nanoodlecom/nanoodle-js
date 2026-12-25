@@ -49,19 +49,24 @@ export function pictureHead(url) {
 /**
  * The same for what reaches the port `image` of a step.
  * @param {(id: string) => object[]} wiresTo the wires that arrive at a step
- * @param {(id: string) => object} stepOf
+ * @param {Map<string, { node: object, pending: Set<string> }>} settled the steps with their fields as far as they are known
  * @param {(wire: object) => any} held what the input step at its start holds, undefined when that is not known
  */
 export function knownPicture(id, graph) {
-  const { wiresTo, stepOf, held } = graph, wires = wiresTo(id).filter((wire) => wire.to.port === "image");
+  const { wiresTo, settled, held } = graph, wires = wiresTo(id).filter((wire) => wire.to.port === "image");
   if (wires.length !== 1) return {}; // of several, one comes: the others may fail
-  const [wire] = wires, from = wire.from.node, before = () => knownPicture(from, graph);
-  switch (stepOf(from).type) {
+  const [wire] = wires, from = wire.from.node, { node, pending } = settled.get(from), before = () => knownPicture(from, graph);
+  switch (node.type) {
     case "upload": {
       const recipe = textureRecipe(held(wire));
       return recipe ? { short: recipe.size === 1024 ? 1024 : 512, solid: true } : pictureHead(held(wire));
     }
-    case "lettering": return { short: 1024, solid: true };
+    case "lettering": {
+      const canBe = (field, value) => pending.has(field) || node.fields[field] === value;
+      const behind = wiresTo(from).filter((l) => l.to.port === "background"), isCovered = behind.length > 0 && behind.every(held);
+      const cut = canBe("backing", "transparent") && !isCovered, shaped = behind.length > 0 && canBe("shape", "background");
+      return { short: cut || shaped ? undefined : 1024, solid: !cut };
+    }
     case "qr": return { short: wiresTo(from).some((l) => l.to.port === "image") ? before().short : 1024, solid: true };
     case "mask": return { short: before().short, solid: true };
     case "resize": return { solid: before().solid };

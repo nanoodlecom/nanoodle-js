@@ -44,18 +44,19 @@
 // only when every price field that applies to its request was read by the
 // pricing path.
 
-import { fieldValue, wholeNumber } from "./values.mjs";
+import { fieldValue } from "./values.mjs";
 import { EDIT_IMG_RE, isFieldWire } from "./graph.mjs";
 import { catItem, MODEL_KINDS, modelId, model3dInputMods, modelOpts } from "./catalog.mjs";
 import { model3dViews, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
-import { imageModelOpts } from "./image-options.mjs";
+import { imageModelOpts, rowOptions } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
-import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CRAFT_EFFORT, SONG_COUNT_RE } from "./model-rules.mjs";
+import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CONVERSION_PRICES, CRAFT_EFFORT, LORA_PRICED_RE, QUALITY_PRICED_RE, SONG_COUNT_RE, ruleFor } from "./model-rules.mjs";
 import { audioSettings, extraParams } from "./audio-params.mjs";
 import { imageSettings, videoSettings } from "./model-settings.mjs";
 import { blockPrice, blockTariffs, megapixelPrice, sourceSize } from "./area-pricing.mjs";
 import { takesLora } from "./lora.mjs";
+import { picturesAsked } from "./picture-sets.mjs";
 import { withKnownSettings } from "./planned-settings.mjs";
 import { optionKey } from "./setting-ports.mjs";
 import { _num, guess, pickByRes, pickObjByRes, probed, quietly, tierEntry, videoLoraOn } from "./price-tables.mjs";
@@ -1310,14 +1311,18 @@ function imageRefCount(node, model, graph) {
   return Math.min(ports.size, mi > 0 ? mi : 1);
 }
 
+// Is the listed price the one for this quality? A model that does not declare a quality says nothing about it.
+function isListedQuality(quality, m) {
+  const { values = [], default: usual = "high" } = rowOptions(m).quality ?? {}, at = values.indexOf(String(quality));
+  return at >= 0 && (!QUALITY_PRICED_RE.test(m.id) || at <= values.indexOf(usual));
+}
+
 // What one picture step costs with this size.
 function imageStepUsd(node, m, graph, size) {
   const { pricing } = m, f = { ...node.fields, size };
-  const sp = m.supported_parameters || {}, maxOut = sp.max_output_images || 1, fixed = sp.fixed_image_count || 0;
-  // Only the Image step asks for variations (n). Edit and Inpaint request one image: the runner sends n=1.
-  const asked = node.type === "image" ? Math.max(1, wholeNumber(f.variations, 1)) : 1;
-  const count = fixed > 1 ? fixed : Math.min(maxOut, asked);   // fixed>1 = the model dictates the count; fixed 1 falls through to the variations clamp
-  const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
+  const count = picturesAsked({ type: node.type, fields: f }, m);
+  const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {}, job = opts.vector_operation === "convert" && ruleFor(CONVERSION_PRICES, m.id);
+  if (LORA_PRICED_RE.test(m.id) && videoLoraOn(f)) guess("the run sends a LoRA, and the catalog does not say what it adds");
   // A size or quality in modelOpts is priced only where it selects a variant
   // table; an aspect ratio or a scale is no guess where every size bills alike.
   const all = untracked(pricing) || {}, refs = imageRefCount(node, m, graph), rows = blockTariffs(m);
@@ -1326,10 +1331,14 @@ function imageStepUsd(node, m, graph, size) {
     ...(all.per_image && typeof all.per_image === "object" ? Object.keys(all.per_image) : [])]
     .map((s) => quietly(() => imageUsd(all, s, count, refs, opts)))).size > 1;
   freeFormGuesses(imageModelOpts(f.modelOpts), "modelOpts", {
-    sizeRe: IMAGE_SIZE_KEY_RE, media: () => true,
+    sizeRe: IMAGE_SIZE_KEY_RE, media: () => true, lora: () => LORA_PRICED_RE.test(m.id),
     consumed: (k, v) => (typeof v === "string" && Object.keys(all).some((t) => t !== "by_rendering_speed" && imageVariantSelected(all[t], { [k]: v }) === true))
-      || (rows && k === "upscale_factor") || (IMAGE_SHAPE_KEY_RE.test(snakeKey(k)) && !sizeMatters()),
+      || (rows && k === "upscale_factor") || (k === "quality" && isListedQuality(v, m)) || (IMAGE_SHAPE_KEY_RE.test(snakeKey(k)) && !sizeMatters()),
   });
+  if (job) {
+    if (pricing?.per_image?.auto === job.listed) return job.usd * count;
+    guess("the catalog does not say what a conversion costs");
+  }
   const usd = rows ? blockPrice(m, rows, f, sourceSize(node, graph), guess) : null;
   return usd != null ? usd * count : imageUsd(pricing, size, count, refs, opts);
 }

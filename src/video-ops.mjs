@@ -7,12 +7,12 @@ import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, ffprobe, h264Args, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
 import { MAX_FRAMES } from "./graph.mjs";
-import { encodePngRgba, loadPixels } from "./image-ops.mjs";
+import { decodePng, encodePngRgba, loadPixels, seeThrough, WITH_ALPHA } from "./image-ops.mjs";
 import { bytesToDataUrl, mediaBytes } from "./media.mjs";
 import { MP4CAT } from "./mp4cat.mjs";
 import { jsNumber, wholeNumber } from "./values.mjs";
 
-const JPEG = "image/jpeg", MP4 = "video/mp4";
+const JPEG = "image/jpeg", PNG = "image/png", MP4 = "video/mp4";
 const failed = (message) => new NanoodleError(message, { code: "media-failed" });
 const badSetting = (message) => new NanoodleError(message, { code: "invalid-setting" });
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
@@ -34,11 +34,12 @@ const SQUARE = "scale=round(iw*max(sar\\,1)):round(ih/min(sar\\,1)),setsar=1";
  * does not say) and how far apart the pictures are. `even`: they are all that far apart, for sure.
  * `begins`: seconds from the start of the file to the first picture. `colors`: how they are stored, null for
  * what the file does not name. A browser then takes it as `usual`, which goes by the height it is stored with.
+ * `clear`: null when no part of a picture can be see-through, else what ffmpeg needs before the file to read those parts.
  */
 export async function probeClip(file, signal) {
   const { streams = [], format } = await ffprobe(["-show_entries",
-    "stream=codec_type,width,height,sample_aspect_ratio,color_space,color_primaries,color_transfer,start_time,duration,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:" +
-    "stream_side_data_list:format=start_time,duration", // before 5.1 "stream_side_data=rotation" is an error
+    "stream=codec_type,codec_name,pix_fmt,width,height,sample_aspect_ratio,color_space,color_primaries,color_transfer,start_time,duration,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:" +
+    "stream_tags:stream_side_data_list:format=start_time,duration", // before 5.1 "stream_side_data=rotation" is an error
   ], file, { signal });
   const v = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
   if (!v?.width || !v.height) throw failed("clip has no video track");
@@ -47,6 +48,9 @@ export async function probeClip(file, signal) {
   const size = [Math.round(v.width * Math.max(shape, 1)), Math.round(v.height / Math.min(shape, 1))];
   if (v.side_data_list?.some((s) => Math.abs(s.rotation) % 180 === 90)) size.reverse();
   const [n, d] = String(v.avg_frame_rate).split("/").map(Number);
+  // The readers that ffmpeg takes for VP8 and VP9 leave the see-through parts out.
+  const says = Object.entries(v.tags ?? {}).some(([name, value]) => /^alpha_mode$/i.test(name) && value === "1");
+  const reader = says && { vp8: "libvpx", vp9: "libvpx-vp9" }[v.codec_name];
   const named = (value) => (/^(unknown|reserved|gbr)?$/.test(value ?? "") ? null : value);
   return {
     width: size[0], height: size[1],
@@ -55,6 +59,7 @@ export async function probeClip(file, signal) {
     // Matroska can state one rate for uneven pictures. It never states the length of a stream.
     even: v.duration > 0 && v.avg_frame_rate === v.r_frame_rate,
     begins: Number(v.start_time) - Number(format?.start_time) || 0,
+    clear: reader ? ["-c:v", reader] : WITH_ALPHA.test(v.pix_fmt) ? [] : null,
     colors: {
       usual: v.height < 720 ? "smpte170m" : "bt709",
       matrix: named(v.color_space), primaries: named(v.color_primaries), transfer: named(v.color_transfer),
@@ -92,6 +97,8 @@ const DEFAULT_GAP = 0.5;
 /** Up to this many frames, jumping to each one is cheaper than reading the whole clip. */
 const SEEK_FRAMES = 2;
 const NO_FRAMES = "No video frames in the requested range";
+/** Characters that pictures with see-through parts can take together. */
+const MOST_CLEAR = 64 * 1024 * 1024;
 
 /** What a frame step asks for, checked. stride, start and end are undefined when not set. */
 export function frameRequest({ count, gap, dir, stride, startSec, endSec } = {}) {
@@ -204,15 +211,51 @@ function frameAt(frames, tick, time) {
   return low;
 }
 
+const AS_JPEG = ["-pix_fmt", "yuvj420p", "-q:v", "2"];
+
 /** Save pictures by their number in one pass over the clip. A number may come up more than once. */
-async function saveFrames(file, dir, numbers, { onProgress, signal }) {
-  const wanted = [...new Set(numbers)].sort((a, b) => a - b);
+async function saveFrames({ file, clip, count }, dir, numbers, { onProgress, signal }) {
+  const wanted = [...new Set(numbers)].sort((a, b) => a - b), { clear, colors } = clip;
   onProgress?.(`extracting ${numbers.length} frames…`);
-  await ffmpeg(["-i", file, "-map", "0:V:0", "-vf", `select='${wanted.map((n) => `eq(n,${n})`).join("+")}',${SQUARE}`,
-    "-fps_mode", "passthrough", "-frames:v", String(wanted.length), "-pix_fmt", "yuvj420p", "-q:v", "2",
-    "-start_number", "0", `${dir}/frame-%d.jpg`], { signal });
-  const urls = await Promise.all(wanted.map((_, i) => outputUrl(`${dir}/frame-${i}.jpg`, JPEG)));
+  const save = (name, square, as) => ffmpeg([...clear ?? [], "-i", file, "-map", "0:V:0", "-vf", `select='${wanted.map((n) => `eq(n,${n})`).join("+")}',${square}`,
+    "-fps_mode", "passthrough", "-frames:v", String(wanted.length), ...as, "-start_number", "0", `${dir}/${name}`], { signal });
+  let urls;
+  if (clear) {
+    // A PNG holds red, green and blue, and ffmpeg would count every unnamed matrix as that of a small clip.
+    await save("frame-%d.png", colors.matrix ? SQUARE : SQUARE.replace(",setsar", `:in_color_matrix=${colors.usual},setsar`), ["-pix_fmt", "rgba"]).catch((e) => {
+      if (!/unknown decoder/i.test(e.message)) throw e;
+      throw new NanoodleError(`this ffmpeg cannot read the see-through parts of the clip. Install an ffmpeg build with ${clear[1]}.`, { code: "missing-tool", cause: e });
+    });
+    urls = await clearStills(wanted.map((_, i) => `${dir}/frame-${i}.png`), MOST_CLEAR / count, signal);
+  } else {
+    await save("frame-%d.jpg", SQUARE, AS_JPEG);
+    urls = await Promise.all(wanted.map((_, i) => outputUrl(`${dir}/frame-${i}.jpg`, JPEG)));
+  }
   return numbers.map((n) => urls[wanted.indexOf(n)]);
+}
+
+/**
+ * The PNG files of a clip that can have see-through parts, as data: URLs. A JPEG would paint those parts, so only a picture
+ * without any becomes one. One that takes more than its `share` of the room becomes a WebP.
+ */
+async function clearStills(files, share, signal) {
+  const urls = [];
+  let size = 0;
+  for (const file of files) {
+    const bytes = await readOutput(file), png = bytesToDataUrl(bytes, PNG), isClear = seeThrough(await decodePng(bytes, false, breather(signal)));
+    const as = async (kind, args) => {
+      await ffmpeg(["-i", file, ...args, `${file}.${kind}`], { signal });
+      return outputUrl(`${file}.${kind}`, `image/${kind}`);
+    };
+    if (!isClear) urls.push(await as("jpeg", AS_JPEG));
+    else if (png.length <= share) urls.push(png);
+    else urls.push(await as("webp", ["-c:v", "libwebp", "-quality", "90"]).catch((e) => { if (isFinal(e)) throw e; return png; })); // not every ffmpeg writes WebP
+    size += urls.at(-1).length;
+    if (size > MOST_CLEAR && urls.some((url) => !url.startsWith("data:image/jpeg"))) {
+      throw failed("These frames are larger than 64 MB together. Take fewer frames or use a smaller video.");
+    }
+  }
+  return urls;
 }
 
 /** Jump to one time and save the picture there: its data: URL, or null when nothing is left to show. */
@@ -220,7 +263,7 @@ async function grabFrame(file, dir, time, signal) {
   const out = `${dir}/grab.jpg`;
   const grab = (t) => ffmpeg(["-ss", String(t), "-i", file, "-map", "0:V:0", "-vf", SQUARE,
     // FFmpeg 8 needs an explicit JPEG format when a late seek has no picture to take one from.
-    "-frames:v", "1", "-pix_fmt", "yuvj420p", "-q:v", "2", out], { signal });
+    "-frames:v", "1", ...AS_JPEG, out], { signal });
   try {
     await grab(time);
   } catch (e) {
@@ -234,12 +277,13 @@ async function grabFrame(file, dir, time, signal) {
   return bytes?.length ? bytesToDataUrl(bytes, JPEG) : null;
 }
 
-/** Take pictures out of a video: { frame1, frame2, … } as JPEG data: URLs. */
+/** Take pictures out of a video: { frame1, frame2, … } as data: URLs. They are JPEG, but not where a picture has see-through parts. */
 export async function extractVideoFrames(url, { fetch, onProgress, signal, ...asked } = {}) {
   throwIfAborted(signal);
   const want = frameRequest(asked);
   return withTemp(async (dir) => {
     const bytes = await mediaBytes(url, { fetch, signal, noPage: true }), file = await writeInput(dir, "video", bytes, linkOf(url));
+    const clip = await probeClip(file, signal), source = { file, clip, count: want.count };
     const publish = (urls) => Object.fromEntries(urls.map((frame, i) => [`frame${i + 1}`, frame]));
     const readTimes = () => {
       onProgress?.("reading frame timestamps…");
@@ -248,12 +292,12 @@ export async function extractVideoFrames(url, { fetch, onProgress, signal, ...as
     if (want.stride !== undefined || want.start !== undefined || want.end !== undefined) {
       const times = await readTimes(), byTime = isWebm(bytes) && want.stride === undefined && (want.gap > 0 || want.count === 1);
       const numbers = byTime ? await framesOnScreen(file, times, want, signal) : framesInRange(times.frames, want);
-      return publish(await saveFrames(file, dir, numbers, { onProgress, signal }));
+      return publish(await saveFrames(source, dir, numbers, { onProgress, signal }));
     }
 
     const { times, start } = await seekTimes(file, want, signal);
     const grabbed = [];
-    if (times.length <= SEEK_FRAMES) {
+    if (times.length <= SEEK_FRAMES && !clip.clear) {
       for (const [i, time] of times.entries()) {
         onProgress?.(`extracting frame ${i + 1}/${times.length}…`);
         const frame = await grabFrame(file, `${dir}`, time, signal);
@@ -264,7 +308,7 @@ export async function extractVideoFrames(url, { fetch, onProgress, signal, ...as
     }
     const { frames, tick } = await readTimes();
     const numbers = times.slice(grabbed.length).map((time) => frameAt(frames, tick, start + time));
-    return publish([...grabbed, ...await saveFrames(file, dir, numbers, { onProgress, signal })]);
+    return publish([...grabbed, ...await saveFrames(source, dir, numbers, { onProgress, signal })]);
   });
 }
 
