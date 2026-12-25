@@ -12,7 +12,8 @@ export const MEDIA_INPUT_KINDS = new Set(["image", "audio", "video", "model3d", 
 const TEXT_KINDS = new Set(["textarea", "text", "model", "choice"]);
 
 // Text the runners read that is not listed as an input or a setting.
-const UNLISTED_TEXT = { choice: ["options", "selected"], split: ["names"], edit: ["negativePrompt"], inpaint: ["prompt", "negativePrompt"], endpoint: ["system"] };
+const UNLISTED_TEXT = { choice: ["options", "selected"], split: ["names"], edit: ["negativePrompt"], inpaint: ["prompt", "negativePrompt"], endpoint: ["system"],
+  upload: ["url"], aupload: ["url"], vupload: ["url"] };
 
 const BOOLEAN_WORDS = new Map([
   ["true", "true"], ["1", "true"], ["yes", "true"], ["on", "true"],

@@ -45,7 +45,7 @@ function describeDefault(i) {
 
 function section(title, lines) {
   console.log(title + ":");
-  for (const line of lines.length ? lines : ["(none)"]) console.log("  " + line);
+  for (const line of lines.length ? lines : ["(none)"]) console.log("  " + line.trimEnd());
 }
 
 function printText(wf) {

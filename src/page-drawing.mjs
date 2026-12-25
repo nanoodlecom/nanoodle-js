@@ -28,7 +28,7 @@ export async function picturesFor(pictures, files, { fetch, signal }) {
   const at = {};
   for (const [name, url] of Object.entries(pictures)) {
     if (!url) continue;
-    const bytes = await mediaBytes(url, { fetch, signal, what: `the ${name} picture`, maxBytes: MAX_PICTURE_BYTES, noPage: true });
+    const bytes = await mediaBytes(url, { fetch, signal, what: name === "picture" ? "the picture" : `the ${name} picture`, maxBytes: MAX_PICTURE_BYTES, noPage: true });
     // Chromium looks at the bytes of every picture but an SVG. From an address an SVG with HTML inside makes the drawing unreadable.
     const type = b64ImageMime(bytesToBase64(bytes.subarray(0, 6144)));
     at[name] = type === "image/svg+xml" ? bytesToDataUrl(bytes, type) : `/${name}`;
