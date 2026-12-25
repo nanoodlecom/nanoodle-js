@@ -220,12 +220,12 @@ export interface ClientOptions {
   baseUrl?: string | undefined;
   fetch?: typeof fetch | undefined;
   /** Milliseconds between two status checks, per kind of job. */
-  pollIntervals?: { video?: number; audio?: number; model3d?: number; x402?: number } | undefined;
+  pollIntervals?: { video?: number; audio?: number; model3d?: number; transcribe?: number; x402?: number } | undefined;
   /**
    * Milliseconds. `submit` is how long a request that can bill may take to answer (default
    * 1800000). The others are how long to wait for a job of that kind. 0 is no limit for each.
    */
-  timeouts?: { submit?: number; video?: number; audio?: number; model3d?: number } | undefined;
+  timeouts?: { submit?: number; video?: number; audio?: number; model3d?: number; transcribe?: number } | undefined;
   /** Status checks in a row that may fail before a job is given up. Default 60. */
   maxPollFailures?: number | undefined;
   /** Pay per call without a key: sends the Nano payment from your own wallet. Never pass a seed. */
