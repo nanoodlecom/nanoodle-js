@@ -83,7 +83,7 @@
   {
     "name": "drawing",
     "note": "a drawing is drawn at the new size",
-    "requires": ["ffmpeg"],
+    "requires": ["ffmpeg", "svg"],
     "apiKey": null,
     "assets": {
       "gif": {"base64": "R0lGODlhCAAGAIAAAExpcf8AACH5BAUAAAAALAAAAAAIAAYAAAIGjI+py30FADs=", "mime": "image/gif", "ext": "gif"},
@@ -117,7 +117,7 @@
   {
     "name": "drawing-fit",
     "note": "fit does not enlarge a drawing either",
-    "requires": ["ffmpeg"],
+    "requires": ["ffmpeg", "svg"],
     "apiKey": null,
     "assets": {
       "gif": {"base64": "R0lGODlhCAAGAIAAAExpcf8AACH5BAUAAAAALAAAAAAIAAYAAAIGjI+py30FADs=", "mime": "image/gif", "ext": "gif"},
@@ -144,7 +144,7 @@
   {
     "name": "solid-drawing",
     "note": "one that covers everything becomes a JPEG",
-    "requires": ["ffmpeg"],
+    "requires": ["ffmpeg", "svg"],
     "apiKey": null,
     "assets": {
       "gif": {"base64": "R0lGODlhCAAGAIAAAExpcf8AACH5BAUAAAAALAAAAAAIAAYAAAIGjI+py30FADs=", "mime": "image/gif", "ext": "gif"},

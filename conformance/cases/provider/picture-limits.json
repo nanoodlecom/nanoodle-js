@@ -2,6 +2,7 @@
   {
     "name": "longest-side",
     "note": "a picture over the model's limit is made smaller and keeps its shape. The report says so",
+    "requires": ["ffmpeg"],
     "assets": {"pic": {"png": [8, 6, "#336699"]}, "big": {"png": [300, 120, "#aa3300"]}},
     "catalog": {"image": [{"id": "m", "supported_parameters": {"max_input_images": 4, "input_image_constraints": {"provider": {"max_width": 200, "max_height": 200}}}}]},
     "graph": {
@@ -14,6 +15,7 @@
   {
     "name": "tall",
     "note": "the same for a tall one",
+    "requires": ["ffmpeg"],
     "assets": {"pic": {"png": [8, 6, "#336699"]}, "big": {"png": [120, 301, "#aa3300"]}},
     "catalog": {"image": [{"id": "m", "supported_parameters": {"max_input_images": 4, "input_image_constraints": {"provider": {"max_width": 200, "max_height": 200}}}}]},
     "graph": {
@@ -26,6 +28,7 @@
   {
     "name": "see-through",
     "note": "one that is see-through stays so",
+    "requires": ["ffmpeg"],
     "assets": {"pic": {"png": [8, 6, "#336699"]}, "big": {"png": [300, 120, "#aa330080"]}},
     "catalog": {"image": [{"id": "m", "supported_parameters": {"max_input_images": 4, "input_image_constraints": {"provider": {"max_width": 200, "max_height": 200}}}}]},
     "graph": {
@@ -50,6 +53,7 @@
   {
     "name": "pixels",
     "note": "a limit in pixels",
+    "requires": ["ffmpeg"],
     "assets": {"pic": {"png": [8, 6, "#336699"]}, "big": {"png": [400, 200, "#aa3300"]}},
     "catalog": {"image": [{"id": "m", "supported_parameters": {"max_input_images": 4, "input_image_constraints": {"provider": {"max_total_pixels": 20000}}}}]},
     "graph": {
@@ -85,6 +89,7 @@
   {
     "name": "upscaler",
     "note": "an upscaler has a limit on what comes out: twice the sides is four times the pixels",
+    "requires": ["ffmpeg"],
     "assets": {"pic": {"png": [8, 6, "#336699"]}, "big": {"png": [600, 500, "#aa3300"]}},
     "catalog": {
       "image": [
@@ -112,6 +117,7 @@
   {
     "name": "upscaler-factor",
     "note": "with the factor that is chosen",
+    "requires": ["ffmpeg"],
     "assets": {"pic": {"png": [8, 6, "#336699"]}, "big": {"png": [600, 500, "#aa3300"]}},
     "catalog": {
       "image": [
@@ -166,6 +172,7 @@
   {
     "name": "fixed-factor",
     "note": "a factor that is not a choice",
+    "requires": ["ffmpeg"],
     "assets": {"pic": {"png": [8, 6, "#336699"]}, "big": {"png": [600, 500, "#aa3300"]}},
     "catalog": {"image": [{"id": "m", "supported_parameters": {"max_input_images": 4, "resolutions": ["scale"], "max_output_pixels": 1000000, "fixed_upscale_factor": 4}}]},
     "graph": {
@@ -181,6 +188,7 @@
   {
     "name": "drawing-within-the-limit",
     "note": "a drawing is drawn at the size that the model takes",
+    "requires": ["svg"],
     "assets": {
       "pic": {"png": [8, 6, "#336699"]},
       "big": {
@@ -200,6 +208,7 @@
   {
     "name": "inpaint",
     "note": "the mask gets the size of the smaller picture",
+    "requires": ["ffmpeg"],
     "assets": {"pic": {"png": [8, 6, "#336699"]}, "big": {"png": [300, 120, "#aa3300"]}, "mask": {"png": [300, 120, "#ffffff"]}},
     "catalog": {"image": [{"id": "m", "supported_parameters": {"max_input_images": 4, "input_image_constraints": {"provider": {"max_width": 200, "max_height": 200}}}}]},
     "graph": {"nodes": [{"id": "n", "type": "inpaint", "name": "Out", "fields": {"model": "m", "prompt": "a hat", "image": "{{data:big}}", "mask": "{{data:mask}}"}}], "links": []},
@@ -220,6 +229,7 @@
   {
     "name": "model3d",
     "note": "a 3D model has its limit beside its price",
+    "requires": ["ffmpeg"],
     "assets": {"big": {"png": [300, 120, "#aa3300"]}},
     "catalog": {"model3d": [{"id": "m", "architecture": {"input_modalities": ["image"]}, "pricing": {"per_run": 0.1, "max_input_width": 200, "max_input_height": 200}}]},
     "graph": {
@@ -236,6 +246,7 @@
   {
     "name": "dreamactor",
     "note": "ByteDance DreamActor V2 takes 1920 by 1080, or 1080 by 1920. The catalog says so only in words",
+    "requires": ["ffmpeg"],
     "assets": {"big": {"png": [2000, 1500, "#aa3300"]}, "clip": {"mp4": {}}},
     "graph": {
       "nodes": [
@@ -258,6 +269,7 @@
   {
     "name": "dreamactor-tall",
     "note": "a tall one",
+    "requires": ["ffmpeg"],
     "assets": {"big": {"png": [1500, 4000, "#aa3300"]}, "clip": {"mp4": {}}},
     "graph": {
       "nodes": [

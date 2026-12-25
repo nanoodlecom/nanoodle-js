@@ -253,7 +253,11 @@ When the size in pixels changed, the warning `image-resized` gives both sizes. W
 
 This comes before the size of the request, and before anything is paid for the step. The result counts as the original in the section above. Links are never touched, and neither is what a custom endpoint gets.
 
-**Kinds.** Models read PNG, JPEG and WebP. A picture given as data that says it is something else (`image/gif`, `image/svg+xml`, `image/avif`, …) is drawn as a PNG, with its see-through parts. It keeps its size, but its longer side is at most 4096 pixels. That of an SVG is at least 1024 too: a small drawing is enlarged from its lines, not from its pixels. When it cannot be drawn, the step fails with `media-failed`, or with `missing-tool`.
+**Kinds.** Models read PNG, JPEG and WebP. A picture given as data that says it is something else (`image/gif`, `image/svg+xml`, `image/avif`, …) is drawn as a PNG, with its see-through parts. It keeps its size, but its longer side is at most 4096 pixels. That of an SVG is at least 1024 too: a small drawing is enlarged from its lines, not from its pixels, and one that says it is 30000 pixels wide is drawn at 4096 right away. When it cannot be drawn, the step fails with `media-failed`, or with `missing-tool`, before anything is paid for it. An executor that cannot draw a kind does this too. It never sends the picture as it is.
+
+The PNG often takes more room than the file it was made from. A small AVIF photo becomes a PNG of many megabytes. That is no reason to refuse it: the copy is made to fit like any other picture, first as a JPEG of the same size.
+
+A data URL without `;base64` is percent-encoded. A percent sign without two hexadecimal digits after it stands for itself, as in a browser: `width="50%"`.
 
 **Limits.** A picture given as data that is larger than its model takes is made smaller, never larger, and keeps its shape. The warning is `image-resized`. The limits come from the catalog entry:
 

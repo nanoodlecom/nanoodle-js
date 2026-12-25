@@ -53,6 +53,7 @@
   {
     "name": "gif-sniffed",
     "note": "GIF is recognised by its first bytes, and a chat model gets it as a PNG",
+    "requires": ["ffmpeg"],
     "assets": {"raw": {"base64": "R0lGODlhCAAGAIAAAExpcf8AACH5BAUAAAAALAAAAAAIAAYAAAIGjI+py30FADs=", "ext": "dat"}},
     "graph": {
       "nodes": [{"id": "u", "type": "upload", "fields": {}}, {"id": "w", "type": "llm", "name": "Out", "fields": {"model": "m", "prompt": "hi"}}],

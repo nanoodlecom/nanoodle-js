@@ -172,6 +172,19 @@ export function isPageType(type) {
   return type === "text/html" || type === "application/xhtml+xml" || isJsonType(type);
 }
 
+/** The bytes of a percent-encoded text. As in a browser, a percent sign that starts no escape stands for itself: width="50%". */
+function percentBytes(text) {
+  const bytes = new TextEncoder().encode(text);
+  if (!text.includes("%")) return bytes;
+  let size = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    const code = bytes[i] === 0x25 ? String.fromCharCode(bytes[i + 1], bytes[i + 2]) : "";
+    if (/^[\da-f]{2}$/i.test(code)) { bytes[size++] = parseInt(code, 16); i += 2; }
+    else bytes[size++] = bytes[i];
+  }
+  return bytes.subarray(0, size);
+}
+
 /** Decode a data: URL into { bytes, mime }. */
 export function dataUrlBytes(url) {
   const comma = url.indexOf(",");
@@ -180,11 +193,7 @@ export function dataUrlBytes(url) {
   const mime = (head.split(";")[0] || "application/octet-stream") || "application/octet-stream";
   const body = url.slice(comma + 1);
   if (/;base64$/i.test(head) || /;base64;/i.test(head + ";")) return { bytes: base64ToBytes(body), mime };
-  try {
-    return { bytes: new TextEncoder().encode(decodeURIComponent(body)), mime };
-  } catch (e) {
-    throw new NanoodleError("a data: URL has a broken percent escape", { code: "invalid-input", cause: e });
-  }
+  return { bytes: percentBytes(body), mime };
 }
 
 /**

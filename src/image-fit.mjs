@@ -37,8 +37,8 @@ function sizesFor({ w, h }) {
 }
 
 /* ---------- three ways to read and redraw a picture ----------
-   Each gives { w, h, opaque, draw(size, quality) }: the upright size, whether no pixel is see-through,
-   and the picture as a data: URL at a size, as JPEG when a quality is given and as PNG otherwise.
+   Each gives { w, h, opaque, draw(size, quality) }: the upright size, whether no pixel is see-through
+   (nobody looks for that in a vector drawing, which is no less than drawing it, so it says false), and the picture as a data: URL at a size, as JPEG when a quality is given and as PNG otherwise.
    draw gives null for a size it cannot make. */
 
 const hasCanvas = () => typeof createImageBitmap === "function"
@@ -52,9 +52,9 @@ const imageElement = (url) => new Promise((done, failed) => {
 });
 
 async function canvasPicture(bytes, url) {
-  const mime = sniffMime(bytes);
+  const mime = sniffMime(bytes), drawing = VECTOR.test(url) || isSvg(bytes);
   // Browsers make no bitmap from a vector drawing, only an image element.
-  const bitmap = VECTOR.test(url) || isSvg(bytes) ? await imageElement(bytesToDataUrl(bytes, SVG)) : await createImageBitmap(new Blob([bytes], { type: mime }));
+  const bitmap = drawing ? await imageElement(bytesToDataUrl(bytes, SVG)) : await createImageBitmap(new Blob([bytes], { type: mime }));
   const natural = { w: bitmap.naturalWidth ?? bitmap.width, h: bitmap.naturalHeight ?? bitmap.height };
   const paint = ({ w, h }) => {
     const canvas = typeof OffscreenCanvas === "function" ? new OffscreenCanvas(w, h)
@@ -84,7 +84,7 @@ async function canvasPicture(bytes, url) {
   };
   return {
     ...natural,
-    opaque: mime === JPEG || !seeThrough(),
+    opaque: mime === JPEG || (!drawing && !seeThrough()),
     async draw(size, quality) {
       const canvas = paint(size)?.canvas;
       if (!canvas) return null;
