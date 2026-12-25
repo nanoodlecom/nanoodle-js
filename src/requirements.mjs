@@ -12,7 +12,7 @@ import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
 import { checkWords } from "./lettering.mjs";
 import { loraParams } from "./lora.mjs";
-import { MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
+import { checkInlineClip, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { AUDIO_URL_MODELS, IMG_INPUT_ROLES, ruleFor } from "./model-rules.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
@@ -101,7 +101,7 @@ export function avatarRefusesPortrait(catalog, model) {
 
 /** The image limits of a Decide model, or null when the catalog says it takes none. */
 export function decideLimits(catalog, model) {
-  const input = catItem(catalog, "chat", String(model ?? "").trim())?.decision_input;
+  const input = catItem(catalog, "decision", model)?.decision_input ?? catItem(catalog, "chat", model)?.decision_input;
   // a catalog row WITHOUT decision_input (e.g. the non-detailed /api/v1/models list) is "unknown", not text-only
   return decideImageLimits(input, !!input);
 }
@@ -164,7 +164,7 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
     if (source ? media.get(source) : known("url")) cleanVoiceSource({ [source]: media.get(source) }, f);
   }
   checkHeldMedia(type, f, { media, ports, known });
-  if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), catalog });
+  if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), limits: decideLimits(catalog, modelId({ type, fields: f })) });
   if (type === "model3d" && known("model")) checkModel3d(f, { known, has, count, hasPortOrField, catalog });
   if (PROMPT_STEPS.has(type) && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
 
@@ -175,6 +175,9 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
   }
   if (known("model") && type === "llm" && has("audio") && !chatModelCan(catalog, f.model, "audio_input")) {
     throw unsupported(`${modelId(step)} cannot hear audio — pick a model that can, or remove the audio wire`);
+  }
+  if (known("model") && type === "llm" && has("video") && !chatModelCan(catalog, f.model, "video_input")) {
+    throw unsupported(`${modelId(step)} cannot watch video — pick a model that can, or remove the video wire`);
   }
 
   // Building these keys refuses values that no request can carry.
@@ -197,7 +200,7 @@ function checkHeldMedia(type, f, { media, ports, known }) {
   if (type === "remix" && held("audio").length > MEDIA_INLINE_MAX && known("model", "extraJson") && !sendsAudioLink(f)) {
     throw tooLarge("source audio is too large to inline (~4 MB send limit) — use a shorter clip");
   }
-  if (type === "llm" && held("audio").length > MEDIA_INLINE_MAX) throw tooLarge("audio clip is too large to inline (~4 MB send limit) — use a shorter clip");
+  if (type === "llm") for (const port of ["audio", "video"]) if (held(port)) checkInlineClip(held(port), port);
   if (type === "transcribe" && /;base64,/i.test(held("audio")) && held("audio").length > TRANSCRIBE_MAX_BYTES / 3 * 4 + 200) {
     throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip");
   }
@@ -241,9 +244,8 @@ function checkEditImages(f, { known, has, count }) {
   }
 }
 
-function checkDecide(f, { known, has, images, catalog }) {
+function checkDecide(f, { known, has, images, limits }) {
   if (images && known("model")) {
-    const limits = decideLimits(catalog, f.model);
     if (!limits) throw unsupported("this decision model can’t see images — pick one that can (e.g. PPLX Decider or Clef)");
     if (images > limits.maxImages) throw unsupported("this decision model takes at most " + limits.maxImages + " images — unwire the extras");
   }

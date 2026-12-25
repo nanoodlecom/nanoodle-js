@@ -46,7 +46,7 @@
 
 import { wholeNumber } from "./values.mjs";
 import { REF_PORT_RE, EDIT_IMG_RE, isInputPort } from "./graph.mjs";
-import { catItem, pricingAdvertisesRefs, model3dInputMods } from "./catalog.mjs";
+import { catItem, modelId, pricingAdvertisesRefs, model3dInputMods } from "./catalog.mjs";
 import { cleanVoiceEstSeconds, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
@@ -57,7 +57,7 @@ const MODEL3D_DEFAULT_MODEL = "tripo3d/v2.5";
 
 /** Model id the run will actually send: the field, or the runner's default when the field is blank. */
 function pricedModelId(node) {
-  const id = node.fields && String(node.fields.model || "").trim();
+  const id = modelId(node);
   if (id) return id;
   if (node.type === "model3d") return MODEL3D_DEFAULT_MODEL;
   if (node.type === "cleanvoice") return CLEANVOICE_DEFAULT_MODEL;
@@ -1561,6 +1561,9 @@ function nodeUnitUsd(node, catItem, graph) {
     return u == null ? null : u * (pick ? 2 : 1);
   }
   if (kind === "chat") {
+    if (node.type === "llm" && graph?.links?.some((l) => l.to?.node === node.id && /^(?:audio|video)$/.test(l.to.port))) {
+      guess("a sound or a clip is billed by its length, which is not known");
+    }
     const inTok = Math.max(200, Math.round(((f.system || "").length + (f.prompt || "").length) / 4) + 200);
     // An explicit maxTokens cap prices the output at the cap (D1 ruling);
     // absent, the default estimate applies — twin of nanoodle-py estimate.py.
@@ -1737,8 +1740,7 @@ function fieldApplies(node, model, graph) {
   }
   if (kind === "model3d") return (k) => /pbr/i.test(k) ? optsMention(/pbr/i) : true;
   if (kind === "chat" || kind === "decision") {
-    // The JavaScript runner never sends video to an LLM step.
-    return (k) => /video/i.test(k) ? false : /audio/i.test(k) ? wired(/^audio$/) : true;
+    return (k) => /video/i.test(k) ? wired(/^video$/) : /audio/i.test(k) ? wired(/^audio$/) : true;
   }
   return () => true;
 }

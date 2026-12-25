@@ -52,7 +52,6 @@ export interface Catalog {
   video?: any[];
   audio?: any[];
   model3d?: any[];
-  /** Read by estimateGraphCost only. */
   decision?: any[];
 }
 

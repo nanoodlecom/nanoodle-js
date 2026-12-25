@@ -387,7 +387,8 @@
         {"id": "62", "from": {"node": "src", "port": "text"}, "to": {"node": "vframes", "port": "video"}},
         {"id": "63", "from": {"node": "src", "port": "text"}, "to": {"node": "vision", "port": "image"}},
         {"id": "64", "from": {"node": "src", "port": "text"}, "to": {"node": "lettering", "port": "background"}},
-        {"id": "65", "from": {"node": "src", "port": "text"}, "to": {"node": "lettering", "port": "material"}}
+        {"id": "65", "from": {"node": "src", "port": "text"}, "to": {"node": "lettering", "port": "material"}},
+        {"id": "66", "from": {"node": "src", "port": "text"}, "to": {"node": "llm", "port": "video"}}
       ]
     },
     "expect": {"warnings": 0, "report": {"nodes": {"$len": {"min": 1}}}}

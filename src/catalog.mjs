@@ -1,7 +1,7 @@
 /**
  * Opt-in model catalog (replace-prep: catalog gates behave like play RUNTIME_JS).
  *
- * Data-only: pass `{ catalog: { chat, image, video, audio, model3d } }` to Workflow with
+ * Data-only: pass `{ catalog: { chat, image, video, audio, model3d, decision } }` to Workflow with
  * the raw arrays the NanoGPT public catalog endpoints return (/api/v1/models,
  * /api/v1/image-models, …) — the library never fetches them itself. Every gate
  * is permissive: no catalog, or a model absent from it, changes nothing, so
@@ -11,6 +11,8 @@
  * with a warning.
  */
 
+import { RETIRED_DECIDE_MODELS, ruleFor } from "./model-rules.mjs";
+
 export function catItem(catalog, kind, id) {
   const wanted = String(id ?? "").trim();
   if (!catalog || !wanted) return null;
@@ -18,9 +20,11 @@ export function catItem(catalog, kind, id) {
   return (Array.isArray(raw) && raw.find((m) => m && m.id === wanted)) || null;
 }
 
-/** A node's model id, trimmed and otherwise verbatim. */
+/** A node's model id, trimmed and otherwise verbatim. A Decide step's retired model is its successor. */
 export function modelId(node) {
-  return String(node.fields?.model ?? "").trim();
+  const id = String(node.fields?.model ?? "").trim();
+  const decides = node.type === "decide" || node.type === "decide-branch";
+  return (decides && ruleFor(RETIRED_DECIDE_MODELS, id)) || id;
 }
 
 /**

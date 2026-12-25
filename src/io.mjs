@@ -123,7 +123,7 @@ export function deriveInputs(graph, catalog = null) {
     if (!specs) continue;
     for (const s of specs) {
       if (fed(n.id, s.f)) continue;
-      const optional = s.optional || (n.type === "endpoint" && s.f === "prompt" && fed(n.id, "text"));
+      const optional = s.optional || (n.type === "endpoint" && s.f === "prompt" && ["text", "image", "audio", "video"].some((port) => fed(n.id, port)));
       entries.push(mk(n, s.f, s.label, s.kind, optional, s.def));
     }
   }

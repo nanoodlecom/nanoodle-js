@@ -228,3 +228,18 @@ test("pixverse-v6-max bills per_second_with/without_audio by resolution and the 
   near(run({ resolution: "360p", duration: "15" }), 0.405);
   near(run({ resolution: "1080p", duration: "15", modelOpts: { generate_audio_switch: true } }), 1.86);
 });
+
+test("a sound or a clip wired into an LLM is a guess, because its length is not known", () => {
+  const catalog = { chat: [{ id: "m", pricing: { prompt: 1, completion: 1, video: 5 } }] };
+  const wired = (port) => ({
+    nodes: [{ id: "f", type: "text", fields: {} }, { id: "n", type: "llm", fields: { model: "m", prompt: "p" } }],
+    links: [{ id: "1", from: { node: "f", port: "text" }, to: { node: "n", port } }],
+  });
+  for (const port of ["audio", "video"]) {
+    const [item] = estimateGraphCost(wired(port), catalog).items;
+    assert.equal(item.basis, "guess", port);
+    assert.match(item.guesses[0], /length, which is not known/);
+    assert.equal(estimateGraphCost(wired(port), catalog, { strict: true }).unpriced, 1, port);
+  }
+  assert.equal(estimateGraphCost(wired("prompt"), catalog, { strict: true }).unpriced, 0);
+});

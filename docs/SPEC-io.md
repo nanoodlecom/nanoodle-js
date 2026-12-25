@@ -30,7 +30,7 @@ A field is an input when callers are meant to fill it and no wire feeds it. Step
 | `image`, `tvideo`, `music`, `remix`, `tts` | `prompt` |
 | `inpaint` | `prompt`, `image` and `mask`. White in the mask marks what to repaint. |
 | `model3d` | `prompt` or `image` or both, depending on the model |
-| `endpoint` | `prompt`. Optional when the `text` port is wired. |
+| `endpoint` | `prompt`. Optional when `text`, `image`, `audio` or `video` is wired, in every mode. |
 
 An input is required unless the list says otherwise or the step has `optional: true`. A saved value fills a required input, so you only have to supply what is empty. A [Texture maker recipe](SPEC-format.md#texture-maker-recipes) in an `upload` is a saved value too. A required input with no value stops the run with `missing-input` before anything is sent.
 

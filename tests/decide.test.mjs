@@ -206,3 +206,11 @@ test("decide: estimate uses the decision catalog and bills input tokens twice fo
   assert.equal(estimateGraphCost(branch, catalog).usd, one.usd);
   assert.equal(estimateGraphCost(branch, { chat: models }).unpriced, 1);
 });
+
+test("decide: a retired model is priced as its successor, in a graph that was never loaded too", () => {
+  const catalog = { decision: [{ id: "perplexity/pplx-decider-v1.2", pricing: { prompt: 0.04, completion: 0 } }] };
+  const graph = { nodes: [{ id: "d", type: "decide", fields: { model: "perplexity/pplx-decider-v1.1-27b", mode: "yesno" } }], links: [] };
+  const { items } = estimateGraphCost(graph, catalog);
+  assert.equal(items[0].model, "perplexity/pplx-decider-v1.2");
+  assert.equal(items[0].basis, "catalog");
+});

@@ -36,7 +36,9 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | Required text or media that is neither wired, saved nor supplied | `missing-input` |
 | Words for `lettering` that are [too many](#lettering-and-texture-maker-recipes) | `invalid-input` |
 | A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
-| A picture or sound wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
+| A picture, sound or clip wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
+| Media in the graph that is [too large](#size) for `llm`, `remix`, `transcribe` or `inpaint` | `body-too-large` |
+| A sound or clip in the graph for `llm` whose [type](#sounds-and-clips-for-a-chat-model) is unknown | `invalid-input` |
 | No API key, and a step calls the provider | `no-key` |
 | A program that a step always needs is not installed | `missing-tool` |
 | `--out` cannot be written | `output-save-failed` |
@@ -243,24 +245,38 @@ Without a catalog, `resolution` is never sent.
 
 ### Text
 
-- `llm` sends the system message, then the prompt with pictures in the order of their port numbers and one sound. Temperature is 0.8 unless set.
+- `llm` sends the system message, then the prompt. With media, the content of the user message is a list in this order: the text, the pictures by port number (`image_url`), one sound (`input_audio`), one clip (`video_url`). Without media it is plain text. Temperature is 0.8 unless set.
 - `maxTokens` goes out as `max_tokens`, cut to a whole number. `format: JSON` asks for a JSON object. `reasoningEffort` goes out unless it is `default`.
 - The answer is passed on exactly as it came. An empty answer is a result. A missing one is `empty-result`.
 - With `showThinking`, the model's thoughts stand before the answer in a fenced block.
 - `vision` sends one picture and a question, by default `Describe this image.`
+
+#### Sounds and clips for a chat model
+
+| Part | Carries |
+| --- | --- |
+| `{"type": "input_audio", "input_audio": {"data", "format"}}` | the base64 bytes, never a link. A hosted sound is downloaded first, without the key. |
+| `{"type": "video_url", "video_url": {"url"}}` | an `https` link or a `data:` URL as it is. Any other link, such as `http`, is downloaded without the key and inlined as a `data:` URL. |
+
+- `format` is the second half of the media type: `audio/mpeg` is `mp3`, `audio/x-wav` and `audio/wave` are `wav`, and others are kept, so `audio/ogg` is `ogg` and `video/webm` is `webm`.
+- Only a type that starts with `audio/` or `video/` counts. Any other, such as `application/octet-stream`, or none, is replaced by what the first bytes are, also in the `data:` URL of a clip: WAV, MP3 (`audio/mpeg`), Ogg, FLAC, MP4 (`video/mp4`) or WebM (`video/webm`).
+- When neither says what it is, `llm` refuses it with `invalid-input`.
+- The `data:` URL of a sound or a clip may have 4.4 MiB of characters. A longer one is `body-too-large`.
+- What the graph holds itself is checked before the run, the rest before the request.
 
 ### Decide
 
 | `mode` | Needs | Result on `text` |
 | --- | --- | --- |
 | `pick` (default) | two or more pictures | `image 2`, for example. That picture is on the port `image`. |
-| `choose` | two or more lines in `options`, 255 at most | the chosen label |
-| `score` | two to ten lines in `levels`, worst first | a number from 1, with up to two decimals |
+| `choose` | two or more lines in `options`, 255 at most (`invalid-setting`) | the chosen label |
+| `score` | two to ten lines in `levels`, worst first. More are `invalid-setting` | a number from 1, with up to two decimals |
 | `yesno` | text, a picture or a question | `yes` or `no` |
 
 - An answer that is not an object, or lacks what the mode reads, is `empty-result`. It was paid for.
 - `pick` asks twice, the second time in reverse order, and averages the answers. That is two prices.
-- Pictures are made smaller to fit the model's limits.
+- Pictures are made smaller to fit the model's limits. These are `decision_input` of the model's row in the [catalog](#catalogs), under `decision` or else under `chat`. The first row with `decision_input` counts.
+- The id of a retired model is replaced by its [successor](SPEC-format.md#older-files) before anything else is looked up: on load, and again when it comes from a wire or a setting. Reports and requests name the successor.
 - The port `decision` has the details as compact JSON: `mode`, `model`, `cost`, `rows`, and, depending on the mode, `yes`, `pick`, `score`, `levels` and `confidence`. `branch` is there only when the step branches.
 
 ### Pictures
@@ -275,7 +291,8 @@ Without a catalog, `resolution` is never sent.
 - `tvideo` and `vedit` send `ref1…` as references in port order.
 - `ivideo` sends `image` as the first picture. `endframe`, when wired, is always sent as the last one.
 - `vedit` sends the clip, and `keyframe` with `keyframeTime` in seconds. `background` must be a public `https` link, with MP4 output.
-- `lipsync` sends the sound and a portrait. Some models need no portrait. The catalog says which.
+- `lipsync` sends the sound and a portrait. Some models need no portrait. The catalog says which. It sends no LoRA, so LoRA fields that are left over from another type are neither sent nor checked.
+- A `lipsync` answer that asks for a left and a right track ends the step with `unsupported-model-input`. The message says that the model wants two separate audio tracks, because a mono clip would not help.
 - `model3d` sends a picture, a prompt or a mesh, depending on the model. Without a model it uses `tripo3d/v2.5`, which takes a picture only.
 
 ### Sound
@@ -292,7 +309,7 @@ Some picture, video and sound models limit the length of a prompt. The executors
 
 | Wired media | What happens |
 | --- | --- |
-| The catalog says that the model cannot take this kind: a picture or sound for `llm`, `vision` or `decide`, a portrait for `lipsync`, a character image for `vedit`, a picture for `model3d` | Refused with `unsupported-model-input` before anything is paid |
+| The catalog says that the model cannot take this kind: a picture for `llm`, `vision` or `decide`, a sound or clip for `llm`, a portrait for `lipsync`, a character image for `vedit`, a picture for `model3d` | Refused with `unsupported-model-input` before anything is paid |
 | Extras: references or a keyframe that the model does not list, pictures over its limit, a mesh for a model that builds from scratch | Left out, with the warning `input-dropped` |
 | The model is not in the catalog, or there is no catalog | Sent. References go out in the way that is known for the model family. |
 
@@ -302,10 +319,12 @@ A catalog is a saved list of what the models support. You supply it with `--cata
 
 The file is one of these:
 
-- one object with the lists you have: `{"chat": [...], "image": [...], "video": [...], "audio": [...], "model3d": [...]}`. Each list may also be a whole answer, `{"data": [...]}`.
+- one object with the lists you have: `{"chat": [...], "image": [...], "video": [...], "audio": [...], "model3d": [...], "decision": [...]}`. Each list may also be a whole answer, `{"data": [...]}`.
 - a saved answer of `/api/v1/video-models`, or its `data` list.
 
 A file that is not JSON has the code `invalid-json`, one with another shape `invalid-input`.
+
+For chat models these `capabilities` are read: `vision` (pictures), `audio_input`, `video_input` and `structured_output`. A row without `capabilities` says nothing, and a row with them denies every one that is missing or false.
 
 ## Custom endpoints
 
@@ -316,6 +335,8 @@ The `endpoint` step posts JSON to the `url` in the graph.
 - Only a 307 or 308 within the same address is followed. Any other redirect is an error that names the target.
 - Relative links in the answer belong to the endpoint's address.
 - The step waits 30 minutes for an answer, like other requests. It is never sent twice.
+- NanoGPT's [size limit](#size) does not apply.
+- An address or a mode that arrives as nothing but spaces leaves the saved one.
 
 | `mode` | Sends | Reads |
 | --- | --- | --- |
@@ -324,6 +345,8 @@ The `endpoint` step posts JSON to the `url` in the graph.
 | `video` | `model`, `prompt`, `imageDataUrl`, `videoUrl` or `videoDataUrl` | `url`, `videoUrl` or `output.video.url` |
 | `audio` | `model`, `input`, `audioUrl` or `audioDataUrl` | `url`, `audioUrl` or the sound itself |
 | `json` | `text`, `image`, `video`, `audio` | text, or the whole answer as text |
+
+In `chat` mode the parts have the same order as in an [`llm`](#text) request, without a clip. A hosted sound is downloaded and inlined. Its `format` is found [in the same way](#sounds-and-clips-for-a-chat-model), but an unknown one goes out as `wav`. Without a prompt, `chat`, `video` and `audio` send an empty text, and `image` and `json` leave it out.
 
 `mode` can also carry an address, as in `image · /v1/images`. A path is joined to the host in `url`.
 

@@ -1,6 +1,7 @@
 import { NanoodleError } from "./errors.mjs";
 import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { planBranches } from "./branches.mjs";
+import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues, staticCompetingInputIssues } from "./input-wires.mjs";
 
 /* Dynamic input-port families also used by the runners to collect their values. */
@@ -190,12 +191,6 @@ export function wireIssue({ from, to }, byId) {
   if (!target.unknown && !isTargetPort(target, to.port)) {
     return { code: "invalid-target-port", message: `${wire} uses undeclared target port "${to.port}" on ${displayName(target)}` };
   }
-  if (target.type === "llm" && to.port === "video") {
-    return {
-      code: "unsupported-target-port",
-      message: `${wire} uses unsupported LLM input "video" in the JavaScript executor. Run this workflow in the nanoodle editor or player to use the clip.`,
-    };
-  }
 }
 
 /**
@@ -290,6 +285,7 @@ export function materialize(data) {
     const name = Number.isFinite(raw.name) ? String(raw.name) : typeof raw.name === "string" ? raw.name : undefined;
     const n = { id, type, name, fields: { ...(raw.fields || {}) } };
     if (raw.type === "decide-branch") n.fields.branch = true;
+    if (type === "decide" && modelId(n) !== String(n.fields.model ?? "").trim()) n.fields.model = modelId(n); // it was retired
     if (!Object.hasOwn(NODE_TYPES, type)) {
       n.unknown = true;
       warn("unknown-node-type", `unknown node type "${raw.type}" (node ${n.id}) — kept, but running this workflow will fail; you may need a newer nanoodle library`, n.id);

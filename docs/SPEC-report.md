@@ -378,7 +378,7 @@ These cost nothing when they stop the run before it starts. A step behind a gate
 | `missing-wire-node` | A wire names a step that does not exist. | Fix the wire. |
 | `invalid-source-port` | A wire leaves a port that the step does not have. | Fix the wire. |
 | `invalid-target-port` | A wire enters a port that the step does not have. | Fix the wire. |
-| `unsupported-target-port` | A wire enters a port or field that the executors cannot take from a wire. | Remove the wire. |
+| `unsupported-target-port` | A wire enters `onError` or `branch`, which decide how the run is planned. | Remove the wire. |
 | `competing-input-wires` | Two wires supply one input. | Remove one. |
 | `unknown-input` | No input has that name. | Use a name from the message. |
 | `unknown-setting` | No setting has that name. | Use a name from the message. |

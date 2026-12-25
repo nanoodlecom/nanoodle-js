@@ -6,11 +6,18 @@
 - **The Lettering step runs.** `lettering` cuts words from cloth or from a wired picture and sews them onto cloth or another picture. It is free and local, and needs Chromium like `render3d`. Its pictures are the editor's, because the editor's own module draws them.
 - **An image input can hold a Texture maker recipe in place of a picture.** Such a graph used to end with `missing-input`, for example one from a share link, which carries only the recipe. Now the step draws the picture when it runs. That is free, needs Chromium, and happens once for equal recipes in one run. A saved picture, `--input` and a wire win over the recipe. `inspect` shows the recipe as the input's `def`, which is then an object.
 - Settings have a new kind, `color`: six hexadecimal digits, with or without `#`.
+- **A video can be wired into an LLM step.** Such a graph used to be refused with `unsupported-target-port`. An `https` link goes out as it is, any other clip inline, up to about 4 MB. With `--catalog`, a model that cannot watch video is refused before anything is paid.
+- `--catalog` takes a sixth list, `decision`. A Decide step reads its picture limits there first, then under `chat`. A text-only decision model in that list is refused before anything is paid.
 
 ### Changed
+- An LLM step with a wired sound or clip is a guess in the estimate, because it is billed by its length. With `strict` it is `unpriced`.
+- A custom endpoint in chat mode is told the real format of a sound, such as `mp3`. It used to be `wav` for every sound.
 - A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
 
 ### Fixed
+- A sound whose type is missing or `application/octet-stream` goes to an LLM with the format that its first bytes show. If they show none, the run is refused before anything is paid.
+- A custom endpoint needs no prompt when a picture, sound or clip is wired into it.
+- The retired Decide model `perplexity/pplx-decider-v1.1-27b` is replaced by its successor `perplexity/pplx-decider-v1.2`, as in the editor.
 - `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
 
 ## 0.17.1 (2026-12-22)
