@@ -680,7 +680,7 @@ test("a Remix step's length check does not count the model's per-second rate as 
 
 test("text keys a music model never receives are not priced as its text", async () => {
   const chars = (id) => ({ audio: [{ id, pricing: { per_thousand_chars: 0.1 } }] });
-  const song = (id, extra) => ({ id: "a", type: "music", fields: { model: id, prompt: "a fox", extraJson: JSON.stringify(extra) } });
+  const song = (id, extra) => ({ id: "a", type: "music", fields: { model: id, prompt: "a fox", lyrics: "la", extraJson: JSON.stringify(extra) } });
   const long = "z".repeat(3000);
   // A model that takes its text as prompt gets no input; one that takes it as style gets neither.
   for (const [id, key] of [["x/prompt-to-song", "input"], ["m/yue2-3b/text-to-music", "input"], ["m/yue2-3b/text-to-music", "prompt"]]) {
@@ -803,5 +803,56 @@ test("strict mode leaves unpriced an Avatar step whose modelOpts empties its wir
       assert.equal(p.strict.usd, null, what);
       assert.ok(p.strict.guesses.some((g) => FREE_FORM.test(g)), what);
     }
+  }
+});
+
+test("the number of samples a Music step holds is sent and priced, and every number the model bills is a certain price", async () => {
+  const row = JSON.parse(readFileSync(new URL("./fixtures/media-billing-catalog-2026-10-31.json", import.meta.url))).audio.find((m) => m.id === "mirelo-ai/sfx2.0");
+  const cats = { audio: [row] }, perSecond = row.pricing.per_second;
+  const node = (fields) => ({ id: "a", type: "music", fields: { model: row.id, prompt: "rain", duration: "10", ...fields } });
+  // Stored as text or as a number, the default, out of range (left out, so the default is billed), and replaced by extraJson.
+  for (const [fields, sent, billed] of [[{ num_samples: "1" }, 1, 1], [{ num_samples: 4 }, 4, 4], [{ num_samples: "2" }, undefined, 2], [{}, undefined, 2],
+    [{ num_samples: "9" }, undefined, 2], [{ num_samples: "1", extraJson: "{\"num_samples\":3}" }, 3, 3]]) {
+    const what = JSON.stringify(fields), line = priced(node(fields), cats);
+    assert.equal((await sentBody(node(fields), cats)).num_samples, sent, what);
+    near(line.loose.usd, perSecond * 10 * billed, what);
+    if (!fields.extraJson) near(line.strict.usd, perSecond * 10 * billed, what);
+  }
+  // A key that orders songs is never sent, whatever the catalog calls it, so it is not priced either.
+  const songs = { audio: [{ id: "x/songs", supported_parameters: {}, pricing: { per_generation: 0.1, multiplier_parameter: "number_of_songs", multiplier_default: 1, multiplier_max: 4 } }] };
+  const song = { id: "a", type: "music", fields: { model: "x/songs", prompt: "x", number_of_songs: 4 } };
+  assert.equal("number_of_songs" in await sentBody(song, songs), false);
+  near(priced(song, songs).strict.usd, 0.1);
+});
+
+test("a length outside the catalog's range is priced as the length the run sends", async () => {
+  const cats = { audio: [{ id: "x/ranged", supported_parameters: { min_duration: 5, max_duration: 60 }, pricing: { per_second: 0.01 } }] };
+  for (const type of ["music", "remix"]) for (const [asked, sent] of [["500", 60], [2, 5], ["-3", 5], ["7.5", 7.5]]) {
+    const node = { id: "a", type, fields: { model: "x/ranged", prompt: "x", duration: asked } }, what = `${type} ${asked}`;
+    assert.equal((await sentBody(node, cats, type === "remix" ? { audio: WAV_DATA_URL } : {})).duration, sent, what);
+    near(priced(node, cats).strict.usd, sent * 0.01, what);
+  }
+  // The step after it gets a clip of that length.
+  const avatar = { id: "l", type: "lipsync", fields: { model: "v/avatar", prompt: "x" } };
+  const withAvatar = { ...cats, video: [{ id: "v/avatar", supported_parameters: { parameters: {} }, pricing: { per_second: 0.1 } }] };
+  const link = [{ from: { node: "a", port: "audio" }, to: { node: "l", port: "audio" } }];
+  for (const [asked, made] of [["2", 5], ["20", 20], ["500", 60]]) {
+    near(priced(avatar, withAvatar, link, [{ id: "a", type: "music", fields: { model: "x/ranged", prompt: "x", duration: asked } }]).loose.usd, made * 0.1, `avatar after ${asked}`);
+  }
+});
+
+test("a Decide mode in another case is priced as the mode it is read as", () => {
+  const cats = { decision: [{ id: "d", pricing: { prompt: 1, completion: 0, unit: "per_million_tokens" } }] };
+  const usd = (mode) => priced({ id: "a", type: "decide", fields: { model: "d", mode, question: "ok?" } }, cats).loose.usd;
+  near(usd("YesNo"), usd("yesno"));
+  near(usd("Pick"), 2 * usd("yesno")); // a pick asks twice
+});
+
+test("the estimate reads any stored value without throwing", () => {
+  const cats = { audio: [{ id: "x", supported_parameters: { min_duration: 5, max_duration: 60 }, pricing: { per_second: 0.01 } }] };
+  for (const type of ["music", "tts", "remix"]) for (const value of [{ toString: 1 }, [], [1], null, true, NaN]) {
+    const fields = { model: "x", prompt: "p" };
+    for (const key of ["lyrics", "duration", "num_samples", "language", "voice", "speed", "response_format", "instrumental", "seed"]) fields[key] = value;
+    assert.equal(estimateGraphCost({ nodes: [{ id: "a", type, fields }], links: [] }, cats).items.length, 1);
   }
 });

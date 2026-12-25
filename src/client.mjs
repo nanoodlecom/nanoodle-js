@@ -653,7 +653,7 @@ export class NanoClient {
     }));
     if (!bytes.length || isPageType(mime)) throw emptyResult(`no audio in response (${bytes.length ? mime : "empty"})`);
     // Unnamed bytes have the format that was asked for.
-    if (!mime) mime = ruleFor(AUDIO_MIME, extra?.output_format || extra?.response_format || "mp3") || "audio/mpeg";
+    if (!mime) mime = ruleFor(AUDIO_MIME, extra?.upload_audio_format || extra?.output_format || extra?.response_format || "mp3") || "audio/mpeg";
     return { url: bytesToDataUrl(bytes, mime) };
   }
 

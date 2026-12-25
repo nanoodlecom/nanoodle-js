@@ -44,14 +44,14 @@
 // only when every price field that applies to its request was read by the
 // pricing path.
 
-import { wholeNumber } from "./values.mjs";
+import { fieldValue, wholeNumber } from "./values.mjs";
 import { REF_PORT_RE, EDIT_IMG_RE, isInputPort } from "./graph.mjs";
 import { catItem, modelId, pricingAdvertisesRefs, model3dInputMods } from "./catalog.mjs";
 import { cleanVoiceEstSeconds, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
-import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE } from "./model-rules.mjs";
-import { extraParams } from "./audio-params.mjs";
+import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, SONG_COUNT_RE } from "./model-rules.mjs";
+import { extraParams, ownAudioParams } from "./audio-params.mjs";
 
 const MODEL3D_DEFAULT_MODEL = "tripo3d/v2.5";
 
@@ -743,30 +743,18 @@ function audioUnitUsd(pricing, chars, seconds, byLength = false) {
   if (p.per_minute != null) return _num(p.per_minute) * Math.max(EST.sttMinutes, (_num(p.minimum_billable_seconds) ?? 0) / 60, byLength ? Math.ceil(secs / 60) : 0);
   return null;
 }
-// The length a Music or Remix step's own duration field sends (nodes.mjs
-// audioParams), or null when it sends none. The runner asks the catalog entry
-// first, with the same test as here: Music sends the length when
-// supported_parameters gives min_duration and max_duration, Remix only when the
-// model also bills per second, and both send it unchecked when the entry has no
-// supported_parameters (missing, or null, false, 0 or ""). Neither sends a
-// blank, zero (isUnset) or non-numeric ("30s") length. Asking whether the
-// model bills per second does not price that rate, so the look is untracked:
-// a per_second rate the pricing does not use stays a guess (pricedNode), as on Music.
-function audioSentLength(sp, fields, nodeType, pricing) {
-  if (nodeType !== "music" && nodeType !== "remix") return null;
-  const ranged = !!sp && sp.min_duration != null && sp.max_duration != null;
-  if (sp && !(ranged && (nodeType === "music" || +((untracked(pricing) || {}).per_second) > 0))) return null;
-  const v = fields && fields.duration;
-  const d = isUnset(v) ? NaN : Number(v);
-  return isFinite(d) ? d : null;
+// The keys a Music, Speech or Remix step sends for its own fields, a length and a sample
+// count among them (audio-params.mjs). No list or object is one of them. Give it the plain
+// pricing: asking whether the model bills per second does not price that rate, so a
+// per_second rate the pricing does not use stays a guess (pricedNode).
+function ownAudioKeys(node, m) {
+  const fields = Object.fromEntries(Object.entries(node.fields || {}).filter(([, v]) => typeof v !== "object"));
+  return ownAudioParams({ type: node.type, fields }, m).body;
 }
-// The song-count keys the runner drops from a Music or Remix request (nodes.mjs audioParams).
-const isSongCountKey = (k) => /^(number_of_songs|n|num_songs|song_count|generation_count|generation_count_parameter)$/i.test(k)
-  || /generation_count|num_?songs|song_?count/i.test(k);
 // Models that bill per sample (Mirelo SFX: num_samples, default 2) multiply
 // the price by the count the request sends, else the catalog default, within
 // the catalog's range. `sent` is what the runner sends: a video step's
-// modelOpts, a Music/Speech/Remix step's extraJson.
+// modelOpts, a Music step's own count, a Music/Speech/Remix step's extraJson.
 // The request key a per-sample price multiplies by. A catalog may instead
 // describe the count inline: num_samples: { min, max, default }.
 function multiplierParam(pricing) {
@@ -1558,7 +1546,7 @@ function nodeUnitUsd(node, catItem, graph) {
       ? graph.links.filter((l) => l.to && l.to.node === node.id && /^img\d+$/.test(l.to.port)).length : 0;
     const inTok = 120 + Math.round(((f.question || "").length + (f.options || "").length + (f.levels || "").length) / 4) + 250 + imgs * 400;
     const u = chatUnitUsd(pricing, inTok, 0);
-    const pick = !(node.type === "decide-branch" || f.branch === true || f.mode === "choose" || f.mode === "score" || f.mode === "yesno");
+    const pick = !(node.type === "decide-branch" || f.branch === true || ["choose", "score", "yesno"].includes(fieldValue(node, "mode")));
     return u == null ? null : u * (pick ? 2 : 1);
   }
   if (kind === "chat") {
@@ -1589,23 +1577,26 @@ function nodeUnitUsd(node, catItem, graph) {
     const chars = node.type === "transcribe" ? undefined : ((f.prompt || "").length || EST.ttsChars);
     // extraJson goes out last, over the step's own settings (audioParams), and the
     // runner then drops every song-count key from a Music or Remix request.
-    let sent = null;
+    let own = {}, sent = null;
+    const sp = m.supported_parameters, raw = untracked(pricing) || {};
     if (node.type === "music" || node.type === "tts" || node.type === "remix") {
+      own = ownAudioKeys(node, { ...m, pricing: raw });
       try { sent = extraParams(f); } catch { sent = null; }   // the run refuses it
-      if (sent && node.type !== "tts") {
-        sent = Object.fromEntries(Object.entries(sent).filter(([k]) => !isSongCountKey(k)));
+      if (node.type !== "tts") {
+        const kept = (params) => params && Object.fromEntries(Object.entries(params).filter(([k]) => !SONG_COUNT_RE.test(k)));
+        own = kept(own);
+        sent = kept(sent);
       }
     }
-    const sp = m.supported_parameters, raw = untracked(pricing) || {};
     const longer = Math.max(EST.audioSeconds * 10, _num((sp || {}).max_duration) ?? 0);
     let lengthMatters = false;
     let u = null;
     if (node.type === "transcribe") u = audioUnitUsd(pricing, chars, null);
     else {
       // The length the request carries: extraJson's, else the step's own.
-      const own = audioSentLength(sp, f, node.type, pricing);
+      const ownLength = own.duration ?? null;
       const fromExtra = !!sent && typeof sent === "object" && Object.hasOwn(sent, "duration");
-      const out = fromExtra ? sent.duration : own;
+      const out = fromExtra ? sent.duration : ownLength;
       // With no length sent the provider makes its own default length. Where the
       // catalog states it, that is priced; else EST.audioSeconds (null here), as a
       // guess wherever the price depends on the length (the twin of
@@ -1626,7 +1617,7 @@ function nodeUnitUsd(node, catItem, graph) {
       // minimum charge or a long billing interval can make the price flat over
       // a short window and still change at the default or past the long clip.
       const far = Math.max(FAR_SECONDS, longer * 10);
-      const inPlay = [1, longer, null, dflt, own, ...(out == null ? [] : lengthReadings(out, far)),
+      const inPlay = [1, longer, null, dflt, ownLength, ...(out == null ? [] : lengthReadings(out, far)),
         ...(sent && typeof sent === "object" ? Object.entries(sent).filter(([k]) => isLengthKey(k)).flatMap(([, v]) => lengthReadings(v, far)) : [])];
       lengthMatters = new Set([...inPlay, ...inPlay.map(billed)].map((s) => quietly(() => audioUnitUsd(raw, chars, s, true)))).size > 1;
       // Where the catalog cannot say which length is billed, every length the
@@ -1647,9 +1638,9 @@ function nodeUnitUsd(node, catItem, graph) {
         guess("the catalog lists no length for this model, so the provider may bill its own");
         lengths.push(dflt);
       }
-      if (fromExtra && out !== own && lengthMatters) {
+      if (fromExtra && out !== ownLength && lengthMatters) {
         guess("extraJson sets the length the run sends, in place of the step's own");
-        lengths.push(billed(own));
+        lengths.push(billed(ownLength));
       }
       for (const s of new Set(lengths)) {
         const v = audioUnitUsd(pricing, chars, s, true);
@@ -1671,7 +1662,7 @@ function nodeUnitUsd(node, catItem, graph) {
     });
     // One track — the sent song count is clamped to 1 at run — but per-sample models bill each sample.
     // With the count dropped, the provider bills its own default, which some catalogs do not name.
-    return (u != null && isFinite(u)) ? u * sampleCount(pricing, m, sent) : null;
+    return (u != null && isFinite(u)) ? u * sampleCount(pricing, m, { ...own, ...sent }) : null;
   }
   return null;
 }
@@ -1866,6 +1857,12 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
     }
     byKind[kind] = map;
   }
+  // A Music or Remix step holds its length to the model's range, and the steps after it get a clip of that length.
+  const made = { ...graph, nodes: nodes.map((n) => {
+    const m = n.type === "music" || n.type === "remix" ? byKind.audio.get(pricedModelId(n))?.[0] : null;
+    const duration = m && ownAudioKeys(n, m).duration;
+    return duration == null ? n : { ...n, fields: { ...n.fields, duration } };
+  }) };
   let usd = 0, priced = 0, unpriced = 0, guessed = 0, exact = true;
   const items = [];
   for (const n of nodes) {
@@ -1873,7 +1870,7 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
     const id = pricedModelId(n);
     const entries = id ? byKind[kind].get(String(id)) : null;
     const m = entries ? entries[0] : null;
-    const r = m ? priceEntries(n, entries, graph) : { usd: null, guesses: [] };
+    const r = m ? priceEntries(n, entries, made) : { usd: null, guesses: [] };
     if (m && CHECKED_BY_CATALOG.has(n.type) && catItem(catalogs, kind, id) !== m) {
       r.guesses = [...r.guesses, "the run's catalog checks find another entry for this model, or none"];
     }

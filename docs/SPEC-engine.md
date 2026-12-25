@@ -34,6 +34,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A time limit that is not a number of milliseconds from 0 to 2147483647 | `invalid-timeout` |
 | A model step without a model | `no-model` |
 | Required text or media that is neither wired, saved nor supplied | `missing-input` |
+| A song model that needs [lyrics](#sound), and there are none | `missing-input` |
 | Words for `lettering` that are [too many](#lettering-and-texture-maker-recipes) | `invalid-input` |
 | A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
 | A picture, sound or clip wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
@@ -42,6 +43,8 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | No API key, and a step calls the provider | `no-key` |
 | A program that a step always needs is not installed, or Chromium when an [SVG](#svg) is sure to come | `missing-tool` |
 | `--out` cannot be written | `output-save-failed` |
+
+A wire decides, also when it brings a blank. So an `upload` without a file that is marked `optional` leaves the port it is wired to empty: `image` and `mask` of `inpaint` and `image` of `model3d` are then missing, although the step holds a picture of its own. That is known before the run, and the run is refused before an earlier step is paid.
 
 Not checked in advance, because the step may never run or the value is not known yet:
 
@@ -300,9 +303,26 @@ Without a catalog, `resolution` is never sent.
 
 ### Sound
 
-- `music`, `remix` and `tts` send the settings that are filled in. `extraJson` is added last and can replace any of them, `model` too. Keys that order several songs are removed, because the step keeps one.
+- `music`, `remix` and `tts` send the settings that are filled in, each under the name of its field, unless the table below says otherwise. `speed` 1 is not sent, and `instrumental` only when it is a yes. `extraJson` is added last and can replace any of them, `model` too. Keys that order several songs are removed, because the step keeps one.
+- Models with an id that ends in `/generate-song`, `yue2-3b/text-to-music` or `yue2-3b/music-to-music`, in any case, need lyrics, in a `music` and in a `remix` step. When `extraJson` has the key `lyrics`, that value counts, else the field. A blank is refused with `missing-input` before anything is sent. Lyrics that arrive by wire are judged when they arrive.
 - `cleanvoice` needs a public `http(s)` link. The provider cannot read an inline file.
 - `transcribe` sends the sound as a file. `language` is `auto` unless set.
+
+Some settings go only to the models that take them. The [catalog](#catalogs) row of the model decides. A row says something about a model when it has `supported_parameters`; for `num_samples` a `pricing` is enough. Without such a row the last column holds.
+
+| Setting | With a catalog row | Without one |
+| --- | --- | --- |
+| `duration` of `music` | Sent when the row has `min_duration` and `max_duration`. A length outside that range becomes the nearest end of it, without a warning. | Sent as it is |
+| `duration` of `remix` | The same, but only when the row also has a `pricing.per_second` above 0 | Sent as it is |
+| `lyrics` and `instrumental` of `music` | Not sent to a sound effect model: one whose id, a space and `name` fit `(^\|[/\s._-])sfx\|sound[\s_-]?effects?`, in any case | The same, by the id |
+| `voice` of `tts` | Sent when the row lists `voices` | Sent |
+| `response_format` | Sent as `upload_audio_format` when the row has `upload_audio_format.options` (texts, or objects with a `value`), else as `output_format` when it has `output_format.values`. Only a listed value that is not the default is sent. The default is `default`; without one it is the first option of `upload_audio_format`, and `mp3` for `output_format`. When the row lists neither, `music` and `tts` send `response_format` unless it is `mp3`, and `remix` sends nothing. | `mirelo-ai/sfx2…`: as `upload_audio_format`, one of `wav`, `mp3`, `aac` and `flac`, unless it is `wav`. Others: as `response_format`, unless it is `mp3` |
+| `num_samples` of `music` | The field and the request key have the name in `pricing.multiplier_parameter`. The setting exists when `multiplier_default` is there too. It takes `multiplier_min` (else 1, and never less) to `multiplier_max` (else the default), at most 17 numbers. The default is held to that range. The number is rounded, half up, and sent as a number when it is in the range and not the default. | `mirelo-ai/sfx2…`: `num_samples`, 1 to 4, default 2. Others: not sent |
+| `language` of `tts` | Sent when `language.values` lists exactly this text and it is not `language.default` | Sent as it is, unless it is `auto` in any case, to the families known to take one: ids that fit `qwen[^/]*tts\|seed-(?:speech-)?tts\|^async/tts-pro\|^heygen/heygen-voice`, in any case. Others: not sent |
+
+A list of formats or languages that is empty, or holds something other than text, counts as not there.
+
+Each sample is billed. That is why the number goes to no model that is not known to take it: the field may be left over from another model.
 
 ### Long prompts
 
@@ -315,6 +335,18 @@ Some picture, video and sound models limit the length of a prompt. The executors
 | The catalog says that the model cannot take this kind: a picture for `llm`, `vision` or `decide`, a sound or clip for `llm`, a portrait for `lipsync`, a character image for `vedit`, a picture for `model3d` | Refused with `unsupported-model-input` before anything is paid |
 | Extras: references or a keyframe that the model does not list, pictures over its limit, a mesh for a model that builds from scratch | Left out, with the warning `input-dropped` |
 | The model is not in the catalog, or there is no catalog | Sent, also a mesh, unless the model is [known](#video-and-3d) to build from scratch. References go out in the way that is known for the model family. |
+
+### Settings that a model does not take
+
+A setting in the graph, saved or wired, can be left out because nothing says that the model takes it. The step runs, and the run has the warning `setting-not-sent` with the step's id. The message names the setting, the model and what to do: pass a catalog when no row says anything about the model, else change or clear the setting.
+
+There is no warning when nothing is lost:
+
+- the value is what the model does without it: its default, `auto` as a `language`, `mp3` as a `response_format`
+- the setting belongs to another kind of model, and the catalog row shows that this one has none: `num_samples`, `language`, `voice` or `duration` when the row lists none, `lyrics` for a sound effect
+- `extraJson` sends the key
+
+For sound these are left. Without a row: `num_samples` and `language` for a model of no known family. With a row or a known family: a `num_samples` outside the range, a `language` or a `response_format` that is not listed.
 
 ## Catalogs
 
@@ -379,7 +411,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | Step | Behaviour |
 | --- | --- |
 | `resize` | `fit` keeps the shape and never enlarges. `fill` covers the box and cuts both sides equally. `exact` ignores the shape. A PNG stays a PNG. Other pictures become JPEG, black where they were see-through. At most 8192 pixels a side. |
-| `vframes` | 1 to 48 pictures. From the end, `frame1` is the last picture and each next one is what is on screen `gap` seconds earlier. From the start, each is the first picture at or after its time. `stride` counts pictures instead and wins over `gap`. `startSec` and `endSec` are inclusive. A wire from `frame5` raises the count to 5. |
+| `vframes` | 1 to 48 pictures. From the end, `frame1` is the last picture and each next one is what is on screen `gap` seconds earlier. From the start, each is the first picture at or after its time. `stride` counts pictures instead and wins over `gap`. `startSec` and `endSec` are inclusive. A wire from `frame5` raises a lower count to 5, `0` too. Without such a wire a count outside 1 to 48 is refused as it was given. |
 | `combine` | Clips play in port order. The first clip sets the size, as it is shown. Others are fitted with black bars. `dedup` leaves out the first picture of each later clip, and its sound. Pictures keep their times. One clip with sound gives the whole video sound. |
 | `soundtrack` | Replaces the sound. The pictures, their times and their shape stay as they are, and the sound ends where the last one ends. `loop` repeats a short sound. |
 | `trim`, `extractaudio` | 16 kHz mono WAV from `start`. A `trim` without a length takes 30 seconds, an `extractaudio` everything. |

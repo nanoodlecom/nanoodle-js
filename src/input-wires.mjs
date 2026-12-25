@@ -1,4 +1,5 @@
 import { isBranchDecider } from "./branches.mjs";
+import { fieldValue } from "./values.mjs";
 
 export const COMPETING_INPUT_WIRES = "competing-input-wires";
 
@@ -43,7 +44,7 @@ export function conditionalNodes(graph, order, branches, fieldsFor = node => nod
     if (node.type !== "decide" || isBranchDecider(node)) continue;
     const fields = fieldsFor(node);
     const canEnable = fields.gate === true || fields.gate === "true" || links.some(link => link.to.port === "gate");
-    const canBeYesNo = fields.mode === "yesno" || links.some(link => link.to.port === "mode");
+    const canBeYesNo = fieldValue(node, "mode", fields.mode) === "yesno" || links.some(link => link.to.port === "mode");
     if (canEnable && canBeYesNo) gates.add(node.id);
   }
   return conditional;

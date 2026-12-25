@@ -92,6 +92,22 @@ export const AIR_NO_NEGATIVE_RE = /^runware:(?:100|101|103|104|106|107|111|160|4
 export const AUDIO_PROMPT_MODEL_RE = /(?:^|\/)(?:prompt-to-song|generate-bgm)$|(?:^|\/)mureka-ai\/[^/]+\/generate-song$|^minimax\/music-3$/i;
 /** Yue2 takes it as style, beside lyrics (and audio for music-to-music). */
 export const AUDIO_STYLE_MODEL_RE = /yue2-3b\/(?:text|music)-to-music$/i;
+/** Song models that refuse a request without lyrics. */
+export const AUDIO_LYRICS_MODEL_RE = /\/generate-song$|yue2-3b\/(?:text|music)-to-music$/i;
+/** Sound effect models, told by their id or their name in the catalog. Nothing is sung there: lyrics and instrumental are left out. */
+export const SOUND_EFFECT_RE = /(^|[\/\s._-])sfx|sound[\s_-]?effects?/i;
+/**
+ * Families of models → settings that few models take, for a run without a catalog row. The first row
+ * that fits decides. samples and format: the request key, what it takes, and what the model does
+ * without it. language: any text but "auto".
+ */
+export const AUDIO_FAMILIES = [
+  [/^mirelo-ai\/sfx2/i, {
+    samples: { key: "num_samples", min: 1, max: 4, def: 2 },
+    format: { key: "upload_audio_format", values: ["wav", "mp3", "aac", "flac"], def: "wav" },
+  }],
+  [/qwen[^/]*tts|seed-(?:speech-)?tts|^async\/tts-pro|^heygen\/heygen-voice/i, { language: {} }],
+];
 /** Keys that order more than one track. The steps keep one, so none is ever sent. */
 export const SONG_COUNT_RE = /^n$|^number_of_songs$|generation_count|num_?songs|song_?count/i;
 /** Covers a hosted source given as audio_url; other remix models take it as audio. */

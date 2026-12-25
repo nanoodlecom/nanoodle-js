@@ -41,6 +41,8 @@ Get the lists from the provider's public model pages, such as `https://nano-gpt.
 
 The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#empty-lengths-and-sizes). Empty means not set, `0` included.
 
+Give the run the same lists, with `catalog` or `--catalog`. Without them it leaves out settings that only the list knows, such as the [number of samples](SPEC-engine.md#sound) of a new model, and the bill can differ.
+
 | Topic | What is priced | A guess when |
 | --- | --- | --- |
 | Text steps | 1000 tokens in, 500 or `maxTokens` out. Never exact. `maxTokens` below 1 has no price. | a sound or a clip is wired. It is billed by a length that is not known |
@@ -53,7 +55,7 @@ The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#
 | End frame | the start-to-end price, when the list has one | — |
 | Avatar | the length of the voice: `duration` of the step before, or its words at about 2.8 a second | the length is not known |
 | Video as source | `duration` of the step before | not known. Models that bill by the second of source video are then `unpriced` |
-| Music, Remix | a length that the model takes, else the default in the list, else 30 seconds | the price depends on a length that nobody states |
+| Music, Remix | the length on the step, held to the range in the list as the run does, else the default in the list, else 30 seconds | the price depends on a length that nobody states |
 | Speech | the text, else 600 characters | — |
 | Transcribe | one minute, whatever the real length | — |
 | Clean voice | one minute, whatever the real length | — |

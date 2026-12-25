@@ -619,18 +619,18 @@ const STEPS = {
 
   async music(n, inp, ctx) {
     const text = promptOf(n, inp);
-    return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx?.catalog)) };
+    return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx?.catalog, ctx?.settingNotSent)) };
   },
 
   async tts(n, inp, ctx) {
     const text = promptOf(n, inp);
-    return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx?.catalog)) };
+    return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx?.catalog, ctx?.settingNotSent)) };
   },
 
   async remix(n, inp, ctx) {
     const text = promptOf(n, inp);
     const model = mdl(n);
-    const params = audioParams(n, ctx?.catalog);
+    const params = audioParams(n, ctx?.catalog, ctx?.settingNotSent);
     const hosted = /^https?:/i.test(inp.audio);
     if (AUDIO_URL_MODELS.has(model.toLowerCase()) && (hosted || filledText(params.audio_url))) {
       // MiniMax Cover takes a hosted source in audio_url. Keep the manual

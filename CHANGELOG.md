@@ -30,6 +30,18 @@
 - A sound whose type is missing or `application/octet-stream` goes to an LLM with the format that its first bytes show. If they show none, the run is refused before anything is paid.
 - A custom endpoint needs no prompt when a picture, sound or clip is wired into it.
 - The retired Decide model `perplexity/pplx-decider-v1.1-27b` is replaced by its successor `perplexity/pplx-decider-v1.2`, as in the editor.
+- **Speech has a `language` setting.** It goes to the models that take one, and can be saved, wired or given with `--set`.
+- A setting that is left out because nothing says that the model takes it now gives the warning `setting-not-sent`. It names the setting and the model.
+
+### Changed
+- **A song model that needs lyrics and has none stops the run before it starts**: Mureka Generate Song and Yue2, in Music and Remix. The provider used to refuse the request, after the steps before it were paid.
+- A length for Music or Remix outside the range in the catalog goes out as the nearest one the model takes.
+- A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
+
+### Fixed
+- **Mirelo SFX 2.0 makes the number of samples that is saved in the step.** It used to make, and bill, two. The file type goes out under the name the model knows, and lyrics and `instrumental` no longer go to sound effect models. The estimate follows.
+- `yes`, `on`, `no` and `off`, and a choice in another case such as `END`, now work in every step when they are saved or arrive by wire. Only `--set` read them. A blank one is the default.
+- `modelOpts` and `loras` take a wire: the text is read as JSON. It used to be ignored. Text that does not fit ends the step before its request.
 - `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
 - `vframes` and `combine` show clips with wide or narrow pixels, such as DV and HDV, in their real shape. They used to come out squeezed or stretched.
 - `vframes` finds the last picture of screen recordings, browser recordings and clips that do not state their length. It used to take an earlier one or fail. Counting back from the end now takes the picture that is on screen at that time, as the editor does.

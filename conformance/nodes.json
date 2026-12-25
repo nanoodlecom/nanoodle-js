@@ -2155,6 +2155,7 @@
    "wireableFields": [
     "extraJson",
     "instructions",
+    "language",
     "model",
     "prompt",
     "response_format",
@@ -2188,6 +2189,11 @@
     {
      "field": "voice",
      "label": "Voice",
+     "kind": "text"
+    },
+    {
+     "field": "language",
+     "label": "Language",
      "kind": "text"
     },
     {
