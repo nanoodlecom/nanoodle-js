@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import sharp from "sharp";
 import { headerSize, sizeLimit } from "../src/picture-size.mjs";
 import { modelImage } from "../src/image-fit.mjs";
+import { bytesToDataUrl, dataUrlBytes } from "../src/media.mjs";
 import { RUNNERS } from "../src/nodes.mjs";
 
 const made = async (w, h, format, { alpha = 1, orientation, ...options } = {}) => {
@@ -37,6 +38,29 @@ test("a picture that is only too large goes out as it is when it cannot be redra
   const broken = Buffer.from((await made(300, 200, "png")).subarray(0, 60)).toString("base64");
   const url = "data:image/png;base64," + broken;
   assert.equal(await modelImage(url, { limit: () => ({ w: 30, h: 20 }) }), url);
+});
+
+test("a redrawn picture that has to lose pixels takes its mask along", async () => {
+  // See-through noise: as a PNG it is far over the limit, and it cannot become a JPEG.
+  const noise = await sharp(randomBytes(1300 * 1000 * 4), { raw: { width: 1300, height: 1000, channels: 4 } }).tiff({ compression: "lzw" }).toBuffer();
+  const mask = bytesToDataUrl(await made(13, 10, "png")), sent = [], notes = [];
+  await RUNNERS.inpaint({ id: "n", type: "inpaint", fields: { model: "m", prompt: "p", mask } }, { image: bytesToDataUrl(noise, "image/tiff") }, {
+    image: async (request) => { sent.push(request); return [mask]; },
+    note: (code) => notes.push(code),
+  });
+  assert.equal(sent.length, 1);
+  const [picture, over] = [sent[0].imageDataUrl, sent[0].maskDataUrl].map((url) => headerSize(dataUrlBytes(url).bytes));
+  assert.deepEqual(picture, over);
+  assert.ok(picture.w < 1300 && sent[0].imageDataUrl.length + sent[0].maskDataUrl.length < 4.4 * 1024 * 1024, JSON.stringify(picture));
+  assert.deepEqual(notes, ["image-resized"]);
+});
+
+test("a data: URL without base64 is read as a browser reads it", () => {
+  const read = (body) => [...dataUrlBytes("data:image/svg+xml," + body).bytes];
+  const bytes = (text) => [...new TextEncoder().encode(text)];
+  assert.deepEqual(read('width="50%" fill="%23f00" 5%2 %zz %'), bytes('width="50%" fill="#f00" 5%2 %zz %'));
+  assert.deepEqual(read("%C3%A9é"), bytes("éé"));
+  assert.deepEqual(read("%89PNG%0D%0a"), [0x89, ...bytes("PNG\r\n")], "bytes that are no text");
 });
 
 test("a browser draws an SVG through an image element, because it makes no bitmap from one", async (t) => {

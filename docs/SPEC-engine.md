@@ -234,9 +234,9 @@ A request body holds about 4.4 MiB, and an audio file to transcribe 3.5 MiB. A p
 
 The pictures of a request go out as they are when each of their data URLs has at most 4,482,662 characters (the limit less 128 KiB for the rest of the request) and the whole request is within the limit. Otherwise they are made smaller. Links are never touched.
 
-**The room.** It is 4,482,662 characters, less what goes out inline beside the pictures: the clip and the references of `vedit`, the sound of `lipsync` and `llm`, a model for `model3d`. The texts of `llm` and `vision` count too, in bytes as they stand in the JSON. Those can be whole documents.
+**The room.** It is 4,482,662 characters, less what goes out inline beside the pictures: the clip of `vedit`, the sound of `lipsync` and `llm`, a model for `model3d`, and the mask of `inpaint` beside a picture that was redrawn. The texts of `llm` and `vision` count too, in bytes as they stand in the JSON. Those can be whole documents.
 
-**The share of each picture.** Several pictures get equal shares of the room: the pictures of `edit` and `llm`, the first and last one of `ivideo`, the character and the keyframe of `vedit`, the views of `model3d`. A picture that needs less than an equal share stays as it is, and leaves the rest to the others. For example, with room for 4,400,000 characters and pictures of 400,000, 5,000,000 and 6,000,000, the first stays and each of the others gets 2,000,000. Every picture is made from its original, never from a version that was already made smaller.
+**The share of each picture.** Several pictures get equal shares of the room: the pictures of `edit` and `llm`, the first and last one of `ivideo`, the references of `tvideo` and `vedit`, the character and the keyframe of `vedit`, the views of `model3d`. A picture that needs less than an equal share stays as it is, and leaves the rest to the others. For example, with room for 4,400,000 characters and pictures of 400,000, 5,000,000 and 6,000,000, the first stays and each of the others gets 2,000,000. Every picture is made from its original, never from a version that was already made smaller.
 
 **How one is made smaller.** The first result that is within its share is used.
 
@@ -247,7 +247,7 @@ The pictures of a request go out as they are when each of their data URLs has at
 
 Encoders differ a little, so near a limit two executors may end up with different sizes.
 
-When the size in pixels changed, the warning `image-resized` gives both sizes. When only the file changed, a progress remark says so. Some pictures are refused instead of made smaller: the one for `inpaint`, because it must match its mask, and references (`ref1…`). `decide` has limits of its own.
+When the size in pixels changed, the warning `image-resized` gives both sizes. When only the file changed, a progress remark says so. The picture for `inpaint` is refused instead of made smaller, because it must match its mask. That does not count for a copy that was redrawn for the model, as the next section says: the copy is made to fit beside its mask, and when its size in pixels changes, the mask gets that size too. `decide` has limits of its own.
 
 ### Pictures as the model takes them
 

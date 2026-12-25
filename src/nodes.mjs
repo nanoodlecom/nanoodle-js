@@ -362,16 +362,26 @@ function model3dViewSpec(model, ctx) {
   return cap >= Math.max(2, min) ? { key, cap, min } : null;
 }
 
-/** Attach wired refs to video opts under the model's real key, clamped to its cap (twin of the app runtimes: say so, never silently discard). */
-async function applyRefs(opts, refs, n, ctx) {
-  if (!refs.length) return;
+/**
+ * The wired references that go out, up to the model's limit, and its real key for them (twin of the app runtimes: say so,
+ * never silently discard). `options` puts them into the video options once they are made to fit.
+ */
+function wiredRefs(n, inp, ctx) {
+  const none = { pictures: [], options: () => ({}) };
+  const refs = collectPorts(inp, REF_PORT_RE);
+  if (!refs.length) return none;
   const spec = modelRefSpec(mdl(n), ctx);
-  if (!spec?.key) return noteDropped(ctx, "reference image(s) ignored — this model doesn't support them");
-  opts.refImages = (await modelPictures(n, refs.slice(0, spec.cap).map((url) => ({ url, what: "reference image" })), ctx)).map((p) => p.url);
-  opts.refKey = spec.key;
+  if (!spec?.key) {
+    noteDropped(ctx, "reference image(s) ignored — this model doesn't support them");
+    return none;
+  }
   if (refs.length > spec.cap) {
     noteDropped(ctx, "dropped " + (refs.length - spec.cap) + " reference image(s) over this model's limit of " + spec.cap);
   }
+  return {
+    pictures: refs.slice(0, spec.cap).map((url) => ({ url, what: "reference image" })),
+    options: (refImages) => ({ refImages, refKey: spec.key }),
+  };
 }
 
 function videoSourceOpts(url) {
@@ -613,15 +623,23 @@ const STEPS = {
     // Match play.html maskToSource: composite mask onto black at the source's pixel size.
     // ctx.maskToSource lets a browser host inject its canvas compositor (handles JPEG/WebP
     // sources the pure-PNG path can't, where ffmpeg isn't an option).
-    const mask = await (ctx.maskToSource || maskToSource)(rawMask, source, mediaOpts(ctx));
-    return multiOut(await ctx.image({ prompt, model: mdl(n), size: imageSize(shaped), imageDataUrl: source, maskDataUrl: mask, extra: imgExtra(shaped, ctx), multi: true, items: true }));
+    const maskFor = (picture) => (ctx.maskToSource || maskToSource)(rawMask, picture, mediaOpts(ctx));
+    const mask = await maskFor(source);
+    const paint = (image, over) => ctx.image({ prompt, model: mdl(n), size: imageSize(shaped), imageDataUrl: image, maskDataUrl: over, extra: imgExtra(shaped, ctx), multi: true, items: true });
+    if (source === original) return multiOut(await paint(source, mask));
+    // A copy that was drawn for the model can take more room than the file it was drawn from: a small AVIF is a large PNG.
+    const drawn = await pictureSize(source);
+    return multiOut(await sendPictures(n, [{ url: source, what: "source image" }], inlineLength(mask), ctx, async ([image]) => {
+      const sent = image === source ? drawn : await pictureSize(image);
+      return paint(image, sent?.w === drawn?.w && sent?.h === drawn?.h ? mask : await maskFor(image));
+    }));
   },
 
   async tvideo(n, inp, ctx) {
     const prompt = promptOf(n, inp);
     const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: modelOpts(n), wantAssets: true };
-    await applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx);
-    return videoOut(await ctx.video(mdl(n), prompt, opts, null));
+    const refs = wiredRefs(n, inp, ctx);
+    return videoOut(await sendPictures(n, refs.pictures, 0, ctx, (urls) => ctx.video(mdl(n), prompt, { ...opts, ...refs.options(urls) }, null)));
   },
 
   async ivideo(n, inp, ctx) {
@@ -649,8 +667,8 @@ const STEPS = {
     // neither the wire (below) nor a stored modelOpts copy from an earlier
     // keyframes model. Catalog miss: unknowable, the blob rides as authored.
     if (catItem(ctx && ctx.catalog, "video", n.fields.model) && !vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) delete extra.keyframes;
-    const opts = { ...videoSourceOpts(inp.video), ...videoDims(n, ctx), lora: loraParams(n), extra };
-    await applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx); // ref wires (seedance video-edit family) — same key/cap resolution as tvideo
+    const opts = { ...videoSourceOpts(inp.video), ...videoDims(n, ctx), lora: loraParams(n), extra, wantAssets: true };
+    const refs = wiredRefs(n, inp, ctx); // ref wires (seedance video-edit family) — same key/cap resolution as tvideo
     // Character image (image+video->video motion-control / replace models, e.g. Wan 2.2 Animate):
     // the wired still rides as imageDataUrl next to the driver video. A model the catalog says
     // takes no image was refused by checkRequirements; catalog miss → send.
@@ -669,10 +687,10 @@ const STEPS = {
       if (vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) still.url = inp.keyframe;
       else noteDropped(ctx, "keyframe image ignored — this model doesn't take keyframes");
     }
-    opts.wantAssets = true;
-    const other = [inp.video, ...(opts.refImages ?? [])].reduce((sum, url) => sum + inlineLength(url), 0);
-    return videoOut(await sendPictures(n, [character, still], other, ctx, ([image, keyframe]) =>
-      ctx.video(mdl(n), prompt, keyframe ? { ...opts, keyframes: [{ time: keyframeTimeOf(n), image_url: keyframe }] } : opts, image)));
+    return videoOut(await sendPictures(n, [character, still, ...refs.pictures], inlineLength(inp.video), ctx, ([image, keyframe, ...urls]) => {
+      const sent = { ...opts, ...refs.options(urls) };
+      return ctx.video(mdl(n), prompt, keyframe ? { ...sent, keyframes: [{ time: keyframeTimeOf(n), image_url: keyframe }] } : sent, image);
+    }));
   },
 
   async lipsync(n, inp, ctx) {
