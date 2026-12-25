@@ -773,6 +773,83 @@
     }
   },
   {
+    "name": "on-a-jpeg",
+    "note": "on a picture that is neither a PNG nor an SVG the result is a JPEG, which is several times smaller for a photo. It is as large as the picture, and opaque",
+    "requires": ["ffmpeg"],
+    "apiKey": null,
+    "assets": {
+      "photo": {"ffmpeg": ["-f", "lavfi", "-i", "color=0x336699:s=502x402", "-vf", "format=yuvj444p,crop=501:401", "-frames:v", "1", "-q:v", "2"], "ext": "jpg"},
+      "drawing": {"ffmpeg": ["-f", "lavfi", "-i", "color=red:s=400x400", "-vf", "format=rgb8", "-frames:v", "1"], "ext": "gif"}
+    },
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:photo}}"}},
+        {"id": "b", "type": "upload", "fields": {"image": "{{data:drawing}}"}},
+        {"id": "q1", "type": "qr", "name": "Photo", "fields": {"text": "nanoodle.com", "look": "plain", "place": "top left"}},
+        {"id": "q2", "type": "qr", "name": "Drawing", "fields": {"text": "nanoodle.com", "look": "plain", "place": "center"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "image"}, "to": {"node": "q1", "port": "image"}},
+        {"from": {"node": "b", "port": "image"}, "to": {"node": "q2", "port": "image"}}
+      ]
+    },
+    "expect": {
+      "outputs": {
+        "Photo": {
+          "$media": "image/jpeg",
+          "width": 501,
+          "height": 401,
+          "qr": {"text": "https://nanoodle.com", "at": [42, 42], "cell": 6, "size": 29},
+          "pixels": [[490, 390, "#336699ff", 6], [30, 129, "#ffffffff", 6]]
+        },
+        "Drawing": {
+          "$media": "image/jpeg",
+          "width": 400,
+          "height": 400,
+          "qr": {"text": "https://nanoodle.com", "at": [113, 113], "cell": 6, "size": 29},
+          "pixels": [[5, 5, "#ff0000ff", 6]]
+        }
+      },
+      "costUsd": 0,
+      "requests": []
+    }
+  },
+  {
+    "name": "on-an-svg",
+    "note": "on an SVG, which Chromium draws, it is a PNG like one on a PNG",
+    "requires": ["chrome"],
+    "hide": ["ffmpeg"],
+    "killAfterMs": 120000,
+    "apiKey": null,
+    "assets": {
+      "pic": {
+        "text": "<svg xmlns='http://www.w3.org/2000/svg' width='500' height='400'><rect width='500' height='400' fill='#336699'/></svg>",
+        "mime": "image/svg+xml",
+        "ext": "svg"
+      }
+    },
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "q", "type": "qr", "name": "Code", "fields": {"text": "nanoodle.com", "look": "plain"}}
+      ],
+      "links": [{"from": {"node": "a", "port": "image"}, "to": {"node": "q", "port": "image"}}]
+    },
+    "expect": {
+      "outputs": {
+        "Code": {
+          "$media": "image/png",
+          "width": 500,
+          "height": 400,
+          "qr": {"text": "https://nanoodle.com", "at": [284, 184], "cell": 6, "size": 29},
+          "pixels": [[3, 3, "#336699ff"]]
+        }
+      },
+      "costUsd": 0,
+      "requests": []
+    }
+  },
+  {
     "name": "on-a-see-through-picture",
     "note": "the result is opaque, on black, as in the editor. The smallest square is 6 pixels, so a code of 37 squares fits on 380 pixels",
     "hide": ["ffmpeg", "chrome"],

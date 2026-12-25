@@ -142,14 +142,29 @@ async function writePicture(dir, name, stored, url, signal) {
   return { file, turn: UPRIGHT[tag], ...(tag >= 5 ? { w: height, h: width } : { w: width, h: height }) };
 }
 
-/** Upright pixels of any picture. */
+/** Upright pixels of any picture, and the type of its file: { w, h, rgba, type }. */
 export async function loadPixels(url, { fetch, signal } = {}, breathe = breather(signal)) {
   const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
-  return await ownPixels(bytes, { signal, breathe }) ?? withTemp(async (dir) => {
+  const pixels = await ownPixels(bytes, { signal, breathe }) ?? await withTemp(async (dir) => {
     const { file, turn } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     const out = file + ".out.png";
     await ffmpeg(["-i", file, ...(turn.length ? ["-vf", turn.join(",")] : []), "-frames:v", "1", out], { signal });
     return decodePng(await readOutput(out), false, breathe);
+  });
+  return { ...pixels, type: sniffMime(bytes) };
+}
+
+/**
+ * What loadPixels gave as a data: URL, once something opaque was drawn over all of it. A PNG or SVG becomes a PNG, which
+ * needs no other program. Anything else becomes a JPEG: a photo is several times larger as a PNG, too large for a request.
+ */
+export async function drawnPicture({ w, h, rgba, type }, signal) {
+  if (type === PNG || type === SVG) return bytesToDataUrl(await encodePngRgba(w, h, rgba), PNG);
+  return withTemp(async (dir) => {
+    const file = await writeInput(dir, "pixels", rgba), out = file + ".out.jpg";
+    await ffmpeg(["-f", "rawvideo", "-pixel_format", "rgba", "-video_size", `${w}x${h}`, "-i", file,
+      "-frames:v", "1", "-pix_fmt", "yuvj420p", "-q:v", "2", out], { signal });
+    return bytesToDataUrl(await readOutput(out), JPEG);
   });
 }
 

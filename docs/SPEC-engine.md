@@ -533,7 +533,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `sprite-stack-render` | Draws the strip as a turned stack. An animated strip or `turntable` also gives a video. |
 | `render3d` | A picture or a turntable video of a GLB or a self-contained glTF. For a video a `transparent` background is drawn as `#000000`, so that soft edges blend into it. |
 | `mask` | A [black and white picture](#masks) of what is solid or bright in another one, for `inpaint`. A PNG of the same size. |
-| `qr` | A [QR code](#qr-codes) in black and white or grown out of two materials, alone or on a picture. Black and white is a PNG, the other looks are a JPEG. Alone it is 1024 × 1024 pixels. |
+| `qr` | A [QR code](#qr-codes) in black and white or grown out of two materials, alone or on a picture. The other looks are a JPEG. Black and white is a PNG, but a JPEG on a picture that is neither a PNG nor an SVG. Alone it is 1024 × 1024 pixels. |
 | `lettering` | Words cut from one material and sewn on another. A JPEG of 1024 × 1024 pixels. |
 | `upload` | Hands on its picture. A Texture maker recipe is drawn first: a JPEG of 1024 × 1024 pixels for `size` 1024, otherwise of 512 × 512. |
 
@@ -719,5 +719,6 @@ b      = 1.25 × c
 - `tile` is 0 outside the tile and 1 on it, except in its round corners. In the square of 1.5 × c pixels at each corner it is 1.5 × c + 0.5 − d, moved into 0 to 1. d is the distance from the middle of the pixel to the corner of that square that points to the middle of the tile.
 - The shadow is too weak to change a pixel that is more than 6 × c away from the tile, so those need no sums.
 - The result is opaque. Where the picture is clear it becomes black, as in a JPEG.
+- On a PNG and on an SVG the result is a PNG, to within 1 level of these sums, and no other program is needed to write it. On any other picture it is a JPEG, written as `resize` writes one. A photo is several times larger as a PNG, often too large for a request.
 
 The other looks use the same place for the tile, and the browser's own shadow and scaling.

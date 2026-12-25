@@ -5,7 +5,7 @@
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { headless } from "./ffmpeg.mjs";
-import { encodePngRgba, loadPixels } from "./image-ops.mjs";
+import { drawnPicture, encodePngRgba, loadPixels } from "./image-ops.mjs";
 import { bytesToDataUrl } from "./media.mjs";
 
 const NO_TEXT = "Type a link or some text for the QR code.";
@@ -70,7 +70,7 @@ async function setOn({ w, h, rgba }, squares, n, place, breathe) {
   }
 }
 
-/** The black and white look as a PNG data URL: 1024 × 1024 pixels, or as large as the picture it is set on. */
+/** The black and white look: a PNG of 1024 × 1024 pixels, or the picture it is set on, as large and as `drawnPicture` writes it. */
 export async function plainQr(text, picture, place, { fetch, signal } = {}) {
   const { qr, squaresFor } = await headless(() => import("./page-assets/qr/qr.mjs"));
   throwIfAborted(signal);
@@ -78,7 +78,7 @@ export async function plainQr(text, picture, place, { fetch, signal } = {}) {
   if (picture) {
     const pixels = await loadPixels(picture, { fetch, signal }, breathe);
     await setOn(pixels, squares, n, place, breathe);
-    return bytesToDataUrl(await encodePngRgba(pixels.w, pixels.h, pixels.rgba), "image/png");
+    return drawnPicture(pixels, signal);
   }
   const cell = Math.floor(SIZE / n), edge = (SIZE - n * cell) >> 1, rgba = new Uint8Array(SIZE * SIZE * 4).fill(255);
   squares.forEach((dark, i) => {

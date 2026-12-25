@@ -297,8 +297,8 @@ video, install FFmpeg too.
 ### Draw words and textures locally
 
 `qr` makes a code out of a link or a text. With `"look": "plain"` it is black and white and
-needs no other program. The other looks, such as `snow` and `marble`, need Chromium and about
-half a minute.
+needs no other program, except FFmpeg to lay it on a picture that is not a PNG. The other looks,
+such as `snow` and `marble`, need Chromium and about half a minute.
 
 `lettering` sews words onto cloth. Wire a picture to `material` or `background` to make the
 letters or the ground from it. An image input can hold a recipe of the editor's Texture maker
