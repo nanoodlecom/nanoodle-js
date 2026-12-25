@@ -614,7 +614,7 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx, nodeType, endFr
   // Newer entries name each rate after what it covers. A source clip or a reference clip has its own.
   const listed = () => {
     if (f.clip) guessClipLength();
-    return videoListedUsd(p, f, { dur: billDur, audio: audioOn, image: nodeType === "ivideo", video: f.clip, refs: refOn ? f.refs || 1 : 0, refVideos: f.refVideos });
+    return videoListedUsd(p, f, { dur: billDur, audio: audioOn, image: nodeType === "ivideo", video: f.clip, refs: refOn || hasAuthoredVideoRefs(f.modelOpts) ? f.refs || 1 : 0, refVideos: f.refVideos });
   };
   const namesClip = Object.keys(p).some((k) => /(?:reference|source|input)_video/.test(k)) || /\(source-video seconds/i.test(p.billing);
   if (namesClip && (f.clip || f.refVideos > 0) && (v = listed()) != null) return v;
