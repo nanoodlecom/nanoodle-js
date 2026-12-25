@@ -30,8 +30,8 @@ import { fillWiredSettings } from "./wired-settings.mjs";
 /** Steps in flight at once unless the caller says otherwise. The same in every executor. */
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
-/** The data inputs that take text, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
-const TEXT_PORT = /^(?:a|b|text|document|multi_prompt|keyframes|element_list)$/;
+/** The data inputs that take text, with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
+const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list)$/;
 /** The ports that take a whole list of pictures. */
 const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
 /** The steps that take the link to a sound as a setting too, and the links that they take. */
