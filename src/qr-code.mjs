@@ -5,6 +5,7 @@
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { headless } from "./ffmpeg.mjs";
+import { isNode } from "./http.mjs";
 import { drawnPicture, encodePngRgba, loadPixels } from "./image-ops.mjs";
 import { bytesToDataUrl } from "./media.mjs";
 
@@ -34,6 +35,12 @@ export function qrContents(text) {
   const holds = bare ? "https://" + words : words;
   if (!fits(holds)) throw tooLong();
   return holds;
+}
+
+/** The error of a look that lacks its browser, with the way out that needs none. */
+export function orPlain(error) {
+  if (!isNode()) return error; // plain is not drawn in a page either
+  return new NanoodleError(`${error.message} Or set look to plain: that QR code needs no other program, unless it lies on an SVG.`, { code: error.code });
 }
 
 /** About the share of a soft edge that lies before `t`, which is counted in widths of its blur. */

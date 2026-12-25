@@ -25,7 +25,7 @@ import { runEndpoint } from "./endpoint.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { maskImage } from "./mask.mjs";
 import { inputMedia } from "./public-link.mjs";
-import { plainQr } from "./qr-code.mjs";
+import { orPlain, plainQr } from "./qr-code.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
@@ -485,7 +485,8 @@ const STEPS = {
     const { text, look, place, seed } = n.fields, media = mediaOpts(ctx);
     if (word(look) === "plain") return { image: await plainQr(text, inp.image, word(place), media) };
     const { drawQr } = await headless(() => import("./page-drawing.mjs"));
-    return { image: await drawQr({ text, look: word(look), place: word(place), seed }, inp.image, media) };
+    try { return { image: await drawQr({ text, look: word(look), place: word(place), seed }, inp.image, media) }; }
+    catch (e) { throw e.code === "missing-tool" ? orPlain(e) : e; }
   },
 
   async combine(n, inp, ctx) {

@@ -212,11 +212,11 @@ async function pathWithout(names, root) {
   const hidden = new Set(names.flatMap((n) => n === "ffmpeg" ? ["ffmpeg", "ffprobe"] : n === "chrome" ? CHROME : [n]));
   const key = [...hidden].sort().join();
   if (!shadows.has(key)) shadows.set(key, (async () => {
-    const dirs = [];
+    const dirs = [], number = shadows.size; // read before anything is awaited: another list may be on its way
     for (const [i, d] of pathDirs().entries()) {
       if (![...hidden].some((n) => onPath(n, [d]))) { dirs.push(d); continue; }
       if (WINDOWS) continue;
-      const copy = join(root, `path-${shadows.size}-${i}`);
+      const copy = join(root, `path-${number}-${i}`);
       await mkdir(copy);
       for (const f of await readdir(d)) if (!hidden.has(f)) await symlink(join(d, f), join(copy, f));
       dirs.push(copy);

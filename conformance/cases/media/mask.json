@@ -293,6 +293,77 @@
     }
   },
   {
+    "name": "exact-greys",
+    "note": "a grey that is as bright as the cut-off is white: 51 is 20 %, 102 is 40 % and 204 is 80 %, although the sum of its three parts comes out a hair lower",
+    "hide": ["ffmpeg"],
+    "apiKey": null,
+    "assets": {
+      "pic": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAAYAAAABCAAAAADYooAsAAAAD0lEQVR42mMwMk5NO30GAAdaAsgh+NpvAAAAAElFTkSuQmCC",
+        "mime": "image/png",
+        "ext": "png"
+      }
+    },
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "p20", "type": "mask", "name": "At 20", "fields": {"from": "brightness", "level": 20}},
+        {"id": "p40", "type": "mask", "name": "At 40", "fields": {"from": "brightness", "level": 40}},
+        {"id": "p80", "type": "mask", "name": "At 80", "fields": {"from": "brightness", "level": 80}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "image"}, "to": {"node": "p20", "port": "image"}},
+        {"from": {"node": "a", "port": "image"}, "to": {"node": "p40", "port": "image"}},
+        {"from": {"node": "a", "port": "image"}, "to": {"node": "p80", "port": "image"}}
+      ]
+    },
+    "expect": {
+      "outputs": {
+        "At 20": {
+          "$media": "image/png",
+          "width": 6,
+          "height": 1,
+          "pixels": [
+            [0, 0, "#000000ff", 0],
+            [1, 0, "#ffffffff", 0],
+            [2, 0, "#ffffffff", 0],
+            [3, 0, "#ffffffff", 0],
+            [4, 0, "#ffffffff", 0],
+            [5, 0, "#ffffffff", 0]
+          ]
+        },
+        "At 40": {
+          "$media": "image/png",
+          "width": 6,
+          "height": 1,
+          "pixels": [
+            [0, 0, "#000000ff", 0],
+            [1, 0, "#000000ff", 0],
+            [2, 0, "#000000ff", 0],
+            [3, 0, "#ffffffff", 0],
+            [4, 0, "#ffffffff", 0],
+            [5, 0, "#ffffffff", 0]
+          ]
+        },
+        "At 80": {
+          "$media": "image/png",
+          "width": 6,
+          "height": 1,
+          "pixels": [
+            [0, 0, "#000000ff", 0],
+            [1, 0, "#000000ff", 0],
+            [2, 0, "#000000ff", 0],
+            [3, 0, "#000000ff", 0],
+            [4, 0, "#000000ff", 0],
+            [5, 0, "#ffffffff", 0]
+          ]
+        }
+      },
+      "costUsd": 0,
+      "requests": []
+    }
+  },
+  {
     "name": "bright-and-solid",
     "note": "a picture without clear parts can go by brightness",
     "hide": ["ffmpeg"],

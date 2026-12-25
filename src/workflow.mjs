@@ -8,6 +8,7 @@ import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { isDataUrl, isSvgUrl, MediaRef, MEDIA_INLINE_MAX } from "./media.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
+import { orPlain } from "./qr-code.mjs";
 import { knownPicture } from "./known-picture.mjs";
 import { checkRequirements, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
 import { RunResult } from "./run-result.mjs";
@@ -168,7 +169,7 @@ async function checkTools(tools, signal) {
       }
     }
     const error = answers.get(tool);
-    if (error) throw atNode(error, node);
+    if (error) throw atNode(node.type === "qr" ? orPlain(error) : error, node);
   }
 }
 

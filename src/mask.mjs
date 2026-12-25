@@ -50,7 +50,7 @@ export async function maskOf({ w, h, rgba }, { from, level = 50, grow = 0, inver
     const at = i * 4, alpha = rgba[at + 3];
     if (alpha < 255) solid = false;
     const value = bright ? (0.299 * rgba[at] + 0.587 * rgba[at + 1] + 0.114 * rgba[at + 2]) * alpha / 255 : alpha;
-    on[i] = (value + 1e-6 >= least) !== invert ? 1 : 0; // 1e-6: white is 254.99999999999997 bright
+    on[i] = (value + 1e-6 >= least) !== invert ? 1 : 0; // 1e-6: the grey 51 is 50.99999999999999 bright, and 20 % are 51
   }
   if (!bright && solid) throw noSeeThrough();
   const reach = Math.round(Math.min(1000, Math.max(-1000, grow)));

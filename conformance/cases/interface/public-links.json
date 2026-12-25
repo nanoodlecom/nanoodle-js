@@ -885,5 +885,49 @@
         {"origin": "files.example", "path": "/b.png", "auth": false}
       ]
     }
+  },
+  {
+    "name": "twenty-redirects",
+    "note": "it may lead on twenty times, also to an address that was asked before",
+    "apiKey": null,
+    "assets": {"pic": {"png": [8, 6, "#ff0000"]}},
+    "graph": {
+      "nodes": [
+        {"id": "i", "type": "upload", "fields": {"image": "http://files.example/a.png"}},
+        {"id": "r", "type": "resize", "name": "Out", "fields": {"width": 4}}
+      ],
+      "links": [{"from": {"node": "i", "port": "image"}, "to": {"node": "r", "port": "image"}}]
+    },
+    "routes": [
+      {"origin": "files.example", "path": "^/a\\.png$", "times": 20, "redirect": "/a.png"},
+      {"origin": "files.example", "path": "^/a\\.png$", "asset": "pic"}
+    ],
+    "expect": {
+      "outputs": {"Out": {"$media": "image/png", "width": 4}},
+      "requests": [{"origin": "files.example", "path": "/a.png", "times": 21}]
+    }
+  },
+  {
+    "name": "too-many-redirects",
+    "note": "after twenty it is given up, and not started again",
+    "apiKey": null,
+    "assets": {"pic": {"png": [8, 6, "#ff0000"]}},
+    "graph": {
+      "nodes": [
+        {"id": "i", "type": "upload", "fields": {"image": "http://files.example/a.png"}},
+        {"id": "r", "type": "resize", "name": "Out", "fields": {"width": 4}}
+      ],
+      "links": [{"from": {"node": "i", "port": "image"}, "to": {"node": "r", "port": "image"}}]
+    },
+    "routes": [
+      {"origin": "files.example", "path": "^/a\\.png$", "times": 21, "redirect": "/a.png"},
+      {"origin": "files.example", "path": "^/a\\.png$", "asset": "pic"}
+    ],
+    "expect": {
+      "exit": 1,
+      "errors": [{"nodeId": "r", "code": "download", "url": "http://files.example/a.png"}],
+      "runError": "download",
+      "requests": [{"origin": "files.example", "path": "/a.png", "times": 21}]
+    }
   }
 ]

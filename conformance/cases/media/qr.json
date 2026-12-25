@@ -773,6 +773,66 @@
     }
   },
   {
+    "name": "center-of-odd-sizes",
+    "note": "in the center the room at the left and the top is rounded down",
+    "hide": ["ffmpeg", "chrome"],
+    "apiKey": null,
+    "assets": {"pic": {"png": [501, 401, "#336699"]}},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "q", "type": "qr", "name": "Code", "fields": {"text": "nanoodle.com", "look": "plain", "place": "center"}}
+      ],
+      "links": [{"from": {"node": "a", "port": "image"}, "to": {"node": "q", "port": "image"}}]
+    },
+    "expect": {
+      "outputs": {
+        "Code": {
+          "$media": "image/png",
+          "width": 501,
+          "height": 401,
+          "qr": {"text": "https://nanoodle.com", "at": [163, 113], "cell": 6, "size": 29},
+          "pixels": [[139, 200, "#ffffffff", 0], [360, 200, "#ffffffff", 0], [250, 89, "#ffffffff", 0], [250, 310, "#ffffffff", 0]]
+        }
+      },
+      "costUsd": 0,
+      "requests": []
+    }
+  },
+  {
+    "name": "shadow",
+    "note": "the shadow follows the formula to within one level. It is 0.6 of a square further down than the tile, and gone 6 squares away",
+    "hide": ["ffmpeg", "chrome"],
+    "apiKey": null,
+    "assets": {"pic": {"png": [600, 500, "#ffffff"]}},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "q", "type": "qr", "name": "Code", "fields": {"text": "nanoodle.com", "look": "plain"}}
+      ],
+      "links": [{"from": {"node": "a", "port": "image"}, "to": {"node": "q", "port": "image"}}]
+    },
+    "expect": {
+      "outputs": {
+        "Code": {
+          "$media": "image/png",
+          "width": 600,
+          "height": 500,
+          "pixels": [
+            [466, 251, "#ecececff", 1],
+            [348, 366, "#eaeaeaff", 1],
+            [466, 488, "#efefefff", 1],
+            [350, 481, "#f1f1f1ff", 1],
+            [466, 230, "#ffffffff", 1],
+            [318, 366, "#ffffffff", 0]
+          ]
+        }
+      },
+      "costUsd": 0,
+      "requests": []
+    }
+  },
+  {
     "name": "on-a-jpeg",
     "note": "on a picture that is neither a PNG nor an SVG the result is a JPEG, which is several times smaller for a photo. It is as large as the picture, and opaque",
     "requires": ["ffmpeg"],
@@ -1192,7 +1252,7 @@
   },
   {
     "name": "look-without-chromium",
-    "note": "the other looks, also the one that a blank step has, need Chromium, and that is known before anything is paid",
+    "note": "the other looks, also the one that a blank step has, need Chromium, and that is known before anything is paid. The message names the look that does without",
     "routes": [
       {
         "method": "POST",
@@ -1208,7 +1268,26 @@
       ],
       "links": []
     },
-    "expect": {"exit": 1, "runError": {"code": "missing-tool", "message": {"$re": "[Cc]hrom"}}, "refused": "q"}
+    "expect": {"exit": 1, "runError": {"code": "missing-tool", "message": {"$re": "[Cc]hrom.*plain"}}, "refused": "q"}
+  },
+  {
+    "name": "look-without-chromium-by-wire",
+    "note": "the same when the look only comes by wire and the step finds out itself",
+    "hide": ["chrome", "ffmpeg"],
+    "apiKey": null,
+    "graph": {
+      "nodes": [
+        {"id": "l", "type": "text", "fields": {"text": "Lawn"}},
+        {"id": "q", "type": "qr", "fields": {"text": "nanoodle.com", "look": "plain"}}
+      ],
+      "links": [{"from": {"node": "l", "port": "text"}, "to": {"node": "q", "port": "look"}}]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": "missing-tool",
+      "errors": [{"nodeId": "q", "code": "missing-tool", "message": {"$re": "[Cc]hrom.*plain"}}],
+      "costUsd": 0
+    }
   },
   {
     "name": "svg-without-chromium",
