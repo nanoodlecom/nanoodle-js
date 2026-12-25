@@ -12,6 +12,8 @@
 
 ### Fixed
 - `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
+- `render3d` with full Chrome no longer connects to Google. Chrome did so by itself when it started.
+- A `NANOODLE_CHROME` that names a folder, or a file that is not a program, is reported before the run with `missing-tool`. The run used to start, and could pay for other steps first.
 
 ## 0.17.1 (2026-12-22)
 

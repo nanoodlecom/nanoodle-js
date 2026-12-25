@@ -23,22 +23,23 @@ const FILE_TYPES = {
 
 export async function findChromium() {
   await builtins();
-  const { existsSync, readdirSync } = await import("node:fs");
+  const { accessSync, constants, readdirSync, statSync } = await import("node:fs");
+  const isProgram = (file) => { try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; } };
   const env = process.env.NANOODLE_CHROME || process.env.CHROME_PATH;
-  if (env && existsSync(env)) return env;
+  if (env && isProgram(env)) return env;
   const cache = path.join(os.homedir(), ".cache", "ms-playwright");
   try {
     for (const d of readdirSync(cache).sort().reverse()) {
       for (const sub of ["chrome-headless-shell-linux64/chrome-headless-shell", "chrome-linux64/chrome", "chrome-mac/Chromium.app/Contents/MacOS/Chromium"]) {
         const p = path.join(cache, d, sub);
-        if (existsSync(p)) return p;
+        if (isProgram(p)) return p;
       }
     }
   } catch { /* no cache */ }
   for (const name of ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]) {
     for (const dir of (process.env.PATH || "").split(path.delimiter)) {
       const p = path.join(dir, name);
-      if (existsSync(p)) return p;
+      if (isProgram(p)) return p;
     }
   }
   return null;
@@ -146,6 +147,7 @@ async function openPage(step, site, signal) {
       "--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
       `--user-data-dir=${profile}`,
       "--no-sandbox", "--incognito", "--no-first-run", "--no-proxy-server", "--disable-background-networking",
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", // full Chrome still calls its maker otherwise
       "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "about:blank",
     ], { env, stdio: ["ignore", "ignore", "pipe"] });
     exited = new Promise(resolve => child.once("close", resolve));
