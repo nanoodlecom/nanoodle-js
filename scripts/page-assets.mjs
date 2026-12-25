@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const COPIES = fileURLToPath(new URL("../src/page-assets/", import.meta.url));
 const TAKEN = {
-  lettering: (name) => name !== "README.md",
+  lettering: (name) => !["README.md", "shelf.webp"].includes(name), // the shelf is the pictures of the editor's picker
   righteous: (name) => name.endsWith(".woff2"),
   texture: (name) => ["texture.mjs", "recipe.mjs", "texture-net.json"].includes(name),
 };

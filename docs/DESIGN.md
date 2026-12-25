@@ -135,8 +135,9 @@ Source, by task:
 | `estimate`, `video-price`, `area-pricing`, `price-tables` | [Price forecast](ESTIMATE.md). `video-price` has the rates of edits, longer clips and references, as the website's `scripts/lib/video-reference.js` does. `area-pricing` has prices by the pixels of the source |
 | `media`, `local-media`, `image-ops`, `image-fit`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*`, `mesh-file` | Local 3D. `mesh-file` tells the kinds of 3D files apart |
-| `chromium` | Opens one of our pages in a local Chromium, for `render3d` and `page-drawing` |
+| `chromium` | Opens one of our pages in a local Chromium, for `render3d`, `page-drawing` and `vlettering` |
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
+| `vlettering` | Video lettering: passes pictures between the page and ffmpeg |
 | `browser-media`, `browser-mp4` | Media in the browser |
 
 `bin/nanoodle.mjs` is the command. `args` reads flags, `load` the key and the graph, `run` and `inspect` do the work, `save` writes files, `report` builds the JSON.

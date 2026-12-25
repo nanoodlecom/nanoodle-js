@@ -12,7 +12,7 @@ import { withKinds } from "./model3d-result.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredLists, deliveredPorts, meshSource, soundTooLong } from "./requirements.mjs";
-import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
+import { chosenOption, jsNumber, wholeNumber } from "./values.mjs";
 import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, requestTooLarge, soundFormat } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
@@ -382,10 +382,7 @@ const STEPS = {
   async vupload(n) { return { video: articleMedia(n.fields.video || "") }; },
   async mupload(n) { return { model: meshSource(n.fields) }; },
 
-  async choice(n) {
-    const options = choiceOptions(n.fields), selected = String(n.fields.selected ?? "");
-    return { text: options.includes(selected) ? selected : options[0] };
-  },
+  async choice(n) { return { text: chosenOption(n.fields) }; },
 
   async join(n, inp) {
     const sep = (n.fields.sep != null ? n.fields.sep : " ").replace(/\\n/g, "\n");
@@ -440,6 +437,11 @@ const STEPS = {
     return {
       image: await drawLettering({ text, font: option(font), finish: option(finish), color, backgroundColor }, { material, background }, mediaOpts(ctx)),
     };
+  },
+
+  async vlettering(n, inp, ctx) {
+    const { drawFilm } = await headless(() => import("./vlettering.mjs"));
+    return { video: await drawFilm(n.fields, inp, { ...mediaOpts(ctx), onProgress: ctx?.progress }) };
   },
 
   async combine(n, inp, ctx) {

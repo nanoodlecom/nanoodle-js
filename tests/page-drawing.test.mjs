@@ -99,13 +99,25 @@ test("a program is found only if it can run", { skip: windows }, async (t) => {
   }
 });
 
+/** The two-minute clocks that run. They only run out when told to. */
+function clocks(t) {
+  const running = new Set(), { setTimeout, clearTimeout } = globalThis;
+  t.mock.method(globalThis, "setTimeout", (done, ms, ...rest) => {
+    if (ms !== 120_000) return setTimeout(done, ms, ...rest);
+    const clock = { done };
+    running.add(clock);
+    return clock;
+  });
+  t.mock.method(globalThis, "clearTimeout", (timer) => running.delete(timer) || clearTimeout(timer));
+  return { running, runOut() { for (const { done } of running) done(); } };
+}
+
 test("a stop and the two-minute limit end Chromium and remove its profile", { skip: windows }, async (t) => {
   const browser = standIn(t, "exec sleep 600");
-  const limit = new AbortController(), reason = new Error("stopped by the caller");
-  t.mock.method(AbortSignal, "timeout", (ms) => { assert.equal(ms, 120_000); return limit.signal; });
+  const limit = clocks(t), reason = new Error("stopped by the caller");
   for (const [stop, expected] of [
     [(caller) => caller.abort(reason), (error) => error === reason],
-    [() => limit.abort(), { code: "timeout", message: "lettering exceeded the two-minute limit" }],
+    [() => limit.runOut(), { code: "timeout", message: "lettering exceeded the two-minute limit" }],
   ]) {
     const caller = new AbortController(), starts = browser.pids().length;
     const work = withChromium("lettering", caller.signal, ({ open }) => open(site));
@@ -115,7 +127,44 @@ test("a stop and the two-minute limit end Chromium and remove its profile", { sk
     await assert.rejects(work, expected);
     assert.deepEqual(readdirSync(browser.temp), []);
     assert.equal(running(browser.pids().at(-1)), false);
+    assert.equal(limit.running.size, 0);
   }
+});
+
+test("work that shows it goes on gets two more minutes each time", async (t) => {
+  const limit = clocks(t);
+  assert.equal(await withChromium("vlettering", undefined, async ({ alive }) => {
+    const [first] = limit.running;
+    alive();
+    alive();
+    assert.ok(limit.running.size === 1 && !limit.running.has(first));
+    return "done";
+  }), "done");
+  assert.equal(limit.running.size, 0);
+  await assert.rejects(withChromium("vlettering", undefined, async ({ signal, alive }) => {
+    alive();
+    limit.runOut();
+    signal.throwIfAborted();
+  }), { code: "timeout", message: "vlettering: no new picture for two minutes" });
+});
+
+test("only the page itself is answered when it sends something", async (t) => {
+  if (!(await findChromium())) return t.skip("no chromium discoverable");
+  const got = [];
+  await withChromium("vlettering", undefined, async ({ open }) => {
+    const evaluate = await open({ ...site, post: { "/film": async ({ query, req }) => {
+      const parts = [];
+      for await (const part of req) parts.push(part);
+      got.push([query.get("width"), Buffer.concat(parts).toString()]);
+    } } });
+    const origin = await evaluate("location.origin"), film = `${origin}/film?width=1`;
+    const ask = (path) => evaluate(`fetch("${path}", { method: "POST", body: "page" }).then((r) => r.status)`, { awaitPromise: true });
+    assert.deepEqual([await ask("film?width=2"), await ask("other")], [204, 404]);
+    for (const headers of [{}, { origin: "https://example.com" }, { origin: origin.replace("127.0.0.1", "localhost") }]) {
+      assert.equal((await fetch(film, { method: "POST", body: "stranger", headers })).status, 404);
+    }
+  });
+  assert.deepEqual(got, [["2", "page"]]);
 });
 
 test("equal recipes in one run are drawn once", { skip: windows }, async (t) => {
@@ -153,6 +202,7 @@ test("a browser build has no Chromium to start: what needs it fails with missing
     try { return await workflow.run(); } finally { globalThis.process = real; }
   };
   await assert.rejects(run({ type: "lettering", fields: { text: "Hi" } }), { code: "missing-tool" });
+  await assert.rejects(run({ type: "vlettering", fields: { text: "Hi" } }), { code: "missing-tool" });
   await assert.rejects(run({ type: "upload", fields: { texture: recipe } }), { code: "missing-tool" });
   const drawing = { id: "u", type: "upload", fields: { image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" } };
   await assert.rejects(run({ type: "resize", fields: { width: 8 } }, drawing), { code: "missing-tool" });
@@ -167,7 +217,7 @@ test("the browser build does not load the Chromium driver, and the npm package h
   };
   read("browser.mjs");
   assert.ok(reached.has("nodes.mjs") && reached.has("texture-recipe.mjs"));
-  assert.deepEqual(["chromium.mjs", "page-drawing.mjs", "render3d.mjs"].filter((name) => reached.has(name)), []);
+  assert.deepEqual(["chromium.mjs", "page-drawing.mjs", "render3d.mjs", "vlettering.mjs"].filter((name) => reached.has(name)), []);
 
   const [{ files }] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8", shell: process.platform === "win32" }));
   const packed = new Set(files.map((file) => file.path));

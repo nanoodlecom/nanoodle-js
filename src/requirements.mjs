@@ -10,7 +10,7 @@ import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
-import { checkWords } from "./lettering.mjs";
+import { checkFilmWords, checkFinish, checkWords } from "./lettering.mjs";
 import { loraParams } from "./lora.mjs";
 import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
 import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
@@ -246,6 +246,10 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     }
   }
 
+  if (type === "vlettering") {
+    if (known("text")) checkFilmWords(f.text);
+    if (known("finish")) checkFinish(f.finish);
+  }
   checkLimits(type, f, known);
   const [fields, check] = SETTINGS_CHECK[type] || [];
   if (check && known(...fields)) check(f);

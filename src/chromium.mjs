@@ -1,6 +1,6 @@
 /**
  * Runs one of our own pages in a local headless Chromium, for the steps that draw there: render3d,
- * lettering and Texture maker recipes. The page and what it loads come from a server on this
+ * lettering, vlettering and Texture maker recipes. The page and what it loads come from a server on this
  * computer, and the driver talks to it over CDP with Node's built-in WebSocket. Chromium is found
  * the way ffmpeg is: NANOODLE_CHROME / CHROME_PATH, the Playwright browser cache, then PATH.
  */
@@ -57,18 +57,27 @@ export async function missingChromium() {
   return (await findChromium()) ? null : noChromiumError();
 }
 
-function serve({ assets, files }) {
+function serve({ assets, files, post }) {
   return new Promise((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
       try {
-        const p = req.url.split("?")[0];
+        const [p, query] = req.url.split("?");
+        // Any website on this computer can send something here. A browser names the sender, so only our page is answered.
+        if (req.method === "POST" && post?.[p] && req.headers.origin === `http://127.0.0.1:${server.address().port}`) {
+          await post[p]({ query: new URLSearchParams(query), req, res });
+          if (!res.headersSent) { res.writeHead(204); res.end(); }
+          return;
+        }
         const file = files.get(p);
         const type = file ? file.type : /^(\/[\w-][\w.-]*)+$/.test(p) && FILE_TYPES[p.split(".").pop()];
         if (req.method !== "GET" || !type) { res.writeHead(404); res.end(); return; }
         const body = file ? file.bytes : await fsp.readFile(new URL(p.slice(1), assets));
         res.writeHead(200, { "content-type": type, "x-content-type-options": "nosniff", "cache-control": "no-store" });
         res.end(body);
-      } catch { res.writeHead(404); res.end(); }
+      } catch {
+        if (!res.headersSent) res.writeHead(404);
+        res.end();
+      }
     });
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => { server.removeListener("error", reject); resolve(server); });
@@ -215,24 +224,31 @@ async function openPage(step, site, signal) {
 
 /**
  * Do a step's work in Chromium within two minutes, everything it reads first included, and leave
- * nothing running or on disk, however it ends.
+ * nothing running or on disk, however it ends. Work that shows it goes on, with alive(), gets two more
+ * minutes each time.
  * @param {string} step what messages call the step
  * @param {AbortSignal | undefined} signal the caller's own
- * @param {(tools: { signal: AbortSignal, open: (site: { assets: URL, page: string, api: string,
- *   files: Map<string, { type: string, bytes: Uint8Array }> }) => Promise<Function> }) => Promise<any>} work
+ * @param {(tools: { signal: AbortSignal, alive: () => void, open: (site: { assets: URL, page: string, api: string,
+ *   files: Map<string, { type: string, bytes: Uint8Array }>, post?: Record<string, Function> }) => Promise<Function> }) => Promise<any>} work
  *   open() loads `page` from the folder `assets`, next to `files` by path, waits until `window[api].ready`
- *   and resolves to evaluate(expression, { awaitPromise }).
+ *   and resolves to evaluate(expression, { awaitPromise }). `post` holds what answers a POST of the page, by
+ *   path: it gets { query, req, res }, and when it resolves without an answer that is 204.
  */
 export async function withChromium(step, signal, work) {
-  const deadline = AbortSignal.timeout(TIME_LIMIT_MS);
-  const either = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  let page;
+  const late = new AbortController(), either = signal ? AbortSignal.any([signal, late.signal]) : late.signal;
+  let page, timer, message = `${step} exceeded the two-minute limit`;
+  const wait = () => { clearTimeout(timer); timer = setTimeout(() => late.abort(), TIME_LIMIT_MS); };
+  const alive = () => { message = `${step}: no new picture for two minutes`; wait(); };
+  wait();
   try {
     throwIfAborted(either);
-    return await work({ signal: either, open: async (site) => (page = await openPage(step, site, either)).evaluate });
+    return await work({ signal: either, alive, open: async (site) => (page = await openPage(step, site, either)).evaluate });
   } catch (error) {
     if (signal?.aborted) throw abortReason(signal);
-    if (deadline.aborted) throw new NanoodleError(`${step} exceeded the two-minute limit`, { code: "timeout" });
+    if (late.signal.aborted) throw new NanoodleError(message, { code: "timeout" });
     throw error;
-  } finally { await page?.close(); }
+  } finally {
+    clearTimeout(timer);
+    await page?.close();
+  }
 }
