@@ -8,6 +8,7 @@ import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { isDataUrl, MediaRef, MEDIA_INLINE_MAX } from "./media.mjs";
+import { checkStillRender } from "./missing-outputs.mjs";
 import { checkRequirements, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
@@ -364,6 +365,7 @@ export class Workflow {
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
     const tools = [];
+    const isStill = (id) => byId.get(id).type === "render3d" && !pending.get(id).has("mode") && fields.get(id).mode !== "video";
     for (const n of certain) {
       const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l));
       const ports = new Map(wires.map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
@@ -371,6 +373,7 @@ export class Workflow {
       const given = { ports, media, pending: pending.get(n.id), catalog: this.catalog };
       try {
         checkRequirements(n.type, { ...n, fields: fields.get(n.id) }, given);
+        checkStillRender(inbound.get(n.id), isStill, () => true);
       } catch (e) {
         throw atNode(e, n);
       }

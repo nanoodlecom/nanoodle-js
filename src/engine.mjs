@@ -10,6 +10,7 @@ import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
 import { soundFor } from "./local-media.mjs";
+import { checkStillRender } from "./missing-outputs.mjs";
 import { RUNNERS } from "./nodes.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
 import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
@@ -294,6 +295,8 @@ class GraphRun {
       this.skip(step, "gated", { gatedBy });
       return null;
     }
+    checkStillRender(inbound, (id) => this.byId.get(id).type === "render3d" && this.nodes[id].out?.image != null,
+      ({ from }) => this.nodes[from.node].out?.[from.port] != null);
     const conflict = competingInputIssues(supplied.map(({ link }) => link))[0];
     if (conflict) throw new NanoodleError(conflict, { code: COMPETING_INPUT_WIRES });
     return supplied;
