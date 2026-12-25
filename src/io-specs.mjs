@@ -7,6 +7,7 @@ export const INPUT_SPECS = {
   aupload: [{ f: "audio",  label: "Audio", kind: "audio" }],
   vupload: [{ f: "video",  label: "Video", kind: "video" }],
   mupload: [{ f: "model",  label: "3D file", kind: "model3d" }],
+  dupload: [{ f: "document", label: "Document", kind: "document" }],
   llm:     [{ f: "prompt", label: "Prompt", kind: "textarea" },
             { f: "system", label: "System prompt", kind: "textarea", optional: true, def: "You are a helpful, concise assistant." }],
   game:    [{ f: "prompt", label: "Game idea", kind: "textarea" },
@@ -167,6 +168,8 @@ export const SETTING_SPECS = {
     { f: "model", label: "Model", kind: "text", def: "local" },
     { f: "auth", label: "Authorization (optional)", kind: "text", def: "" },
   ],
+  // Its names are no setting: they are the outputs that the wires start from.
+  split: [{ f: "missing", label: "If one is missing", kind: "select", options: ["stop", "empty"], def: "stop" }],
   join: [{ f: "sep", label: "Separator (use \\n for a line break)", kind: "text", def: " " }],
   inpaint: [
     { f: "model", label: "Model", kind: "model" },

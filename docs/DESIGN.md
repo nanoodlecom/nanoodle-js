@@ -141,6 +141,7 @@ Source, by task:
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering, QR codes in a material and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
 | `vlettering` | Video lettering: passes pictures between the page and ffmpeg |
 | `qr-code` | What the code of a `qr` step holds, and its black and white look |
+| `documents`, `split-text` | Reading and checking the file of a Document input, and what a Split text step takes out of a text |
 | `browser-media`, `browser-mp4` | Media in the browser |
 | `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
 | `data-url` | Files as text, for Node and for pages |
@@ -201,5 +202,6 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | `sound` | 16 kHz mono | How good a cut sound must be: a rate in Hz for mono, `"fit"` or `"full"` for the sound of the clip itself. See [the quality of a cut sound](SPEC-engine.md#the-quality-of-a-cut-sound). |
 | `video(…)` of a 3D step | the request and the wait | Returns `{ url, assets, text }`, where `url` is empty without a mesh. An output `text` of the step that is `{ url }` is a report in a file, which the page still has to read. |
 | `fileKind(link, { json, open })` | by the label of the file | What is behind a link that does not tell: `"image"`, `"model3d"`, `"text"`, `"video"`, `"audio"`, `"file"` when the file does not tell either, or `""` when it cannot be read. `json` says that a JSON file is a report. With `open: false`, a link that anybody can open is not read. |
+| `textWired` | `false` | Whether a wire takes the `text` of this step. A Document input with a PDF has none. |
 | `wantsGlb` | `false` | Whether a step that takes the 3D model opens it here, so that it is asked for as GLB. |
 | `trimAudio(url, start, seconds, rate)` | PCM WAV only, for a voice sample whatever the page can decode | The piece as a mono WAV data URL. |

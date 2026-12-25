@@ -37,12 +37,14 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A song model that needs [lyrics](#sound), and there are none | `missing-input` |
 | A [`url`](SPEC-format.md#public-links) of an Image, Audio or Video input that is no full `https` link, or that only your own computer or network can open | `invalid-input` |
 | A picture, sound, video or 3D file saved as a data URL without any content | `invalid-input` |
+| A [document](#documents) that cannot be read, is too large, or is a PDF whose text is wired | `invalid-input`, `body-too-large` |
+| A `split` without names, or one whose [text is known](#split-text) and lacks what it takes | `invalid-setting`, `missing-input`, `invalid-input` |
 | A picture that is [known](#pictures-that-are-known-before-the-run) to have no see-through parts for a `mask` that goes by transparency, or to be too small for a [`qr`](#qr-codes) | `media-failed` |
 | Words for `lettering` that are [too many](#lettering-and-texture-maker-recipes), or a text that is too long for a [`qr`](#qr-codes) | `invalid-input` |
 | Words for `vlettering` that all [start after the film ends](#video-lettering) | `invalid-input` |
 | A `finish` of `vlettering` that does not exist | `invalid-setting` |
 | A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
-| A picture, sound or clip wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
+| A picture, sound, clip or document wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
 | Media in the graph that is [too large](#size) for `llm`, `remix`, `transcribe` or `inpaint` | `body-too-large` |
 | A sound or clip in the graph for `llm` whose [type](#sounds-and-clips-for-a-chat-model) is unknown | `invalid-input` |
 | Wires of a video step that its model cannot work with, or a model that needs a price quote | [the codes for video steps](#the-extra-inputs-of-a-video-step) |
@@ -59,7 +61,7 @@ Not checked in advance, because the step may never run or the value is not known
 
 - a step with `onError: "skip"`
 - a step behind a gate or on a route
-- a field that a wire supplies. [`vlettering`](#video-lettering) and [settings of a model](#text-wires-into-settings) look one step further.
+- a field that a wire supplies. [`vlettering`](#video-lettering), [`dupload`](#documents), [`split`](#split-text), [settings of a model](#text-wires-into-settings), and the model for a [document](#documents), a [voice sample](#a-voice-sample) or a [price quote](#the-extra-inputs-of-a-video-step) look one step further.
 
 Such a step is checked when its turn comes. A missing key is an exception: it always stops the run.
 
@@ -111,7 +113,7 @@ A `decide` step in yes/no mode can control what follows.
 
 A wire into a field replaces what is saved there. Two kinds do not:
 
-- One from a `text` step with `optional` on that was left empty. Spaces count as empty. The step then runs as if this wire were not there, whatever is saved in the field.
+- One from the `text` of a `text` or `dupload` step with `optional` on that was left empty. Spaces count as empty. The step then runs as if this wire were not there, whatever is saved in the field.
 - One from the `yes` or `no` of a branching `decide` whose `text` input was missing or blank. It decides whether the step runs. The saved text stays, and the answer goes in only where the field is blank or not text, and never into a [setting that reads texts](#text-wires-into-settings). The answer never becomes the `text` that another `decide` judges, so that one passes on only its answer too.
 
 The input ports of a step have no saved value, so `join.a` gets the empty text or the answer. The `text` input of an `endpoint` counts as its field `prompt` here, except in json mode. The mode is worked out first, from the wired `url` and `mode` as well as the saved ones.
@@ -310,7 +312,7 @@ A request body holds about 4.4 MiB, and an audio file to transcribe 3.5 MiB. A p
 
 The pictures of a request go out as they are when each of their data URLs has at most 4,482,662 characters (the limit less 128 KiB for the rest of the request) and the whole request is within the limit. Otherwise they are made smaller. Links are never touched.
 
-**The room.** It is 4,482,662 characters, less what goes out inline beside the pictures: the clip of `vedit`, the reference clips and all sounds of a video step, the sound and the clip of `llm`, a mesh for `model3d`, and the mask of `inpaint` beside a picture that was redrawn. The prompt counts too, in bytes as it stands in the JSON, and so does the system prompt of an `llm`. Those can be whole documents.
+**The room.** It is 4,482,662 characters, less what goes out inline beside the pictures: the clip of `vedit`, the reference clips and all sounds of a video step, the sound, the clip and the PDF of `llm`, a mesh for `model3d`, and the mask of `inpaint` beside a picture that was redrawn. The prompt counts too, in bytes as it stands in the JSON, and so does the system prompt of an `llm`. Those can be whole documents.
 
 **The share of each picture.** Several pictures get equal shares of the room: the pictures of `edit` and `llm`, all the pictures of a video step (the first, the last, the character, the keyframe, the references that it sends, the presenter and the guest), the views of `model3d`. A picture that needs less than an equal share stays as it is, and leaves the rest to the others. For example, with room for 4,400,000 characters and pictures of 400,000, 5,000,000 and 6,000,000, the first stays and each of the others gets 2,000,000. Every picture is made from its original, never from a version that was already made smaller.
 
@@ -519,7 +521,7 @@ The third line is for saved graphs. Nobody chose the language there, and an Engl
 
 ### Text
 
-- `llm` sends the system message, then the prompt. With media, the content of the user message is a list in this order: the text, the pictures by port number (`image_url`), one sound (`input_audio`), one clip (`video_url`). Without media it is plain text. Temperature is 0.8 unless set.
+- `llm` sends the system message, then the prompt. With media, the content of the user message is a list in this order: the text, the pictures by port number (`image_url`), one sound (`input_audio`), one clip (`video_url`), one PDF ([`file`](#documents)). Without media it is plain text. Temperature is 0.8 unless set.
 - `maxTokens` goes out as `max_tokens`, cut to a whole number. `format: JSON` asks for a JSON object. `reasoningEffort` goes out [when the model takes it](#settings-that-only-some-models-take). `google/gemini-4-carbon` gets neither a temperature nor an effort.
 - The answer is passed on exactly as it came. An empty answer is a result. A missing one is `empty-result`.
 - With `showThinking`, the model's thoughts (`reasoning` in the reply) are kept beside the answer, as [`thinking`](SPEC-report.md#a-step-in-nodes) of the step. They are never part of the text, so the next step gets the answer alone.
@@ -825,7 +827,7 @@ An output that the entry does not list is refused with `invalid-setting` before 
 
 ### A request that is too large
 
-The message of `body-too-large` names what fills the request, with advice that works for it: a 3D file with its size, whatever pictures go with it, or else the video, the sound, the pictures or the text, whichever takes the most room. Only sound can be cut with a `trim` step, so only a message about sound says that.
+The message of `body-too-large` names what fills the request, with advice that works for it: a 3D file with its size, whatever pictures go with it, or else the video, the sound, the pictures or the text, whichever takes the most room. Only sound can be cut with a `trim` step, so only a message about sound says that. A request with a [document](#documents) in it has a message of its own.
 
 ### What a 3D model is given
 
@@ -986,7 +988,7 @@ Some picture, video and sound models limit the length of a prompt. The executors
 
 | Wired media | What happens |
 | --- | --- |
-| The catalog says that the model cannot take this kind: a picture for `llm`, `vision` or `decide`, a sound or clip for `llm`, a portrait for `lipsync`, a character image for `vedit`, a picture for a `model3d` model that takes only text, a file for a `remix` model that takes only links | Refused with `unsupported-model-input` before anything is paid |
+| The catalog says that the model cannot take this kind: a picture for `llm`, `vision` or `decide`, a sound, clip or [document](#documents) for `llm`, a portrait for `lipsync`, a character image for `vedit`, a picture for a `model3d` model that takes only text, a file for a `remix` model that takes only links | Refused with `unsupported-model-input` before anything is paid |
 | Extras: a keyframe or one of the [extra inputs of a video step](#the-extra-inputs-of-a-video-step) that the model does not list, files over its limit, a mesh for a model that builds from scratch, the picture at `image` for a `model3d` model that takes only a 3D file | Left out, with the warning `input-dropped` |
 | Pictures for `model3d` that the model cannot take [as they are wired](#what-a-3d-model-is-given) | Refused before anything is paid |
 | The model is not in the catalog, or there is no catalog | Sent, each under its usual name. Also a mesh, unless the model is [known](#video-and-3d) to build from scratch. |
@@ -1418,3 +1420,79 @@ b      = 1.25 × c
 - On a PNG and on an SVG the result is a PNG, to within 1 level of these sums, and no other program is needed to write it. On any other picture it is a JPEG, written as `resize` writes one. A photo is several times larger as a PNG, often too large for a request.
 
 The other looks use the same place for the tile, and the browser's own shadow and scaling.
+
+## Documents
+
+A `dupload` step gives a file to a workflow: a PDF, or a `.txt`, `.md` or `.csv` file. It costs nothing. The messages here are word for word those of the editor.
+
+**What it hands on.** `document` is the [saved document](SPEC-format.md#documents). `text` is what a text file says. A PDF has no `text`. An optional step without a file hands on an empty text at both ports.
+
+**A new file.** One that a caller gives, from `@` or as bytes with a name, is read like this:
+
+1. The ending of its name says what it is, in any case: `pdf`, `txt`, `md` or `csv`. What stands after the last dot counts, or the whole name when it has none. With any other ending the media type of the caller decides, when it is one of the four. Otherwise the file is refused.
+2. A PDF has `%PDF-` in its first 1024 bytes.
+3. Another file is text. It is UTF-16 when it starts with the bytes `FF FE` or `FE FF`, and UTF-8 otherwise. When that does not fit all of it, it is read as Windows-1252, as the WHATWG Encoding standard has it: there is a character for every byte. A byte order mark is left out. The step keeps the text as UTF-8.
+4. A text with the character U+0000 is refused, and so is one of nothing but white space.
+5. The name is what follows the last `/` or `\`, without control, format, private and unassigned characters (Unicode category C) and without white space around it. Its last 100 characters are kept.
+
+**Size.** A saved document may have 4,482,662 characters, all of the `data:` URL counted. A new file is also refused when its bytes × 4 ÷ 3 are more than that.
+
+| Problem | Code | Message |
+| --- | --- | --- |
+| Another kind of file, a PDF without its mark, or text with U+0000 | `invalid-input` | `Choose a PDF, .txt, .md or .csv file.` |
+| A text file without a word | `invalid-input` | `This file is empty.` |
+| Too large. The size is that of the file, for a saved one its base64 characters × 0.75, in units of 1,048,576 bytes with one decimal | `body-too-large` | `This document is too large to send: 3.3 MB, and the limit is about 3 MB. Use a smaller file.` |
+| A saved document that cannot be read, or another text that came by wire | `invalid-input` | `Couldn’t read this document. Choose the file again.` |
+| A PDF, and a wire goes out from `text` | `invalid-input` | `A PDF has no text output. Wire “document” to an LLM step, or use a .txt, .md or .csv file.` |
+
+The last three fail the `dupload` step. They stop the run before it starts, unless `onError` is `skip`.
+
+**In a request.** The port `document` of an `llm` takes the document. An empty one counts as no wire. The prompt of the step comes first, without the white space around it, and it is needed here too.
+
+- The words of a text file go into the prompt: the prompt, an empty line, the name of the file and a colon, and from the next line on its text as it is. The content stays plain text when there is no other media.
+- A PDF is the last part of the content: `{"type": "file", "file": {"filename": "report.pdf", "file_data": "data:application/pdf;base64,…"}}`. The base64 is that of the saved document, unchanged.
+- The model must be able to read one. When the catalog has a row for it without `capabilities.pdf_upload`, or without `capabilities` at all, the step is refused with `unsupported-model-input` and `NAME can’t read documents. Pick another model.`, also for a text file. NAME is the name in the catalog, or else its id. A model that a `text` or `choice` step without a wire of its own names is checked before the run too.
+- The `messages` of the request may have 4,613,734 bytes as JSON in UTF-8. When there are more, the step is refused with `body-too-large` and `This step would send more than about 4 MB. Use a smaller document, or fewer files next to it.` Pictures beside the document are [made smaller](#size) first. When the document, the typed prompt, the system prompt and a saved sound and clip alone are more than that, the run does not start.
+
+The document goes nowhere else. A wire from `document` into a prompt would pay for megabytes of base64, so it is [refused](SPEC-format.md#what-the-loader-refuses).
+
+## Split text
+
+A `split` step takes fields out of a JSON answer, or lines out of a list. It costs nothing. For each of its [names](SPEC-format.md#split-text) it has an output with the same name, which is always a text. The input is text of a model, so nothing about it can be relied on. White space is what JavaScript's `\s` matches, U+FEFF included, and a digit is `0` to `9`.
+
+**The answer in the text.** The text is cut into rows at every line feed, with or without a carriage return before it.
+
+- A fence is a row with white space, three or more backticks, and then no backtick, `{` or `[`. A list row starts with white space, one of `-`, `*`, `•`, or one to three digits and `.` or `)`, and then white space. This start is its marker. A filled row is one that is no fence and not blank.
+- When there is a fence, and no row before the first one is a list row, the answer is what is between that fence and the next row that ends with three or more backticks, white space after them aside. That row counts too, without its backticks. Without such a row the answer goes on to the end. When no filled row is in it, the answer is the whole text.
+- The lines of the answer are its filled rows, without their marker and the white space around them. When two or more of them are list rows, only those are lines.
+
+**The JSON in it** is looked for in the rows of the answer, joined with line feeds and without the white space around them:
+
+1. When all of it is a JSON object or list, that is the JSON, and nothing else.
+2. Otherwise each `{` and `[` from the start is looked at, at most 100 of them. It ends where its brackets are closed. Brackets between double quotes do not count, and neither does a character after a `\` there. All brackets count alike here, so a `]` may close a `{`.
+3. When what is between them is JSON, that is the one, unless it is an object without keys or a list without a text, an object or a list in it. Then the next bracket is looked at.
+4. When it is no JSON but looks like the start of some, the JSON is broken, and the search ends. That is so when the next 400 characters fit this pattern: `^[[\s]{0,99}(?:["']|\/[/*]|\{\s{0,99}(?:["']|\/[/*]|[\w$-]{1,99}\s{0,9}:))`
+5. JSON with more than 100 objects and lists inside each other counts as broken too.
+
+When there is none in the answer and the answer is not the whole text, a name that is not a number is looked for in the JSON of the whole text.
+
+**What a name gives.** A number counts from 1. It is an item of the JSON when that is a list. Otherwise it is a line, unless the whole answer is a JSON object, or the object has a key with that name. In a list whose items quote some JSON, numbers are always lines: when there are two or more list rows, and the JSON is broken or a list and does not start its row.
+
+Any other name is a key of the JSON. When there is no such key, or it is `null`, the name is a path with dots, such as `scenes.0.prompt`. Items of a list count from 0 there. Only what the JSON has itself counts, never a part that belongs to every object of a language, such as `constructor` or `length`.
+
+A text comes out as it is. Numbers and yes/no values are written as JavaScript does: `3.50` is `3.5`, `1e21` is `1e+21`. An object or a list is compact JSON with its keys in the order of JavaScript: whole numbers first. `null` counts as missing.
+
+**What can go wrong.** With `missing` set to `empty`, a name that is not there gives an empty text, and so does a text without a filled row. Broken JSON fails the step in any case, because the answer was cut off.
+
+| Problem | Code | Message |
+| --- | --- | --- |
+| No names | `invalid-setting` | `Type at least one name.` |
+| No filled row in the text, or no wire | `missing-input` | `There is no text to split.` |
+| Broken JSON, and a name that needs it | `invalid-input` | `The JSON in this text is cut off or broken. Run the step it comes from again, or ask for a shorter answer.` |
+| A number that is too high, or 0 | `invalid-input` | `There is no line 3 in this list of 2.` |
+| A name, and no JSON | `invalid-input` | `This text has no JSON in it, so there is no “title”. Set the LLM’s output format to JSON, or type line numbers.` |
+| A name that the JSON does not have | `invalid-input` | `There is no “titel” in this text. It has: title, scenes.0.prompt` |
+
+The last message lists the first 12 paths to a value that is not `null`, joined with a comma and a space, and ` …` after them when there are more. A plain item of a list on the outside has its number from 1, and what is inside an item its path, such as `0.title`. Without any path it says `{}`.
+
+The run does not start when it is sure to end like this: without names, without a wire into `text`, and when the text comes from a `text`, `choice` or `dupload` step without a wire of its own. The text of a model may be anything of any length, so the step takes no more than time in line with that length: no pattern that is tried again from every character, and no recursion that a deep text can break.

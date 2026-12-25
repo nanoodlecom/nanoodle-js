@@ -1,10 +1,11 @@
 /**
- * What is known before a run about the text wires into settings (wired-settings.mjs): the texts of Text and Choice steps
- * that no other step fills. So a wire that is sure to fail stops the run before anything is paid, and the estimate knows
- * the length that a Choice sets.
+ * What is known before a run about the text wires into settings (wired-settings.mjs): the texts of Text, Choice and Document
+ * inputs that no other step fills. So a wire that is sure to fail stops the run before anything is paid, and the estimate
+ * knows the length that a Choice sets.
  */
 import { catItem, MODEL_KINDS } from "./catalog.mjs";
-import { optionalNode } from "./graph.mjs";
+import { documentText } from "./documents.mjs";
+import { isQuietText } from "./quiet-wires.mjs";
 import { settingKit } from "./setting-kit.mjs";
 import { isSettingPort, optionKey } from "./setting-ports.mjs";
 import { chosenOption, scalarText, storedFieldValue } from "./values.mjs";
@@ -13,13 +14,17 @@ import { fitWiredModel } from "./wired-model.mjs";
 import { isUnknownSampler } from "./voice-sample.mjs";
 
 /**
- * The text that a step brings on its wires: null for an optional one that was left empty, which leaves a field alone
- * (quiet-wires.mjs), and undefined when only the run can tell.
+ * What a step brings on the wires of this port: null for an optional input that was left empty, which leaves a field alone
+ * (quiet-wires.mjs), and undefined when only the run can tell. The document of a Document input is its data: URL.
  */
-export function sureText(source, fields, isFilled) {
-  if (isFilled || !["text", "choice"].includes(source?.type)) return undefined;
-  const text = String(scalarText(source.type === "text" ? fields.text : chosenOption(fields)) ?? "");
-  return source.type === "text" && optionalNode(source) && !text.trim() ? null : text;
+export function sureText(source, port, fields, isFilled) {
+  if (isFilled) return undefined;
+  let held;
+  if (source?.type === "text") held = fields.text ?? "";
+  else if (source?.type === "choice") held = chosenOption(fields) ?? "";
+  else if (source?.type === "dupload") held = port === "text" ? documentText(fields.document) : fields.document ?? "";
+  if (held === undefined) return undefined;
+  return isQuietText(source, port, held) ? null : String(scalarText(held));
 }
 
 /** Throw when a wire that is sure to bring a text goes into a setting, and no list says what the model takes. */
@@ -69,11 +74,11 @@ export function plannedSettings(node, saved, model, wires, textOf, catalog) {
   return { fields: fillWiredSettings(node.type, fields, texts, kit), known };
 }
 
-/** The steps of a graph for the estimate, with the saved texts of Text and Choice steps in the settings they are wired to. */
+/** The steps of a graph for the estimate, with the texts that such inputs hold in the settings they are wired to. */
 export function withKnownSettings({ nodes, links }, catalog) {
   const byId = new Map(nodes.map((n) => [n.id, n])), inbound = new Map(nodes.map((n) => [n.id, []]));
   for (const link of links ?? []) inbound.get(link?.to?.node)?.push(link);
-  const textOf = ({ from }) => sureText(byId.get(from?.node), byId.get(from?.node)?.fields ?? {}, inbound.get(from?.node)?.length > 0);
+  const textOf = ({ from }) => sureText(byId.get(from?.node), from?.port, byId.get(from?.node)?.fields ?? {}, inbound.get(from?.node)?.length > 0);
   return nodes.map((node) => {
     const wires = inbound.get(node.id), fields = node.fields ?? {}, model = plannedModel(fields, wires, textOf);
     if (model === undefined || !settingWires(node.type, wires).length) return node;

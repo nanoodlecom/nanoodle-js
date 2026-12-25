@@ -137,7 +137,7 @@ export async function runCommand(options) {
   interrupt.signal.removeEventListener("abort", hurry);
 
   failure ??= interrupt.error ?? saved.errors[0] ?? null;
-  print(runReport(result, saved, { warnings: wf.loadWarnings, runError: failure && runErrorOf(failure) }));
+  print(runReport(result, saved, { graph: wf.graph, warnings: wf.loadWarnings, runError: failure && runErrorOf(failure) }));
   process.exitCode = interrupt.error ? 130 : failure ? 1 : 0;
 
   say(`cost: ${result.costExact ? "" : "≥ "}$${result.costUsd}${result.remainingBalance != null ? ` · balance: $${result.remainingBalance}` : ""}`);

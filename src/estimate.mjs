@@ -45,7 +45,7 @@
 // pricing path.
 
 import { fieldValue, wholeNumber } from "./values.mjs";
-import { EDIT_IMG_RE, isInputPort } from "./graph.mjs";
+import { EDIT_IMG_RE, isFieldWire } from "./graph.mjs";
 import { catItem, MODEL_KINDS, modelId, model3dInputMods, modelOpts } from "./catalog.mjs";
 import { model3dViews, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
@@ -1578,8 +1578,8 @@ function nodeUnitUsd(node, catItem, graph) {
     return chatUnitUsd(pricing, (changing ? 0 : EST.craftIn) + looks * EST.craftLookIn, more * ((changing ? 0 : EST.craftOut) + looks * EST.craftLookOut));
   }
   if (kind === "chat") {
-    if (node.type === "llm" && graph?.links?.some((l) => l.to?.node === node.id && /^(?:audio|video)$/.test(l.to.port))) {
-      guess("a sound or a clip is billed by its length, which is not known");
+    if (node.type === "llm" && graph?.links?.some((l) => l.to?.node === node.id && /^(?:audio|video|document)$/.test(l.to.port))) {
+      guess("a sound, a clip or a document is billed by its length, which is not known");
     }
     const inTok = Math.max(200, Math.round(((f.system || "").length + (f.prompt || "").length) / 4) + 200);
     // An explicit maxTokens cap prices the output at the cap (D1 ruling);
@@ -1822,7 +1822,7 @@ const PRICED_SETTINGS = new Set(["model", "duration", "resolution", "aspect", "f
   "modelOpts", "extraJson", "loras", "loraUrl", "loraStrength", "mode", "branch", "inputVideoSeconds"]);
 function wiredSetting(node, graph) {
   return ((graph && graph.links) || []).some((l) => l.to && l.to.node === node.id && (PRICED_SETTINGS.has(l.to.port) || optionKey(l.to.port))
-    && (!isInputPort(node, l.to.port) || (node.type === "model3d" && l.to.port === "model" && l.from && l.from.port === "text")));
+    && isFieldWire(node, { from: {}, ...l }, graph.nodes.find((n) => n.id === l.from?.node)));
 }
 
 // Free-form settings (modelOpts, extraJson) go out as written, and no list of

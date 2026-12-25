@@ -138,7 +138,7 @@ function soundOverLimit(nodes, certain, supplied, inbound, held) {
 function heldMedia({ from, to }, byId, fields, pending) {
   const { type } = byId.get(from.node);
   if (["trim", "extractaudio", "mixaudio"].includes(type)) return "data:audio/wav,";
-  const [field] = type === "text" && JSON_PORTS.includes(to.port) ? ["text"] : REQUIRED_MEDIA_FIELD[type] ?? [];
+  const [field] = type === "text" && JSON_PORTS.includes(to.port) ? ["text"] : from.port === "text" ? [] : REQUIRED_MEDIA_FIELD[type] ?? [];
   return field && !pending.get(from.node).has(field) ? fields.get(from.node)[field] : undefined;
 }
 
@@ -150,11 +150,12 @@ function svgFrom(link, byId, fields, pending) {
   return makes && SVG_MODELS.has(String(fields.get(node).model ?? "").trim()) ? "result" : null;
 }
 
-/** What Text and Choice steps without a wire of their own will bring to the fields of this step. */
+/** What such inputs without a wire of their own are sure to bring to the fields of this step. Which of two wires brings one, only the run can tell. */
 function broughtFields(node, wires, textOf, own) {
   const brought = {};
   for (const wire of wires) {
-    const { port } = wire.to, text = isFieldWire(node, wire) ? textOf(wire) : undefined;
+    const { port } = wire.to, isOnly = wires.every((other) => other === wire || other.to.port !== port);
+    const text = isOnly && isFieldWire(node, wire) ? textOf(wire) : undefined;
     if (text !== undefined) brought[port] = text === null ? own[port] : wiredFieldValue(node, port, text);
   }
   return brought;
@@ -410,7 +411,7 @@ export class Workflow {
       fields.get(entry.nodeId)[entry.field] = forNode(entry.nodeId, () => coerceInput(entry, value, { enforceInlineMax }));
     }
     const pending = new Map(graph.nodes.map((n) =>
-      [n.id, new Set(inbound.get(n.id).filter((l) => isFieldWire(n, l)).map((l) => l.to.port))]));
+      [n.id, new Set(inbound.get(n.id).filter((l) => isFieldWire(n, l, byId.get(l.from.node))).map((l) => l.to.port))]));
     for (const n of graph.nodes) normalizeFields(n, fields.get(n.id), pending.get(n.id));
     for (const n of graph.nodes) {
       if (n.type !== "mupload" || pending.get(n.id).has("model")) continue;
@@ -427,7 +428,7 @@ export class Workflow {
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
     const pictures = { wiresTo: (id) => inbound.get(id), stepOf: (id) => byId.get(id), held: (wire) => heldMedia(wire, byId, fields, pending) };
-    const textOf = ({ from }) => sureText(byId.get(from.node), fields.get(from.node), inbound.get(from.node).length > 0);
+    const textOf = ({ from }) => sureText(byId.get(from.node), from.port, fields.get(from.node), inbound.get(from.node).length > 0);
     const modelOf = (n) => plannedModel(fields.get(n.id), inbound.get(n.id), textOf);
     const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(({ from }) => !isEmptyUpload(byId.get(from.node), fields, pending)), catalog);
     // A Decide can pass on nothing but its answer, an optional text can be blank, and an endpoint can return something else.
@@ -440,24 +441,27 @@ export class Workflow {
     const tools = [], films = [];
     const isStill = (id) => byId.get(id).type === "render3d" && !pending.get(id).has("mode") && fields.get(id).mode !== "video";
     for (const n of certain) {
-      const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l));
+      const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l, byId.get(l.from.node)));
       const ports = new Map(wires.map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
-      const media = new Map(wires.map((l) => [l.to.port, heldMedia(l, byId, fields, pending)]));
+      const media = new Map(wires.map((l) => [l.to.port, n.type === "split" ? textOf(l) : heldMedia(l, byId, fields, pending)]));
       const svg = new Map(wires.map((l) => [l.to.port, svgFrom(l, byId, fields, pending)]).filter(([, from]) => from));
       const lists = new Map();
       for (const { from, to } of wires) {
         // Two sides of a Decide can share the port: then one that nobody knows leaves it open.
         if (from.port === "images" && lists.get(to.port) !== 0) lists.set(to.port, plannedPictures(byId.get(from.node), fields.get(from.node), pending.get(from.node), catalog));
       }
-      // The editor looks this far ahead for a film, which may stand behind steps that cost money.
-      const brought = n.type === "vlettering" ? forNode(n.id, () => broughtFields(n, inbound.get(n.id), textOf, fields.get(n.id))) : {};
+      // The editor looks this far ahead for a film, which may stand behind steps that cost money. The other two are free,
+      // and what they cannot do is certain.
+      const looksAhead = ["vlettering", "dupload", "split"].includes(n.type);
+      const brought = looksAhead ? forNode(n.id, () => broughtFields(n, inbound.get(n.id), textOf, fields.get(n.id))) : {};
       const isWaiting = isUnlisted(n) && !isLast, model = (isWaiting ? undefined : modelOf(n)) ?? null, stored = fields.get(n.id);
       let set = { fields: stored, known: new Set() };
       if (isUnlisted(n)) forNode(n.id, () => isLast && refuseUnread(n.type, inbound.get(n.id), bringsText));
       else if (model !== null) set = forNode(n.id, () => plannedSettings(n, stored, model, inbound.get(n.id), textOf, catalog));
       const later = new Set([...pending.get(n.id)].filter((port) => !Object.hasOwn(brought, port) && !set.known.has(port)));
       const own = { ...set.fields, ...brought };
-      const given = { ports, lists, media, svg, picture: () => knownPicture(n.id, pictures), pending: later, catalog, model };
+      const given = { ports, lists, media, svg, picture: () => knownPicture(n.id, pictures), pending: later, catalog, model,
+        textWired: outbound.get(n.id).some((l) => l.from.port === "text") };
       try {
         checkRequirements(n.type, { ...n, fields: own }, given);
         checkStillRender(inbound.get(n.id), isStill, () => true);

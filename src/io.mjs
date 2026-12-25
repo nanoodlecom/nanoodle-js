@@ -1,6 +1,6 @@
 import { model3dInputMods, takesNoPrompt } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { NODE_TYPES, displayName, lockedNode, nodeName, optionalNode, topoSort, wiredFramesFloor, MAX_FRAMES, soundPorts } from "./graph.mjs";
+import { displayName, lockedNode, nodeName, optionalNode, outputPorts, topoSort, wiredFramesFloor, MAX_FRAMES, soundPorts } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
 import { INPUT_SPECS, SETTING_SPECS, mixSettings } from "./io-specs.mjs";
@@ -277,7 +277,7 @@ function lockedInput(graph, userKey) {
 
 /** The port that has a step's result. An endpoint and Render 3D fill one of several, and a 3D job need not return a mesh: only the run knows. */
 export function mainPort(node, out) {
-  const ports = NODE_TYPES[node.type].outputs;
+  const ports = outputPorts(node);
   if (node.type === "endpoint") return endpointOutPort(node, out);
   if (node.type === "render3d" || node.type === "model3d") return ports.find((p) => Object.hasOwn(out, p.name)) ?? ports[0];
   return ports[0];
@@ -295,9 +295,7 @@ export function deriveOutputs(graph) {
   const wires = wireIndex(graph);
   const sinks = ordered.filter((n) => {
     if (n.unknown) return false;
-    const t = NODE_TYPES[n.type];
-    if (!t.outputs || !t.outputs.length) return false;
-    return !wires.hasOutgoing(n.id);
+    return outputPorts(n).length > 0 && !wires.hasOutgoing(n.id);
   });
   // Every sink's id addresses it, so no other sink may take that id as its key.
   const reserved = new Map();
@@ -308,8 +306,7 @@ export function deriveOutputs(graph) {
   const allocate = keyAllocator(reserved);
   return sinks.map((n) => {
     const key = allocate(displayName(n), n.id);
-    const t = NODE_TYPES[n.type];
-    let ports = t.outputs.map((p) => ({ ...p }));
+    let ports = outputPorts(n).map((p) => ({ ...p }));
     // vframes grows frame1..frameN from max(fields.frames, wired floor) (mirrors browser)
     if (n.type === "vframes") {
       const authored = Math.max(1, Math.min(MAX_FRAMES, wholeNumber(n.fields?.frames, 1)));
