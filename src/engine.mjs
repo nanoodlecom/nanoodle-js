@@ -26,8 +26,8 @@ import { fitWiredModel } from "./wired-model.mjs";
 /** Steps in flight at once unless the caller says otherwise. The same in every executor. */
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
-/** Ports whose value is media a later node will fetch or inline. */
-const HANDED_MEDIA_PORT = /^(?:video|audio2?|image|mask|depth|endframe|keyframe|background|material|model|reference|sheet|paletteImage|game|drawing|(?:presenter|guest)_(?:image|audio))$|^(?:img|image|vid|clip|ref|refvideo|refaudio|frame|mesh)\d*$/;
+/** The data inputs that take text. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
+const TEXT_PORT = /^(?:a|b|text|multi_prompt|keyframes|element_list)$/;
 /** The ports that take a whole list of pictures. */
 const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
 /** The steps that take the link to a sound as a setting too, and the links that they take. */
@@ -381,7 +381,7 @@ class GraphRun {
     let inp = {};
     for (const { link, value } of supplied) {
       const { port } = link.to;
-      if (isInput(n, link)) inp[port] = HANDED_MEDIA_PORT.test(port) ? await this.wiredMedia(n, link, value, signal) : wiredText(value);
+      if (isInput(n, link)) inp[port] = TEXT_PORT.test(port) ? wiredText(value) : await this.wiredMedia(n, link, value, signal);
     }
     const saved = this.fields.get(n.id).model;
     if (n.type === "model3d" && fields.model !== saved) inp = moveViews(inp, saved, fields.model, this.catalog);

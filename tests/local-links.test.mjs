@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { Workflow } from "../src/index.mjs";
 import { readFileOfKind, soundFormat } from "../src/media.mjs";
 
@@ -81,6 +82,8 @@ test("a local link that another step wrote is never opened, and stops the step b
 });
 
 const LAN = "http://192.168.1.10/camera.png";
+const SOUND = "data:audio/mpeg;base64,SUQzBAAAAAAAAA==";
+const NODES = JSON.parse(readFileSync(new URL("../conformance/nodes.json", import.meta.url), "utf8")).nodes;
 const AT_HOME = "http://127.0.0.1:9000/make";
 
 /**
@@ -126,6 +129,28 @@ test("another endpoint gets that link as text", async () => {
 
 test("no local step opens it either", async () => {
   assert.deepEqual(await pass([endpoint("a"), resize, vision], [["a.image", "r.image"], ["r.image", "v.image"]]), { opened: [], sent: [ASKED], code: "download" });
+});
+
+test("every port that takes a file checks who wrote the link", async () => {
+  const kind = (port) => /audio/.test(port) ? "audio" : /vid|clip/.test(port) ? "video" : "image";
+  const file = { audio: SOUND, video: "data:video/mp4;base64,AAAAGGZ0eXBtcDQy", image: PNG_URL }, TEXT = ["a", "b", "text", "multi_prompt", "keyframes", "element_list"];
+  const fields = { model: "m", prompt: "p", text: "a.b", width: "10", q: "?", question: "?" };
+  for (const [type, { inputPorts, inputPortFamilies }] of Object.entries(NODES)) {
+    if (type === "endpoint") continue;    // it opens no file
+    const fixed = inputPorts.filter((port) => !TEXT.includes(port)), many = inputPortFamilies.map((family) => /[a-z]+/.exec(family)[0]);
+    for (const port of [...fixed, ...many.flatMap((name) => [name + 2, name + 3, name + 12])]) {
+      // Once alone, and once beside a file on each other port.
+      const beside = [...fixed, ...many.map((name) => name + 4)].filter((name) => name !== port), codes = [];
+      for (const names of [[], beside]) {
+        const files = names.map((name, i) => ({ id: "t" + i, type: "text", fields: { text: file[kind(name)] } }));
+        const { opened, code } = await pass([endpoint("a", undefined, { mode: kind(port) }), { id: "s", type, fields }, ...files],
+          [[`a.${kind(port)}`, `s.${port}`], ...names.map((name, i) => [`t${i}.text`, `s.${name}`])]);
+        assert.deepEqual(opened, [], `${type}.${port}`);
+        codes.push(code);
+      }
+      assert.ok(codes.includes("download"), `${type}.${port}: ${codes}`);
+    }
+  }
 });
 
 test("a sound that goes into a chat is not opened for an endpoint either", async () => {
