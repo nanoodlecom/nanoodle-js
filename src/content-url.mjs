@@ -1,10 +1,11 @@
 /**
  * Links to results: which are fetched with the key, and which are handed on as they are.
  *
- * The provider answers with three kinds. A content path on its own host needs the key, so nobody
+ * The provider answers with four kinds. A content path on its own host needs the key, so nobody
  * else can open it: it is fetched here and either leads to a file host, whose link is handed on, or
- * answers with the file. Any other API address is refused, because its answer would be fetched with
- * the caller's key and end up in an output. Every other link is public and is not touched.
+ * answers with the file. A content path with a signature that is still valid opens without the key
+ * and is handed on. Any other API address is refused, because its answer would be fetched with the
+ * caller's key and end up in an output. Every other link is public and is not touched.
  */
 import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
@@ -41,9 +42,15 @@ export function absoluteLink(link, baseUrl) {
   return parseLink(String(link).trim(), baseUrl)?.href ?? String(link);
 }
 
-/** True for a content path, false for a public link. Throws for the rest of the provider's API. */
+/** Does the link's own signature open the file, until `expires` (in seconds)? Picture links always need the key. */
+function isSigned(url) {
+  return /\/content\/?$/.test(url.pathname) && !/\/images\//.test(url.pathname)
+    && !!url.searchParams.get("sig") && Number(url.searchParams.get("expires")) * 1000 > Date.now();
+}
+
+/** True for a content path, false for a public or signed link. Throws for the rest of the provider's API. */
 function needsKey(url, origin) {
-  if (url.origin !== origin || !/^\/(?:api|v1)(?:\/|$)/.test(url.pathname)) return false;
+  if (url.origin !== origin || !/^\/(?:api|v1)(?:\/|$)/.test(url.pathname) || isSigned(url)) return false;
   if (CONTENT_PATHS.has(url.pathname)) return true;
   throw new NanoodleError(`${redactUrl(url)} is not a provider content file, so it was not fetched`, { code: "download" });
 }
