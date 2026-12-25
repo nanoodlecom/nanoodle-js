@@ -7,6 +7,7 @@ import { audioParams, extraParams, filledText, speechLanguage } from "./audio-pa
 import { catItem, chatModelCan, frameRateKey, listsAspectRatio, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, ruleFor } from "./model-rules.mjs";
+import { submitRefused } from "./http.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
@@ -21,20 +22,11 @@ import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
+import { transcriptFields, transcriptSource, transcriptText } from "./transcript.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
 export { loraParams } from "./lora.mjs";
 export { vEditTakesImage } from "./catalog.mjs";
-
-/**
- * Did the provider turn the request down before taking it on? Only then may it be sent again.
- * A gateway's 5xx, a lost connection, a timeout, a redirect, a job id or a payment leave that open,
- * whatever they say, and a refusal with a price was billed.
- */
-function submitRefused(e) {
-  if (!e || e.runId != null || e.paymentId != null || e.redirected || e.costUsd > 0) return false;
-  return [400, 413, 415, 422].includes(e.status);
-}
 
 /** Match a refusal's words whole: "enlarge" is not "large". The words of an ERROR_CODE count too. */
 const words = (source) => new RegExp(`(?<![a-z0-9])(?:${source})(?![a-z0-9])`, "i");
@@ -721,7 +713,13 @@ const STEPS = {
   },
 
   async transcribe(n, inp, ctx) {
-    return { text: await ctx.transcribe(mdl(n), inp.audio, String(n.fields.language ?? "").trim() || "auto") };
+    const { url, language, output } = n.fields;
+    const model = catItem(ctx?.catalog, "audio", mdl(n));
+    const answer = await ctx.transcribe(mdl(n), transcriptSource(inp.audio, url), String(language ?? "").trim() || "auto",
+      { fields: transcriptFields(output, model), link: model?.supported_parameters?.supports_remote_url !== false });
+    const { text, missing } = transcriptText(answer, output);
+    if (missing) noteChanged(ctx, "output-missing", `the model sent no ${missing}, so this is the plain text`);
+    return { text };
   },
 
   // 🎧 Clean voice: hosted audio or video → voice-only audio. data:/blob: refused before any request.

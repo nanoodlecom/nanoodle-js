@@ -33,11 +33,12 @@ export function runResumableMedia(options: {
   jobs: Map<string, any>;
   key?: string;
   sig?: any;
-  /** "runId" for video and 3D, "job" for audio. */
+  /** "runId" for video and 3D, "job" for audio and transcriptions. */
   idField: string;
   signal?: AbortSignal;
   run: (options: { resume?: any; onRunId: (id: any) => void }) => Promise<any>;
-  resolve: (url: string) => any | Promise<any>;
+  /** What to do with the finished result: a link, or the answer to a transcription. */
+  resolve: (result: any) => any | Promise<any>;
   onTerminalFailure?: () => void;
 }): Promise<any>;
 

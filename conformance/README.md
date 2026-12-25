@@ -196,7 +196,7 @@ A request expectation has `method`, `path` (exact text with the query, or a matc
 - `body`: these keys must match and others are ignored.
 - `bodyExact`: no other keys at any depth.
 - `bodyText`: the raw text, for number spelling and key order.
-- `form`: multipart fields. A file field takes a `$media` matcher.
+- `form`: multipart fields. A file field takes a `$media` matcher. A field that is sent more than once is a list.
 
 Every case also checks, without asking: the report has the agreed shape, warnings are `{ code, message, nodeId?, url? }`, there is no `unfetched` key, the query of a lost link (`url` of an error or warning) is in no message and not on stderr, codes are lowercase words with dashes, a skipped step that is no comment has the `skipReason` `branch`, `gated` or `error`, a failed `inspect` has empty lists and a `runError`, `runError` is null exactly when the exit code is 0 and has the code of the first cause in `errors` (never `upstream-failed`), `costUsd` is the sum of the steps, every failed step is in `errors`, `test-key` never reaches `{{other}}` and is never printed, whole numbers in request bodies have no `.0`, and nothing outside the mock is contacted.
 

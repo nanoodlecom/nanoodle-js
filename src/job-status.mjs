@@ -21,6 +21,15 @@ export function jobStage(status) {
   return DONE.has(status) ? "done" : FAILED.has(status) ? "failed" : PENDING.has(status) ? "pending" : "unknown";
 }
 
+/** The longest pause, in ms, that an answer can ask for. */
+const MAX_PAUSE_MS = 60 * 1000;
+
+/** The ms until the next status check: as many seconds as the answer asks for, but at least `every` ms. */
+export function askedPause(response, every) {
+  const seconds = parseFloat(response.headers?.get?.("retry-after") || response.headers?.get?.("x-poll-after")) || 0;
+  return Math.max(every, Math.min(MAX_PAUSE_MS, seconds * 1000));
+}
+
 /** Why a job failed, in the provider's words; "" when it does not say. */
 export function failureReason(s) {
   const from = (error) => filledText(error) || filledText(error?.message);

@@ -102,6 +102,16 @@ export async function answerError(response, key, said) {
   return httpError(response.status, withoutKey(said, key), response.headers);
 }
 
+/**
+ * Did the provider turn the request down before taking it on? Only then may it be sent again.
+ * A gateway's 5xx, a lost connection, a timeout, a redirect, a job id or a payment leave that open,
+ * whatever they say, and a refusal with a price was billed.
+ */
+export function submitRefused(e) {
+  if (!e || e.runId != null || e.paymentId != null || e.redirected || e.costUsd > 0) return false;
+  return [400, 413, 415, 422].includes(e.status);
+}
+
 /** Text without the API key. A very short key is left, because it could be part of any word. */
 export function withoutKey(text, key) {
   return key && String(key).length >= 4 ? String(text).split(String(key)).join("[redacted]") : String(text);

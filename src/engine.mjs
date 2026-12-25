@@ -481,7 +481,7 @@ class GraphRun {
       image: (args) => client.image(args, io),
       video: (model, prompt, opts, imageDataUrl) => client.video(model, prompt, opts, imageDataUrl, io),
       audio: (model, input, extra) => client.audio(model, input, extra, io),
-      transcribe: (model, audioUrl, language) => client.transcribe(model, audioUrl, language, io),
+      transcribe: (model, source, language, { fields, link } = {}) => client.transcription(model, source, { language, ...fields }, { ...io, link }),
       fetchMedia: (url) => client.fetchMediaDataUrl(url, io),
       // local media (resize/combine/…) and custom endpoints — same fetch + signal as network I/O
       fetch: client.fetch,

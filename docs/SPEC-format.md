@@ -186,7 +186,7 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | `music` | Music | — | audio | model, prompt, lyrics, instrumental, duration, negative_prompt, seed, response_format, extraJson | prompt |
 | `remix` | Remix audio | audio | audio | model, prompt, lyrics, duration, response_format, extraJson | audio, prompt |
 | `tts` | Speech | — | audio | model, prompt, voice, language, speed, instructions, response_format, extraJson | prompt |
-| `transcribe` | Transcribe | audio | text | model, language | audio |
+| `transcribe` | Transcribe | audio | text | model, language, output, url | audio or url |
 | `cleanvoice` | Clean voice | audio, video | audio | model, url | audio, video or url |
 
 - `llm` also has an input port `video`. Only the editor can use it. The executors warn on load and refuse to run it.

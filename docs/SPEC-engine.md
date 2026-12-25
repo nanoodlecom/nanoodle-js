@@ -100,6 +100,7 @@ A `decide` step in yes/no mode can control what follows.
 | Answer to one request that can bill, and to a custom endpoint | 30 minutes | `--submit-timeout-ms` | `timeout` |
 | Waiting for an audio job | 5 minutes | library option | `timeout` |
 | Waiting for a 3D job | 25 minutes | library option | `timeout` |
+| Waiting for a transcription job | 30 minutes | library option | `timeout` |
 | Waiting for a video job | see [known differences](SPEC-report.md#known-differences) | library option | `timeout` |
 
 `0` means no limit. The nearest limit counts. A step's own clock starts when the step gets its turn.
@@ -163,7 +164,7 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 | `image`, `edit`, `inpaint` | `POST /v1/images/generations` |
 | `tvideo`, `ivideo`, `vedit`, `lipsync`, `model3d` | `POST /api/generate-video`, then `GET /api/video/status` |
 | `music`, `remix`, `tts`, `cleanvoice` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
-| `transcribe` | `POST /api/v1/audio/transcriptions` as a form with a file |
+| `transcribe` | `POST /api/v1/audio/transcriptions`, then `POST /api/transcribe/status` when the answer is a job |
 
 Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.17.2`, `nanoodle-py/0.10.1` or `nanoodle-rs/0.4.1`. The download of a finished result carries `Authorization` without `x-api-key`.
 
@@ -171,7 +172,7 @@ Spaces and line breaks around the key and the base URL are removed. A key with a
 
 ### Sent once
 
-A request that can bill is never sent again, whatever goes wrong. There is one exception. When a `lipsync` request is rejected because its audio is too long, and the answer names the longest length, the audio is cut and the request is sent once more. The warning `audio-trimmed` says how much was used. That needs all of these:
+A request that can bill is never sent again, whatever goes wrong. There are two exceptions. A [link to a sound](#a-sound-to-transcribe) that the provider cannot open is uploaded once. And when a `lipsync` request is rejected because its audio is too long, and the answer names the longest length, the audio is cut and the request is sent once more. The warning `audio-trimmed` says how much was used. That needs all of these:
 
 - The answer was 400, 413, 415 or 422 without a redirect before it.
 - The answer names no job, and no price above zero in its headers or its body. A refusal with a price was billed.
@@ -183,7 +184,7 @@ The audio is cut to its first part, 0.1 seconds shorter than the length in the a
 These cost nothing and are repeated after status 408, 409, 425, 429 or 5xx or a lost connection:
 
 - a finished result and a hosted file to send: up to three tries
-- a status check: until 60 in a row have failed
+- a status check: until 60 in a row have failed, and for a transcription until its time limit
 
 ### Jobs
 
@@ -193,6 +194,15 @@ Video, 3D and some audio answers name a job. The executor reports its id at once
 - After 60 failed checks in a row, or 60 in a row with a status word that nobody knows, the step fails with `poll-timeout`. The message names the job. The job may still finish.
 - A check answered with another 4xx status, such as 401 or 404, ends the step at once.
 - A failed job has the code `job-failed` and the provider's reason. A finished job without a usable link has `empty-result`. Price and job id are kept in both cases.
+
+A transcription differs from the others:
+
+- An answer with a `run_id` or `runId`, and without a `transcription` or `text`, is a job.
+- A check is a `POST` with `runId` and, when the first answer has them, `cost`, `paymentSource`, `isApiRequest`, `fileName`, `fileSize`, `chargedDuration` and `diarize`. When it has no `diarize`, the one of the request is used.
+- When an answer to a check has a number of seconds in `Retry-After`, or else in `X-Poll-After`, the next check waits that long, but at least 3 seconds (or `--poll-interval-ms`) and at most 60.
+- Only the time limit of 30 minutes gives up. Checks that fail or name an unknown status are repeated until then. Another 4xx status still ends the step at once.
+- The status is read at the top level and under `data`. It is finished when either says so.
+- The price is the one in the first answer. When that has none, it is the one in the last. It is never both.
 
 ### Results that are lost
 
@@ -324,7 +334,33 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 - `music`, `remix` and `tts` send the settings that are filled in. `extraJson` is added last and can replace any of them, `model` too. Keys that order several songs are removed, because the step keeps one.
 - `language` of `tts` goes out as given to a model whose catalog entry lists languages (`supported_parameters.language.values`). [More below](#the-language-of-speech).
 - `cleanvoice` needs a public `http(s)` link. The provider cannot read an inline file.
-- `transcribe` sends the sound as a file. `language` is `auto` unless set.
+- `transcribe` sends a sound and gives its text. [More below](#a-sound-to-transcribe).
+
+### A sound to transcribe
+
+`transcribe` takes the wired sound. When there is none, it takes the link in `url`, which must start with `https://`. Another one is refused with `invalid-input` before the run. `language` is `auto` unless set.
+
+- An `https` link goes out as JSON, with `file_url`. NanoGPT opens it, so a long recording works. It is not downloaded here.
+- Everything else goes out as a form with the field `file`: a sound in the graph, an `http` link, which is downloaded for it, and an `https` link when the catalog entry says `supports_remote_url: false`. The file has the media type of the sound without parameters: `audio/webm`, not `audio/webm;codecs=opus`.
+- When the provider answers 400 to a link, it could not open it. If the file can be downloaded here, and is not a web page or JSON, it is uploaded once instead. Otherwise nothing more is sent, and the provider's answer is the error. An answer that names a job or a price above zero is final, and so is any other status.
+
+`output` says what the text looks like:
+
+| `output` | Needs, in the catalog entry | Adds to the request | Text |
+| --- | --- | --- | --- |
+| `text` | — | nothing | as it came |
+| `times` | `verbose_json` in `response_formats` | `response_format`, `timestamp_granularities` | `[m:ss] words` for each line, `[h:mm:ss]` from one hour on |
+| `srt` | the same | the same | subtitles: a number, `HH:MM:SS,mmm --> HH:MM:SS,mmm`, the words, an empty line. One line break at the end. |
+| `speakers` | `capabilities.diarization` | the same, and `diarize: true` | `Speaker 1: words` for each turn |
+
+An output that the entry does not list is refused with `invalid-setting` before the run. Without a catalog it is sent as if listed.
+
+- `response_format` is `verbose_json` when the entry lists that. `timestamp_granularities` is `["segment"]` for `times` and `srt` when that is listed, otherwise the whole list. Without a list it is not sent. A form carries each item in a field `timestamp_granularities[]`, and `diarize` as `true`.
+- The lines are the segments in `diarization.segments`, else those in `segments`. For `speakers`, only a list in which someone is named counts. They can stand at the top level, in `data` or in `metadata`.
+- Without segments, the lines are made of `words`. Items of the type `spacing` are left out. A new line starts when the speaker changes, after a pause of more than 1 second, when the line would last more than 6 seconds, and after `.`, `!`, `?`, `。`, `！` or `？`. There is a space between two words, but not before a punctuation mark, and not after a Japanese or Chinese character or comma.
+- Speakers are numbered as they first speak, always in English. What one says in a row is one line, joined with spaces.
+- Times are rounded to the millisecond for subtitles and then cut to the second for `times`. A subtitle without an end lasts until the next one begins, the last one for 3 seconds.
+- When the answer has no times or no speakers, the plain text is handed on with the warning `output-missing`. It was paid for.
 
 ### The language of speech
 

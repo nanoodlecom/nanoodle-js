@@ -103,6 +103,8 @@ export const SETTING_SPECS = {
   transcribe: [
     { f: "model", label: "Model", kind: "model" },
     { f: "language", label: "Language", kind: "text", def: "auto" },
+    { f: "output", label: "Output", kind: "select", options: ["text", "times", "srt", "speakers"], def: "text" },
+    { f: "url", label: "Public link (when nothing is wired)", kind: "text" },
   ],
   cleanvoice: [
     { f: "model", label: "Model", kind: "model" },

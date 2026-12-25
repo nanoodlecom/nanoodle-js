@@ -1,0 +1,145 @@
+/** Transcribe: which sound goes out, what is asked for, and how the answer becomes text. The requests are in client.mjs. */
+import { NanoodleError } from "./errors.mjs";
+import { wiredText } from "./values.mjs";
+
+export const TRANSCRIPT_OUTPUTS = ["text", "times", "srt", "speakers"];
+const outputOf = (value) => String(value ?? "").trim() || "text";
+
+/** The sound to transcribe: the wired one, else the step's public link. */
+export function transcriptSource(audio, url) {
+  if (audio) return audio;
+  const link = String(url ?? "").trim();
+  if (!link) throw new NanoodleError("no audio input — wire a sound in, or give a public link to one", { code: "missing-input" });
+  if (!/^https:\/\/\S+$/i.test(link)) throw new NanoodleError("the public link must start with https://", { code: "invalid-input" });
+  return link;
+}
+
+/**
+ * The request keys that an output needs. `model` is its catalog row. Without one everything is asked for. An output
+ * that the row does not list is refused, because the paid answer could not be turned into it.
+ */
+export function transcriptFields(output, model) {
+  const wanted = outputOf(output);
+  if (!TRANSCRIPT_OUTPUTS.includes(wanted)) {
+    throw new NanoodleError(`output must be one of ${TRANSCRIPT_OUTPUTS.join(", ")} — got ${JSON.stringify(wanted.slice(0, 40))}`, { code: "invalid-setting" });
+  }
+  if (wanted === "text") return {};
+  const sp = model?.supported_parameters, bySpeaker = wanted === "speakers";
+  const timed = !sp || !!sp.response_formats?.includes("verbose_json");
+  if (bySpeaker ? model?.capabilities && !model.capabilities.diarization : !timed) {
+    const lacking = bySpeaker ? "who speaks" : "times";
+    throw new NanoodleError(`this model cannot return ${lacking} — set the output to text, or pick another model`, { code: "invalid-setting" });
+  }
+  const listed = sp?.timestamp_granularities ?? [];
+  const granularities = !bySpeaker && listed.includes("segment") ? ["segment"] : listed;
+  return {
+    ...(timed ? { response_format: "verbose_json" } : {}),
+    ...(granularities.length ? { timestamp_granularities: granularities } : {}),
+    ...(bySpeaker ? { diarize: true } : {}),
+  };
+}
+
+const JOB_KEYS = ["cost", "paymentSource", "isApiRequest", "fileName", "fileSize", "chargedDuration"];
+
+/** The job that an answer names, as the status check wants it, or null when the answer is the transcript. */
+export function transcriptJob(answer, { diarize } = {}) {
+  const runId = answer.run_id || answer.runId;
+  if (!runId || plainText(answer) != null) return null;
+  const job = { runId };
+  for (const key of JOB_KEYS) if (answer[key] != null) job[key] = answer[key];
+  const speakers = answer.diarize ?? diarize;
+  if (speakers != null) job.diarize = speakers;
+  return job;
+}
+
+/** The text of an answer, or null when it has none. */
+export function plainText(answer) {
+  const text = answer.transcription ?? answer.text ?? answer.data?.transcription ?? answer.data?.text;
+  return text == null ? null : Array.isArray(text) ? text.join(",") : wiredText(text);
+}
+
+/**
+ * An answer as the text that a step hands on. `missing` says what was asked for and did not come: the
+ * answer is paid for, so its plain text stands in.
+ */
+export function transcriptText(answer, output) {
+  if (typeof answer === "string") answer = { text: answer }; // a host's own ctx.transcribe may give the text alone
+  const wanted = outputOf(output), bySpeaker = wanted === "speakers";
+  if (wanted !== "text") {
+    const lines = spokenLines(answer, bySpeaker);
+    if (bySpeaker) {
+      if (lines.some((line) => line.who != null)) return { text: withSpeakers(lines) };
+    } else if (lines.length && lines.every((line) => Number.isFinite(line.start))) {
+      return { text: wanted === "srt" ? subtitles(lines) : withTimes(lines) };
+    }
+  }
+  const text = plainText(answer);
+  if (text == null) throw new NanoodleError("no transcription in response", { code: "empty-result" });
+  return wanted === "text" ? { text } : { text, missing: bySpeaker ? "speakers" : "times" };
+}
+
+/** Segments or words in one shape, without the spaces and the empty ones among them. */
+function readPieces(list) {
+  return (Array.isArray(list) ? list : []).filter((item) => item && item.type !== "spacing").map((item) => ({
+    start: parseFloat(item.start), end: parseFloat(item.end),
+    text: String(item.text ?? item.word ?? "").trim(),
+    who: item.speaker ?? item.speaker_id ?? item.speaker_label ?? null,
+  })).filter((item) => item.text);
+}
+
+/** The lines of an answer: its segments, or else its words put together. A finished job keeps both in `metadata`. */
+function spokenLines(answer, bySpeaker) {
+  const found = [answer, answer.data, answer.metadata]
+    .find((part) => part && (part.segments?.length || part.words?.length || part.diarization)) ?? answer;
+  for (const list of [found.diarization?.segments, found.segments]) {
+    const segments = readPieces(list);
+    if (segments.length && (!bySpeaker || segments.some((segment) => segment.who != null))) return segments;
+  }
+  const lines = [];
+  for (const word of readPieces(found.words)) {
+    const line = lines.at(-1);
+    if (line && line.who === word.who && !(word.start - line.end > 1) && !(word.end - line.start > 6) && !/[.!?。！？]$/.test(line.text)) {
+      // Japanese and Chinese are written without spaces, also around their commas.
+      const joined = /^[,.!?;:%)、，。！？]/.test(word.text) || /[、，\u3040-\u30ff\u3400-\u9fff]$/.test(line.text);
+      line.text += (joined ? "" : " ") + word.text;
+      line.end = word.end;
+    } else lines.push(word);
+  }
+  return lines;
+}
+
+/** Speakers are numbered in the order in which they first speak. */
+function withSpeakers(lines) {
+  const known = [], turns = [];
+  for (const { who, text } of lines) {
+    if (!known.includes(who)) known.push(who);
+    const last = turns.at(-1);
+    if (last?.who === who) last.text += " " + text;
+    else turns.push({ who, text });
+  }
+  return turns.map(({ who, text }) => `Speaker ${known.indexOf(who) + 1}: ${text}`).join("\n");
+}
+
+const pad = (value, length = 2) => String(value).padStart(length, "0");
+
+function clock(seconds) {
+  const ms = Math.round(seconds * 1000);
+  return { hours: Math.floor(ms / 3600000), minutes: Math.floor(ms / 60000) % 60, seconds: Math.floor(ms / 1000) % 60, ms: ms % 1000 };
+}
+
+function withTimes(lines) {
+  return lines.map(({ start, text }) => {
+    const { hours, minutes, seconds } = clock(start);
+    return `[${hours ? `${hours}:${pad(minutes)}` : minutes}:${pad(seconds)}] ${text}`;
+  }).join("\n");
+}
+
+/** SubRip. A line without an end lasts until the next one, and the last one for 3 seconds. */
+function subtitles(lines) {
+  const stamp = (at) => {
+    const { hours, minutes, seconds, ms } = clock(at);
+    return `${pad(hours)}:${pad(minutes)}:${pad(seconds)},${pad(ms, 3)}`;
+  };
+  return lines.map(({ start, end, text }, i) =>
+    `${i + 1}\n${stamp(start)} --> ${stamp(Number.isFinite(end) ? end : lines[i + 1]?.start ?? start + 3)}\n${text}`).join("\n\n") + "\n";
+}

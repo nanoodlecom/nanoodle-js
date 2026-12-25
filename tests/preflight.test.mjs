@@ -37,7 +37,7 @@ test("a step with a missing input wire is refused before an upstream step bills"
     ["vedit", "prompt", /no video input \(node v\)/],
     ["lipsync", "prompt", /no image input \(node v\)/],
     ["remix", "prompt", /no audio .*\(node v\)/],
-    ["transcribe", "language", /no audio input \(node v\)/],
+    ["transcribe", "language", /no audio input .*\(node v\)/],
   ]) await refusesFree([paid, ["v", type, { model: "m" }]], [`a.text > v.${port}`], "missing-input", words);
   await refusesFree([paid, photo, ["v", "composite"]], ["u.image > v.image"], "missing-input", /two images/);
   await refusesFree([paid, ["v", "resize", { width: 4 }]], [], "missing-input", /no image input/);

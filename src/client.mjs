@@ -4,15 +4,16 @@ import { abortReason, normalizeTimeoutMs, orAborted, throwIfAborted } from "./de
 import { NanoodleError } from "./errors.mjs";
 import {
   answerError, discard, fetchAtHome, isNode, isPassingStatus, networkError, patientOptions, sleep,
-  SUBMIT_TIMEOUT_MS, Trip, withinLimit,
+  submitRefused, SUBMIT_TIMEOUT_MS, Trip, withinLimit,
 } from "./http.mjs";
 import { imageModelOpts } from "./image-options.mjs";
-import { failureReason, jobStage, model3dStatusUrl, parseStatusAssets, statusOf } from "./job-status.mjs";
+import { askedPause, failureReason, jobStage, model3dStatusUrl, parseStatusAssets, statusOf } from "./job-status.mjs";
 import { b64ImageMime, bytesToDataUrl, dataUrlBytes, downloadMedia, isDataUrl, isJsonType, isPageType, mediaTypeOf, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, FIXED_SAMPLING_MODELS, ruleFor } from "./model-rules.mjs";
 import { stringifyInOrder } from "./ordered-json.mjs";
+import { plainText, transcriptJob } from "./transcript.mjs";
 import { isUnset } from "./unset.mjs";
-import { jsNumber, wiredText } from "./values.mjs";
+import { jsNumber } from "./values.mjs";
 import { VERSION } from "./version.mjs";
 import { assertPaymentOption, parseNanoInvoice, looksLikeResult } from "./x402.mjs";
 
@@ -36,8 +37,9 @@ function waitLimits(given) {
   // video: no default deadline — NanoGPT jobs keep running server-side and long renders
   // routinely exceed 10 min. Pass timeouts.video (ms) to cap a headless/CI run. Audio keeps
   // a 5-min default (shorter jobs; still overridable). 3D stops at 25 min (the editor's
-  // MODEL3D_DEADLINE_MS); the job may still be running after that.
-  const limits = { video: Infinity, audio: 300000, model3d: 25 * 60 * 1000, submit: SUBMIT_TIMEOUT_MS };
+  // MODEL3D_DEADLINE_MS), a transcription at the 30 min that NanoGPT asks to allow; the job may
+  // still be running after that.
+  const limits = { video: Infinity, audio: 300000, model3d: 25 * 60 * 1000, transcribe: 30 * 60 * 1000, submit: SUBMIT_TIMEOUT_MS };
   for (const [name, value] of Object.entries(given || {})) {
     if (value === undefined) continue;
     limits[name] = value === Infinity ? value : normalizeTimeoutMs(value, `timeouts.${name}`) ?? Infinity;
@@ -137,7 +139,7 @@ export class NanoClient {
     this.payment = payment || null;
     this.baseUrl = String(baseUrl).trim().replace(/\/+$/, "");
     this.fetch = fetch;
-    this.pollIntervals = { video: 5000, audio: 3000, x402: 3000, ...pollIntervals };
+    this.pollIntervals = { video: 5000, audio: 3000, transcribe: 3000, x402: 3000, ...pollIntervals };
     this.timeouts = waitLimits(timeouts);
     this.submitTimeoutMs = this.timeouts.submit === Infinity ? null : this.timeouts.submit;
     this.maxPollFailures = maxPollFailures;
@@ -387,7 +389,7 @@ export class NanoClient {
     const error = await answerError(r, this.apiKey, said);
     if (cost.usd > 0) error.costUsd = cost.usd;
     if (call.trip.redirected) error.redirected = true;
-    const runId = startsJob ? body?.runId ?? body?.id : null;
+    const runId = startsJob ? body?.runId ?? body?.run_id ?? body?.id : null;
     if (typeof runId === "string" && runId) {
       error.runId = runId;
       call.onRunId?.(runId);
@@ -403,8 +405,11 @@ export class NanoClient {
     return this._submit(path, { headers: { "Content-Type": "application/json" }, body: payload }, io, read, { startsJob });
   }
 
-  /** The JSON object in a billed answer. Its price counts even when the body cannot be used. */
-  async _billedJson(r, { onCost, onPrice, signal }, { usageCost = false } = {}) {
+  /**
+   * The JSON object in a billed answer. Its price counts even when the body cannot be used. When it has none
+   * and `pricedLater(body)`, nothing is reported yet: the request stays one without a price until then.
+   */
+  async _billedJson(r, { onCost, onPrice, signal }, { usageCost = false, pricedLater } = {}) {
     let body;
     // A price in the headers is known now, also when the caller stops waiting for the body.
     const stated = costFromHeaders(r);
@@ -418,14 +423,18 @@ export class NanoClient {
     } finally {
       const usage = usageCost && typeof body?.usage?.cost === "number" ? body.usage.cost : null;
       counted?.();
-      onCost?.(costWithHeaders(usage != null ? { ...body, cost: usage } : body, r));
+      const cost = costWithHeaders(usage != null ? { ...body, cost: usage } : body, r);
+      if (cost.usd != null || !(isRecord(body) && pricedLater?.(body))) onCost?.(cost);
     }
     return isRecord(body) ? body : {};
   }
 
-  /** One status check. Throws unless the answer is a JSON object. */
-  async _status(path, signal) {
-    const r = await fetchAtHome(this.fetch, this.baseUrl + path, { headers: this._headers(), signal });
+  /** One status check, a POST when it has a body. Throws unless the answer is a JSON object. */
+  async _status(path, signal, { body, answered } = {}) {
+    const r = await fetchAtHome(this.fetch, this.baseUrl + path, body
+      ? { method: "POST", headers: { "Content-Type": "application/json", ...this._headers() }, body: JSON.stringify(body), signal }
+      : { headers: this._headers(), signal });
+    answered?.(r);
     if (!r.ok) throw await answerError(r, this.apiKey);
     const s = await r.json();
     if (!isRecord(s)) throw new NanoodleError("the status is not a JSON object");
@@ -434,35 +443,38 @@ export class NanoClient {
 
   /**
    * Check a job until it has finished and return its last status. The job is paid for, so a check
-   * that fails for a passing reason, or is sent to another host, is only repeated later.
+   * that fails for a passing reason, or is sent to another host, is only repeated later. `pace(response)`
+   * is the ms until the next check, where the answers say how long to wait.
    */
-  async _pollJob({ path, runId, label, every, cap, signal, report }) {
+  async _pollJob({ path, body, runId, label, every, pace, cap, signal, report, readStatus = statusOf, maxFailures = this.maxPollFailures }) {
     const t0 = Date.now();
     const elapsed = () => Date.now() - t0;
     const left = () => cap - elapsed();
     const mayRun = `job ${runId} may still be running on NanoGPT's side`;
-    let failed = 0, unknown = 0;
+    let failed = 0, unknown = 0, wait = every;
     while (true) {
-      await sleep(Math.min(every, Math.max(0, left())), signal);
+      await sleep(Math.min(wait, Math.max(0, left())), signal);
       if (left() <= 0) break;
       let s;
+      wait = every;
+      const answered = pace && ((r) => { wait = pace(r); });
       try {
-        s = await withinLimit((limit) => this._status(path, limit.signal),
+        s = await withinLimit((limit) => this._status(path, limit.signal, { body, answered }),
           { signal, ms: Number.isFinite(cap) ? left() : null, message: "poll deadline reached" });
       } catch (e) {
         if (signal?.aborted) throw abortReason(signal);
         if (left() <= 0) break;
         if (typeof e?.status === "number" && !isPassingStatus(e.status)) throw e;
-        if (++failed < this.maxPollFailures) continue;
+        if (++failed < maxFailures) continue;
         throw new NanoodleError(`${label}: ${failed} status checks in a row failed (${e?.message ?? e}) — ${mayRun}`, { code: "poll-timeout", cause: e });
       }
       failed = 0;
-      const status = statusOf(s), stage = jobStage(status);
+      const status = readStatus(s), stage = jobStage(status);
       report?.(status, elapsed(), s);
       if (stage === "done") return s;
       if (stage === "failed") throw new NanoodleError(`${label} failed: ${failureReason(s) || status}`, { code: "job-failed" });
       unknown = stage === "unknown" ? unknown + 1 : 0;
-      if (unknown === this.maxPollFailures) {
+      if (unknown === maxFailures) {
         throw new NanoodleError(`${label}: ${unknown} status checks in a row gave no known status (last: "${status}") — ${mayRun}`, { code: "poll-timeout" });
       }
     }
@@ -679,30 +691,110 @@ export class NanoClient {
     });
   }
 
-  /** POST /api/v1/audio/transcriptions (multipart; the audio form field MUST be "file"). */
+  /** Speech to text. Returns the text alone; `transcription` returns everything the provider said. */
   async transcribe(model, audioUrl, language, io = {}) {
+    const text = plainText(await this.transcription(model, audioUrl, language ? { language } : {}, io));
+    if (text == null) throw emptyResult("no transcription in response");
+    return text;
+  }
+
+  /**
+   * POST /api/v1/audio/transcriptions. Returns the provider's answer, which transcript.mjs reads. `fields` go
+   * out beside the model: language, response_format, timestamp_granularities, diarize.
+   *
+   * NanoGPT opens an https link itself, so a long recording goes out as one. With `link` false, and for any
+   * other source, the file is uploaded. The provider refuses a link that it cannot open (400), and then
+   * the file is uploaded once if it can be read from here.
+   *
+   * Some models answer with a job. As in audio(), io.onRunId(job) fires when there is one, and io.resume
+   * (that same object) skips the submit and its charge.
+   */
+  async transcription(model, source, fields = {}, { link = true, ...io } = {}) {
+    if (io.resume) return this._pollTranscription(io.resume, io);
+    const params = { model, ...fields }, asLink = link && /^https:/i.test(source);
+    let job = null, priced = false;
+    const read = async (r, call) => {
+      const onCost = (cost) => { priced = cost.usd != null; call.onCost(cost); };
+      const answer = await this._billedJson(r, { ...call, onCost }, { pricedLater: (body) => !!transcriptJob(body) });
+      job = transcriptJob(answer, fields);
+      if (job) io.onRunId?.(job); // also when the caller stopped waiting, as for video
+      return answer;
+    };
+    const path = "/api/v1/audio/transcriptions";
+    const upload = (body) => this._submit(path, { body }, io, read, { startsJob: true });
+    let answer;
+    if (!asLink) answer = await upload(await this._soundForm(params, source, io));
+    else {
+      try {
+        answer = await this._postJson(path, { ...params, file_url: source }, io, read, { startsJob: true });
+      } catch (e) {
+        if (e?.status !== 400 || !submitRefused(e)) throw e;
+        const form = await this._soundForm(params, source, io).catch(() => null);
+        throwIfAborted(io.signal);
+        if (!form) throw e; // the refusal of the link says more than a file that cannot be read
+        answer = await upload(form);
+      }
+    }
+    return job ? this._pollTranscription(job, { ...io, priced }) : answer;
+  }
+
+  /** The upload of a transcription. The file MUST be the field "file". */
+  async _soundForm(params, source, { signal } = {}) {
     let bytes, mime;
-    if (isDataUrl(audioUrl)) {
-      ({ bytes, mime } = dataUrlBytes(audioUrl));
+    if (isDataUrl(source)) {
+      ({ bytes, mime } = dataUrlBytes(source));
     } else {
-      const downloaded = await downloadMedia(audioUrl, { fetch: this.fetch, signal: io.signal, what: "the audio to transcribe", noPage: true });
-      const r = downloaded.response;
-      bytes = downloaded.bytes;
+      const { bytes: loaded, response: r } = await downloadMedia(source, { fetch: this.fetch, signal, what: "the audio to transcribe", noPage: true });
+      bytes = loaded;
       mime = ((r.headers && r.headers.get && r.headers.get("content-type")) || "audio/mpeg").split(";")[0];
     }
     if (bytes.length > TRANSCRIBE_MAX_BYTES) {
-      throw new NanoodleError("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip", { code: "body-too-large" });
+      throw new NanoodleError("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip or a public https link", { code: "body-too-large" });
     }
     const ext = ((mime || "audio/mp3").split("/")[1] || "mp3").split(";")[0];
-    const fd = new FormData();
-    fd.append("file", new Blob([bytes], { type: mime || "audio/mpeg" }), "audio." + ext);
-    fd.append("model", model);
-    if (language) fd.append("language", language);
-    // no explicit Content-Type — fetch sets the multipart boundary
-    const j = await this._submit("/api/v1/audio/transcriptions", { body: fd }, io, (r, call) => this._billedJson(r, call));
-    const text = j.transcription ?? j.text ?? j.data?.transcription ?? j.data?.text;
-    if (text == null) throw emptyResult("no transcription in response");
-    return Array.isArray(text) ? text.join(",") : wiredText(text);
+    const form = new FormData(); // no explicit Content-Type: fetch sets the multipart boundary
+    form.append("file", new Blob([bytes], { type: mime || "audio/mpeg" }), "audio." + ext);
+    for (const [name, value] of Object.entries(params)) {
+      if (Array.isArray(value)) for (const item of value) form.append(name + "[]", item);
+      else form.append(name, value);
+    }
+    return form;
+  }
+
+  /**
+   * Wait for a transcription job. The provider asks for up to 30 minutes and says how long to wait
+   * between checks. `priced`: the submit already said what it cost, so nothing is counted here.
+   */
+  async _pollTranscription(accepted, { onPoll, onCost, signal, priced = accepted.cost != null } = {}) {
+    const job = typeof accepted === "object" ? accepted : { runId: accepted };
+    const runId = String(job.runId), every = this.pollIntervals.transcribe;
+    return this._withJob(runId, signal, async () => {
+      let headers;
+      const count = (s) => {
+        if (priced || !onCost) return;
+        priced = true;
+        const own = costWithHeaders(s, { headers });
+        onCost(own.usd == null && isRecord(s.data) ? { ...own, usd: costWithHeaders(s.data).usd } : own);
+      };
+      return this._pollJob({
+        path: "/api/transcribe/status", body: job, runId, signal, label: "transcription", every, cap: this.timeouts.transcribe,
+        // Asking again is free, and the transcript is paid for: only the time limit ends it.
+        maxFailures: Infinity,
+        pace: (r) => {
+          headers = r.headers;
+          return askedPause(r, every);
+        },
+        // The status can stand in two places, and one that is finished counts.
+        readStatus: (s) => {
+          const own = statusOf({ status: s.status });
+          return jobStage(own) === "done" ? own : statusOf(s);
+        },
+        report: (status, elapsedMs, s) => {
+          if (["done", "failed"].includes(jobStage(status))) count(s);
+          onPoll?.({ status: status.toLowerCase(), elapsedMs, runId });
+        },
+      });
+    });
   }
 
   /**

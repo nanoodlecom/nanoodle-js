@@ -19,6 +19,7 @@ import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
 import { choiceOptions, jsNumber } from "./values.mjs";
+import { transcriptFields, transcriptSource } from "./transcript.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
 
 const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio input";
@@ -33,7 +34,6 @@ const REQUIRED_PORTS = {
   extractaudio: { video: VIDEO },
   soundtrack: { video: VIDEO, audio: AUDIO },
   trim: { audio: AUDIO },
-  transcribe: { audio: AUDIO },
   lipsync: { audio: AUDIO },
   remix: { audio: "no audio — wire a source track into the audio port" },
   depthshift: { image: IMAGE, depth: "no depth input — wire a depth map (e.g. model3d's depth port from MoGe)" },
@@ -185,6 +185,10 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
     const source = ["audio", "video"].find(has);
     if (source ? media.get(source) : known("url")) cleanVoiceSource({ [source]: media.get(source) }, f);
   }
+  if (type === "transcribe") {
+    if (!has("audio") && known("url")) transcriptSource(null, f.url);
+    if (known("model", "output")) transcriptFields(f.output, catItem(catalog, "audio", f.model));
+  }
   checkHeldMedia(type, f, { media, ports, known });
   if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), catalog });
   if (type === "model3d" && known("model")) checkModel3d(f, { known, has, count, hasPortOrField, catalog });
@@ -221,7 +225,7 @@ function checkHeldMedia(type, f, { media, ports, known }) {
   }
   if (type === "llm" && held("audio").length > MEDIA_INLINE_MAX) throw tooLarge("audio clip is too large to inline (~4 MB send limit) — use a shorter clip");
   if (type === "transcribe" && /;base64,/i.test(held("audio")) && held("audio").length > TRANSCRIBE_MAX_BYTES / 3 * 4 + 200) {
-    throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip");
+    throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip or a public https link");
   }
   // Other steps make a picture smaller. This one's has to keep the size of its mask.
   const source = ports.has("image") ? held("image") : known("image") && /^data:/i.test(f.image) ? f.image : "";

@@ -44,7 +44,7 @@ const REQUIRED = {
     { ports: ["image"], fields: ["image"], when: "the model takes only an image" },
   ],
   remix: [{ ports: ["audio"] }],
-  transcribe: [{ ports: ["audio"] }],
+  transcribe: [{ ports: ["audio", "url"], fields: ["url"] }],
   cleanvoice: [{ ports: ["audio", "video", "url"], fields: ["url"] }],
   trim: [{ ports: ["audio"] }],
   extractaudio: [{ ports: ["video"] }],

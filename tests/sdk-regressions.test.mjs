@@ -104,7 +104,7 @@ test("inline, transcription, and local media downloads recover without repeating
     };
     const client = new NanoClient({ apiKey: "test", fetch });
     if (mode === "inline") assert.match(await client.fetchMediaDataUrl(cdn), /^data:image\/png;base64,/);
-    if (mode === "transcribe") assert.equal(await client.transcribe("test", cdn), "heard");
+    if (mode === "transcribe") assert.equal(await client.transcribe("test", cdn, "", { link: false }), "heard");
     if (mode === "local") assert.match(await resizeCropImage(cdn, "fit", 1, 1, { fetch }), /^data:image\/png;base64,/);
     assert.equal(gets, 2, mode);
     assert.equal(posts, mode === "transcribe" ? 1 : 0, mode);

@@ -114,6 +114,6 @@ export async function loadWorkflow(options) {
     catalog: catalog && await readCatalog(catalog),
     timeouts: submitTimeoutMs == null ? undefined : { submit: submitTimeoutMs },
     pollIntervals: pollIntervalMs == null ? undefined
-      : { video: pollIntervalMs, audio: pollIntervalMs, model3d: pollIntervalMs, x402: pollIntervalMs },
+      : { video: pollIntervalMs, audio: pollIntervalMs, model3d: pollIntervalMs, transcribe: pollIntervalMs, x402: pollIntervalMs },
   });
 }

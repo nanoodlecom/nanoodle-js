@@ -214,6 +214,8 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 | `sprite-stack-render` | yawStart | number | `0` | — |
 | `sprite-stack-render` | yawEnd | number | `360` | — |
 | `transcribe` | language | text | `auto` | — |
+| `transcribe` | output | select | `text` | text, times, srt, speakers |
+| `transcribe` | url | text | — | — |
 | `trim` | start | number | `0` | — |
 | `trim` | length | number | `30` | — |
 | `tts` | voice | text | — | — |

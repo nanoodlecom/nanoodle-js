@@ -409,7 +409,7 @@ These cost nothing when they stop the run before it starts. A step behind a gate
 | `timeout` | A time limit ended the wait. | maybe | Look for the job in `runId` first. |
 | `cancelled` | Ctrl-C, another signal or the caller stopped the run. | maybe | Look for the job in `runId` first. |
 | `job-failed` | The provider's job failed. | maybe | Read the reason. |
-| `poll-timeout` | 60 status checks in a row gave no usable answer. The job may still finish. | yes | Look for the job first. |
+| `poll-timeout` | 60 status checks in a row gave no usable answer. Transcriptions have only the time limit. The job may still finish. | yes | Look for the job first. |
 | `download` | A file or a finished result could not be fetched. The message names the address and the job. `url` has the whole link. | maybe | The result may still be at that address. |
 | `empty-result` | The answer had nothing usable in it. | yes | Costs again. |
 | `media-failed` | A local step could not read or process a file. | no | Use another file. |
@@ -441,6 +441,7 @@ A warning does not stop `inspect`. The codes in the first row refuse a run.
 | `share-link-recovered` | The link was damaged. The steps and wires could be read. Copy it again to be sure. |
 | `input-dropped` | A wired file was left out because the model does not take it. |
 | `setting-dropped` | A setting was left out. The message says why, and how to send it all the same. |
+| `output-missing` | The paid answer lacks what the step was set to give, such as times or speakers. The rest of it is handed on. |
 | `image-resized` | A picture was too large to send, so a copy with fewer pixels went out. The message has both sizes. |
 | `audio-trimmed` | The provider takes only a shorter sound for this model, so the first part went out. The message has the seconds that were used. |
 | `download` | A file beside the main result, or one of several pictures, could not be collected. Its link is in `url`. The step still counts as done. |
