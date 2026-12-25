@@ -20,6 +20,63 @@ const linkOf = (value) => String(value?.url ?? value);
 const inputFile = async (dir, name, url, io) => writeInput(dir, name, await mediaBytes(url, io), linkOf(url));
 const outputUrl = async (file, mime) => bytesToDataUrl(await readOutput(file), mime);
 
+/* ---------- reading a clip ---------- */
+
+/** Half a millisecond. Times in files are rounded, in WebM to whole milliseconds. */
+const SLACK = 0.0005;
+
+/** Filter that makes the pixels square, as a browser shows them: the shorter side grows. */
+const SQUARE = "scale=round(iw*max(sar\\,1)):round(ih/min(sar\\,1)),setsar=1";
+
+/**
+ * What a file says about its picture: the size it is shown at, how many seconds it lasts (NaN when it
+ * does not say) and how far apart the pictures are. `even`: they are all that far apart, for sure.
+ */
+async function probeClip(file, signal) {
+  const { streams = [], format } = await ffprobe(["-show_entries",
+    "stream=codec_type,width,height,sample_aspect_ratio,duration,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:" +
+    "stream_side_data_list:format=duration", // before 5.1 "stream_side_data=rotation" is an error
+  ], file, { signal });
+  const v = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
+  if (!v?.width || !v.height) throw failed("clip has no video track");
+  const [across, down] = String(v.sample_aspect_ratio).split(":").map(Number);
+  const shape = across > 0 && down > 0 ? across / down : 1;
+  const size = [Math.round(v.width * Math.max(shape, 1)), Math.round(v.height / Math.min(shape, 1))];
+  if (v.side_data_list?.some((s) => Math.abs(s.rotation) % 180 === 90)) size.reverse();
+  const [n, d] = String(v.avg_frame_rate).split("/").map(Number);
+  return {
+    width: size[0], height: size[1],
+    duration: Number(v.duration) || Number(format?.duration),
+    frame: n > 0 && d > 0 ? d / n : 1 / 30,
+    // Matroska can state one rate for uneven pictures. It never states the length of a stream.
+    even: v.duration > 0 && v.avg_frame_rate === v.r_frame_rate,
+    audio: streams.some((s) => s.codec_type === "audio"),
+  };
+}
+
+/**
+ * When each picture appears and how long it stays, in seconds from the start of the file, in order.
+ * `start` is where the file's own clock starts. Nothing is decoded. There are no pictures in the answer
+ * when one of them has no time, as in AVI files with B-frames.
+ */
+async function readPictures(file, signal) {
+  const { packets = [], format } = await ffprobe(["-select_streams", "V:0",
+    "-show_entries", "packet=pts_time,duration_time,flags:format=start_time"], file, { signal });
+  const start = parseFloat(format?.start_time) || 0;
+  const pictures = packets.filter((p) => !p.flags?.includes("D")) // left out by the file's edit list
+    .map((p) => ({ at: parseFloat(p.pts_time) - start, length: parseFloat(p.duration_time) }));
+  return { start, pictures: pictures.every((p) => Number.isFinite(p.at)) ? pictures.sort((a, b) => a.at - b.at) : [] };
+}
+
+/**
+ * When the last of these pictures ends, or NaN when that is not known. A stated length of 1 ms is only
+ * the tick of a recording's clock. Without a real one the last picture stays as long as the one before.
+ */
+function endOf(pictures) {
+  const last = pictures.at(-1);
+  return last?.at + (last?.length > 0.001 ? last.length : last?.at - pictures.at(-2)?.at);
+}
+
 /* ---------- vframes ---------- */
 
 const DEFAULT_GAP = 0.5;
@@ -84,50 +141,43 @@ function framesInRange(frames, { count, stride, gap, start = 0, end = Infinity, 
   return picked;
 }
 
-/** How long the picture lasts, and the times a request without a range asks for, in port order. */
+/**
+ * Where to jump to for a request without a range, in port order. Going forward ffmpeg takes the first
+ * picture at or after each time. Going back it is the picture that is on screen at that time.
+ */
 async function seekTimes(file, { count, gap, fromEnd }, signal) {
-  const { streams, format } = await ffprobe(["-select_streams", "V:0",
-    "-show_entries", "stream=duration,avg_frame_rate:format=duration,start_time"], file, { signal });
-  const stream = streams?.[0] ?? {};
-  // Prefer the VIDEO stream's duration: the container's includes the audio track, which routinely
-  // outlasts the last picture (-shortest muxes, padded AAC). Nothing is left to decode near THAT end.
-  const duration = Math.min(...[stream.duration, format?.duration].map(parseFloat).filter((d) => d > 0));
-  if (!Number.isFinite(duration)) throw failed("video has no readable duration");
-  // The last picture starts a full frame before the end, so step back by more than one frame:
-  // 1.5 at the stated rate, 0.1 s when there is none.
-  const [n, d] = String(stream.avg_frame_rate || "").split("/").map(Number);
-  const last = Math.max(0, duration - (n > 0 && d > 0 ? 1.5 * d / n : 0.1));
-  const times = Array.from({ length: count }, (_, i) => clamp(fromEnd ? last - i * gap : i * gap, 0, last));
-  return { times, startTime: parseFloat(format?.start_time) || 0 };
+  const { start, pictures } = await readPictures(file, signal);
+  const starts = pictures.map((p) => p.at - SLACK);
+  const last = starts.at(-1) ?? await lastByLength(file, signal);
+  const times = Array.from({ length: count }, (_, i) => (fromEnd
+    ? starts.findLast((at) => at <= last - i * gap + SLACK) ?? starts[0] ?? last - i * gap
+    : Math.min(i * gap, last)));
+  return { start, times: times.map((time) => Math.max(0, time)) };
 }
 
-/** The frame that ffmpeg shows first after "-ss time": the first one at or after it. -1 when there is none. */
+/** Just before the last picture, for a file that gives no times: a full picture before the end, and a little more. */
+async function lastByLength(file, signal) {
+  const { duration, frame } = await probeClip(file, signal);
+  if (!(duration > 0)) throw failed("video has no readable duration");
+  return duration - 1.5 * frame;
+}
+
+/** The number of the first picture at or after a time, or of the last one. */
 function frameAt(frames, tick, time) {
   const wanted = Math.round(time / tick);
-  let low = 0, high = frames.length;
+  let low = 0, high = frames.length - 1;
   while (low < high) {
     const middle = (low + high) >> 1;
     if (frames[middle].ticks < wanted) low = middle + 1; else high = middle;
   }
-  return low < frames.length ? low : -1;
-}
-
-/**
- * Frame numbers for times past which there is no picture: some files only state the length of their
- * sound. Counting back, go on from the real last picture; forward, repeat it.
- */
-function framesFromTail(frames, count, { gap, fromEnd }) {
-  if (!fromEnd || !gap) return Array(count).fill(frames.length - 1);
-  const picked = framesInRange(frames, { count, gap, fromEnd });
-  while (picked.length < count) picked.push(picked.at(-1));
-  return picked;
+  return low;
 }
 
 /** Save pictures by their number in one pass over the clip. A number may come up more than once. */
 async function saveFrames(file, dir, numbers, { onProgress, signal }) {
   const wanted = [...new Set(numbers)].sort((a, b) => a - b);
   onProgress?.(`extracting ${numbers.length} frames…`);
-  await ffmpeg(["-i", file, "-map", "0:V:0", "-vf", `select='${wanted.map((n) => `eq(n,${n})`).join("+")}'`,
+  await ffmpeg(["-i", file, "-map", "0:V:0", "-vf", `select='${wanted.map((n) => `eq(n,${n})`).join("+")}',${SQUARE}`,
     "-fps_mode", "passthrough", "-frames:v", String(wanted.length), "-pix_fmt", "yuvj420p", "-q:v", "2",
     "-start_number", "0", `${dir}/frame-%d.jpg`], { signal });
   const urls = await Promise.all(wanted.map((_, i) => outputUrl(`${dir}/frame-${i}.jpg`, JPEG)));
@@ -137,14 +187,14 @@ async function saveFrames(file, dir, numbers, { onProgress, signal }) {
 /** Jump to one time and save the picture there: its data: URL, or null when nothing is left to show. */
 async function grabFrame(file, dir, time, signal) {
   const out = `${dir}/grab.jpg`;
-  const grab = (t) => ffmpeg(["-ss", String(t), "-i", file, "-map", "0:V:0",
+  const grab = (t) => ffmpeg(["-ss", String(t), "-i", file, "-map", "0:V:0", "-vf", SQUARE,
     // FFmpeg 8 needs an explicit JPEG format when a late seek has no picture to take one from.
     "-frames:v", "1", "-pix_fmt", "yuvj420p", "-q:v", "2", out], { signal });
   try {
     await grab(time);
   } catch (e) {
     if (isFinal(e) || time <= 0) throw e;
-    // Reported durations can overshoot the last decodable frame: step back once before giving up.
+    // The last pictures of a damaged file cannot be decoded: step back once before giving up.
     await grab(Math.max(0, time - 0.5));
   }
   const bytes = await readOutput(out).catch((e) => {
@@ -169,8 +219,7 @@ export async function extractVideoFrames(url, { fetch, onProgress, signal, ...as
       return publish(await saveFrames(file, dir, framesInRange(frames, want), { onProgress, signal }));
     }
 
-    // Without a range the clip's stated length decides the times, as the app does it.
-    const { times, startTime } = await seekTimes(file, want, signal);
+    const { times, start } = await seekTimes(file, want, signal);
     const grabbed = [];
     if (times.length <= SEEK_FRAMES) {
       for (const [i, time] of times.entries()) {
@@ -182,9 +231,7 @@ export async function extractVideoFrames(url, { fetch, onProgress, signal, ...as
       if (grabbed.length === times.length) return publish(grabbed);
     }
     const { frames, tick } = await readTimes();
-    const numbers = times.slice(grabbed.length).map((time) => frameAt(frames, tick, startTime + time));
-    const missing = numbers.indexOf(-1);
-    if (missing >= 0) numbers.splice(missing, Infinity, ...framesFromTail(frames, numbers.length - missing, want));
+    const numbers = times.slice(grabbed.length).map((time) => frameAt(frames, tick, start + time));
     return publish([...grabbed, ...await saveFrames(file, dir, numbers, { onProgress, signal })]);
   });
 }
@@ -232,20 +279,22 @@ function copyJoin(clips) {
   catch { return null; } // tables this reader does not know
 }
 
-async function probeClip(file, signal) {
-  const { streams = [], format } = await ffprobe(["-show_entries",
-    "stream=codec_type,width,height,duration,avg_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation:format=duration",
-  ], file, { signal });
-  const v = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
-  if (!v?.width || !v.height) throw failed("clip has no video track");
-  const rotated = v.side_data_list?.some((s) => Math.abs(s.rotation) % 180 === 90);
-  const [width, height] = rotated ? [v.height, v.width] : [v.width, v.height];
-  const [n, d] = String(v.avg_frame_rate).split("/").map(Number);
+/**
+ * A clip as a join needs it: with how long its first and last picture stay. `first` is 0 when there is
+ * no other. Only a clip that may be uneven, or does not state its length, is read for this.
+ */
+async function measureClip(file, signal) {
+  const clip = await probeClip(file, signal), { duration, frame } = clip;
+  const { pictures } = clip.even ? { pictures: [] } : await readPictures(file, signal);
+  if (!pictures.length) return { ...clip, first: duration > frame ? frame : 0, last: frame };
+  const begin = pictures[0].at, last = pictures.at(-1).at - begin;
+  // An uneven MP4 with B-frames can state a length that ends before its last picture.
+  const length = Math.max(duration || 0, endOf(pictures) - begin || 0);
   return {
-    width, height,
-    duration: Number(v.duration) || Number(format?.duration),
-    frame: n > 0 && d > 0 ? d / n : 1 / 30,
-    audio: streams.some((s) => s.codec_type === "audio"),
+    ...clip, duration: length,
+    first: pictures.length > 1 ? pictures[1].at - begin : 0,
+    last: Math.max(0, length - last) || frame,
+    even: pictures.every((p, i) => Math.abs(p.at - begin - i * frame) < 3 * SLACK),
   };
 }
 
@@ -256,59 +305,71 @@ const FAST_H264 = { crf: 18, preset: "ultrafast" };
 // The concat demuxer can succeed with truncated audio when sample rates differ.
 // Decode each input on its own clock, then join equal-sized pictures and PCM.
 async function encodeJoin(files, dedup, dir, signal) {
-  const args = ["-filter_complex_threads", "1"], info = [];
+  const input = ["-filter_complex_threads", "1"], info = [];
   for (const file of files) {
-    info.push(await probeClip(file, signal));
-    args.push("-threads", "2", "-i", file);
+    info.push(await measureClip(file, signal));
+    input.push("-threads", "2", "-i", file);
   }
   const w = info[0].width + (info[0].width % 2);
   const h = info[0].height + (info[0].height % 2);
   const audio = info.some((c) => c.audio);
-  const filters = [], parts = [];
-  for (const [i, c] of info.entries()) {
-    const skip = dedup && i > 0 && c.duration > c.frame;
-    filters.push(`[${i}:V:0]${skip ? "trim=start_frame=1," : ""}setpts=PTS-STARTPTS,` +
-      `scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2,` +
-      `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v${i}]`);
-    parts.push(`[v${i}]`);
-    if (audio) {
-      if (!Number.isFinite(c.duration) || c.duration <= 0) throw failed("clip has no readable duration");
-      const length = (c.duration - (skip ? c.frame : 0)).toFixed(6);
-      // A silent clip must still occupy its place on the audio timeline.
-      const src = c.audio
-        ? `[${i}:a:0]${skip ? "atrim=start=" + c.frame.toFixed(6) + "," : ""}asetpts=PTS-STARTPTS,` +
-          "aresample=48000,aformat=channel_layouts=stereo,apad"
-        : "anullsrc=r=48000:cl=stereo";
-      filters.push(`${src},atrim=duration=${length}[a${i}]`);
-      parts.push(`[a${i}]`);
+  const graph = (closing = "") => {
+    const filters = [], parts = [];
+    for (const [i, c] of info.entries()) {
+      const skip = dedup && i > 0 && c.first > 0;
+      filters.push(`[${i}:V:0]${skip ? "trim=start_frame=1," : ""}${i === info.length - 1 ? closing : ""}setpts=PTS-STARTPTS,${SQUARE},` +
+        `scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2,` +
+        `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v${i}]`);
+      parts.push(`[v${i}]`);
+      if (audio) {
+        if (!(c.duration > 0)) throw failed("clip has no readable duration");
+        const length = (c.duration - (skip ? c.first : 0)).toFixed(6);
+        // A silent clip must still occupy its place on the audio timeline.
+        const src = c.audio
+          ? `[${i}:a:0]${skip ? "atrim=start=" + c.first.toFixed(6) + "," : ""}asetpts=PTS-STARTPTS,` +
+            "aresample=48000,aformat=channel_layouts=stereo,apad"
+          : "anullsrc=r=48000:cl=stereo";
+        filters.push(`${src},atrim=duration=${length}[a${i}]`);
+        parts.push(`[a${i}]`);
+      }
     }
-  }
-  filters.push(`${parts.join("")}concat=n=${info.length}:v=1:a=${audio ? 1 : 0}[v]${audio ? "[a]" : ""}`);
-  args.push("-filter_complex", filters.join(";"), "-map", "[v]");
+    filters.push(`${parts.join("")}concat=n=${info.length}:v=1:a=${audio ? 1 : 0}[v]${audio ? "[a]" : ""}`);
+    return filters.join(";");
+  };
+  const { frame } = info[0];
+  const encoder = await h264Args({ ...FAST_H264, width: w, height: h, fps: 1 / frame }, { signal });
+  const out = `${dir}/out.mp4`;
+  const join = (filters, timing) => [...input, "-filter_complex", filters, "-map", "[v]", ...timing, ...encoder, "-threads", "4",
+    ...(audio ? ["-map", "[a]", ...AAC] : []), "-movflags", "+faststart", out];
   // setpts drops the length of each picture. With one rate for all clips ffmpeg can fill it in;
   // otherwise the last picture would get none and be lost, so give it its own.
-  const { frame } = info[0];
-  if (frame >= 1 / 240 && frame <= 1 && info.every((c) => c.frame === frame)) args.push("-r", String(1 / frame));
-  else args.push("-fps_mode", "vfr", "-bsf:v", `setts=duration=if(eq(NEXT_PTS\\,NOPTS)\\,${info.at(-1).frame}/TB\\,NEXT_PTS-PTS)`);
-  args.push(...await h264Args({ ...FAST_H264, width: w, height: h, fps: 1 / frame }, { signal }), "-threads", "4");
-  if (audio) args.push("-map", "[a]", ...AAC);
-  const out = `${dir}/out.mp4`;
-  await ffmpeg([...args, "-movflags", "+faststart", out], { signal });
+  if (frame >= 1 / 240 && frame <= 1 && info.every((c) => c.even && c.frame === frame)) {
+    await ffmpeg(join(graph(), ["-r", String(1 / frame)]), { signal });
+  } else {
+    const { last } = info.at(-1);
+    await ffmpeg(join(graph(), ["-fps_mode", "vfr",
+      "-bsf:v", `setts=duration=if(eq(NEXT_PTS\\,NOPTS)\\,${last}/TB\\,NEXT_PTS-PTS)`]), {
+      signal,
+      // An older setts cannot set lengths. Show the last picture twice there: only the copy is lost.
+      // The copy of a picture without a length comes at the same time, so move it.
+      older: join(graph(`tpad=stop=1:stop_mode=clone,setpts=PTS+eq(PTS\\,PREV_INPTS)*${last}/TB,`),
+        ["-vsync", "vfr", "-enc_time_base", "1/90000"]),
+    });
+  }
   return outputUrl(out, MP4);
 }
 
 /* ---------- soundtrack ---------- */
 
-// An old audio track may run past the last picture. Count only the video
-// stream, ignoring attached covers. Streaming Matroska can omit duration, so
-// take the end of the last picture in that case. A null pass is the last
+// An old audio track may run past the last picture. Count only the pictures,
+// ignoring attached covers, and read them unless they are even: other files can
+// state a length that ends before the last one, or none. A null pass is the last
 // resort: before ffmpeg 7 its clock stops where the last picture begins.
 async function pictureDuration(file, signal) {
   try {
-    const { streams } = await ffprobe(["-select_streams", "V:0", "-show_entries", "stream=duration"], file, { signal });
-    const duration = parseFloat(streams?.[0]?.duration);
-    if (duration > 0) return duration;
-    const end = await lastPictureEnd(file, signal);
+    const { even, duration } = await probeClip(file, signal);
+    if (even) return duration;
+    const end = endOf((await readPictures(file, signal)).pictures);
     if (end > 0) return end;
   } catch (e) {
     if (isFinal(e) && e.code !== "missing-tool") throw e;
@@ -317,20 +378,6 @@ async function pictureDuration(file, signal) {
   const micros = Number([...report.matchAll(/^out_time_us=(\d+)/gm)].at(-1)?.[1]);
   if (!(micros > 0)) throw failed("video has no readable duration");
   return micros / 1e6;
-}
-
-/** When the last picture ends, counted from the start of the file, or NaN when its pictures carry no times. */
-async function lastPictureEnd(file, signal) {
-  const { packets, format } = await ffprobe(["-select_streams", "V:0", "-show_entries", "packet=pts_time,duration_time:format=start_time"], file, { signal });
-  let last = -Infinity, before = -Infinity, length = NaN;
-  for (const packet of packets ?? []) {
-    const at = parseFloat(packet.pts_time);
-    if (at > last) { before = last; last = at; length = parseFloat(packet.duration_time); }
-    else if (at > before) before = at;
-  }
-  if (!(length > 0)) length = last - before;
-  const end = last + length - (parseFloat(format?.start_time) || 0);
-  return Number.isFinite(end) ? end : NaN;
 }
 
 /** Keep the complete picture. After the replacement track ends, loop or play silence. */
@@ -357,7 +404,7 @@ export async function muxSoundtrack(videoUrl, audioUrl, loop = false, { fetch, o
       // MP4 cannot hold this picture format, so encode it.
       const { width, height, frame } = await probeClip(video, signal);
       const encoder = await h264Args({ ...FAST_H264, width, height, fps: 1 / frame }, { signal });
-      await mux(["-vf", `${EVEN},format=yuv420p`, ...encoder]);
+      await mux(["-vf", `${EVEN},format=yuv420p`, "-fps_mode", "vfr", ...encoder]);
     }
     return outputUrl(out, MP4);
   });

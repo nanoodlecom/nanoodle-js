@@ -12,6 +12,14 @@
 
 ### Fixed
 - `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
+- `vframes` and `combine` show clips with wide or narrow pixels, such as DV and HDV, in their real shape. They used to come out squeezed or stretched.
+- `vframes` finds the last picture of screen recordings, browser recordings and clips that do not state their length. It used to take an earlier one or fail. Counting back from the end now takes the picture that is on screen at that time, as the editor does.
+- `combine` joins clips that do not state their length, also with sound, and leaves out their seam picture.
+- `combine` keeps every picture of uneven clips at its own time. Some were dropped or repeated when all clips stated the same rate.
+- `soundtrack` keeps the pictures of a browser recording as they are. It used to blow them up to 1000 pictures a second.
+- `soundtrack` no longer ends the sound of an uneven clip before its last picture.
+- `trim` and `extractaudio` take a PCM WAV of any length. Above about nine minutes of stereo they used to stop with an error.
+- `combine`, `soundtrack` and `vframes` work with ffmpeg 4.4 to 5.0, as in Ubuntu 22.04, and with ffmpeg 9.
 
 ## 0.17.1 (2026-12-22)
 

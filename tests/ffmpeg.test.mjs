@@ -118,7 +118,7 @@ test("48 frames start no more programs than 4 do", posix, async (t) => {
     ffprobe: `case "$*" in
 *show_frames*) echo '{"streams":[{"time_base":"1/1"}],"frames":['; i=0
   while [ $i -lt 59 ]; do echo "{\\"best_effort_timestamp\\":$i},"; i=$((i+1)); done; echo '{"best_effort_timestamp":59}]}';;
-*) echo '{"streams":[{"duration":"60","avg_frame_rate":"1/1"}],"format":{"duration":"60"}}';;
+*packet=*) echo '{"packets":[{"pts_time":"0"},{"pts_time":"59"}]}';;
 esac`,
     ffmpeg: `for last; do :; done; dir="\${last%/*}"; i=0; while [ $i -lt 48 ]; do echo $i > "$dir/frame-$i.jpg"; i=$((i+1)); done`,
   });
