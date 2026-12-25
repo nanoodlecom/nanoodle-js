@@ -139,7 +139,10 @@ The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion
 | --- | --- | --- | --- | --- |
 | `cleanvoice` | url | text | — | — |
 | `combine` | dedup | boolean | `true` | true, false |
-| `composite` | layout | select | `over` | over, row, grid |
+| `composite` | layout | select | `over` | layer, over, row, grid |
+| `composite` | scale | number | `50` | — (when layout is layer) |
+| `composite` | x | number | `50` | — (when layout is layer) |
+| `composite` | y | number | `50` | — (when layout is layer) |
 | `composite` | gap | number | `0` | — |
 | `composite` | background | select | `transparent` | transparent, dark, light |
 | `decide` | mode | select | `pick` | pick, choose, score, yesno |

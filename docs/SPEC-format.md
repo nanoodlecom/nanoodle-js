@@ -200,12 +200,12 @@ These run on your computer and cost nothing. Some need [another program](SPEC-en
 | `slice-3d` | Slice 3D | model, paletteImage | sheet, layout, image | preset, clip, frames, slices, resolution, palette, outline, upAxis | model |
 | `sprite-stack-render` | Sprite stack render | sheet | image, video | yaw, pitch, spacing, scale, turntable, duration, fps, yawStart, yawEnd | sheet |
 | `render3d` | Render 3D | model | image, video | mode, width, height, background, azimuth, elevation, distance, turntable, duration, fps, clipAxis, clipPos, clipSweep, explode, isolate, animClip, animTime | model |
-| `composite` | Composite images | image, image2… | image | layout, gap, background | two pictures |
+| `composite` | Composite images | image, image2… | image | layout, scale, x, y, gap, background | two pictures |
 | `lettering` | Lettering | material, background | image | text, font, finish, color, backgroundColor | text |
 | `depthshift` | Depth Shift | image, depth | video | shiftX, shiftY, frames, fps | image, depth |
 | `comment` | Comment | — | — | — | — |
 
-A comment never runs. The editor does not have `composite` and `depthshift`.
+A comment never runs. The editor does not have `depthshift`.
 
 An `upload` can hold a [Texture maker recipe](#texture-maker-recipes) in place of a picture. The `url` of an `upload`, `aupload` or `vupload` is a [public link](#public-links).
 

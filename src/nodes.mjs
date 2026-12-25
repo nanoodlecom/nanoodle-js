@@ -448,6 +448,9 @@ const STEPS = {
       image: await compositeImages(urls, {
         layout: n.fields.layout || "over",
         gap: jsNumber(n.fields.gap) ?? 0,
+        scale: jsNumber(n.fields.scale) ?? 50,
+        x: jsNumber(n.fields.x) ?? 50,
+        y: jsNumber(n.fields.y) ?? 50,
         background: n.fields.background || "transparent",
       }, media),
     };

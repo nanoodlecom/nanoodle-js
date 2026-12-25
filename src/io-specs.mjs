@@ -200,7 +200,11 @@ export const SETTING_SPECS = {
     { f: "dedup", label: "Trim duplicate seam frame", kind: "boolean", def: true },
   ],
   composite: [
-    { f: "layout", label: "Layout", kind: "select", options: ["over", "row", "grid"], def: "over" },
+    { f: "layout", label: "Layout", kind: "select", options: ["layer", "over", "row", "grid"], def: "over" },
+    // Out of range is moved into it, so there are no limits to refuse by.
+    { f: "scale", label: "Size (%)", kind: "number", def: "50", when: ["layout", "layer"] },
+    { f: "x", label: "Left to right (%)", kind: "number", def: "50", when: ["layout", "layer"] },
+    { f: "y", label: "Top to bottom (%)", kind: "number", def: "50", when: ["layout", "layer"] },
     { f: "gap", label: "Gap (px)", kind: "number", def: "0" },
     { f: "background", label: "Background", kind: "select", options: ["transparent", "dark", "light"], def: "transparent" },
   ],

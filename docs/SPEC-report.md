@@ -332,10 +332,11 @@ A run stopped with Ctrl-C while a video was rendering. `runId` finds the job at 
 | `contract` | `1` |
 | `inputs` | `key`, `nodeId`, `field`, `kind`, `label`, `optional`, `title`, and when there are any `def` and `options` |
 | `outputs` | `key`, `nodeId`, `type` (of the step), `ports` with `name` and `type`. The first port is the output's value. |
-| `settings` | `key`, `nodeId`, `field`, `kind`, `label`, `title`, and when there are any `def`, `options`, `open`, `min`, `max`, `locked` |
+| `settings` | `key`, `nodeId`, `field`, `kind`, `label`, `title`, and when there are any `def`, `options`, `open`, `min`, `max`, `when`, `locked` |
 | `nodes` | `id`, `type`, `name` (`null` when the author gave none), in file order |
 | `warnings` | as in the run report |
 
+- `when` is a field of the same step and a value, such as `["layout", "layer"]`. The setting does something only while that field has that value. It is listed and can be set in any case.
 - `kind` of an input is `text`, `textarea`, `choice`, `image`, `audio`, `video` or `model3d`. `kind` of a setting is `model`, `number`, `select`, `boolean`, `textarea`, `text` or `color`.
 - `def` is the saved value or the default. For an `upload` with a [Texture maker recipe](SPEC-format.md#texture-maker-recipes) in place of a picture it is the recipe: an object with the keys `v`, `a`, `b`, `mix`, `seed` and `size`, or `v`, `a`, `b`, `pattern`, `surface`, `wear`, `seed` and `size`. `inspect` draws nothing.
 - With `open: true` the options are suggestions.

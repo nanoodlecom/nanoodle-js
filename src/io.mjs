@@ -325,7 +325,7 @@ export function deriveOutputs(graph) {
 
 /**
  * Derive overridable settings: SETTING_SPECS fields that aren't wired.
- * @returns [{ key, nodeId, field, kind, label, def, options?, open?, min?, max?, title, locked? }]
+ * @returns [{ key, nodeId, field, kind, label, def, options?, open?, min?, max?, when?, title, locked? }]
  */
 export function deriveSettings(graph) {
   const out = [];
@@ -350,6 +350,7 @@ export function deriveSettings(graph) {
         ...(s.open ? { open: true } : {}),
         ...(min != null ? { min } : {}),
         ...(s.max != null ? { max: s.max } : {}),
+        ...(s.when ? { when: [...s.when] } : {}),
         title: displayName(n),
         ...(lockedNode(n) ? { locked: true } : {}), // listed for reading; run() refuses to override it
       });

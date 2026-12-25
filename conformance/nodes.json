@@ -221,7 +221,10 @@
     "background",
     "gap",
     "layout",
-    "timeoutMs"
+    "scale",
+    "timeoutMs",
+    "x",
+    "y"
    ],
    "outputs": [
     {
@@ -253,11 +256,42 @@
      "label": "Layout",
      "kind": "select",
      "options": [
+      "layer",
       "over",
       "row",
       "grid"
      ],
      "default": "over"
+    },
+    {
+     "field": "scale",
+     "label": "Size (%)",
+     "kind": "number",
+     "when": [
+      "layout",
+      "layer"
+     ],
+     "default": "50"
+    },
+    {
+     "field": "x",
+     "label": "Left to right (%)",
+     "kind": "number",
+     "when": [
+      "layout",
+      "layer"
+     ],
+     "default": "50"
+    },
+    {
+     "field": "y",
+     "label": "Top to bottom (%)",
+     "kind": "number",
+     "when": [
+      "layout",
+      "layer"
+     ],
+     "default": "50"
     },
     {
      "field": "gap",

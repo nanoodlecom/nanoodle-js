@@ -290,8 +290,32 @@
             "field": "layout",
             "label": "Layout",
             "kind": "select",
-            "options": ["over", "row", "grid"],
+            "options": ["layer", "over", "row", "grid"],
             "def": "over"
+          },
+          {
+            "key": "x-composite.scale",
+            "field": "scale",
+            "label": "Size (%)",
+            "kind": "number",
+            "def": "50",
+            "when": ["layout", "layer"]
+          },
+          {
+            "key": "x-composite.x",
+            "field": "x",
+            "label": "Left to right (%)",
+            "kind": "number",
+            "def": "50",
+            "when": ["layout", "layer"]
+          },
+          {
+            "key": "x-composite.y",
+            "field": "y",
+            "label": "Top to bottom (%)",
+            "kind": "number",
+            "def": "50",
+            "when": ["layout", "layer"]
           },
           { "key": "x-composite.gap", "field": "gap", "label": "Gap (px)", "kind": "number", "def": "0" },
           {

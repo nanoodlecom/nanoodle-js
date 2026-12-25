@@ -399,16 +399,30 @@ export async function maskToSource(maskUrl, sourceUrl, { fetch, signal } = {}) {
 
 /**
  * Layout geometry for composite: given source sizes, a layout
- * (over = vertical stack, row = horizontal strip, grid = near-square
- * cells) and a gap, return the canvas size and each image's dest rect.
- * over/row scale every image to the shared cross-axis size; grid
- * contain-fits each image into the largest cell, centered.
+ * (layer = every image on the first, over = vertical stack, row =
+ * horizontal strip, grid = near-square cells) and a gap, return the
+ * canvas size and each image's dest rect. over/row scale every image to
+ * the shared cross-axis size; grid contain-fits each image into the
+ * largest cell, centered. `place` is for layer: scale in percent of the
+ * largest size that fits, x and y in percent of the room that is left.
  */
-export function compositePlan(sizes, layout = "over", gap = 0) {
+export function compositePlan(sizes, layout = "over", gap = 0, place = {}) {
   const n = sizes.length;
   if (!n) return null;
   const g = Math.max(0, Math.round(gap) || 0);
   const placements = [];
+  if (layout === "layer") {
+    // The order of the sums is that of the website: 45 pixels at 70 % are 31.499…, not 31.5.
+    const { scale = 50, x = 50, y = 50 } = place;
+    const [{ w: W, h: H }, ...rest] = sizes, size = Math.min(1000, Math.max(1, scale)) / 100, across = x / 100, down = y / 100;
+    placements.push({ x: 0, y: 0, w: W, h: H });
+    for (const s of rest) {
+      const fit = Math.min(W / s.w, H / s.h) * size;
+      const w = Math.max(1, Math.round(s.w * fit)), h = Math.max(1, Math.round(s.h * fit));
+      placements.push({ x: Math.round((W - w) * across), y: Math.round((H - h) * down), w, h });
+    }
+    return { width: W, height: H, placements };
+  }
   if (layout === "row") {
     const H = Math.max(...sizes.map((s) => s.h));
     let x = 0;
@@ -461,11 +475,23 @@ function compositeBackground(background) {
  * Composite 2+ images into one PNG (data URL): contact sheets, view
  * boards, before/after stacks. Source-over alpha compositing.
  */
-export async function compositeImages(urls, { layout = "over", gap = 0, background = "transparent" } = {}, { fetch, signal } = {}) {
+export async function compositeImages(urls, { layout = "over", gap = 0, background = "transparent", ...place } = {}, { fetch, signal } = {}) {
   if (!urls || urls.length < 2) throw new NanoodleError("composite: wire at least two images", { code: "missing-input" });
   throwIfAborted(signal);
   const tooLarge = () => unreadable("composite: result would exceed the max image dimension");
   const breathe = breather(signal);
+  if (layout === "layer") {
+    // The first picture is the canvas, so one after the other can be drawn and let go.
+    let canvas;
+    for (const url of urls) {
+      const image = await loadPixels(url, { fetch, signal }, breathe);
+      const [first, laid] = compositePlan([canvas ?? image, image], layout, 0, place).placements;
+      const at = canvas ? laid : first;
+      canvas ??= newCanvas(image.w, image.h, compositeBackground(background));
+      await drawImage(canvas, image, at, { over: true, breathe });
+    }
+    return canvasPng(canvas);
+  }
   const images = [];
   let pixels = 0;
   for (const url of urls) {

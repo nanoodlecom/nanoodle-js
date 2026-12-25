@@ -41,6 +41,16 @@ test("compositePlan: over stacks at shared width, row at shared height, grid cel
   assert.equal(grid.placements[1].x, 44 + 10); // centered in its 40-wide cell
 });
 
+test("compositePlan: layer lays every image on the first", () => {
+  const sizes = [{ w: 40, h: 20 }, { w: 30, h: 30 }];
+  const [first, second] = compositePlan(sizes, "layer", 9).placements;
+  assert.deepEqual(first, { x: 0, y: 0, w: 40, h: 20 });
+  assert.deepEqual(second, { x: 15, y: 5, w: 10, h: 10 });
+  const plan = compositePlan(sizes, "layer", 0, { scale: 2000, x: 100, y: 100 });
+  assert.deepEqual([plan.width, plan.height], [40, 20]);
+  assert.deepEqual(plan.placements[1], { x: -160, y: -180, w: 200, h: 200 });
+});
+
 test("compositeImages: over stacks red above blue; grid places side by side", async () => {
   const over = await decoded(await compositeImages([RED, BLUE], { layout: "over" }, {}));
   assert.equal(over.w, 40);
@@ -91,7 +101,7 @@ test("composite node: a single wired image is a clear error", async () => {
 
 test("composite settings are exposed and a translucent source blends over a background", async () => {
   const wf = Workflow.fromJSON({ nodes: [{ id: "c", type: "composite" }] }, { apiKey: "fixture" });
-  assert.deepEqual(wf.settings.map(s => s.field), ["layout", "gap", "background"]);
+  assert.deepEqual(wf.settings.map(s => s.field), ["layout", "scale", "x", "y", "gap", "background"]);
   const translucent = await solidPng(2, 2, [255, 0, 0, 128]);
   const out = await decoded(await compositeImages([translucent, translucent], { background: "#0000ff" }));
   assert.deepEqual(px(out, 0, 0), [128, 0, 127, 255]);
