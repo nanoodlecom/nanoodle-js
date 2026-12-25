@@ -11,7 +11,9 @@ const H264 = "an H.264 encoder", CHROMIUM = "chromium";
 const NEEDS = {
   extractaudio: () => ["ffmpeg"],
   soundtrack: () => ["ffmpeg"],
+  mixaudio: () => ["ffmpeg"],
   vframes: () => ["ffmpeg", "ffprobe"],
+  trimvideo: () => ["ffmpeg", "ffprobe", H264],
   depthshift: () => ["ffmpeg", H264],
   // Matching clips are joined without ffmpeg when every picture stays.
   combine: (f, { known }) => (known("dedup") && dropsSeam(f.dedup) ? ["ffmpeg", "ffprobe", H264] : []),

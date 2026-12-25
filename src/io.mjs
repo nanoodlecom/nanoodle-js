@@ -1,9 +1,9 @@
 import { model3dInputMods } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { NODE_TYPES, displayName, lockedNode, nodeName, optionalNode, topoSort, wiredFramesFloor, MAX_FRAMES } from "./graph.mjs";
+import { NODE_TYPES, displayName, lockedNode, nodeName, optionalNode, topoSort, wiredFramesFloor, MAX_FRAMES, soundPorts } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
-import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
+import { INPUT_SPECS, SETTING_SPECS, mixSettings } from "./io-specs.mjs";
 import { savedFields } from "./texture-recipe.mjs";
 import { MEDIA_INPUT_KINDS, choiceOptions, fieldValue, scalarText, wholeNumber } from "./values.mjs";
 
@@ -58,6 +58,7 @@ function wireIndex(graph) {
   }
   return {
     fed: (id, port) => into.has(id) && into.get(id).has(port),
+    ports: (id) => [...into.get(id) ?? []],
     hasOutgoing: (id) => from.has(id),
     /** The graph restricted to wires leaving `id`, for wiredFramesFloor. */
     outgoing: (id) => ({ links: from.get(id) || [] }),
@@ -332,8 +333,9 @@ export function deriveSettings(graph) {
   const wires = wireIndex(graph);
   for (const n of graph.nodes) {
     if (n.unknown) continue;
-    const specs = SETTING_SPECS[n.type];
+    let specs = SETTING_SPECS[n.type];
     if (!specs) continue;
+    if (n.type === "mixaudio") specs = [...specs, ...soundPorts(wires.ports(n.id)).flatMap(mixSettings)];
     const preset = n.type === "slice-3d" && fieldValue(n, "preset") === "character" ? CHARACTER_SLICE_DEFAULTS : {};
     for (const s of specs) {
       if (wires.fed(n.id, s.f)) continue; // wired knob is decided upstream

@@ -9,9 +9,19 @@ export const IMG_PORT_RE = /^img\d*$/;      // llm vision references, decide can
 export const EDIT_IMG_RE = /^image\d*$/;    // edit multi-reference: image, image2, ...
 export const VID_PORT_RE = /^vid\d*$/;
 export const CLIP_PORT_RE = /^clip\d*$/;    // combine clips
+export const SOUND_PORT_RE = /^audio\d*$/;  // mixaudio sounds
 export const REF_PORT_RE = /^ref\d*$/;      // tvideo reference images
 export const FRAME_PORT_RE = /^frame[1-9]\d*$/;  // vframes outputs
 export const MAX_FRAMES = 48;
+
+/** The number at the end of a port's name. The first port of a family has none. */
+export function portIdx(name) {
+  const m = /(\d+)$/.exec(name);
+  return m ? +m[1] : 1;
+}
+
+/** The ports of a Mix audio step among these names, in the order their sounds play. */
+export const soundPorts = (names) => names.filter((name) => SOUND_PORT_RE.test(name)).sort((a, b) => portIdx(a) - portIdx(b) || a.length - b.length);
 
 const DYNAMIC_INPUTS = new Map([
   ["llm", [IMG_PORT_RE]],
@@ -22,6 +32,7 @@ const DYNAMIC_INPUTS = new Map([
   ["tvideo", [REF_PORT_RE]],
   ["vedit", [REF_PORT_RE]],
   ["combine", [VID_PORT_RE, CLIP_PORT_RE]],
+  ["mixaudio", [SOUND_PORT_RE]],
 ]);
 
 // Runtime-consumed fields that aren't surfaced as workflow inputs or settings.
@@ -107,6 +118,8 @@ export const NODE_TYPES = {
   remix:   { title: "Remix audio",     inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], network: true },
   tts:     { title: "Speech",          inputs: [], outputs: [{ name: "audio", type: "audio" }], network: true },
   trim:    { title: "Trim audio",      inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], local: true },
+  mixaudio: { title: "Mix audio",      inputs: [], outputs: [{ name: "audio", type: "audio" }], local: true }, // audio, audio2, … (SOUND_PORT_RE)
+  trimvideo: { title: "Trim video",    inputs: ["video"], outputs: [{ name: "video", type: "video" }], local: true },
   extractaudio: { title: "Extract audio", inputs: ["video"], outputs: [{ name: "audio", type: "audio" }], local: true },
   transcribe: { title: "Transcribe",   inputs: ["audio"], outputs: [{ name: "text", type: "text" }], network: true },
   cleanvoice: { title: "Clean voice", inputs: ["audio", "video"], outputs: [{ name: "audio", type: "audio" }], network: true, defaultModel: true },

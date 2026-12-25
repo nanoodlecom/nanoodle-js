@@ -92,7 +92,7 @@ function parseArgs(argv) {
 
 const CASE_KEYS = ["name", "note", "command", "graph", "graphFile", "graphText", "graphArg", "inputs", "settings", "timeoutMs", "submitTimeoutMs",
   "maxConcurrency", "pollIntervalMs", "catalog", "saveSteps", "apiKey", "baseUrl", "args", "argv", "env", "assets", "routes",
-  "requires", "hide", "programs", "interrupt", "ignoreHangup", "stdio", "killAfterMs", "serial", "slow", "expect"];
+  "requires", "hide", "programs", "interrupt", "ignoreHangup", "stdio", "killAfterMs", "serial", "slow", "again", "expect"];
 const ROUTE_KEYS = ["note", "path", "method", "origin", "match", "body", "header", "times", "holdFor", "delayMs", "hang", "reset", "status", "headers",
   "json", "text", "base64", "asset", "redirect", "slice", "truncate", "stall", "drip", "record"];
 const EXPECT_KEYS = ["exit", "stdout", "stdoutText", "stderr", "clean", "statuses", "nodes", "outputs", "outputKeys", "costUsd", "costTolerance", "costExact",
@@ -405,11 +405,21 @@ async function runCase(entry, cmd, root, keep) {
 
     // Resolve the program first: a hidden PATH must not hide the executor itself.
     const program = /[\\/]/.test(cmd.argv[0]) ? cmd.argv[0] : onPath(cmd.argv[0]) ?? cmd.argv[0];
-    const run = await execute([program, ...cmd.argv.slice(1), ...args],
+    const start = (given) => execute([program, ...cmd.argv.slice(1), ...given],
       { cwd, env, killAfterMs: c.killAfterMs ?? KILL_MS, interrupt: c.interrupt && expand(c.interrupt), ignoreHangup: c.ignoreHangup, stdio: c.stdio, requests: mock.state.requests, lookForStrays: c.expect.clean });
+    const run = await start(args);
     const tempLeft = c.expect.clean ? await readdir(temp) : [];
     const requests = mock.state.requests.filter((r) => r.record);
+    const second = c.again ? await start(args.map((a) => a === outDir ? `${outDir}-again` : a)) : null;
     const { failures, report } = await judge({ c, command, run, mock, requests, expect: expand(c.expect), cwd, outDir, key, tempLeft });
+
+    if (second) {
+      const sent = (list) => list.map((r) => `${r.method} ${r.origin} ${r.path} ${r.text ?? ""}`).sort();
+      const repeated = sent(mock.state.requests.filter((r) => r.record && !requests.includes(r))), first = sent(requests);
+      if (second.code !== run.code) failures.push({ at: "again.exit", expected: run.code, actual: second.code ?? second.signal, note: second.stderr.trim().slice(-300) });
+      const odd = Array.from({ length: Math.max(first.length, repeated.length) }, (_, i) => i).find((i) => first[i] !== repeated[i]);
+      if (odd !== undefined) failures.push({ at: "again.requests", expected: first[odd], actual: repeated[odd], note: "the second run has to send the same bytes" });
+    }
 
     const hideNames = (text) => text.replaceAll(mock.vars.base, "{{base}}").replaceAll(mock.vars.other, "{{other}}")
       .replaceAll(mock.vars.closed, "{{closed}}").replaceAll(outDir, "{{out}}").replaceAll(files, "{{files}}");

@@ -3,17 +3,18 @@
  * before a run sends anything, and by the step itself once its wires have delivered.
  */
 import { airParams } from "./air.mjs";
+import { LONGEST_MIX, MIX_TOO_LONG, NO_SOUND, startOf } from "./audio-mix.mjs";
 import { extraParams, filledText } from "./audio-params.mjs";
 import { catItem, chatModelCan, model3dInputMods, modelId, MODEL3D_IMAGE_DEFAULT, videoInputMods } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
+import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, SOUND_PORT_RE, VID_PORT_RE, optionalNode } from "./graph.mjs";
 import { checkWords } from "./lettering.mjs";
 import { loraParams } from "./lora.mjs";
 import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
-import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
+import { checkInlineClip, isDataUrl, MAKE_SMALLER, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { AUDIO_LYRICS_MODEL_RE, AUDIO_URL_MODELS, IMG_INPUT_ROLES, MESH_MODE_MODELS, ruleFor } from "./model-rules.mjs";
 import { checkMaskSource } from "./mask.mjs";
 import { inputMedia } from "./public-link.mjs";
@@ -35,6 +36,7 @@ const REQUIRED_PORTS = {
   ivideo: { image: IMAGE },
   vedit: { video: VIDEO },
   vframes: { video: VIDEO },
+  trimvideo: { video: VIDEO },
   extractaudio: { video: VIDEO },
   soundtrack: { video: VIDEO, audio: AUDIO },
   trim: { audio: AUDIO },
@@ -177,6 +179,12 @@ export function checkRequirements(type, node, { ports, media = new Map(), pictur
   for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
   if (type === "composite" && count(EDIT_IMG_RE) < 2) throw missing("composite: wire at least two images");
   if (type === "combine" && count(CLIP_PORT_RE, VID_PORT_RE) < 2) throw missing("wire at least two clips to combine");
+  if (type === "mixaudio") {
+    if (!count(SOUND_PORT_RE)) throw missing(NO_SOUND);
+    const together = known("mode") && f.mode !== "sequence";
+    const late = [...ports].some(([port, ok]) => ok && SOUND_PORT_RE.test(port) && startOf(f[port.replace("audio", "start")]) >= LONGEST_MIX);
+    if (together && late) throw new NanoodleError(MIX_TOO_LONG, { code: "invalid-setting" });
+  }
   if (type === "inpaint") {
     if (!hasPortOrField("image")) throw missing("no image — supply the image to repaint");
     if (!hasPortOrField("mask")) throw missing("no mask — supply a B/W mask (white = repaint)");
@@ -235,11 +243,11 @@ function checkHeldMedia(type, f, { media, ports, known }) {
   const held = (port) => { const v = media.get(port); return typeof v === "string" && /^data:/i.test(v) ? v : ""; };
   const tooLarge = (message) => new NanoodleError(message, { code: "body-too-large" });
   if (type === "remix" && held("audio").length > MEDIA_INLINE_MAX && known("model", "extraJson") && !sendsAudioLink(f)) {
-    throw tooLarge("source audio is too large to inline (~4 MB send limit) — use a shorter clip");
+    throw tooLarge(`source audio is too large to inline (~4 MB send limit) — ${MAKE_SMALLER.audio}`);
   }
   if (type === "llm") for (const port of ["audio", "video"]) if (held(port)) checkInlineClip(held(port), port);
   if (type === "transcribe" && /;base64,/i.test(held("audio")) && held("audio").length > TRANSCRIBE_MAX_BYTES / 3 * 4 + 200) {
-    throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip");
+    throw tooLarge(`this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; ${MAKE_SMALLER.audio}`);
   }
   // Other steps make a picture smaller. This one's has to keep the size of its mask.
   const source = ports.has("image") ? held("image") : known("image") && /^data:/i.test(f.image) ? f.image : "";

@@ -85,6 +85,10 @@ test("coerceMediaInput: URLs verbatim, bytes → sniffed data:, plain strings re
   assert.equal(coerceMediaInput(big, "x", { enforceInlineMax: false }), big);
 });
 
+test("a file that is too large to hold as text says so", () => {
+  assert.throws(() => coerceMediaInput(Buffer.alloc(403e6), "Clip", { enforceInlineMax: false }), { code: "invalid-input", message: /403 MB is too large \(about 400 MB at most\)/ });
+});
+
 test("sniffMime magic bytes", () => {
   assert.equal(sniffMime(PNG_BYTES), "image/png");
   assert.equal(sniffMime(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), "image/jpeg");

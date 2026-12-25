@@ -52,6 +52,8 @@ const REQUIRED = {
   vframes: [{ ports: ["video"] }],
   combine: [{ ports: ["vid*", "clip*"], count: 2 }],
   soundtrack: [{ ports: ["video"] }, { ports: ["audio"] }],
+  mixaudio: [{ ports: ["audio*"] }],
+  trimvideo: [{ ports: ["video"] }],
   depthshift: [{ ports: ["image"] }, { ports: ["depth"] }],
   render3d: [{ ports: ["model"] }],
   lettering: [{ ports: ["text"], fields: ["text"] }],
@@ -62,7 +64,7 @@ const REQUIRED = {
 };
 
 // Programs a step cannot do without, whatever its input. Other local steps need ffmpeg only for some formats.
-const NEEDS = { vframes: ["ffmpeg"], extractaudio: ["ffmpeg"], soundtrack: ["ffmpeg"], depthshift: ["ffmpeg"], render3d: ["chrome"], lettering: ["chrome"] };
+const NEEDS = { vframes: ["ffmpeg"], extractaudio: ["ffmpeg"], soundtrack: ["ffmpeg"], mixaudio: ["ffmpeg"], trimvideo: ["ffmpeg"], depthshift: ["ffmpeg"], render3d: ["chrome"], lettering: ["chrome"] };
 
 // The same, but only in one case.
 const SVG = [{ program: "chrome", when: "a picture is an SVG" }];
@@ -111,6 +113,14 @@ const OVERRIDES = [
     why: "The JS setting list adds this in code, not in SETTING_SPECS.",
     path: ["image", "conditionalSettings"],
     value: [{ field: "customCivitaiAir", label: "CivitAI model", kind: "text", default: "", when: "model is custom-civitai" }],
+  },
+  {
+    why: "The JS setting list adds these in code, for each port that has a sound. volume belongs to audio and volume2 to audio2, and the star in the label is the number, 1 for audio.",
+    path: ["mixaudio", "conditionalSettings"],
+    value: [
+      { field: "volume*", label: "Volume * (%)", kind: "number", default: "100", when: "the audio port with that number is wired" },
+      { field: "start*", label: "Start * (s)", kind: "number", default: "0", when: "the audio port with that number is wired, and listed with when: [mode, together]" },
+    ],
   },
 ];
 

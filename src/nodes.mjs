@@ -8,15 +8,16 @@ import { catItem, chatModelCan, modelId as mdl, pricingAdvertisesRefs, model3dIn
 import { loraParams } from "./lora.mjs";
 import { AUDIO_URL_MODELS, MESH_MODE_MODELS } from "./model-rules.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
-import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
+import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx, soundPorts } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
-import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, soundFormat } from "./media.mjs";
+import { checkInlineClip, clipType, isDataUrl, MAKE_SMALLER, MEDIA_INLINE_MAX, soundFormat } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
-  compositeImages, depthShiftVideo,
+  compositeImages, depthShiftVideo, mixSounds, trimVideo,
 } from "./local-media.mjs";
+import { loudness, startOf } from "./audio-mix.mjs";
 import { dropsSeam } from "./video-ops.mjs";
 import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
@@ -67,11 +68,6 @@ function mediaOpts(ctx) {
     ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
     ...(ctx.signal ? { signal: ctx.signal } : {}),
   };
-}
-
-function portIdx(name) {
-  const m = /(\d+)$/.exec(name);
-  return m ? +m[1] : 1;
 }
 
 /**
@@ -502,9 +498,19 @@ const STEPS = {
   },
 
   async soundtrack(n, inp, ctx) {
-    const loop = /^(true|1)$/i.test(String(n.fields.loop));
+    const { loop, keepSound, videoVolume, audioVolume } = n.fields;
+    const on = (value) => /^(true|1)$/i.test(String(value));
+    const volumes = on(keepSound) ? { video: loudness(videoVolume), audio: loudness(audioVolume) } : null;
     const media = mediaOpts(ctx);
-    return { video: await muxSoundtrack(inp.video, inp.audio, loop, { ...media, onProgress: ctx && ctx.progress }) };
+    return { video: await muxSoundtrack(inp.video, inp.audio, on(loop), { ...media, volumes, onProgress: ctx && ctx.progress }) };
+  },
+
+  async mixaudio(n, inp, ctx) {
+    const sounds = soundPorts(Object.keys(inp)).flatMap((port) => {
+      const nth = port.slice("audio".length), volume = loudness(n.fields["volume" + nth]), start = startOf(n.fields["start" + nth]);
+      return [inp[port]].flat().filter(Boolean).map((url) => ({ url, volume, start }));
+    });
+    return { audio: await mixSounds(sounds, n.fields.mode === "sequence", { ...mediaOpts(ctx), onProgress: ctx && ctx.progress }) };
   },
 
   async depthshift(n, inp, ctx) {
@@ -517,6 +523,11 @@ const STEPS = {
 
   async trim(n, inp, ctx) {
     return { audio: await trimAudioToWav(inp.audio, n.fields.start, n.fields.length, 16000, mediaOpts(ctx)) };
+  },
+
+  async trimvideo(n, inp, ctx) {
+    const { start, length, size } = n.fields;
+    return { video: await trimVideo(inp.video, { start, length, size }, { ...mediaOpts(ctx), onProgress: ctx && ctx.progress }) };
   },
 
   async extractaudio(n, inp, ctx) {
@@ -728,7 +739,7 @@ const STEPS = {
     } else {
       // Leave the generic Remix/inline-audio transport unchanged.
       if (!hosted && inp.audio.length > MEDIA_INLINE_MAX) {
-        throw new NanoodleError("source audio is too large to inline (~4 MB send limit) — use a shorter clip", { code: "body-too-large" });
+        throw new NanoodleError(`source audio is too large to inline (~4 MB send limit) — ${MAKE_SMALLER.audio}`, { code: "body-too-large" });
       }
       params.audio = inp.audio;
     }

@@ -194,7 +194,9 @@ These run on your computer and cost nothing. Some need [another program](SPEC-en
 | `resize` | Resize / crop | image | image | mode, width, height | image |
 | `vframes` | Video → frames | video | frame1…frame48 | frames, gap, dir, startSec, endSec, stride | video |
 | `combine` | Combine videos | clip1…, vid1… | video | dedup | two clips |
-| `soundtrack` | Soundtrack | video, audio | video | loop | video, audio |
+| `soundtrack` | Soundtrack | video, audio | video | loop, keepSound, videoVolume, audioVolume | video, audio |
+| `mixaudio` | Mix audio | audio, audio2… | audio | mode, volume*, start* | one sound |
+| `trimvideo` | Trim video | video | video | start, length, size | video |
 | `trim` | Trim audio | audio | audio | start, length | audio |
 | `extractaudio` | Extract audio | video | audio | start, length | video |
 | `slice-3d` | Slice 3D | model, paletteImage | sheet, layout, image | preset, clip, frames, slices, resolution, palette, outline, upAxis | model |

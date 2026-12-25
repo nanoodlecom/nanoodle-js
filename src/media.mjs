@@ -181,7 +181,12 @@ export function sniffMime(bytes) {
 /** Encode bytes as a data: URL, sniffing the MIME when not given. */
 export function bytesToDataUrl(bytes, mime) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  return "data:" + (mime || sniffMime(u8)) + ";base64," + bytesToBase64(u8);
+  try {
+    return "data:" + (mime || sniffMime(u8)) + ";base64," + bytesToBase64(u8);
+  } catch (e) {
+    if (e.code !== "ERR_STRING_TOO_LONG" && !(e instanceof RangeError)) throw e;
+    throw new NanoodleError(`a file of ${Math.round(u8.length / 1e6)} MB is too large (about 400 MB at most) — use a smaller file, or a link to it`, { code: "invalid-input", cause: e });
+  }
 }
 
 /** A data: URL, in any letter case. */
@@ -210,13 +215,16 @@ export function soundFormat(url) {
   return format === "x-wav" || format === "wave" ? "wav" : format;
 }
 
+/** What to do about a clip that no request can carry. */
+export const MAKE_SMALLER = { audio: "cut it with a Trim audio step", video: "make it smaller with a Trim video step" };
+
 /** Refuse a clip (what: "audio" or "video") that no chat request can carry. */
 export function checkInlineClip(url, what) {
   if (!isDataUrl(url) || !url.includes(",")) {
     throw new NanoodleError(`${what} input must be a data: URL or a link to a clip`, { code: "invalid-input" });
   }
   if (url.length > MEDIA_INLINE_MAX) {
-    throw new NanoodleError(`${what} clip is too large to inline (~4 MB send limit) — use a shorter clip`, { code: "body-too-large" });
+    throw new NanoodleError(`${what} clip is too large to inline (~4 MB send limit) — ${MAKE_SMALLER[what]}`, { code: "body-too-large" });
   }
   if (!clipType(url)) {
     throw new NanoodleError(`cannot tell what kind of ${what} clip this is — use a file with a known type, such as ${what === "audio" ? "MP3 or WAV" : "MP4 or WebM"}`, { code: "invalid-input" });
@@ -414,9 +422,10 @@ export async function mediaFromFile(path, mime) {
  */
 export function assertInlineMediaSize(url, what = "media") {
   if (isDataUrl(url) && url.length > MEDIA_INLINE_MAX) {
+    const clip = /^data:(audio|video)\//i.exec(url)?.[1].toLowerCase();
     throw new NanoodleError(
       what + ": media is too large to send inline (~4 MB max). nanoodle sends media as base64 in the request body " +
-      "(NanoGPT has no upload endpoint) — use a smaller file.", { code: "body-too-large" });
+      `(NanoGPT has no upload endpoint) — ${MAKE_SMALLER[clip] ?? "use a smaller file"}.`, { code: "body-too-large" });
   }
 }
 

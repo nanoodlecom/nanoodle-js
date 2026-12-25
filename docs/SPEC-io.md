@@ -63,7 +63,7 @@ If one input is given twice, the last one counts.
 
 ## Setting names
 
-Settings are listed as `nodeId.field`. You can also use the step's name and field (`Poster.size`), its title and field (`Image.size`) when it has no name, or the field alone when only one step has it. A wired setting is not in the list. A locked step's settings are listed with `locked: true` and cannot be changed.
+Settings are listed as `nodeId.field`. You can also use the step's name and field (`Poster.size`), its title and field (`Image.size`) when it has no name, or the field alone when only one step has it. A wired setting is not in the list. A `mixaudio` step has a volume and a start for each port with a sound: `volume` and `start` for `audio`, `volume2` and `start2` for `audio2`. Each `start` is listed with `when: ["mode", "together"]`. A locked step's settings are listed with `locked: true` and cannot be changed.
 
 The codes are `unknown-setting`, `ambiguous-name`, `wired` and `locked`. An input cannot be set with `--set`.
 
@@ -200,6 +200,9 @@ The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion
 | `mask` | level | number | `50` | — |
 | `mask` | grow | number | `0` | — |
 | `mask` | invert | boolean | `false` | true, false |
+| `mixaudio` | mode | select | `together` | together, sequence |
+| `mixaudio` | volume* | number | `100` | — (when the audio port with that number is wired) |
+| `mixaudio` | start* | number | `0` | — (when the audio port with that number is wired, and listed with when: [mode, together]) |
 | `music` | lyrics | textarea | — | — |
 | `music` | instrumental | boolean | — | true, false |
 | `music` | duration | number | — | — |
@@ -239,6 +242,9 @@ The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion
 | `slice-3d` | outline | boolean | `true` | true, false |
 | `slice-3d` | upAxis | select | `auto` | auto, x, y, z |
 | `soundtrack` | loop | boolean | `false` | true, false |
+| `soundtrack` | keepSound | boolean | `false` | true, false |
+| `soundtrack` | videoVolume | number | `100` | — (when keepSound is true) |
+| `soundtrack` | audioVolume | number | `100` | — (when keepSound is true) |
 | `sprite-stack-render` | yaw | number | `35` | — |
 | `sprite-stack-render` | pitch | number | `30` | 0 to 90 |
 | `sprite-stack-render` | spacing | number | `1` | 0 to 4 |
@@ -251,6 +257,9 @@ The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion
 | `transcribe` | language | text | `auto` | — |
 | `trim` | start | number | `0` | — |
 | `trim` | length | number | `30` | — |
+| `trimvideo` | start | number | `0` | — |
+| `trimvideo` | length | number | — | — |
+| `trimvideo` | size | select | `send` | send, keep, 1920, 1280, 854, 640 |
 | `tts` | voice | text | — | — |
 | `tts` | language | text | — | — |
 | `tts` | speed | number | `1` | — |
