@@ -27,7 +27,8 @@ export function extraParams(f) {
  *
  * Until December 2026 the editor filled in the first language of the list where the row names no
  * default, or says that the model detects the language by itself: "ar" for HeyGen. Nobody chose that
- * one, and an English text must not be read as Arabic. So there the first one never goes out.
+ * one, and an English text must not be read as Arabic. So there the first one goes out only when it was
+ * picked: the editor saves a picked language as `languagePicked` too, and a wire or a setting counts.
  */
 export function speechLanguage(f, catalog) {
   const listed = catItem(catalog, "audio", modelId({ fields: f }))?.supported_parameters?.language;
@@ -38,7 +39,7 @@ export function speechLanguage(f, catalog) {
   if (!listed.values.includes(language)) {
     return { ignored: `the language "${language}" was not sent, because this model does not list it. ${byHand}` };
   }
-  if (language === listed.values[0] && (listed.default == null || listed.autodetect_when_omitted === true)) {
+  if (language === listed.values[0] && String(f.languagePicked ?? "").trim() !== language && (listed.default == null || listed.autodetect_when_omitted === true)) {
     return { ignored: `the language "${language}" was not sent, because the editor used to fill it in by itself. The model detects the language. ${byHand}` };
   }
   return { send: language };

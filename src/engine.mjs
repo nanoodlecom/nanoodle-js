@@ -314,7 +314,10 @@ class GraphRun {
       // Custom endpoint url/mode: a Choice path like "/post" must ride inp so
       // endpointResolveTarget can join it onto the typed host.
       else if (n.type === "endpoint" && (port === "url" || port === "mode")) inp[port] = wiredText(value);
-      else fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
+      else {
+        fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
+        if (port === "language") fields.languagePicked = fields.language; // a choice (speechLanguage)
+      }
     }
     // The floor applies to the resolved frame count, which a wire can override.
     // The extractor still uses the requested stride and range.

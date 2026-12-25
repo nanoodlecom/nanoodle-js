@@ -339,7 +339,11 @@ export class Workflow {
     // effective fields: graph fields + settings overrides + user inputs
     const fields = new Map(graph.nodes.map((n) => [n.id, { ...n.fields }]));
     const fieldsFor = (node) => fields.get(node.id);
-    for (const { entry, value } of suppliedSettings) fields.get(entry.nodeId)[entry.field] = coerceSetting(entry, value);
+    for (const { entry, value } of suppliedSettings) {
+      const own = fields.get(entry.nodeId);
+      own[entry.field] = coerceSetting(entry, value);
+      if (entry.field === "language") own.languagePicked = own.language; // a choice (speechLanguage)
+    }
     const conditional = conditionalNodes(graph, order, branches, fieldsFor);
     const inputConflict = staticCompetingInputIssues(graph, order, branches, fieldsFor, conditional)[0];
     if (inputConflict) throw new NanoodleError(inputConflict, { code: COMPETING_INPUT_WIRES });
