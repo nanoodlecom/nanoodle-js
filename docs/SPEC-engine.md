@@ -55,7 +55,7 @@ Such a step is checked when its turn comes. A missing key is an exception: it al
 | `done` | It worked. |
 | `error` | It failed, or a step it depends on failed. |
 | `gated` | A Decide gate that answered no. It ran and may have cost money. |
-| `skipped` | It did not run, or it failed with `onError: "skip"`. `skipReason` says why: `gated`, `branch` or `error`. A comment is always `skipped`, without a reason. |
+| `skipped` | It did not run, or it failed with `onError: "skip"`. `skipReason` says why: `gated`, `branch` (also for [another kind of result](#custom-endpoints) of a custom endpoint) or `error`. A comment is always `skipped`, without a reason. |
 
 ### Failures
 
@@ -401,6 +401,11 @@ The `endpoint` step posts JSON to the `url` in the graph.
 `mode` can also carry an address, as in `image · /v1/images`. A path is joined to the host in `url`.
 
 A picture, clip or sound that comes back as a link to this computer or its network is read right away, and the file goes on to the next steps. Its type is the one the server names, else what the bytes say. When it cannot be read, the link stays.
+
+A wire into `mode` or `url` can switch the step to another kind of result than the next step is wired to. When none of the ports that a step is wired to came back, that step does not run on its saved fields:
+
+- When another step is wired to something that did come back, it is `skipped` with the reason `branch`, like the other route of a Decide. So is every step after it, also one that has other inputs.
+- Otherwise it fails with `missing-input`.
 
 In `chat` mode a sound goes out as `input_audio`, like the sound of an `llm` step. `format` is the second half of its type without a leading `x-`: `mpeg` is called `mp3`, and `wave` and `vnd.wave` are called `wav`. When the type is missing or only says binary, the bytes decide. It is `wav` when nothing says what it is.
 

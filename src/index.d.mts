@@ -140,7 +140,7 @@ export interface NodeRun {
   ms?: number | null;
   /** The provider's job id, also kept on a failure, so that a paid job can be traced. */
   runId?: string | null;
-  /** Why a step was skipped: behind a closed gate, on a branch not taken, or failed with onError "skip". */
+  /** Why a step was skipped: behind a closed gate, on a branch not taken (or wired to what a custom endpoint did not return), or failed with onError "skip". */
   skipReason?: "gated" | "branch" | "error";
   /** The Decide step that closed the gate. */
   gatedBy?: string;

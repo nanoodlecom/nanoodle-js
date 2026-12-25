@@ -271,7 +271,7 @@ class GraphRun {
       if (inbound === null) { this.skip(step, "branch"); return null; }
     }
     const supplied = [], skipped = [];
-    let failed = null, gatedBy = null;
+    let failed = null, gatedBy = null, offRoute = false;
     for (const link of inbound) {
       const source = this.nodes[link.from.node];
       if (source.status === "done") {
@@ -280,6 +280,7 @@ class GraphRun {
       } else if (source.skipReason === "error") skipped.push(link.from.node);
       else if (source.status === "gated") gatedBy ??= link.from.node;
       else if (source.gatedBy) gatedBy ??= source.gatedBy;
+      else if (source.offRoute) offRoute = true;
       else if (source.status === "error") failed ??= link.from.node;
     }
     throwIfAborted(this.signal);
@@ -297,9 +298,30 @@ class GraphRun {
       this.skip(step, "gated", { gatedBy });
       return null;
     }
+    const unanswered = this.unansweredWire(inbound);
+    if (unanswered && !this.outbound.get(unanswered.from.node).some((link) => this.carries(link))) {
+      throw new NanoodleError(`${this.nameOf(unanswered.from.node)} returned no ${unanswered.from.port}, which this step is wired to — `
+        + "wire the output that it did return, or change its mode", { code: "missing-input" });
+    }
+    if (unanswered || offRoute) {
+      rec.offRoute = true;
+      this.skip(step, "branch");
+      return null;
+    }
     const conflict = competingInputIssues(supplied.map(({ link }) => link))[0];
     if (conflict) throw new NanoodleError(conflict, { code: COMPETING_INPUT_WIRES });
     return withoutQuietWires(n, this.fields.get(n.id), supplied, (id) => ({ node: this.byId.get(id), out: this.nodes[id].out }));
+  }
+
+  carries({ from }) { return this.nodes[from.node]?.out?.[from.port] != null; }
+
+  /**
+   * A wire from a custom endpoint that returned nothing for this step: its mode can be switched to another kind of
+   * result than the step is wired to. The step would then run, and be paid for, on what is saved in its fields.
+   */
+  unansweredWire(inbound) {
+    return inbound.find(({ from }) => this.byId.get(from.node).type === "endpoint" && this.nodes[from.node].status === "done"
+      && !inbound.some((link) => link.from.node === from.node && this.carries(link)));
   }
 
   /** Sort wired values into port inputs and field overrides. */

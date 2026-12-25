@@ -115,7 +115,7 @@ Other keys may be added. Ignore the ones you do not know.
 | `costUsd` | Its price, or `null` when none was reported. Local steps have `null`. |
 | `error` | Message or `null`. |
 | `runId` | Id of its job at the provider, or `null`. Keep it: the job goes on after the run has stopped. |
-| `skipReason` | Only on skipped steps: `branch`, `gated` or `error`. |
+| `skipReason` | Only on skipped steps: `branch`, `gated` or `error`. See [statuses](SPEC-engine.md#step-statuses). |
 | `gatedBy` | Only behind a closed gate: the id of the gate. |
 | `gate` | Only on a closed gate: `yes` and `message`. |
 | `thinking` | Only on an `llm` step with `showThinking` whose model told its thoughts. |
