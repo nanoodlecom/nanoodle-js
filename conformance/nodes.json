@@ -1360,7 +1360,7 @@
      "label": "Start * (s)",
      "kind": "number",
      "default": "0",
-     "when": "the audio port with that number is wired"
+     "when": "the audio port with that number is wired, and listed with when: [mode, together]"
     }
    ]
   },

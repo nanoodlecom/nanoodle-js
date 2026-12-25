@@ -198,6 +198,32 @@
     }
   },
   {
+    "name": "aac-ends-where-it-says",
+    "note": "AAC fills its last packet with silence. The next sound of a sequence starts where the file says that the sound ends, and not after that",
+    "requires": ["ffmpeg"],
+    "apiKey": null,
+    "graph": {
+      "nodes": [
+        {"id": "s1", "type": "aupload", "fields": {"audio": "{{data:m}}"}},
+        {"id": "s2", "type": "aupload", "fields": {"audio": "{{data:a}}"}},
+        {"id": "x", "type": "mixaudio", "name": "Out", "fields": {"mode": "sequence"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "s1", "port": "audio"}, "to": {"node": "x", "port": "audio"}},
+        {"id": "2", "from": {"node": "s2", "port": "audio"}, "to": {"node": "x", "port": "audio2"}}
+      ]
+    },
+    "assets": {
+      "m": {"ffmpeg": ["-f", "lavfi", "-i", "sine=440:r=44100:d=0.5", "-c:a", "aac"], "ext": "m4a"},
+      "a": {"wav": {"seconds": 0.5, "rate": 44100, "level": [8000]}}
+    },
+    "expect": {
+      "outputs": {"Out": {"$media": "audio/wav", "rate": 44100, "channels": 1, "seconds": 1, "tol": 0.001, "samples": [[0.501, 0, 8000, 20], [0.999, 0, 8000, 20]]}},
+      "costUsd": 0,
+      "requests": []
+    }
+  },
+  {
     "name": "settings",
     "note": "volumes and starts can be set from outside, for the ports that have a sound",
     "requires": ["ffmpeg"],
@@ -248,6 +274,37 @@
     }
   },
   {
+    "name": "large-music-under-a-voice",
+    "note": "a sound that no request can carry may go into any port of the mix. What is cut out of the mix is sent, in one request",
+    "requires": ["ffmpeg"],
+    "graph": {
+      "nodes": [
+        {"id": "s1", "type": "aupload", "name": "Voice", "fields": {"audio": "{{data:voice}}"}},
+        {"id": "s2", "type": "aupload", "name": "Music", "fields": {"audio": ""}},
+        {"id": "x", "type": "mixaudio", "fields": {"volume2": 50}},
+        {"id": "c", "type": "trim", "fields": {"start": 0, "length": 5}},
+        {"id": "t", "type": "transcribe", "name": "Words", "fields": {"model": "m1"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "s1", "port": "audio"}, "to": {"node": "x", "port": "audio"}},
+        {"id": "2", "from": {"node": "s2", "port": "audio"}, "to": {"node": "x", "port": "audio2"}},
+        {"id": "3", "from": {"node": "x", "port": "audio"}, "to": {"node": "c", "port": "audio"}},
+        {"id": "4", "from": {"node": "c", "port": "audio"}, "to": {"node": "t", "port": "audio"}}
+      ]
+    },
+    "inputs": {"Music": "@{{file:music}}"},
+    "assets": {
+      "voice": {"wav": {"seconds": 1, "rate": 44100, "level": [8000]}},
+      "music": {"wav": {"seconds": 30, "rate": 44100, "level": [4000, 4000]}}
+    },
+    "routes": [{"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"transcription": "words", "cost": 0.01}}],
+    "expect": {
+      "outputs": {"Words": "words"},
+      "costUsd": 0.01,
+      "requests": [{"method": "POST", "path": "/api/v1/audio/transcriptions", "form": {"model": "m1", "file": {"$media": "audio/wav", "rate": 16000, "channels": 1, "seconds": 5, "samples": [[0.5, 0, 10000, 20], [2, 0, 2000, 20], [4.9, 0, 2000, 20]]}}}]
+    }
+  },
+  {
     "name": "too-long-together",
     "note": "a sound that ends after 20 minutes",
     "requires": ["ffmpeg"],
@@ -284,6 +341,33 @@
       ]
     },
     "assets": {"a": {"text": "not a sound", "mime": "audio/mpeg"}},
+    "expect": {
+      "exit": 1,
+      "errors": [{"nodeId": "x", "code": "media-failed"}],
+      "runError": "media-failed",
+      "requests": []
+    }
+  },
+  {
+    "name": "empty-sound",
+    "note": "a WAV with a header and no samples has no sound",
+    "requires": ["ffmpeg"],
+    "apiKey": null,
+    "graph": {
+      "nodes": [
+        {"id": "s1", "type": "aupload", "fields": {"audio": "{{data:a}}"}},
+        {"id": "s2", "type": "aupload", "fields": {"audio": "{{data:b}}"}},
+        {"id": "x", "type": "mixaudio", "name": "Out", "fields": {}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "s1", "port": "audio"}, "to": {"node": "x", "port": "audio"}},
+        {"id": "2", "from": {"node": "s2", "port": "audio"}, "to": {"node": "x", "port": "audio2"}}
+      ]
+    },
+    "assets": {
+      "a": {"wav": {"seconds": 1, "rate": 44100, "level": [8000]}},
+      "b": {"wav": {"seconds": 0, "rate": 44100, "level": [8000]}}
+    },
     "expect": {
       "exit": 1,
       "errors": [{"nodeId": "x", "code": "media-failed"}],

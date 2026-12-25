@@ -116,7 +116,7 @@ const OVERRIDES = [
     path: ["mixaudio", "conditionalSettings"],
     value: [
       { field: "volume*", label: "Volume * (%)", kind: "number", default: "100", when: "the audio port with that number is wired" },
-      { field: "start*", label: "Start * (s)", kind: "number", default: "0", when: "the audio port with that number is wired" },
+      { field: "start*", label: "Start * (s)", kind: "number", default: "0", when: "the audio port with that number is wired, and listed with when: [mode, together]" },
     ],
   },
 ];

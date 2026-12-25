@@ -32,11 +32,13 @@ const SQUARE = "scale=round(iw*max(sar\\,1)):round(ih/min(sar\\,1)),setsar=1";
 /**
  * What a file says about its picture: the size it is shown at, how many seconds it lasts (NaN when it
  * does not say) and how far apart the pictures are. `even`: they are all that far apart, for sure.
+ * `begins`: seconds from the start of the file to the first picture. `colors`: how they are stored, null for
+ * what the file does not name. A browser then takes it as `usual`, which goes by the height it is stored with.
  */
 export async function probeClip(file, signal) {
   const { streams = [], format } = await ffprobe(["-show_entries",
-    "stream=codec_type,width,height,sample_aspect_ratio,duration,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:" +
-    "stream_side_data_list:format=duration", // before 5.1 "stream_side_data=rotation" is an error
+    "stream=codec_type,width,height,sample_aspect_ratio,color_space,color_primaries,color_transfer,start_time,duration,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:" +
+    "stream_side_data_list:format=start_time,duration", // before 5.1 "stream_side_data=rotation" is an error
   ], file, { signal });
   const v = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
   if (!v?.width || !v.height) throw failed("clip has no video track");
@@ -45,12 +47,18 @@ export async function probeClip(file, signal) {
   const size = [Math.round(v.width * Math.max(shape, 1)), Math.round(v.height / Math.min(shape, 1))];
   if (v.side_data_list?.some((s) => Math.abs(s.rotation) % 180 === 90)) size.reverse();
   const [n, d] = String(v.avg_frame_rate).split("/").map(Number);
+  const named = (value) => (/^(unknown|reserved|gbr)?$/.test(value ?? "") ? null : value);
   return {
     width: size[0], height: size[1],
     duration: Number(v.duration) || Number(format?.duration),
     frame: n > 0 && d > 0 ? d / n : 1 / 30,
     // Matroska can state one rate for uneven pictures. It never states the length of a stream.
     even: v.duration > 0 && v.avg_frame_rate === v.r_frame_rate,
+    begins: Number(v.start_time) - Number(format?.start_time) || 0,
+    colors: {
+      usual: v.height < 720 ? "smpte170m" : "bt709",
+      matrix: named(v.color_space), primaries: named(v.color_primaries), transfer: named(v.color_transfer),
+    },
     audio: streams.some((s) => s.codec_type === "audio"),
   };
 }
@@ -366,10 +374,11 @@ async function encodeJoin(files, dedup, dir, signal) {
 // ignoring attached covers, and read them unless they are even: other files can
 // state a length that ends before the last one, or none. A null pass is the last
 // resort: before ffmpeg 7 its clock stops where the last picture begins.
-async function pictureDuration(file, signal) {
+// Sound can begin before the pictures. With `late` that time counts for every file.
+async function pictureDuration(file, late, signal) {
   try {
-    const { even, duration } = await probeClip(file, signal);
-    if (even) return duration;
+    const { even, duration, begins } = await probeClip(file, signal);
+    if (even) return late ? begins + duration : duration;
     const end = endOf((await readPictures(file, signal)).pictures);
     if (end > 0) return end;
   } catch (e) {
@@ -391,7 +400,7 @@ export async function muxSoundtrack(videoUrl, audioUrl, loop = false, { volumes,
     const video = await inputFile(dir, "video", videoUrl, { fetch, signal });
     let audio = await inputFile(dir, "audio", audioUrl, { fetch, signal });
     const out = `${dir}/out.mp4`;
-    const seconds = await pictureDuration(video, signal), duration = String(seconds);
+    const seconds = await pictureDuration(video, !!volumes, signal), duration = String(seconds);
     if (volumes) {
       audio = await mixSoundtrack(video, audio, { seconds, loop, volumes }, dir, signal);
       loop = false;

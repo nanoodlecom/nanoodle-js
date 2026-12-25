@@ -84,11 +84,11 @@ function isPlainObject(v) {
 /** Steps whose output is what reaches a request, and avatars, for which soundOverLimit looks. */
 const CHECKED_LATER = { aupload: ["trim", "mixaudio", "lipsync"], vupload: ["trimvideo", "extractaudio", "vframes"] };
 
-/** Does this clip only feed such steps? */
+/** Does this clip only feed such steps? Mix audio has a port for each sound: audio, audio2, … */
 function isCheckedLater({ nodeId, kind }, outbound, byId) {
   const steps = CHECKED_LATER[byId.get(nodeId)?.type], destinations = outbound.get(nodeId);
   return !!steps && destinations.length > 0 && destinations.every(({ from, to }) =>
-    from.port === kind && to.port === kind && steps.includes(byId.get(to.node)?.type));
+    from.port === kind && to.port.replace(/\d+$/, "") === kind && steps.includes(byId.get(to.node)?.type));
 }
 
 /** An optional media input left empty: its wire will deliver a blank, not a file. */

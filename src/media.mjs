@@ -181,7 +181,12 @@ export function sniffMime(bytes) {
 /** Encode bytes as a data: URL, sniffing the MIME when not given. */
 export function bytesToDataUrl(bytes, mime) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  return "data:" + (mime || sniffMime(u8)) + ";base64," + bytesToBase64(u8);
+  try {
+    return "data:" + (mime || sniffMime(u8)) + ";base64," + bytesToBase64(u8);
+  } catch (e) {
+    if (e.code !== "ERR_STRING_TOO_LONG" && !(e instanceof RangeError)) throw e;
+    throw new NanoodleError(`a file of ${Math.round(u8.length / 1e6)} MB is too large (about 400 MB at most) — use a smaller file, or a link to it`, { code: "invalid-input", cause: e });
+  }
 }
 
 /** A data: URL, in any letter case. */

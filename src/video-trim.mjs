@@ -5,6 +5,7 @@
  * the same clip has the same bytes in every run: ffmpeg always encodes with the same number of threads, and
  * the file is written here, without a date or the name of a program.
  */
+import { soundTrack } from "./audio-mix.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, h264Args, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
@@ -56,24 +57,18 @@ export function trimPlan({ width, height, fps = 30, seconds, size = "send", soun
 
 /** Size, pictures, end and rate of a clip, in seconds since the start of the file. */
 async function readClip(file, signal) {
-  const { width, height, duration, frame, audio } = await probeClip(file, signal);
-  let start = 0, pictures = [];
-  try { ({ start, pictures } = await readPictures(file, signal)); }
+  const { duration, frame, ...clip } = await probeClip(file, signal);
+  let pictures = [];
+  try { ({ pictures } = await readPictures(file, signal)); }
   catch (e) { if (isFinal(e)) throw e; } // more pictures than fit in the answer: go by what the file states
   const end = endOf(pictures) || (pictures.at(-1)?.at ?? 0) + (duration || frame);
-  return { width, height, audio, start, pictures, end, fps: pictures.length ? pictures.length / (end - pictures[0].at) : 1 / frame };
+  return { ...clip, pictures, end, fps: pictures.length ? pictures.length / (end - pictures[0].at) : 1 / frame };
 }
 
 /* ---------- sound ---------- */
 
 /** The bytes a track takes in the file, with its share of the tables. */
 const weight = (track) => (track ? track.samples.reduce((sum, s) => sum + s.size + 16, 0) : 0);
-
-/** The first sound track of an MP4 when this reader knows it, or null. */
-function soundTrack(bytes) {
-  try { return MP4CAT.isMp4(bytes) ? MP4CAT.parseMp4(bytes).tracks.find((t) => t.kind === "audio") ?? null : null; }
-  catch { return null; }
-}
 
 /**
  * The AAC packets that are heard between two times, unchanged, or null when they have to be encoded. The
@@ -114,7 +109,7 @@ async function encodedSound(file, from, seconds, bitrate, dir, signal) {
 /** The sound of the part: its packets as they are, or encoded again when they would take more than `most` bytes. */
 async function partOfSound({ bytes, file, clip }, { from, to }, most, dir, signal) {
   if (!clip.audio) return null;
-  const kept = keptSound(bytes, from + clip.start, to + clip.start);
+  const kept = keptSound(bytes, from, to);
   if (kept && weight(kept) <= most) return kept.samples.length ? kept : null;
   try {
     return await encodedSound(file, from, to - from, Math.round(clamp(most * 8 / (to - from), 24000, 128000)), dir, signal);
@@ -132,13 +127,20 @@ async function encodePictures({ file, clip }, { from, to }, { width, height, mos
   const out = `${dir}/pictures.mp4`, seconds = to - from;
   // The picture that is on screen at the start is the first one, also when it began earlier.
   const shown = (clip.pictures.findLast((p) => p.at <= from + 0.001) ?? clip.pictures[0])?.at ?? from;
+  if (Math.max(shown, from) >= to - 0.001) throw failed("There is no picture in this part of the video. Choose another start or a longer part.");
   const seek = Math.max(0, shown - SLACK), begins = Math.max(0, from - seek).toFixed(6);
+  // At 60 pictures a second, times in whole milliseconds are 16 or 17 ms apart.
+  const apart = (0.97 / most - SLACK).toFixed(6);
+  // The colours stay what they are, and the result names them all: at another height a browser would take it for
+  // something else. The scale filter also drops the name of the matrix when it changes a full range.
+  const { usual, matrix, primaries, transfer } = clip.colors;
+  const label = `setparams=colorspace=${matrix ?? usual}${primaries ? "" : `:color_primaries=${usual}`}${transfer ? "" : `:color_trc=${usual}`}`;
   // Under a limit, libx264 with several threads gives other bytes every time. What fits in a request is soon done with one.
   const [preset, threads] = send ? ["medium", "1"] : ["veryfast", "4"];
   const encoder = await h264Args({ preset, bitrate, fps: Math.min(most, clip.fps), ...(send ? { seconds } : {}) }, { signal });
   await ffmpeg(["-ss", seek.toFixed(6), "-t", (to - 0.001 - seek).toFixed(6), "-i", file, "-map", "0:V:0",
-    "-vf", `select=isnan(prev_selected_t)+gte(t-max(prev_selected_t\\,${begins})\\,${(0.97 / most).toFixed(6)}),` +
-      `scale=${width}:${height},setsar=1,format=yuv420p`,
+    "-vf", `select=isnan(prev_selected_t)+gte(t-max(prev_selected_t\\,${begins})\\,${apart}),` +
+      `scale=${width}:${height}:out_range=tv${matrix ? "" : `:in_color_matrix=${usual}:out_color_matrix=${usual}`},setsar=1,format=yuv420p,${label}`,
     "-fps_mode", "passthrough", "-enc_time_base", `1/${TICKS}`, ...encoder, "-g", "60", "-threads", threads,
     // The messages (SEI) in the stream hold the name and the settings of libx264.
     "-bsf:v", "filter_units=remove_types=6", "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact",

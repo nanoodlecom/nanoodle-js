@@ -63,7 +63,7 @@ If one input is given twice, the last one counts.
 
 ## Setting names
 
-Settings are listed as `nodeId.field`. You can also use the step's name and field (`Poster.size`), its title and field (`Image.size`) when it has no name, or the field alone when only one step has it. A wired setting is not in the list. A `mixaudio` step has a volume and a start for each port with a sound: `volume` and `start` for `audio`, `volume2` and `start2` for `audio2`. A locked step's settings are listed with `locked: true` and cannot be changed.
+Settings are listed as `nodeId.field`. You can also use the step's name and field (`Poster.size`), its title and field (`Image.size`) when it has no name, or the field alone when only one step has it. A wired setting is not in the list. A `mixaudio` step has a volume and a start for each port with a sound: `volume` and `start` for `audio`, `volume2` and `start2` for `audio2`. Each `start` is listed with `when: ["mode", "together"]`. A locked step's settings are listed with `locked: true` and cannot be changed.
 
 The codes are `unknown-setting`, `ambiguous-name`, `wired` and `locked`. An input cannot be set with `--set`.
 
@@ -195,7 +195,7 @@ The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion
 | `llm` | showThinking | boolean | — | true, false |
 | `mixaudio` | mode | select | `together` | together, sequence |
 | `mixaudio` | volume* | number | `100` | — (when the audio port with that number is wired) |
-| `mixaudio` | start* | number | `0` | — (when the audio port with that number is wired) |
+| `mixaudio` | start* | number | `0` | — (when the audio port with that number is wired, and listed with when: [mode, together]) |
 | `music` | lyrics | textarea | — | — |
 | `music` | instrumental | boolean | — | true, false |
 | `music` | duration | number | — | — |

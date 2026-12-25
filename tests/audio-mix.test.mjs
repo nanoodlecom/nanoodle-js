@@ -1,10 +1,11 @@
 /** Mix audio and a soundtrack that keeps the video's sound: what the shared cases cannot see. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { mixSoundtrack } from "../src/audio-mix.mjs";
 import { emptyWav } from "../src/audio-ops.mjs";
 import { Workflow, estimateGraphCost, mediaFromFile } from "../src/index.mjs";
 import { mixSounds, muxSoundtrack } from "../src/local-media.mjs";
@@ -40,6 +41,23 @@ test("a sound that spans several blocks has no seam", { skip }, async () => {
   assert.equal(mixed.length, 65535 + 2 * 44100);
   assert.deepEqual([65534, 65535, 65536, 131071, 131072].map((i) => mixed[i]), [100, 600, 600, 600, 600]);
   assert.deepEqual([3 * 44100 - 1, 3 * 44100, mixed.length - 1].map((i) => mixed[i]), [600, 500, 500]);
+});
+
+test("a repeated sound goes on with its first sample right after its last one", { skip }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "mix-loop-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  // One shorter and one longer than the 65,536 samples that are added at a time. The video has no sound.
+  const video = join(dir, "video.mp4"), seconds = 3.5;
+  await copyFile(new URL("./fixtures/media/picture.mp4", import.meta.url), video);
+  for (const length of [100, 70_001]) {
+    const { bytes, samples } = emptyWav(length, 1, 48000), sound = join(dir, "sound.wav");
+    for (let i = 0; i < length; i++) samples[i] = i % 30_011;
+    await writeFile(sound, bytes);
+    const mixed = await readFile(await mixSoundtrack(video, sound, { seconds, loop: true, volumes: { video: 1, audio: 1 } }, dir));
+    const out = new Int16Array(mixed.buffer.slice(mixed.byteOffset + 44, mixed.byteOffset + mixed.length));
+    assert.equal(out.length, seconds * 48000 * 2);
+    assert.equal(out.findIndex((v, i) => Math.abs(v - samples[(i >> 1) % length]) > 1), -1, `${length} samples`);
+  }
 });
 
 test("files are closed and removed, also after a failure", { skip }, async () => {

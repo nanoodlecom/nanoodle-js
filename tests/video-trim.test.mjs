@@ -68,6 +68,13 @@ test("sound that cannot be decoded fails the step", { skip }, async () => {
   await assert.rejects(trimVideo(bytesToDataUrl(strange, "video/mp4"), { start: 0.4 }), { code: "media-failed", message: /read this video’s sound/ });
 });
 
+test("a part without a picture says so", { skip }, async () => {
+  const late = await readFile(new URL("../conformance/cases/media/fixtures/pictures-late.mp4", import.meta.url));
+  for (const part of [{ length: 0.3 }, { start: 1, length: 0.0005 }]) {
+    await assert.rejects(trimVideo(bytesToDataUrl(late, "video/mp4"), part), { code: "media-failed", message: /no picture in this part/ });
+  }
+});
+
 test("a run that was stopped ends the step", { skip }, async () => {
   const video = await readFile(new URL("./fixtures/media/picture.mp4", import.meta.url));
   await assert.rejects(trimVideo(bytesToDataUrl(video, "video/mp4"), { start: 0.1 }, { signal: AbortSignal.abort(new Error("stop")) }), /stop/);
