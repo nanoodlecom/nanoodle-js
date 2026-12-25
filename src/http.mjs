@@ -319,17 +319,18 @@ export const DOWNLOAD_IDLE_MS = 5 * 60 * 1000;
 /**
  * Run work({ signal, options, read }) for a download of `what`, which may take as long as it takes
  * while data arrives. `options` are extra fetch options, read(response) gives the bytes and calls
- * check(total) as they come in. Silence has the code "download" and is not tried again.
+ * check(total) as they come in, which can say true to leave the rest. Silence has the code
+ * "download" and is not tried again.
  */
 export async function download(work, { fetch, signal, what, idleMs = DOWNLOAD_IDLE_MS }) {
   const options = await patientOptions(fetch);
   return withinLimit((limit) => work({
     signal: limit.signal, options,
-    read: (response, check) => readBytes(response, (total) => { limit.restart(); check?.(total); }, limit.signal),
+    read: (response, check) => readBytes(response, (total) => { limit.restart(); return check?.(total); }, limit.signal),
   }), { signal, ms: idleMs, code: "download", message: `couldn't download ${what}: no data for ${Math.round(idleMs / 1000)} seconds` });
 }
 
-async function readBytes(response, onData, signal) {
+async function readBytes(response, isEnough, signal) {
   if (typeof response.body?.getReader !== "function") return new Uint8Array(await response.arrayBuffer());
   const reader = response.body.getReader();
   const parts = [];
@@ -340,8 +341,11 @@ async function readBytes(response, onData, signal) {
       throwIfAborted(signal);
       if (done) break;
       total += value.byteLength;
-      onData(total);
       parts.push(value);
+      if (isEnough(total)) {
+        reader.cancel().catch(() => {});
+        break;
+      }
     }
   } catch (e) {
     reader.cancel().catch(() => {});

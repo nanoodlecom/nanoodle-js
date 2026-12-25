@@ -2,6 +2,7 @@
  * Reading a finished 3D job. It need not return a mesh: a print check returns a report, and a relief can return
  * its height map alone. All of it was paid for, so only a job that returned nothing usable has failed.
  */
+import { NanoodleError } from "./errors.mjs";
 import { assetKindOf, model3dStatusUrl, parseStatusAssets } from "./job-status.mjs";
 
 const linkOf = (v) => {
@@ -42,6 +43,46 @@ export function model3dResult(status, model, returns) {
     url = "";
   }
   const text = (returns ? returns.includes("json") : !url && !assets.length) ? reportIn(reply) : "";
-  if (!url && !text && !assets.some((a) => linkOf(a) && !["video", "audio"].includes(a.kind))) return null;
+  if (!url && !text && !assets.some((a) => linkOf(a) && isUsable(a))) return null;
   return { url, assets, ...(text ? { text } : {}) };
+}
+
+const isUsable = ({ kind }) => kind !== "video" && kind !== "audio";
+
+/** What the label of a file says about its kind, for a file that does not tell. The first line that fits decides. */
+const LABELS = [
+  ["image", /\b(?:png|jpe?g|webp)\b/i],
+  ["model3d", /\b(?:glb|gltf|fbx|obj|stl|ply|usdz|3mf)\b/i],
+  ["text", /\b(?:json|txt)\b/i],
+  ["image", /\b(?:depth|normals?|mask|map|image|picture|preview|thumbnail)\b/i],
+  ["model3d", /\b(?:mesh|model|points?|splat)\b/i],
+  ["text", /\breport\b/i],
+];
+const kindByLabel = (label) => LABELS.find(([, words]) => words.test(label.replaceAll("_", " ")))?.[0] ?? "file";
+
+/**
+ * A finished job with the kind of every file, which decides the output that it goes to. Links need not tell it: the
+ * provider's own have no ending, and a reply may name no type. Those files are opened.
+ * @param {{ url: string, assets: { label, url, kind }[], text?: string }} result
+ * @param {(link: string, options?: object) => Promise<string>} kindOf see ResultFiles; "" or "file" when the file does not tell
+ */
+export async function withKinds({ url, assets = [], text }, kindOf) {
+  let files = [...assets];
+  // The link of a mesh is handed on as it stands, so a mesh is only looked at when it came with the link.
+  if (url && assetKindOf({ url }) === "file" && (await kindOf(url, { open: false, json: false })) === "image") {
+    if (!files.some((file) => file.url === url)) files.unshift({ label: "result", url, kind: "image" });
+    url = "";
+  }
+  for (const [i, file] of files.entries()) {
+    if (file.kind !== "file") continue;
+    const told = file.url === url ? "model3d" : await kindOf(file.url);
+    files[i] = { ...file, kind: told && told !== "file" ? told : kindByLabel(file.label) };
+  }
+  // Nothing tells what the rest is. The job was for a 3D file, so without one that is what it is given out as.
+  if (!url && !files.some((file) => file.kind === "model3d")) {
+    const i = files.findIndex((file) => file.kind === "file");
+    if (i >= 0) files[i] = { ...files[i], kind: "model3d" };
+  }
+  if (!url && !text && !files.some(isUsable)) throw new NanoodleError("completed but no model url, other file or report", { code: "empty-result" });
+  return { url, assets: files, text };
 }

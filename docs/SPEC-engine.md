@@ -210,7 +210,8 @@ The reply is `data.output` of the last status answer, else `output`. A 3D job su
 
 - **The mesh.** When `kind` is `3d` or `format` is `glb`: the first of `model_url`, `model.url`, `video.url` and `videoUrls[0]`. For `speridlabs/idol` it is `model_mesh.url`. A link to a picture, `.json` or `.txt` file there is not a mesh, and neither is any link of a model whose catalog entry lists `output_modalities` without `3d`. It counts as a file with the label `result`.
 - **The files.** `model3d_assets` and `processing_assets`, each with `label` (else `filename`), `url` and `contentType`. When there is no mesh and neither list has a link, every link in the reply is a file, with the name of its field as label and spaces for `_`. A link starts with `https://`, `http://`, `/api/` or `/v1/`.
-- **The kind of a file.** `image`, `video`, `audio`, `model3d`, `text` (JSON, `text/…`, `.json` and `.txt`) or `file`, by `contentType`, else by the ending.
+- **The kind of a file.** `image`, `video`, `audio`, `model3d`, `text` (JSON, `text/…`, `.json` and `.txt`) or `file`, by `contentType`, else by the ending of the link.
+- **A file whose link does not tell.** Many links have no ending, the provider's own among them. A file of the kind `file` is opened before the outputs are filled, whatever kind of link it has, and [tells its kind itself](#a-file-that-has-to-be-opened).
 
 The files go to the outputs in this order, each file to one output:
 
@@ -221,21 +222,42 @@ The files go to the outputs in this order, each file to one output:
 | one of those | the first other picture without `thumb` or `preview` in its label, when `output_modalities` has `image` and the entry's `description` names exactly one of depth, normals and mask (or validity) |
 | `points` | the first 3D file with `point` in its label, or a `.ply` |
 | `model2`, `model3` … | the other 3D files. Without a mesh the first of them is `model`. |
-| `text` | the report, or else a `text` file: its content, not its link. Without a mesh a file of the kind `file` will do, unless its content is no text. A model that returns a mesh gives a file as `text` only when `output_modalities` has `json`. |
+| `text` | the report, or else a `text` file: its content, not its link. A model that returns a mesh gives a file as `text` only when `output_modalities` has `json`. |
 | `assets` | the list of all files as JSON |
 
 The report is what else the reply says. It is read when `output_modalities` has `json`, or without a catalog entry when there is no file at all. The fields `kind`, `format`, `model`, `model_url`, `model_mesh`, `video`, `videoUrls` and the two lists are left out, and so are empty ones and those with a link. A single field is given by itself: a text as it is, anything else as JSON. Several fields are one JSON object. JSON is indented by two spaces.
 
-The first of these outputs that is there is the result of the step.
+The first of these outputs that is there is the result of the step. When there is none but `assets`, the step is done with the warning `output-missing`.
 
 A step that is wired to an output that the job did not fill is not run, because it would be paid for without that input. It fails with `missing-input`, or with `download` and the link when the file was there but could not be downloaded. Another wire to the same port that brings something will do.
+
+### A file that has to be opened
+
+A content link is fetched with the key, and only once: the file that came is also the one that goes to the output. Any other link is opened without the key, and is itself what goes to the output. Its first 1024 bytes are enough. The first of these that says something decides:
+
+1. The media type of the answer, when it is a picture, a video, a sound or a 3D file (`model/…`, or `gltf` in it).
+2. The first bytes: PNG, JPEG, GIF, WebP, WAV, MP3, Ogg, FLAC, MP4, WebM, GLB, PLY, and the [other 3D files](#files-in-3d). JSON is a glTF when one of its keys is `asset`, `accessors`, `buffers`, `bufferViews`, `meshes`, `nodes`, `scene`, `scenes` or `extensionsUsed`.
+3. Text, when the type is JSON or `text/…`, or when the file has no zero byte.
+4. The label, with `_` read as a space. The first line with one of its words decides. Upper and lower case are the same.
+   - picture: `png`, `jpg`, `jpeg`, `webp`
+   - 3D file: `glb`, `gltf`, `fbx`, `obj`, `stl`, `ply`, `usdz`, `3mf`
+   - text: `json`, `txt`
+   - picture: `depth`, `normal`, `normals`, `mask`, `map`, `image`, `picture`, `preview`, `thumbnail`
+   - 3D file: `mesh`, `model`, `point`, `points`, `splat`
+   - text: `report`
+5. Without a mesh, the first file that is left is the 3D file.
+
+- A web page is no file. JSON is one only when `output_modalities` has `json` or there is no catalog entry: otherwise it is what a server says when it has no file.
+- A file that cannot be read goes by steps 4 and 5, so that the output it was for is known to be [lost](#results-that-are-lost).
+- The mesh itself is not opened. When its content link answers with the file, and that is a picture, it counts as a file with the label `result`. A file in the lists with the link of the mesh is that mesh.
+- When only videos and sounds are left, the step fails with `empty-result`.
 
 ### Results that are lost
 
 A result can be paid for and finished, and its link can still lead nowhere. What could be fetched is kept.
 
-- The main result decides. Without it the step fails with `download`. The message names the job, or the id of the file. A 3D job without a mesh has no main result: it fails when none of its files could be fetched.
-- A file beside it, or one of several pictures, is left out with a `download` warning for each. The step is done.
+- The main result decides. Without it the step fails with `download`. The message names the job, or the id of the file. A 3D job without a mesh has no main result: it fails when there is no report and none of its files could be fetched.
+- A file beside it, or one of several pictures, is left out with a `download` warning for each. The step is done. That goes for a 3D file with no output of its own too. A next step that waits for an output that was not filled then fails with `download` and that link.
 - When the chosen picture is lost, the first that arrived takes its place. `layers` keeps only the notes of the pictures in `images`, in the same order.
 - The whole link is in `url` of the error or warning. It may be signed, so no message has its query, and nothing of it goes to stderr.
 

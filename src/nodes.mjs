@@ -9,6 +9,7 @@ import { loraParams } from "./lora.mjs";
 import { ASPECT_RATIO_MODELS, ruleFor } from "./model-rules.mjs";
 import { submitRefused } from "./http.mjs";
 import { checkJsonSettings, glbSetting, placePictures, planPictures } from "./model3d-request.mjs";
+import { withKinds } from "./model3d-result.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, meshSource, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, modelOpts, wholeNumber } from "./values.mjs";
@@ -737,8 +738,13 @@ const STEPS = {
       returns,
     }, plan.image == null ? null : urls[sent.indexOf(plan.image)]));
     if (typeof result === "string") return { model: result };
-    const { url, assets, text } = result;
-    return { ...(url ? { model: url } : {}), ...assetOutputs(assets, url, "model3d", { picture, report: returns?.includes("json") }), ...(text ? { text } : {}) };
+    const report = returns?.includes("json");
+    const { url, assets, text } = await withKinds(result, async (link, opts) => ctx.fileKind?.(link, { json: !returns || report, ...opts }));
+    const out = { ...(url ? { model: url } : {}), ...assetOutputs(assets, url, "model3d", { picture, report }), ...(text ? { text } : {}) };
+    if (Object.keys(out).every((port) => port === "assets")) {
+      noteChanged(ctx, "output-missing", "the job returned no 3D model. The assets output lists what it did return");
+    }
+    return out;
   },
 
   // 🔌 Custom endpoint: POST to the graph's own URL. ctx.fetch so tests can point it at a mock.

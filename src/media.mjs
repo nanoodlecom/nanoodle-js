@@ -164,6 +164,11 @@ export function isPageType(type) {
   return type === "text/html" || type === "application/xhtml+xml" || isJsonType(type);
 }
 
+/** Did a server answer with no file: with nothing, or with a page? `json`: the file may be JSON. */
+export function isNoFile(bytes, type, json = false) {
+  return !bytes.length || (isPageType(type) && !(json && isJsonType(type)));
+}
+
 /** Decode a data: URL into { bytes, mime }. */
 export function dataUrlBytes(url) {
   const comma = url.indexOf(",");
@@ -182,9 +187,10 @@ export function dataUrlBytes(url) {
 /**
  * Internal hosted-media GET, without credentials. A busy host, a lost connection or a cut-off body
  * is tried again from scratch. Errors have code "download" and stay redacted even when fetch puts a
- * signed URL in its exception. More than `maxBytes` is refused as soon as it is known.
+ * signed URL in its exception. More than `maxBytes` is refused as soon as it is known. After `enough`
+ * bytes the rest is left.
  */
-export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes, idleMs, noPage = false } = {}) {
+export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes, enough, idleMs, noPage = false, json = false } = {}) {
   if (typeof fetchFn !== "function") throw new NanoodleError("can't download media: no fetch available", { code: "download" });
   try {
     return await retryGet(() => download(async (get) => {
@@ -196,9 +202,12 @@ export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, si
         await discard(r);
         throw tooLarge(what, maxBytes);
       }
-      const bytes = await get.read(r, (total) => { if (total > maxBytes) throw tooLarge(what, maxBytes); });
+      const bytes = await get.read(r, (total) => {
+        if (total > maxBytes) throw tooLarge(what, maxBytes);
+        return total >= enough;
+      });
       // For a file that goes into a request: a page is what a server sends when it has no file to give.
-      if (noPage && (!bytes.length || isPageType(mediaTypeOf(r)))) {
+      if (noPage && isNoFile(bytes, mediaTypeOf(r), json)) {
         throw new NanoodleError(`couldn't download ${what}: ${redactUrl(url)} answered with ${bytes.length ? "a page or message" : "nothing"} instead of a file`, { code: "download" });
       }
       return { bytes, response: r };

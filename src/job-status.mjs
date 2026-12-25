@@ -103,7 +103,8 @@ export function assetKindOf(a) {
  * mediaKind "model3d": depth / normals / mask (image), points (model3d),
  *   model2..N for further 3D assets beyond the primary. Without a primary the first of them is `model`,
  *   and a file with a report is `text`, as { url }. `picture` is the port for a picture without such a name,
- *   from a model that returns one; `report` says that the model writes reports.
+ *   from a model that returns one; `report` says that the model writes reports. withKinds in model3d-result.mjs
+ *   has looked into the files that `kind` calls "file".
  * mediaKind "video": matte / cutout (video).
  */
 export function assetOutputs(assets, primaryUrl, mediaKind, { picture, report } = {}) {
@@ -128,7 +129,7 @@ export function assetOutputs(assets, primaryUrl, mediaKind, { picture, report } 
       out[n > 1 ? "model" + n : "model"] = a.url;
       n++;
     }
-    const file = (!primaryUrl || report) && assets.find((a) => a.kind === "text" || (a.kind === "file" && !primaryUrl));
+    const file = (!primaryUrl || report) && assets.find((a) => a.kind === "text");
     if (file) out.text = { url: file.url };
   } else if (mediaKind === "video") {
     claim("matte", (a) => a.kind === "video" && labelHas(a, "matte"));

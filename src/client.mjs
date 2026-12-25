@@ -820,12 +820,12 @@ export class NanoClient {
 
   /**
    * Make a provider media URL usable outside this client (see content-url.mjs). `runId` names the
-   * paid job in an error.
+   * paid job in an error, and `json` says that the file may be JSON.
    */
-  async resolveContentUrl(url, { signal, runId } = {}) {
+  async resolveContentUrl(url, { signal, runId, json } = {}) {
     const { Authorization, "User-Agent": agent } = this._headers();
     return resolveProviderMediaUrl(url, {
-      baseUrl: this.baseUrl, fetch: this.fetch, apiKey: this.apiKey, signal, runId,
+      baseUrl: this.baseUrl, fetch: this.fetch, apiKey: this.apiKey, signal, runId, json,
       // The one header a file host needs to know the caller by.
       authHeaders: { ...(Authorization ? { Authorization } : {}), ...(agent ? { "User-Agent": agent } : {}) },
     });

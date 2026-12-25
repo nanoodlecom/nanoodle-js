@@ -441,7 +441,7 @@ A warning does not stop `inspect`. The codes in the first row refuse a run.
 | `share-link-recovered` | The link was damaged. The steps and wires could be read. Copy it again to be sure. |
 | `input-dropped` | A wired file was left out because the model does not take it. |
 | `setting-dropped` | A setting was left out. The message says why, and how to send it all the same. |
-| `output-missing` | The paid answer lacks what the step was set to give, such as times or speakers. The rest of it is handed on. |
+| `output-missing` | The paid answer lacks what the step was set to give, such as times, speakers or a 3D file. The rest of it is handed on. |
 | `image-resized` | A picture was too large to send, so a copy with fewer pixels went out. The message has both sizes. |
 | `audio-trimmed` | The provider takes only a shorter sound for this model, so the first part went out. The message has the seconds that were used. |
 | `download` | A file beside the main result, or one of several pictures, could not be collected. Its link is in `url`. The step still counts as done. |
