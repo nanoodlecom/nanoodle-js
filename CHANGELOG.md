@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.18.0 (2026-12-25)
+## 0.19.0 (unreleased)
 
-### New
+### Added
 - **The Lettering step runs.** `lettering` cuts words from cloth or from a wired picture and sews them onto cloth or another picture. It is free and local, and needs Chromium like `render3d`. Its pictures are the editor's, because the editor's own module draws them.
 - **The Video lettering step runs.** `vlettering` makes a film of your words, alone or over a wired clip or picture, with all 22 finishes and with the beat of a wired song. It is free and local, and needs Chromium and ffmpeg. The pictures are the editor's, because its own modules draw them. Blank words, an unknown finish and words that start after the end are refused before anything is paid. It draws without a graphics chip, which takes time: 5 seconds of cloth letters 10 to 20 seconds, of glowing ones 40 seconds to 2 minutes.
 - **An image input can hold a Texture maker recipe in place of a picture.** Such a graph used to end with `missing-input`, for example one from a share link, which carries only the recipe. Now the step draws the picture when it runs. That is free, needs Chromium, and happens once for equal recipes in one run. A saved picture, `--input` and a wire win over the recipe. `inspect` shows the recipe as the input's `def`, which is then an object.
@@ -21,7 +21,7 @@
 - **A finished 3D job counts when it returns any 3D file, picture or report.** A new output of `model3d`, `text`, holds the report.
 - **The views of a 3D model go out with their sides on models that name them**, and work together with a 3D file on models that allow it.
 - `model3d` has a new input, `reference`, for a texture, style or mask picture.
-- When `render3d` or `slice-3d` follows, a 3D model is asked for as GLB if it offers that.
+- When a step follows that opens the 3D model, such as `render3d`, `slice-3d` or `game`, it is asked for as GLB if the model offers that.
 - `mupload` takes a public `https` link in `url` when no file is uploaded.
 - `--catalog` takes a sixth list, `decision`. A Decide step reads its picture limits there first, then under `chat`. A text-only model in that list is refused before anything is paid.
 - Settings have a new kind, `color`: six hexadecimal digits, with or without `#`.
@@ -33,6 +33,8 @@
 - `composite` has a new layout, `layer`: it lays the other pictures on the first one, with `scale`, `x` and `y` in percent.
 - Image, Audio and Video inputs can hold a public `https` link in `url`, as the editor saves it. It is used when no file is saved or given. Local steps download a linked file themselves.
 - Settings in a report can carry `when`: they count only while another setting has a certain value.
+- **A page that lets other executors run `game`, `draw2d` and `build3d`.** `src/page-assets/makers` holds the whole loop of these steps, made from this package's own source. nanoodle-py and nanoodle-rs can run it in Chromium and answer its questions, instead of translating it. Its README describes the protocol and what an executor must refuse. `page.html` is not in the npm package, which runs the same code directly.
+- The conformance kit can play a chat model that answers differently from turn to turn, whole or streamed, and has cases for these steps.
 
 ### Changed
 - **Everything that a step returned is saved, not only its main output.** A run used to pay for four variations and keep one. The other pictures, the matte, cutout and maps that come with a video or 3D model, the layout and preview of `slice-3d`, the picture and scores of `decide` and the layer notes of `edit` are now in `extraOutputs`, and with `--save-step` in `stepFiles`. One that cannot be saved fails the run with `output-save-failed` and its link.
@@ -109,6 +111,38 @@
 - **PNG files are up to a third smaller, with the same pixels**, so more pictures fit into a request, and those with see-through parts lose fewer pixels.
 - A turn that is noted in a WebP is no longer applied when the picture is made smaller, as in browsers.
 - The estimate no longer gives a price of 0 for `false` in a price table, or when a rule of the catalog names seconds without a rate for them.
+- **A page that a model wrote could send UDP packets through WebRTC when the browser was full Chrome.** The setting that stops this has another name there than in the headless shell. Both are given now.
+- Chromium no longer gets environment variables whose name holds "key", "token", "secret", "password" or "credential" when it runs what a model wrote. Full Chrome no longer leaves a folder `org.chromium.Chromium.*` in the temporary folder.
+- `draw2d` and `build3d` take pictures and models from the page of a script only as files. Before, a script could put an address in their place.
+- A `game` with more than 52 MB of sound and other files besides its videos is refused before anything is paid for. Chromium cannot take such a page, so every playtest failed after the build was paid.
+- A video, a sound or a 3D file that is too large for a request can be given to an input that only feeds a `game` or `build3d`. The run was refused before, although these steps never send the file.
+- `game`, `draw2d` and `build3d` turn an SVG, GIF or AVIF into a PNG for the model, make a linked picture smaller too, and keep to the size that the model takes, like every other step.
+
+## 0.18.1 (2026-12-25)
+
+### Added
+- **Videos in games.** Wire one or more videos into `vid1`, `vid2` and so on of a `game` step. The model sees still pictures of them and uses them behind the title, as cutscenes, as a background, or on screens in the game's world. This needs `ffmpeg` and `ffprobe`.
+- **`game`, `draw2d` and `build3d` show how they are coming along.** Their answers are streamed, and the new event `node-live` tells the stage, the usual time, how many lines are written, the last few of them, and what a playtest sees. The command line prints a line every 15 seconds. Paying for each request with x402 works without streaming, as before.
+- **The playtest of a 3D game sees when the camera loses the hero**, or looks at them through a wall. The model then repairs it.
+- `livePanel` in `nanoodle/browser` shows these events in a page: stage, bar, time, growing code and pictures. `liveLine` gives them as one line of text.
+
+### Fixed
+- `draw2d` and `build3d` compare three repaints of the same moment instead of one, so a drawing that uses chance no longer slips through.
+
+## 0.18.0 (2026-12-25)
+
+This version is on GitHub only. npm goes from 0.17.2 to 0.18.1.
+
+### Added
+- **New step `game`.** A chat model builds a whole browser game. The step plays it in Chromium, and the model repairs it with diffs until every check holds: it runs, keys work, it can show its map and its animated characters, and a recorded win can be repeated. Wire a game in to change it. Outputs: `game` (one HTML file), `image`, `map`, `cast` and `report`.
+- **New steps `draw2d` and `build3d`.** A chat model writes a drawing or a 3D model as code. The step runs the code in Chromium, shows the model its own work, and applies its improvements as diffs. `draw2d` gives a see-through PNG, a sprite sheet and its `layout`. `build3d` gives a GLB file with named parts and animations. Wire a result into another step to change it. `build3d` also adds parts and clips to any other GLB file, skinned ones too.
+- **3D models in games.** Wire GLB files into `mesh`, `mesh2` and so on of a `game` step. The game shows them with their skins and animations.
+- `modelStage` and `sheetStage` in `nanoodle/browser` show a GLB file or a sprite sheet with its clips.
+- `GAME_BUILDERS` marks the models that finished our test games, with the reasoning effort that worked, if they need one. `scripts/mark-game-builders.mjs` tests a model and prints its row.
+- The command line saves a game's pictures beside it and puts its report into `extraOutputs`.
+
+### Fixed
+- `NANOODLE_CHROME` with a folder, or with a file that cannot be started, is no longer taken for a browser. `render3d` used to fail after the steps before it had been paid for.
 
 ## 0.17.2 (2026-12-25)
 

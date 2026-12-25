@@ -51,7 +51,7 @@ import { model3dViews, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
-import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, SONG_COUNT_RE } from "./model-rules.mjs";
+import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CRAFT_EFFORT, SONG_COUNT_RE } from "./model-rules.mjs";
 import { audioSettings, extraParams } from "./audio-params.mjs";
 import { imageSettings, videoSettings } from "./model-settings.mjs";
 import { blockPrice, blockTariffs, megapixelPrice, sourceSize } from "./area-pricing.mjs";
@@ -83,7 +83,7 @@ function pricedModelId(node) {
 // that cannot happen. It contributes $0 and is not counted as `unpriced`,
 // because "we could not price it" is the wrong report — it is not billable.
 const PRICE_KIND = {
-  llm: "chat", vision: "chat", decide: "decision", "decide-branch": "decision",
+  llm: "chat", vision: "chat", game: "chat", draw2d: "chat", build3d: "chat", decide: "decision", "decide-branch": "decision",
   image: "image", edit: "image", inpaint: "image",
   tvideo: "video", ivideo: "video", vedit: "video", lipsync: "video",
   music: "audio", remix: "audio", tts: "audio", transcribe: "audio", cleanvoice: "audio",
@@ -91,7 +91,7 @@ const PRICE_KIND = {
 };
 
 // Fallback assumptions when a run's real quantity isn't knowable up front.
-const EST = { llmInTokens: 1000, llmOutTokens: 500, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, videoFps: 30 };
+const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, videoFps: 30 };
 
 function pickDur(p, raw, fields) {
   const f = parseFloat(fields && fields.duration);
@@ -1579,6 +1579,21 @@ function nodeUnitUsd(node, catItem, graph) {
     const pick = !(node.type === "decide-branch" || f.branch === true || ["choose", "score", "yesno"].includes(fieldValue(node, "mode")));
     return u == null ? null : u * (pick ? 2 : 1);
   }
+  if (node.type === "game") {
+    // Measured on finished games: one build and about one repair. How long a model writes and thinks varies a lot.
+    guess("a game takes as many tokens and repairs as its model needs");
+    const changing = !!String(f.game ?? "").trim() || !!(graph && Array.isArray(graph.links) && graph.links.some((l) => l.to && l.to.node === node.id && l.to.port === "game"));
+    const none = String(f.rounds ?? "").trim() !== "" && Number(f.rounds) === 0;
+    return chatUnitUsd(pricing, (changing ? 0 : EST.gameIn) + (none ? 0 : EST.gameRepairIn), (changing ? 0 : EST.gameOut) + (none ? 0 : EST.gameRepairOut));
+  }
+  if (node.type === "draw2d" || node.type === "build3d") {
+    guess("a drawing or a 3D model takes as many tokens as its model needs");
+    const port = node.type === "draw2d" ? "drawing" : "mesh", changing = !!(graph && Array.isArray(graph.links) && graph.links.some((l) => l.to && l.to.node === node.id && l.to.port === port));
+    const asked = String(f.rounds ?? "").trim() === "" ? NaN : Number(f.rounds), looks = asked === 0 && !changing ? 0 : 1;
+    // Measured with Gemini 4 Helium: at its own effort it writes about six times as much as at a low one.
+    const more = isUnset(f.reasoningEffort) || f.reasoningEffort === CRAFT_EFFORT ? 1 : 6;
+    return chatUnitUsd(pricing, (changing ? 0 : EST.craftIn) + looks * EST.craftLookIn, more * ((changing ? 0 : EST.craftOut) + looks * EST.craftLookOut));
+  }
   if (kind === "chat") {
     if (node.type === "llm" && graph?.links?.some((l) => l.to?.node === node.id && /^(?:audio|video)$/.test(l.to.port))) {
       guess("a sound or a clip is billed by its length, which is not known");
@@ -1586,7 +1601,7 @@ function nodeUnitUsd(node, catItem, graph) {
     const inTok = Math.max(200, Math.round(((f.system || "").length + (f.prompt || "").length) / 4) + 200);
     // An explicit maxTokens cap prices the output at the cap (D1 ruling);
     // absent, the default estimate applies — twin of nanoodle-py estimate.py.
-    // A blank or zero cap is not sent (llmOpts), so it is no cap here either.
+    // A blank or zero cap is not sent (chatOpts), so it is no cap here either.
     const outTok = !isUnset(f.maxTokens) && Number.isFinite(+f.maxTokens) ? Math.trunc(+f.maxTokens) : EST.llmOutTokens;
     // A cap below one token ("0.5", "-5") still goes out, but no provider bills it
     // as a cap: it refuses the request or ignores the cap. Such a node is unpriced,

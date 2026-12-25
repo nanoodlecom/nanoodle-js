@@ -48,7 +48,7 @@ class OutputFolder {
       // Fetch before naming. Hosted media may reveal its type only in the response.
       const data = media ? await value.bytes(hosted ? { signal: this.signal } : {}) : String(value);
       if (hosted) throwIfAborted(this.signal);
-      const ext = media ? extForMime(value.mime) : suffix && suffix !== "_text" ? "json" : "txt";
+      const ext = media ? extForMime(value.mime) : /^_(?:layout|layers|assets|decision)$/.test(suffix) ? "json" : "txt";
       const path = await this.write(fileName(label) + suffix, ext, data, step ? { flag: "wx", mode: 0o600 } : { flag: "wx" });
       this.say(`${label}${suffix}: saved ${path}`);
       return path;
@@ -105,6 +105,7 @@ export async function saveResults(wf, result, steps, { dir, signal, say }) {
   for (const { o, results: [, ...others] } of finals) {
     for (const other of others) {
       const saved = await keep(o, other, "_" + other.port);
+      if (other.port === "report") say(`${o.key} report: ${saved}`);
       if (o.type === "vframes") (frameFiles[o.key] ??= [outputs[o.key]]).push(saved);
       else (extraOutputs[o.nodeId] ??= Object.create(null))[other.port] = saved;
     }

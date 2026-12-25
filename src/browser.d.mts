@@ -18,6 +18,30 @@ import type { Catalog, Cost, GraphNode, NanoodleError } from "./index.mjs";
 export const RUNNERS: Record<string, (node: GraphNode, inputs: Record<string, any>, context: any) => Promise<Record<string, any>>>;
 
 export function catItem(catalog: Catalog | null | undefined, kind: keyof Catalog, id: string): any | null;
+/** Models that built, played and won the test games on their own. `effort` is sent when the step has none. */
+export const GAME_BUILDERS: Record<string, { games: number; repairs: number; effort?: string }>;
+/** Repairs a Game step may use when it does not say. */
+export const GAME_ROUNDS: number;
+/** Times a Draw 2D or Build 3D step may improve its own work when it does not say, and its reasoning effort then. */
+export const CRAFT_ROUNDS: number;
+export const CRAFT_EFFORT: string;
+
+interface StageOptions { label?: string; words?: { clip?: string; play?: string; pause?: string } }
+interface Stage { clips: string[]; again(): void; close(): void; destroy(): void }
+/** What a step that writes code is doing, in one line. Give the fields of a "node-live" event. */
+export function liveLine(info: Record<string, any>, type: "game" | "draw2d" | "build3d", t?: (text: string) => string): string;
+/** Shows in an empty element how such a step is coming along, with its own clock. */
+export function livePanel(host: HTMLElement, options?: {
+  type?: "game" | "draw2d" | "build3d";
+  /** Translates a text. {places} stay as they are. */
+  t?: (text: string) => string;
+  /** When the step began, as Date.now() gives it. */
+  since?: number;
+}): { update(info: Record<string, any>): void; close(): void };
+/** Show a GLB file in host: turn it with the pointer, pick one of its clips. Needs WebGL 2. */
+export function modelStage(host: HTMLElement, glb: string | Uint8Array, options?: StageOptions): Stage;
+/** Show the clips of a sprite sheet in host. `layout` is the parsed `layout` of a Draw 2D step. */
+export function sheetStage(host: HTMLElement, sheet: string, layout: { cell: [number, number]; clips: Record<string, { row: number; frames: number; seconds: number; loop?: boolean }> }, options?: StageOptions): Stage;
 /** false only when the catalog states that the model lacks the capability. */
 export function chatModelCan(catalog: Catalog | null | undefined, model: string, capability: string): boolean;
 
@@ -29,6 +53,10 @@ export function costWithHeaders(json: any, response: { headers?: Pick<Headers, "
 export function sleep(ms: number, signal?: AbortSignal): Promise<void>;
 
 /** Run or resume a paid media job, using the host's own list of accepted jobs. */
+/** Is this a chat answer that arrives in pieces? */
+export function isChatStream(response: Response): boolean;
+/** Put such an answer together. onText hears it grow. What went wrong comes back as `error`, beside what arrived, which can hold the price. */
+export function readChatStream(response: Response, onText?: (said: { text: string; reasoning: string }) => void): Promise<{ json: Record<string, any>; error: Error | null }>;
 export function runResumableMedia(options: {
   jobs: Map<string, any>;
   key?: string;

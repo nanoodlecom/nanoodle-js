@@ -245,6 +245,36 @@ export async function extractVideoFrames(url, { fetch, onProgress, signal, ...as
   });
 }
 
+/**
+ * Still pictures spread evenly over a clip, small and in one pass, with what a page has to know of it:
+ * { width, height, seconds, sound, stills }. The browser's twin is browserStills (browser-media.mjs).
+ */
+export async function videoStills(url, { count = 16, side = 480, fetch, signal } = {}) {
+  throwIfAborted(signal);
+  return withTemp(async (dir) => {
+    const file = await inputFile(dir, "video", url, { fetch, signal });
+    const { streams = [], format } = await ffprobe(["-show_entries", "stream=codec_type,width,height,duration:stream_disposition=attached_pic:format=duration"], file, { signal });
+    const picture = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
+    if (!picture) throw failed("the file has no picture track");
+    const seconds = Math.min(...[picture.duration, format?.duration].map(parseFloat).filter((d) => d > 0));
+    if (!Number.isFinite(seconds)) throw failed("video has no readable duration");
+    // Each picture shows the middle of its share of the clip, so that the last one is never past the end.
+    await ffmpeg(["-i", file, "-map", "0:V:0", "-vf", `fps=${count}/${seconds}:round=near,scale=${side}:${side}:force_original_aspect_ratio=decrease:force_divisible_by=2`,
+      "-frames:v", String(count), "-pix_fmt", "yuvj420p", "-q:v", "4", "-start_number", "0", `${dir}/still-%d.jpg`], { signal });
+    const stills = [];
+    for (let i = 0; i < count; i++) {
+      const bytes = await readOutput(`${dir}/still-${i}.jpg`).catch((e) => { if (e.code !== "ENOENT") throw e; });
+      if (bytes?.length) stills.push(bytesToDataUrl(bytes, JPEG));
+    }
+    if (!stills.length) throw failed("no picture could be read from the video");
+    // A phone stores an upright clip lying down. The pictures stand right.
+    const still = (await ffprobe(["-select_streams", "v:0", "-show_entries", "stream=width,height"], `${dir}/still-0.jpg`, { signal })).streams[0];
+    const size = [picture.width, picture.height]; if ((size[0] - size[1]) * (still.width - still.height) < 0) size.reverse();
+    return { width: size[0], height: size[1],
+      seconds: Math.round(seconds * 100) / 100, sound: streams.some((s) => s.codec_type === "audio"), stills };
+  });
+}
+
 /* ---------- combine ---------- */
 
 /** Does a join leave out the first picture of each later clip? Yes unless the step says no. */

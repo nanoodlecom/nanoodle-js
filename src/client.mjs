@@ -1,6 +1,7 @@
 import { resolveProviderMediaUrl } from "./content-url.mjs";
 import { costFromHeaders, costWithHeaders } from "./cost.mjs";
 import { abortReason, normalizeTimeoutMs, orAborted, throwIfAborted } from "./deadline.mjs";
+import { isChatStream, readChatStream } from "./chat-stream.mjs";
 import { NanoodleError } from "./errors.mjs";
 import {
   answerError, discard, fetchAtHome, isNode, isPassingStatus, networkError, patientOptions, sleep,
@@ -437,6 +438,18 @@ export class NanoClient {
     return isRecord(body) ? body : {};
   }
 
+  /** The same for an answer that arrives in pieces. onText hears { text, reasoning } so far. */
+  async _billedStream(r, call, onText) {
+    const { onCost, onPrice, signal } = call, stated = costFromHeaders(r);
+    const counted = stated.usd != null ? onPrice?.(stated) : undefined;
+    const { json, error } = await readChatStream(r, onText);
+    counted?.();
+    onCost?.(costWithHeaders(json, r));
+    if (error && !signal?.aborted && !(error instanceof NanoodleError)) throw networkError(error, this.baseUrl); // the body broke off
+    if (error) throw error;
+    return json;
+  }
+
   /** One status check, a POST when it has a body. Throws unless the answer is a JSON object. */
   async _status(path, signal, { body, answered } = {}) {
     const r = await fetchAtHome(this.fetch, this.baseUrl + path, body
@@ -502,8 +515,9 @@ export class NanoClient {
   }
 
   /**
-   * POST /api/v1/chat/completions (non-streaming). Returns the assistant text, and nothing else: it goes
-   * into the next step. opts.onThinking(text) hears what the model thought, when the reply says.
+   * POST /api/v1/chat/completions. Returns the assistant text, and nothing else: it goes into the next step.
+   * opts.onThinking(text) hears what the model thought, when the reply says. With io.onText the answer is
+   * streamed, and onText hears it grow.
    */
   async chat(messages, model, opts = {}, io = {}) {
     const body = { model, messages };
@@ -516,7 +530,8 @@ export class NanoClient {
     // The legacy spellings (max_completion_tokens, max_output_tokens,
     // maxTokens) are never read here, so they can never leak into the body.
     if (opts.max_tokens != null) body.max_tokens = opts.max_tokens;
-    const j = await this._postJson("/api/v1/chat/completions", body, io, (r, call) => this._billedJson(r, call));
+    if (io.onText) Object.assign(body, { stream: true, stream_options: { include_usage: true } });
+    const j = await this._postJson("/api/v1/chat/completions", body, io, (r, call) => (io.onText && isChatStream(r) ? this._billedStream(r, call, io.onText) : this._billedJson(r, call)));
     const msg = j.choices?.[0]?.message || {};
     // empty-string content is a billed-but-empty reply, not a protocol failure
     const out = replyText(msg.content);

@@ -17,7 +17,7 @@ import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, requestTooLarge
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
-  compositeImages, depthShiftVideo, mixSounds, trimVideo,
+  compositeImages, depthShiftVideo, mixSounds, trimVideo, videoStills,
 } from "./local-media.mjs";
 import { modelImage, pictureSize } from "./image-fit.mjs";
 import { throwIfAborted } from "./deadline.mjs";
@@ -36,6 +36,10 @@ import { orPlain, plainQr } from "./qr-code.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { transcriptFields, transcriptSource, transcriptText } from "./transcript.mjs";
 import { portName, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withVideoWires } from "./video-reference.mjs";
+import { framePlayer } from "./game-frame.mjs";
+import { GAME_REPAIR_MODEL } from "./game.mjs";
+import { make } from "./makers.mjs";
+import { browserStills } from "./browser-media.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
 export { loraParams } from "./lora.mjs";
@@ -230,9 +234,9 @@ async function videoInputPart(url, ctx) {
   return { type: "video_url", video_url: { url } };
 }
 
-function llmOpts(n, ctx) {
-  const f = n.fields, o = ownSettings(n, ctx, chatSettings(n, catItem(ctx?.catalog, "chat", mdl(n))));
-  o.temperature = jsNumber(f.temperature);
+/** What every request to the step's chat model carries. Its reasoning effort is added where it is known what the model takes. */
+function chatOpts(n) {
+  const f = n.fields, o = { temperature: jsNumber(f.temperature) };
   // maxTokens is opt-in (D1 ruling, 2026-11-18): absent by default, honored
   // exactly when the node sets it — twin of nanoodle-py _run_llm (truthy +
   // numeric → int(float(v)); non-numeric degrades gracefully, sends nothing).
@@ -247,6 +251,53 @@ function llmOpts(n, ctx) {
 function ownSettings(n, ctx, { send, notSent }) {
   for (const entry of notSent) noteChanged(ctx, "setting-dropped", notSentMessage(entry, mdl(n)));
   return send;
+}
+
+/** The ports of these steps that bring a file. */
+const MAKER_PORTS = /^(?:image|mesh|vid)\d*$|^(?:audio|game|drawing)$/;
+
+/** One step of makers.mjs: what it has to make, and the host that answers its questions. */
+export function makerJob(type, n, inp, ctx) {
+  const model = mdl(n), opts = chatOpts(n), files = { ...inp };
+  const inline = async (url) => (isDataUrl(url) ? url : ctx.fetchMedia(url));
+  // The game to change is wired in, or kept in the step: as a data URL, or as the text of a saved page.
+  if (type === "game" && !files.game && filledText(n.fields.game)) files.game = String(n.fields.game);
+  const each = (port, read) => Promise.all([files[port]].flat().filter(Boolean).map(read));
+  return {
+    job: {
+      type, model, prompt: promptOf(n, inp), rounds: jsNumber(n.fields.rounds), effort: n.fields.reasoningEffort, sees: chatModelCan(ctx.catalog, model, "vision"),
+      ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
+    },
+    host: {
+      file: (port) => each(port, (url) => (port === "game" && /^\s*</.test(url) ? url : inline(url))),
+      picture: async (port) => {
+        const what = type === "game" ? "game picture" : "reference picture";
+        const pictures = await modelPictures(n, (await each(port, inline)).map((url) => ({ url, what })), ctx);
+        return Promise.all(pictures.map(({ url }) => fitImage(url, ctx, what)));
+      },
+      stills: (url) => (typeof document === "object" && document.body ? browserStills(url, { signal: ctx.signal }) : videoStills(url, { fetch: ctx.fetch, signal: ctx.signal })),
+      open: async (three, size) => (ctx.playGame ? { play: ctx.playGame, close() {} } : openHost(ctx, type === "game" ? "game" : NODE_TYPES[type].title, three, size)),
+      chat: (messages, { repair, effort }, onText) => (repair ? ctx.chat(messages, GAME_REPAIR_MODEL, { temperature: 0, reasoning_effort: "none" }, onText)
+        : ctx.chat(messages, model, { ...opts, ...(effort && { reasoning_effort: effort }) }, onText)),
+      progress: (message) => ctx.progress?.(message),
+      live: (info) => ctx.live?.(info),
+      patchling: ctx.patchling || (() => import("./patchling/index.js")),
+      signal: ctx.signal,
+    },
+  };
+}
+
+/** Game, Draw 2D and Build 3D: a chat model writes a program. A host brings ctx.playGame and ctx.patchling when it cannot start Chromium or import modules, as in a downloaded app. */
+function runMaker(type, n, inp, ctx) {
+  const { job, host } = makerJob(type, n, inp, ctx);
+  return make(job, host);
+}
+
+async function openHost(ctx, step, three, size) {
+  if (typeof document === "object" && document.body) return { play: framePlayer({ document, signal: ctx.signal }), close() {} };
+  // The driver stays out of the classic browser bundle.
+  if (!globalThis.process?.versions?.node) throw new NanoodleError(step + ": this page has no way to run what the model wrote", { code: "missing-tool" });
+  return (await import("./game-host.mjs")).openGameHost({ signal: ctx.signal, step, three, size });
 }
 
 /**
@@ -523,7 +574,7 @@ const STEPS = {
     if (inp.audio) clips.push(await audioInputPart(inp.audio, ctx));
     if (inp.video) clips.push(await videoInputPart(inp.video, ctx));
     // JSON response_format on a non-structured_output model bills but returns empty — strip it
-    const opts = llmOpts(n, ctx);
+    const opts = { ...chatOpts(n), ...ownSettings(n, ctx, chatSettings(n, catItem(ctx.catalog, "chat", mdl(n)))) };
     if (opts.response_format && !chatModelCan(ctx.catalog, mdl(n), "structured_output")) delete opts.response_format;
     // A chat model reads whole documents, so here the text needs room of its own.
     const beside = { text: textLength(prompt) + textLength(n.fields.system), audio: 0, video: 0 };
@@ -537,6 +588,15 @@ const STEPS = {
       (imgs) => ctx.chat(chatMessages(n, prompt, imgs, clips), mdl(n), opts));
     return thinking ? { text, thinking } : { text };
   },
+
+  /** A model builds a browser game, the host plays it, and the model repairs its page. With a game wired in, the prompt is a change to make to it. */
+  game: (n, inp, ctx) => runMaker("game", n, inp, ctx),
+
+  /** A model draws a picture or an animated sprite sheet as code, sees it, and improves it. */
+  draw2d: (n, inp, ctx) => runMaker("draw2d", n, inp, ctx),
+
+  /** A model builds an animated 3D model as code, or adds to a wired one, sees it, and improves it. */
+  build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
 
   async vision(n, inp, ctx) {
     const q = String(n.fields.q ?? "").trim() || "Describe this image.";

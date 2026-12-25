@@ -225,6 +225,7 @@ test("the browser build does not load the Chromium driver, and the npm package h
     const names = readdirSync(join(ROOT, folder), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
       .map((entry) => join(entry.parentPath, entry.name).slice(ROOT.length).replaceAll("\\", "/"));
     assert.ok(names.length > 1);
-    assert.deepEqual(names.filter((name) => !packed.has(name)), []);
+    // This package runs the loop of the game steps itself. Its page is for the other executors.
+    assert.deepEqual(names.filter((name) => !packed.has(name) && name !== "src/page-assets/makers/page.html"), []);
   }
 });

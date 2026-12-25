@@ -132,11 +132,14 @@ A step can return more than its main output, and all of it was paid for. So ever
 | `slice-3d` | `image`, `layout` |
 | `sprite-stack-render` | `video`, when something moves |
 | `decide` | `decision`, and in the mode `pick` the picture it picked as `image` |
+| `game` | `image`, `map`, `cast`, `report` |
+| `draw2d` | `sheet`, `layout`, `report` |
+| `build3d` | `image`, `sheet`, `report` |
 | `vframes` | `frame2`, `frame3`, … For an output step they are in `frameFiles` instead. |
 
 - The main output is the first port of the step. For `endpoint` and `render3d` it is the port that was filled, and for `model3d` the first one that was: a job need not return a mesh.
 - A port that only repeats something is left out: `images`, whose pictures are listed one by one, the `yes` and `no` of `decide`, and the `image` of `decide` in the other modes, which is a picture it was asked about.
-- `layout`, `layers`, `assets` and `decision` are text in JSON. In `extraOutputs` they are the text itself. From `--save-step` they are `.json` files. The `text` of `model3d`, a report, is a `.txt` file.
+- `layout`, `layers`, `assets` and `decision` are text in JSON. In `extraOutputs` they are the text itself. From `--save-step` they are `.json` files. The `text` of `model3d` and the `report` of `game`, `draw2d` and `build3d` are `.txt` files.
 - `assets` lists all companion files with their links, also those without a port of their own. The links can be signed, so keep the report private.
 - An empty port is not listed. The main output of an optional upload that was left out is empty text, and there is no file.
 - A result beside the main one counts like any other. When it cannot be saved it is `null`, its link is in `errors`, and the run ends with `output-save-failed`.
@@ -163,7 +166,7 @@ The ending of a file follows from its type. A result of a 3D step is not always 
 | Sound | `mp3`: `audio/mpeg`, `audio/mp3`. `wav`: `audio/wav`, `audio/x-wav`, `audio/wave`, `audio/vnd.wave`. `ogg`: `audio/ogg`, `audio/opus`. `flac`: `audio/flac`, `audio/x-flac`. `m4a`: `audio/mp4`, `audio/m4a`, `audio/x-m4a`. `aac`: `audio/aac`. `aiff`: `audio/aiff`, `audio/x-aiff`. `webm`: `audio/webm` |
 | Video | `mp4`: `video/mp4`. `webm`: `video/webm`. `mov`: `video/quicktime`. `mkv`: `video/x-matroska` |
 | 3D | `glb`: `model/gltf-binary`. `gltf`: `model/gltf+json`. `ply`: `model/ply`, `application/ply`, `application/x-ply`. `fbx`, `obj`, `stl`, `3mf` for `model/` and the same word. `usdz`: `model/vnd.usdz+zip` |
-| Text | `txt`: `text/plain`. `json`: `application/json` |
+| Text | `txt`: `text/plain`. `json`: `application/json`. `html`: `text/html` |
 
 The type is the first of these:
 
@@ -501,6 +504,7 @@ The libraries call your function while a run works. Each event has a type, the s
 | --- | --- | --- |
 | `node-start` | A step begins. | — |
 | `node-progress` | A remark, such as a picture made smaller. Every warning of a step is one too. | `message` |
+| `node-live` | A step in which a model writes code is coming along. It may come several times a second. Optional: an executor that does not stream answers sends none. | `stage`: `write`, `look`, `repair`, `again` or `change`. When known: `usual` (seconds of the whole step, from and to), `round`, `rounds`, `passed`, `checks`, `thinking` (words), `lines`, `code` (the last few lines), `picture` with `label` |
 | `node-run-id` | The provider accepted a job. Store the id. | `runId` |
 | `poll` | A status check was answered. | `runId`, `status`, `elapsedMs`, `queuePosition` when known |
 | `prompt-trimmed` | A prompt was shortened. | `from`, `to`, `cap` |
@@ -537,3 +541,4 @@ This is the only list. Anything else that differs is a bug.
 | Extra commands | `init` writes a starter workflow | none | `load` counts steps and lists problems |
 | Names in the library | `costUsd` | `cost_usd` | `cost_usd` |
 | Runs in a browser | yes, `nanoodle/browser` | no | no |
+| The steps `game`, `draw2d` and `build3d` | yes | no | no |

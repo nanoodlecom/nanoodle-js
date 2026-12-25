@@ -84,9 +84,9 @@ function serve({ assets, files, post }) {
   });
 }
 
-/** Minimal CDP client over the built-in WebSocket. */
-class Cdp {
-  constructor(ws, step) { this.ws = ws; this.step = step; this.id = 0; this.pending = new Map();
+/** Minimal CDP client over the built-in WebSocket. `onEvent` gets what Chromium says unasked. */
+export class Cdp {
+  constructor(ws, step, onEvent) { this.ws = ws; this.step = step; this.id = 0; this.pending = new Map();
     const disconnect = () => {
       for (const { rej } of this.pending.values()) rej(this.disconnected());
       this.pending.clear();
@@ -96,6 +96,7 @@ class Cdp {
     ws.addEventListener("message", (ev) => {
       const m = JSON.parse(ev.data);
       if (m.id && this.pending.has(m.id)) { const { res, rej } = this.pending.get(m.id); this.pending.delete(m.id); m.error ? rej(new Error(m.error.message)) : res(m.result); }
+      else if (m.method) onEvent?.(m);
     });
   }
   disconnected() { return new NanoodleError(`${this.step}: Chromium disconnected`); }
@@ -129,14 +130,18 @@ export function waitForDevTools(child, signal, step) {
   });
 }
 
+/**
+ * Chrome makes a folder for its lock in the temporary folder, and leaves it there when it is killed. In the
+ * profile it goes too. With a longer path Chrome does not start, because a socket's path has 107 characters at most.
+ */
+export const lockIn = (profile) => (profile.length + "/org.chromium.Chromium.XXXXXX/SingletonSocket".length <= 107 ? { TMPDIR: profile } : {});
+
 async function openPage(step, site, signal) {
   const exe = await findChromium();
   if (!exe) throw noChromiumError();
   throwIfAborted(signal);
   const profile = await fsp.mkdtemp(path.join(os.tmpdir(), "nanoodle-page-"));
-  // Chrome makes a folder for its lock in the temporary folder, and leaves it there when it is killed. In the
-  // profile it goes too. With a longer path Chrome does not start, because a socket's path has 107 characters at most.
-  const env = profile.length + "/org.chromium.Chromium.XXXXXX/SingletonSocket".length <= 107 ? { ...process.env, TMPDIR: profile } : process.env;
+  const env = { ...process.env, ...lockIn(profile) };
   let server, child, exited, ws;
   let cleaning;
   const close = () => cleaning ??= (async () => {

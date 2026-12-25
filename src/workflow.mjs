@@ -87,14 +87,21 @@ function isPlainObject(v) {
   return proto === Object.prototype || proto === null;
 }
 
-/** Steps whose output is what reaches a request, and avatars, for which soundOverLimit looks. */
-const CHECKED_LATER = { aupload: ["trim", "mixaudio", "vlettering", "lipsync"], vupload: ["trimvideo", "extractaudio", "vframes", "vlettering"] };
+/**
+ * Input step → port of the next step, without its number → the steps that need no small file there: they send
+ * something else than the file, or have a limit of their own. For avatars soundOverLimit looks.
+ */
+const CHECKED_LATER = {
+  aupload: { audio: ["trim", "mixaudio", "vlettering", "lipsync", "game"] },
+  vupload: { video: ["trimvideo", "extractaudio", "vframes", "vlettering"], vid: ["game"] },
+  mupload: { mesh: ["game", "build3d"] },
+};
 
-/** Does this clip only feed such steps? Mix audio has a port for each sound: audio, audio2, … */
-function isCheckedLater({ nodeId, kind }, outbound, byId) {
-  const steps = CHECKED_LATER[byId.get(nodeId)?.type], destinations = outbound.get(nodeId);
-  return !!steps && destinations.length > 0 && destinations.every(({ from, to }) =>
-    from.port === kind && to.port.replace(/\d+$/, "") === kind && steps.includes(byId.get(to.node)?.type));
+/** Does this file only feed such steps? */
+function isCheckedLater({ nodeId, field }, outbound, byId) {
+  const ports = CHECKED_LATER[byId.get(nodeId)?.type], destinations = outbound.get(nodeId);
+  return !!ports && destinations.length > 0 && destinations.every(({ from, to }) =>
+    from.port === field && ports[to.port.replace(/\d+$/, "")]?.includes(byId.get(to.node)?.type));
 }
 
 /** An optional media input left empty: its wire will deliver a blank, not a file. */

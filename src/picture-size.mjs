@@ -50,7 +50,7 @@ const HEADERS = {
 /* ---------- the largest picture that a model takes ---------- */
 
 /** The catalog list that has a step's model, "video" for the others. */
-const LISTS = { llm: "chat", vision: "chat", image: "image", edit: "image", inpaint: "image", model3d: "model3d" };
+const LISTS = { llm: "chat", vision: "chat", game: "chat", draw2d: "chat", build3d: "chat", image: "image", edit: "image", inpaint: "image", model3d: "model3d" };
 
 /** How many times longer the sides of an upscaler's result are. 1 when its size is no factor. */
 export function upscaleFactor(item, { size, modelOpts }) {

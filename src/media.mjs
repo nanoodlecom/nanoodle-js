@@ -1,39 +1,14 @@
 import { NanoodleError } from "./errors.mjs";
 import { throwIfAborted } from "./deadline.mjs";
+import { base64ToBytes, bytesToBase64, dataUrlBytes, isDataUrl } from "./data-url.mjs";
 import { discard, download, fetchDownload, retryGet } from "./http.mjs";
+
+export { base64ToBytes, bytesToBase64, dataUrlBytes, isDataUrl };
 
 /** NanoGPT's edge rejects request bodies over ~4.5 MB; media rides inline as base64 (no upload endpoint). */
 export const MEDIA_INLINE_MAX = 4.4 * 1024 * 1024;
 /** A clip to transcribe goes out as a file, which has its own limit. */
 export const TRANSCRIBE_MAX_BYTES = 3.5 * 1024 * 1024;
-
-/* ---------- base64 (browser + Node; no hard Buffer dependency) ------------ */
-
-/** @param {Uint8Array|ArrayBuffer|number[]} bytes */
-export function bytesToBase64(bytes) {
-  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (typeof Buffer !== "undefined") return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength).toString("base64");
-  // chunked to avoid call-stack / arg limits on large media
-  const CH = 0x8000;
-  let bin = "";
-  for (let i = 0; i < u8.length; i += CH) {
-    bin += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
-  }
-  return btoa(bin);
-}
-
-/** @param {string} b64 @returns {Uint8Array} */
-export function base64ToBytes(b64) {
-  if (typeof Buffer !== "undefined") {
-    const buf = Buffer.from(b64, "base64");
-    // Large buffers own their memory, so they need no second copy. Small ones share a pool.
-    return buf.buffer.byteLength === buf.length ? new Uint8Array(buf.buffer) : new Uint8Array(buf);
-  }
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
 
 /** What follows a BOM, the XML declaration, comments and a document type. One pass: one pattern for it all can take forever. */
 function afterProlog(text) {
@@ -84,7 +59,7 @@ const EXT_MIME = {
   ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
   ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".ply": "model/ply",
   ".fbx": "model/fbx", ".obj": "model/obj", ".stl": "model/stl", ".usdz": "model/vnd.usdz+zip", ".3mf": "model/3mf",
-  ".txt": "text/plain", ".json": "application/json",
+  ".txt": "text/plain", ".json": "application/json", ".html": "text/html",
 };
 
 const MIME_EXT = {
@@ -98,7 +73,7 @@ const MIME_EXT = {
   "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "video/x-matroska": "mkv",
   "model/gltf-binary": "glb", "model/gltf+json": "gltf", "model/ply": "ply", "application/ply": "ply", "application/x-ply": "ply",
   "model/fbx": "fbx", "model/obj": "obj", "model/stl": "stl", "model/vnd.usdz+zip": "usdz", "model/3mf": "3mf",
-  "text/plain": "txt", "application/json": "json",
+  "text/plain": "txt", "application/json": "json", "text/html": "html",
 };
 
 const MEDIA_TYPE = /^(?:image|audio|video|model)\//;
@@ -189,11 +164,6 @@ export function bytesToDataUrl(bytes, mime) {
   }
 }
 
-/** A data: URL, in any letter case. */
-export function isDataUrl(value) {
-  return typeof value === "string" && /^data:/i.test(value);
-}
-
 const CLIP_TYPE_RE = /^(?:audio|video)\/./;
 
 /**
@@ -261,33 +231,9 @@ function fileType(stated, bytes, url) {
   return MEDIA_TYPE.test(named) ? named : stated || "application/octet-stream";
 }
 
-/** The bytes of a percent-encoded text. As in a browser, a percent sign that starts no escape stands for itself: width="50%". */
-function percentBytes(text) {
-  const bytes = new TextEncoder().encode(text);
-  if (!text.includes("%")) return bytes;
-  let size = 0;
-  for (let i = 0; i < bytes.length; i++) {
-    const code = bytes[i] === 0x25 ? String.fromCharCode(bytes[i + 1], bytes[i + 2]) : "";
-    if (/^[\da-f]{2}$/i.test(code)) { bytes[size++] = parseInt(code, 16); i += 2; }
-    else bytes[size++] = bytes[i];
-  }
-  return bytes.subarray(0, size);
-}
-
 /** Did a server answer with no file: with nothing, or with a page? `json`: the file may be JSON. */
 export function isNoFile(bytes, type, json = false) {
   return !bytes.length || (isPageType(type) && !(json && isJsonType(type)));
-}
-
-/** Decode a data: URL into { bytes, mime }. */
-export function dataUrlBytes(url) {
-  const comma = url.indexOf(",");
-  if (!isDataUrl(url) || comma < 0) throw new NanoodleError("not a data: URL", { code: "invalid-input" });
-  const head = url.slice(5, comma);
-  const mime = (head.split(";")[0] || "application/octet-stream") || "application/octet-stream";
-  const body = url.slice(comma + 1);
-  if (/;base64$/i.test(head) || /;base64;/i.test(head + ";")) return { bytes: base64ToBytes(body), mime };
-  return { bytes: percentBytes(body), mime };
 }
 
 const USUAL_TYPE = { image: "image/png", video: "video/mp4", audio: "audio/mpeg", model: "model/gltf-binary" };

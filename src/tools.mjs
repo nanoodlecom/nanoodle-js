@@ -1,6 +1,6 @@
 /** Which programs a local step needs on this computer, and whether they are there. */
 import { findProgram, h264Args, headless, missingProgram } from "./ffmpeg.mjs";
-import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES } from "./graph.mjs";
+import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE } from "./graph.mjs";
 import { isSvgUrl } from "./media.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { dropsSeam } from "./video-ops.mjs";
@@ -22,6 +22,10 @@ const NEEDS = {
   vlettering: (f, { ports }) => [CHROMIUM, "ffmpeg", H264, ...(ports.get("video") ? ["ffprobe"] : [])],
   qr: (f, { known }) => (known("look") && f.look !== "plain" ? [CHROMIUM] : []),
   upload: (f, { known }) => (known("image") && textureRecipe(f.image) ? [CHROMIUM] : []),
+  // The model and the playtest see still pictures of a video.
+  game: (f, { ports }) => [CHROMIUM, ...([...ports.keys()].some((port) => VID_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : [])],
+  draw2d: () => [CHROMIUM],
+  build3d: () => [CHROMIUM],
   // Pictures are made smaller for the decision model.
   decide: (f, { ports }) => ([...ports].some(([port, ok]) => ok && IMG_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : []),
 };

@@ -124,9 +124,9 @@ export function moveViews(inp, chosen, runs, catalog) {
   return moved;
 }
 
-/** The steps that open a 3D file here. They read GLB. */
-const OPENS_GLB = /^(?:render3d|slice-3d)$/;
-export const feedsGlbStep = (links, typeOf) => links.some(({ from, to }) => from.port === "model" && to.port === "model" && OPENS_GLB.test(typeOf(to.node)));
+/** The steps that open a 3D file here, and the port for it. They read GLB. */
+const OPENS_GLB = { "render3d": /^model$/, "slice-3d": /^model$/, game: /^mesh\d*$/, build3d: /^mesh$/ };
+export const feedsGlbStep = (links, typeOf) => links.some(({ from, to }) => from.port === "model" && OPENS_GLB[typeOf(to.node)]?.test(to.port));
 
 /**
  * The setting to change so that the model is exported as GLB, or null when it is already, or cannot be.

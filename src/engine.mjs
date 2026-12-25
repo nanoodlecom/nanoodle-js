@@ -27,12 +27,12 @@ import { fitWiredModel } from "./wired-model.mjs";
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
 /** Ports whose value is media a later node will fetch or inline. */
-const HANDED_MEDIA_PORT = /^(?:video|audio2?|image|mask|depth|endframe|keyframe|background|material|model|reference|sheet|paletteImage|(?:presenter|guest)_(?:image|audio))$|^(?:img|image|vid|clip|ref|refvideo|refaudio|frame)\d*$/;
+const HANDED_MEDIA_PORT = /^(?:video|audio2?|image|mask|depth|endframe|keyframe|background|material|model|reference|sheet|paletteImage|game|drawing|(?:presenter|guest)_(?:image|audio))$|^(?:img|image|vid|clip|ref|refvideo|refaudio|frame|mesh)\d*$/;
 /** The ports that take a whole list of pictures. */
 const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
 /** The steps that take the link to a sound as a setting too, and the links that they take. */
 const LINKED_SOUND_STEPS = { transcribe: /^https:/i, cleanvoice: /^https?:/i };
-const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
+const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d", "game"]);
 
 export function mediaOutputKeys(node, out) {
   const keys = [];
@@ -583,7 +583,8 @@ class GraphRun {
       } : {}),
     };
     return {
-      chat: (messages, model, opts) => client.chat(messages, model, opts, io),
+      // onText hears the answer grow. A payment for one request at a time (x402) is not streamed.
+      chat: (messages, model, opts, onText) => client.chat(messages, model, opts, onText && !this.canPay ? { ...io, onText } : io),
       decide: (body) => client.decide(body, io),
       image: (args) => client.image(args, io),
       video: (model, prompt, opts, imageDataUrl) => client.video(model, prompt, opts, imageDataUrl, io),
@@ -602,6 +603,8 @@ class GraphRun {
       sound: soundFor(this.outbound.get(n.id).map((link) => this.byId.get(link.to.node)?.type)),
       wantsGlb: feedsGlbStep(this.outbound.get(n.id), (id) => this.byId.get(id)?.type),
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
+      // How a long step is coming along: live.mjs. Not a remark, so a log can leave it out.
+      live: (info) => report({ type: "node-live", nodeId: n.id, name, ...info }),
       // Something else went out than what was wired or set. It stays in the result.
       note: (code, message) => this.note(step, code, message),
       // A wired extra the model cannot take.

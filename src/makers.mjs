@@ -1,0 +1,198 @@
+/**
+ * The steps in which a chat model writes a program: Game, Draw 2D and Build 3D, from their wired files to
+ * their outputs. It needs neither Node nor a network, and runs nothing that a model wrote. What it wants from
+ * outside it asks of a small host. In Node that is nodes.mjs. nanoodle-py and nanoodle-rs run this same file in
+ * a page of its own and answer for the host there (makers-page.mjs, page-assets/makers/README.md).
+ *
+ * @typedef {object} Job
+ * @property {"game"|"draw2d"|"build3d"} type
+ * @property {string} model the step's chat model
+ * @property {string} prompt
+ * @property {number|null} rounds the setting, null when it is empty
+ * @property {unknown} effort the setting reasoningEffort, as it stands in the step
+ * @property {boolean} sees the model takes pictures
+ * @property {string[]} ports the ports that bring something. `game` is also there for a game kept in the step
+ *
+ * @typedef {object} Host
+ * @property {(port: string) => Promise<string|string[]>} file what came in there, as a data: URL. A saved game can also be the text of its page
+ * @property {(port: string) => Promise<string|string[]>} picture the same, small enough for a request
+ * @property {(video: string) => Promise<object>} stills { width, height, seconds, sound, stills } of a data: URL
+ * @property {(three: boolean, size: number) => Promise<{ play: Function, close: Function }>} open gets ready to play pages with files of so many characters, or fails before anything is paid for
+ * @property {(messages: object[], how: { repair: boolean, effort?: string }, onText?: Function) => Promise<string>} chat repair: ask the small model for repairs, not the step's own
+ * @property {(message: string) => void} progress
+ * @property {(info: object) => void} live
+ * @property {() => Promise<object>} patchling
+ * @property {AbortSignal} [signal]
+ */
+import { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } from "./craft.mjs";
+import { craftPage } from "./craft-kit.mjs";
+import { bytesToBase64, dataUrlBytes } from "./data-url.mjs";
+import { NanoodleError } from "./errors.mjs";
+import { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } from "./game.mjs";
+import { gamePage, modelNames, unpackGame, videoNames } from "./game-kit.mjs";
+import { unpackGlb } from "./gltf-scene.mjs";
+import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS } from "./model-rules.mjs";
+import { readNote, writeNote } from "./png-note.mjs";
+import { isUnset } from "./unset.mjs";
+
+/** Bytes of wired files that one page can carry. */
+const MESH_MAX = 30 * 1024 * 1024, VIDEO_MAX = 60 * 1024 * 1024;
+
+/** The reasoning effort that a setting asks for, "" when it leaves that open. */
+export function pickedEffort(value) {
+  const effort = value == null || typeof value === "object" ? "" : String(value);
+  return effort === "default" ? "" : effort;
+}
+
+/** How many repairs or looks at most. A change needs one. */
+function roundsOf({ type, rounds }, changes) {
+  const [usual, most] = type === "game" ? [GAME_ROUNDS, GAME_ROUNDS_MAX] : [CRAFT_ROUNDS, CRAFT_ROUNDS_MAX];
+  return rounds == null ? usual : Math.max(changes ? 1 : 0, Math.min(most, Math.trunc(rounds)));
+}
+
+/** The most chat requests that a step can come to: the build, and for each round a diff and its repair. */
+export const chatLimit = (job) => 1 + 2 * roundsOf(job, true);
+
+/** The ports of a family that bring something, in the order of their numbers: image, image2, … */
+function portsOf({ ports }, family) {
+  const number = (port) => +(port.slice(family.length) || 1);
+  return ports.filter((port) => port.replace(/\d+$/, "") === family).sort((a, b) => number(a) - number(b));
+}
+
+/** Characters of the files in a page while it is played. Still pictures stand in for its videos then. */
+const playedSize = (art) => Object.keys(art).reduce((sum, name) => sum + (/^video\d*$/.test(name) ? 0 : art[name].length), 0);
+
+const all = async (ports, read) => (await Promise.all(ports.map((port) => read(port)))).flat();
+
+/** Give files the first free names. A change may bring new ones, and they must not take the names that the page already uses. */
+function nameFiles(art, family, files) {
+  let slot = 1;
+  for (const url of files) {
+    while (Object.hasOwn(art, slot === 1 ? family : family + slot)) slot++;
+    art[slot === 1 ? family : family + slot] = url;
+  }
+}
+
+/** Wired 3D files as data: URLs, checked before anything is paid for. */
+async function meshes(ports, host) {
+  const files = [];
+  let total = 0;
+  for (const port of ports) for (const url of [await host.file(port)].flat()) {
+    const { bytes } = dataUrlBytes(url);
+    try { unpackGlb(bytes); } catch (cause) { throw new NanoodleError("the wired 3D model is not a GLB file. Convert it to .glb first", { code: "invalid-input", cause }); }
+    total += bytes.length;
+    if (total > MESH_MAX) throw new NanoodleError(`the wired 3D models are too large (${Math.ceil(total / 1048576)} MB, 30 MB fit). Use smaller textures or fewer triangles`, { code: "body-too-large" });
+    files.push({ bytes, url: "data:model/gltf-binary;base64," + bytesToBase64(bytes) });
+  }
+  return files;
+}
+
+/** What the game's videos are, with still pictures of each, and one labelled sheet of them for the model. */
+async function surveyVideos(play, art, names, host, sees) {
+  const videos = {}, clips = [];
+  for (const name of names) {
+    host.signal?.throwIfAborted();
+    videos[name] = await host.stills(art[name]);
+    if (!sees) continue;
+    const { stills, seconds } = videos[name], every = Math.max(1, Math.ceil(stills.length / 6));
+    const tiles = stills.map((src, i) => [`art.${name} at ${(seconds * i / stills.length).toFixed(1)} s`, src]).filter((_, i) => i % every === 0);
+    const sheet = await play(gamePage("", { playtest: true }), "sheet", [tiles, 340]);
+    if (sheet) clips.push(sheet);
+  }
+  return { videos, clips };
+}
+
+/** What is in the 3D files, in words and as a picture for the model. */
+async function surveyMeshes(play, art, names, sees) {
+  const { models = {}, look, errors = [] } = (await play(craftPage("", { art: Object.fromEntries(names.map((n) => [n, art[n]])), three: true }), "survey", [names])) || {};
+  const broken = names.find((name) => !models[name]);
+  if (broken) throw new NanoodleError("the wired 3D model could not be read: " + (errors[0] || "no answer"), { code: "invalid-input" });
+  return { look: sees && /^data:image\/jpeg;base64,/.test(look) ? look : null, words: names.map((name) => {
+    const m = models[name];
+    return `- art.${name}: ${m.size.join(" × ")} units (width, height, depth), its lowest point at y = ${m.floor}, ${m.triangles} triangles. Clips: ${m.clips.map((c) => `"${c.name}" (${c.seconds} s)`).join(", ") || "none"}. Parts: ${m.parts.map((p) => JSON.stringify(p)).join(", ") || "without names"}`;
+  }).join("\n") };
+}
+
+/** Live reports of one step. Nothing follows once the step has ended. */
+function liveOf(host) {
+  let over = false;
+  return { live: (info) => { if (!over) host.live(info); }, hush: () => { over = true; } };
+}
+
+const reportOf = (finished, words, stopped) => (finished ? "finished: every check holds\n" : "not finished\n") + words + (stopped ? "\nstopped early: " + stopped : "");
+
+/** A model builds a browser game, the host plays it, and the model repairs its page (game.mjs). With a game wired in, the prompt is a change to make to it. */
+async function makeGame(job, host) {
+  const { model, prompt, sees, ports } = job;
+  const start = ports.includes("game") ? [await host.file("game")].flat()[0] : "";
+  const page = /^\s*</.test(start) ? start : start && new TextDecoder().decode(dataUrlBytes(start).bytes);
+  const before = page ? unpackGame(page) : null, art = { ...before?.art };
+  const images = await all(portsOf(job, "image"), host.picture);
+  nameFiles(art, "image", images);
+  if (ports.includes("audio")) [art.audio] = [await host.file("audio")].flat();
+  nameFiles(art, "model", (await meshes(portsOf(job, "mesh"), host)).map(({ url }) => url));
+  const films = await all(portsOf(job, "vid"), host.file), size = films.reduce((sum, url) => sum + url.length * 0.75, 0);
+  if (size > VIDEO_MAX) throw new NanoodleError(`the wired videos are too large (${Math.ceil(size / 1048576)} MB, 60 MB fit in a game). Trim them or make them smaller first`, { code: "body-too-large" });
+  nameFiles(art, "video", films);
+  const models = modelNames(art), known = Object.hasOwn(GAME_BUILDERS, model) ? GAME_BUILDERS[model] : null;
+  if (!known) host.progress(`${model} is not on the list of models that finish a game on their own`);
+  const effort = pickedEffort(job.effort) || known?.effort;
+  const { live, hush } = liveOf(host), { play, close } = await host.open(models.length > 0, playedSize(art));
+  try {
+    if (films.length) host.progress("looking at the videos…");
+    const { videos, clips } = await surveyVideos(play, art, videoNames(art), host, sees);
+    const three = models.length ? await surveyMeshes(play, art, models, sees) : null;
+    const { html, result, stopped } = await buildGame({
+      brief: prompt, start: before?.html, art, images, three, videos, clips, signal: host.signal, progress: host.progress, live, play, sees, rounds: roundsOf(job, !!before),
+      chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
+    });
+    return {
+      game: "data:text/html;base64," + bytesToBase64(new TextEncoder().encode(gamePage(html, { art, videos }))),
+      image: result.basics.start || result.basics.title, map: result.map.picture, cast: result.cast.picture,
+      report: reportOf(gameFinished(result), gameReport(result), stopped),
+    };
+  } finally { hush(); await close(); }
+}
+
+/** Draw 2D and Build 3D (craft.mjs). A finished file carries its code, so a later step can change it. */
+async function makeCraft(job, host) {
+  const { type, prompt, sees, ports } = job, three = type === "build3d", art = {};
+  let start, about = "", base = false;
+  if (!three && ports.includes("drawing")) {
+    const kept = readNote(dataUrlBytes([await host.file("drawing")].flat()[0]).bytes, "nanoodle");
+    try { ({ code: start } = JSON.parse(kept)); Object.assign(art, JSON.parse(kept).art); } catch { /* said below */ }
+    if (typeof start !== "string") throw new NanoodleError("the wired drawing holds no code to change. Wire the image of a Draw 2D step here, and any other picture into image", { code: "invalid-input" });
+  }
+  if (three && ports.includes("mesh")) {
+    const [file] = await meshes(["mesh"], host);
+    const kept = unpackGlb(file.bytes).json.asset?.extras?.nanoodle?.code;
+    if (typeof kept === "string") start = kept; else { base = true; art.model = file.url; }
+  }
+  const images = await all(portsOf(job, "image"), host.picture);
+  if (!three) nameFiles(art, "image", images);
+  const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort);
+  const { live, hush } = liveOf(host), { play, close } = await host.open(three, playedSize(art));
+  try {
+    const looks = [...images];
+    if (base) {
+      const { words, look } = await surveyMeshes(play, art, ["model"], sees);
+      about = "\n\nTHE WIRED MODEL\nbase() is a finished model. Put base() into your group, keep its size and place, and add to it. Do not build it again.\n" + words +
+        '\nA new part whose how has on: "part name" follows that part of base(): { on: "head", at: [x, y, z] }. Its place is still given in the space of the whole model at rest. Clips can move the named parts of base() and your own. The clips it has stay.' +
+        (look ? "\nThe last attached picture shows it from the front, from the side, and in its clips." : "");
+      if (look) looks.push(look);
+    }
+    const keep = (code) => (three ? { nanoodle: base ? null : { code } } : undefined);
+    const { code, result, stopped } = await craft({
+      kind: type, brief: prompt, start, about, art, images: looks, pictures: images.length, sees, signal: host.signal, progress: host.progress, live, play, extras: keep, rounds: roundsOf(job, !!start),
+      chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
+    });
+    const report = reportOf(craftFinished(result), craftReport(result, type), stopped);
+    if (three) return { model: "data:model/gltf-binary;base64," + result.model, image: result.image, sheet: result.sheet, report };
+    const used = Object.fromEntries(Object.entries(art).filter(([name]) => new RegExp(`\\b${name}\\b`).test(code)));
+    const image = "data:image/png;base64," + bytesToBase64(writeNote(dataUrlBytes(result.image).bytes, "nanoodle", JSON.stringify({ code, ...(Object.keys(used).length && { art: used }) })));
+    return { image, sheet: result.sheet, layout: JSON.stringify(result.layout), report };
+  } finally { hush(); await close(); }
+}
+
+/** @param {Job} job @param {Host} host → the outputs by port */
+export const make = (job, host) => (job.type === "game" ? makeGame : makeCraft)(job, host);

@@ -107,6 +107,13 @@ jobs:
           node conformance/gen-nodes.mjs --check
           NANOODLE_CHROME="$(command -v google-chrome || command -v chromium)" \
             node conformance/run.mjs --cmd "node -- bin/nanoodle.mjs" --name js
+      # Game, Draw 2D and Build 3D again, in the page that nanoodle-py and nanoodle-rs run them in.
+      - name: Run their cases in the loop page
+        if: matrix.node == '24.22.3'
+        timeout-minutes: 10
+        run: |
+          NANOODLE_CHROME="$(command -v google-chrome || command -v chromium)" \
+            node conformance/run.mjs --cmd "node --import $PWD/tests/harness/loop-mode.mjs -- bin/nanoodle.mjs" --name loop --filter media/craft --filter media/game
 
   package:
     name: Pack tested npm distribution
