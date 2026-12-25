@@ -79,9 +79,28 @@ function standIn(t, script) {
 }
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
+const site = { assets: new URL("../src/page-assets/", import.meta.url), page: "page.html", api: "__nanoodle", files: new Map() };
+
+test("Chromium reaches no address but 127.0.0.1", async (t) => {
+  if (!(await findChromium())) return t.skip("no chromium discoverable");
+  const reached = (host) => withChromium("lettering", undefined, async ({ open }) => {
+    const evaluate = await open(site);
+    return evaluate(`fetch("http://${host}:" + location.port + "/page.html", { mode: "no-cors" }).then(() => true, () => false)`, { awaitPromise: true });
+  });
+  assert.deepEqual(await Promise.all(["127.0.0.1", "localhost"].map(reached)), [true, false]);
+});
+
+test("a program is found only if it can run", { skip: windows }, async (t) => {
+  const browser = standIn(t, "exit 1");
+  assert.equal(await findChromium(), process.env.NANOODLE_CHROME);
+  for (const unfit of [browser.temp, fileURLToPath(import.meta.url)]) {
+    process.env.NANOODLE_CHROME = unfit;
+    assert.notEqual(await findChromium(), unfit);
+  }
+});
+
 test("a stop and the two-minute limit end Chromium and remove its profile", { skip: windows }, async (t) => {
   const browser = standIn(t, "exec sleep 600");
-  const site = { assets: new URL("../src/page-assets/", import.meta.url), page: "page.html", api: "__nanoodle", files: new Map() };
   const limit = new AbortController(), reason = new Error("stopped by the caller");
   t.mock.method(AbortSignal, "timeout", (ms) => { assert.equal(ms, 120_000); return limit.signal; });
   for (const [stop, expected] of [
