@@ -1211,7 +1211,7 @@
   },
   {
     "name": "palette-before-the-run",
-    "note": "a PNG with a palette whose colors are all solid",
+    "note": "a PNG with a palette whose colors are all solid, here given for this run",
     "routes": [
       {
         "method": "POST",
@@ -1226,10 +1226,11 @@
         "ext": "png"
       }
     },
+    "inputs": {"Photo": "@{{file:pic}}"},
     "graph": {
       "nodes": [
         {"id": "paid", "type": "llm", "fields": {"model": "m", "prompt": "hi"}},
-        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "a", "type": "upload", "name": "Photo", "fields": {}},
         {"id": "m", "type": "mask", "fields": {}}
       ],
       "links": [{"from": {"node": "a", "port": "image"}, "to": {"node": "m", "port": "image"}}]
