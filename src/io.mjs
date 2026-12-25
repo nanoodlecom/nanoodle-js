@@ -5,7 +5,7 @@ import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
 import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { savedFields } from "./texture-recipe.mjs";
-import { MEDIA_INPUT_KINDS, choiceOptions, scalarText, wholeNumber } from "./values.mjs";
+import { MEDIA_INPUT_KINDS, choiceOptions, fieldValue, scalarText, wholeNumber } from "./values.mjs";
 
 export { INPUT_SPECS, SETTING_SPECS, MEDIA_INPUT_KINDS };
 
@@ -308,7 +308,7 @@ export function deriveOutputs(graph) {
     }
     // The authored endpoint route predicts the port before run-time wires or settings.
     if (n.type === "endpoint") ports = [endpointOutPort(n)];
-    if (n.type === "render3d" && n.fields?.mode === "video") ports = [ports[1], ports[0]];
+    if (n.type === "render3d" && fieldValue(n, "mode") === "video") ports = [ports[1], ports[0]];
     return { key, nodeId: n.id, type: n.type, ports };
   });
 }
@@ -326,7 +326,7 @@ export function deriveSettings(graph) {
     if (n.unknown) continue;
     const specs = SETTING_SPECS[n.type];
     if (!specs) continue;
-    const preset = n.type === "slice-3d" && n.fields.preset === "character" ? CHARACTER_SLICE_DEFAULTS : {};
+    const preset = n.type === "slice-3d" && fieldValue(n, "preset") === "character" ? CHARACTER_SLICE_DEFAULTS : {};
     for (const s of specs) {
       if (wires.fed(n.id, s.f)) continue; // wired knob is decided upstream
       const cur = n.fields[s.f];

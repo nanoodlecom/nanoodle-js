@@ -13,7 +13,7 @@ import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, option
 import { checkWords } from "./lettering.mjs";
 import { loraParams } from "./lora.mjs";
 import { MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
-import { AUDIO_URL_MODELS, IMG_INPUT_ROLES, ruleFor } from "./model-rules.mjs";
+import { AUDIO_LYRICS_MODEL_RE, AUDIO_URL_MODELS, IMG_INPUT_ROLES, ruleFor } from "./model-rules.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
@@ -180,7 +180,12 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
   // Building these keys refuses values that no request can carry.
   if (LORA_STEPS.has(type) && known("model", "loras", "loraUrl", "loraStrength")) loraParams(step);
   if (IMAGE_STEPS.has(type) && known("model", "customCivitaiAir")) airParams(step);
-  if (EXTRA_JSON_STEPS.has(type) && known("extraJson")) extraParams(f);
+  if (EXTRA_JSON_STEPS.has(type) && known("extraJson")) {
+    const { lyrics = f.lyrics } = extraParams(f);
+    if ((type === "music" || type === "remix") && known("model", "lyrics") && !filled(lyrics) && AUDIO_LYRICS_MODEL_RE.test(modelId(step))) {
+      throw missing(`${modelId(step)} needs Lyrics — fill the Lyrics field of this step`);
+    }
+  }
 
   checkLimits(type, f, known);
   const [fields, check] = SETTINGS_CHECK[type] || [];

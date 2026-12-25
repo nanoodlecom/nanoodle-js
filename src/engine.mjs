@@ -491,6 +491,8 @@ class GraphRun {
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
       // A wired extra the model cannot take.
       inputDropped: (message) => this.note(step, "input-dropped", message),
+      // A saved or wired setting that nothing says the model takes.
+      settingNotSent: (message) => this.note(step, "setting-not-sent", message),
     };
   }
 

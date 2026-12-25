@@ -98,6 +98,7 @@ export const SETTING_SPECS = {
   tts: [
     { f: "model", label: "Model", kind: "model" },
     { f: "voice", label: "Voice", kind: "text" },
+    { f: "language", label: "Language", kind: "text" },
     { f: "speed", label: "Speed", kind: "number", def: "1" },
     { f: "instructions", label: "Voice instructions", kind: "textarea" },
   ],

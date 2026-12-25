@@ -205,15 +205,17 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | `vedit` | Video edit | video, image, keyframe, background, ref1… | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, keyframeTime, loraUrl, loraStrength, loras, modelOpts | video |
 | `lipsync` | Avatar / lipsync | image, audio | video | model, prompt, duration, aspect, resolution, modelOpts | audio, and image unless the catalog says otherwise |
 | `model3d` | 3D model | image, image2…, model | model, model2…, depth, normals, mask, points, assets | model, prompt, image, modelOpts | what the model takes: image, prompt or model |
-| `music` | Music | — | audio | model, prompt, lyrics, instrumental, duration, negative_prompt, seed, response_format, extraJson | prompt |
-| `remix` | Remix audio | audio | audio | model, prompt, lyrics, duration, response_format, extraJson | audio, prompt |
-| `tts` | Speech | — | audio | model, prompt, voice, speed, instructions, response_format, extraJson | prompt |
+| `music` | Music | — | audio | model, prompt, lyrics, instrumental, duration, num_samples, negative_prompt, seed, response_format, extraJson | prompt, and lyrics for [some models](SPEC-engine.md#sound) |
+| `remix` | Remix audio | audio | audio | model, prompt, lyrics, duration, response_format, extraJson | audio, prompt, and lyrics for [some models](SPEC-engine.md#sound) |
+| `tts` | Speech | — | audio | model, prompt, voice, language, speed, instructions, response_format, extraJson | prompt |
 | `transcribe` | Transcribe | audio | text | model, language | audio |
 | `cleanvoice` | Clean voice | audio, video | audio | model, url | audio, video or url |
 
 - `llm` also has an input port `video`. Only the editor can use it. The executors warn on load and refuse to run it.
 - On `model3d`, a text wire into `model` picks the model. A 3D wire into `model` supplies a mesh to work on.
 - `assets` is JSON text that lists every companion file with its label, link and kind.
+- `num_samples` of `music` can only be set in the file. It is no setting and takes no wire. A catalog can give this field another name, see [sound](SPEC-engine.md#sound).
+- `modelOpts` is an object and `loras` a list. By wire they arrive [as JSON text](SPEC-io.md#how-values-are-read).
 
 ### Custom service
 

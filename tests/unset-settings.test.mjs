@@ -309,11 +309,11 @@ test("pricing-3: a video length that goes out as text other than a plain number 
   assert.equal(eight.loose.basis, "catalog");
   assert.ok(Math.abs(eight.loose.usd - 0.8) < 1e-9, `${eight.loose.usd}`);
   assert.equal(eight.strict.usd, null);   // strict mode prices no step that sends modelOpts
-  // A Music length goes out as a number; a negative one is not a length the catalog prices.
+  // A Music length goes out as a number, held to the model's range, so a negative one is the shortest it makes.
   for (const v of ["-5", -5, "-0.5"]) {
     const node = { id: "a", type: "music", fields: { model: "test/music-per-second", prompt: "x", duration: v } };
-    assert.equal((await sentBody(node)).duration, Number(v), label(v));
-    assert.equal(priced(node).strict.usd, null, label(v));
+    assert.equal((await sentBody(node)).duration, 5, label(v));
+    assert.ok(Math.abs(priced(node).strict.usd - 0.05) < 1e-9, label(v));
   }
 });
 
@@ -370,8 +370,8 @@ test("pricing-3: an empty image size or variation count is sent and priced as an
 test("pricing-3: an empty music or remix length is sent and priced as an empty field", async () => {
   let checked = 0;
   for (const m of cats.audio) {
-    checked += await assertEmptyAgrees({ id: "a", type: "music", fields: { model: m.id, prompt: "a song" } }, "duration");
-    checked += await assertEmptyAgrees({ id: "a", type: "remix", fields: { model: m.id, prompt: "a cover" } }, "duration",
+    checked += await assertEmptyAgrees({ id: "a", type: "music", fields: { model: m.id, prompt: "a song", lyrics: "la" } }, "duration");
+    checked += await assertEmptyAgrees({ id: "a", type: "remix", fields: { model: m.id, prompt: "a cover", lyrics: "la" } }, "duration",
       { audio: WAV_DATA_URL });
   }
   assert.equal(checked, cats.audio.length * 2 * UNSET.length);

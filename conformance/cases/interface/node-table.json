@@ -669,6 +669,7 @@
           { "key": "x-transcribe.language", "field": "language", "label": "Language", "kind": "text", "def": "auto" },
           { "key": "x-tts.model", "field": "model", "label": "Model", "kind": "model", "def": {"$none": true} },
           { "key": "x-tts.voice", "field": "voice", "label": "Voice", "kind": "text", "def": {"$none": true} },
+          { "key": "x-tts.language", "field": "language", "label": "Language", "kind": "text", "def": {"$none": true} },
           { "key": "x-tts.speed", "field": "speed", "label": "Speed", "kind": "number", "def": "1" },
           {
             "key": "x-tts.instructions",

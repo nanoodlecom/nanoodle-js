@@ -440,6 +440,7 @@ A warning does not stop `inspect`. The codes in the first row refuse a run.
 | `media-placeholder` | A file field held something that is not a file. It counts as empty. |
 | `share-link-recovered` | The link was damaged. The steps and wires could be read. Copy it again to be sure. |
 | `input-dropped` | A wired file was left out because the model does not take it. |
+| `setting-not-sent` | A setting was left out because nothing says that the model takes it. See [settings that a model does not take](SPEC-engine.md#settings-that-a-model-does-not-take). |
 | `download` | A file beside the main result, or one of several pictures, could not be collected. Its link is in `url`. The step still counts as done. |
 | `graph` | Another remark about the graph. |
 

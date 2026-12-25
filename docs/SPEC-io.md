@@ -76,8 +76,9 @@ These rules hold for saved values, for `--input` and `--set`, and for values tha
 | Text | Kept exactly, with spaces and line breaks. A saved number or yes/no value is written as JavaScript does: `0` is `"0"`, `5.0` is `"5"`, `true` is `"true"`. A saved or supplied list or object is refused with `invalid-input`. One that arrives by wire becomes compact JSON. |
 | Number | JavaScript number syntax. Outer spaces are fine. `0.5`, `.5`, `1e-1` and `0x10` are numbers. `50px`, `0,5`, `1_000`, `Infinity` and `NaN` are not. |
 | Color | `#` and six hexadecimal digits, as in `#efe6d2`, in any case. The `#` may be missing, and outer spaces are fine. |
-| Yes/no | `true`, `1`, `yes`, `on` and `false`, `0`, `no`, `off`, in any case. |
-| Choice from a fixed list | One of the options, in any case. Lists marked "suggested" accept other values too. |
+| Yes/no | `true`, `1`, `yes`, `on` and `false`, `0`, `no`, `off`, in any case. Outer spaces are fine. The [`gate`](SPEC-engine.md#gates-and-routes) of a `decide` step is stricter in the file and on a wire. |
+| Choice from a fixed list | One of the options, in any case. Outer spaces are fine. The step gets the option as the list spells it. Lists marked "suggested" accept other values too, and nothing is changed about them. |
+| `modelOpts`, `loras` | A JSON object, and a list. By wire they arrive as JSON text, and blank text means not set. In the file, text in their place sends nothing. |
 | Option of a `choice` step | Exactly one of its lines. Case and spaces count. |
 | File | A `data:` URL, an `http(s)` URL, or a file read with `@`. Other text is refused with `invalid-input`. |
 
@@ -85,15 +86,21 @@ What happens to a value that cannot be used:
 
 | Where it comes from | Number, color, yes/no or choice that cannot be read | Number outside its limits |
 | --- | --- | --- |
-| Saved in the file | A number or color counts as not set, and the default applies | Refused with `invalid-setting` |
+| Saved in the file | A number or color counts as not set, and the default applies. A word that is neither yes nor no is a no. A choice that is not in the list stays as it is, see below. | Refused with `invalid-setting` |
 | `--set` or the library | Refused with `invalid-setting` before anything is sent | The same |
-| A wire | A number or color fails the step with `invalid-setting` before it sends anything | The same |
+| A wire | A number, a color, `modelOpts` or `loras` fails the step with `invalid-setting` before it sends anything. A yes/no or a choice is treated as if it were saved. | The same |
+
+A choice that is not in the list goes to the step unchanged, whether it was saved or wired. `clipAxis` of `render3d` and `upAxis` of `slice-3d` are then refused with `invalid-setting`. `background` of `render3d` and `composite` can be a color such as `#ff8800`. An unknown `mode` of `decide` is `pick`, and with an unknown `dir` a `vframes` step begins at the start.
+
+A wired number is checked against the limits as it arrived. `0`, `-1`, `49` or `100` on `frames` of a `vframes` step fails the step. It is not moved into the range first.
 
 `--set` always accepts the value that is already saved.
 
+`inspect` shows a saved value as it is written. What depends on it follows these rules: the outputs of a `render3d` step with the `mode` `VIDEO`, the defaults of a `slice-3d` step with the `preset` `Character`, and the check for [two wires into one input](SPEC-format.md#a-wire) behind a `decide` step with the `mode` `YesNo`.
+
 ### Blank values
 
-- A blank setting means "not set". The default applies.
+- A blank setting means "not set". The default applies. That holds for a yes/no and a choice too: a blank `outline` of `slice-3d` is a yes, because that is its default.
 - A blank value for a required input keeps the saved one. A blank value for an optional input clears it.
 - A saved `system` message that is missing or `""` becomes `You are a helpful, concise assistant.` A message of spaces, or a blank value from a caller or a wire, means no system message.
 - For lengths, sizes and token limits, zero also means "not set": the empty text, `false`, `0`, `"0"`, and anything that is not text or a number. The step then uses its default or sends nothing. See [requests](SPEC-engine.md#empty-lengths-and-sizes).
@@ -222,6 +229,7 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 | `trim` | start | number | `0` | — |
 | `trim` | length | number | `30` | — |
 | `tts` | voice | text | — | — |
+| `tts` | language | text | — | — |
 | `tts` | speed | number | `1` | — |
 | `tts` | instructions | textarea | — | — |
 | `tvideo` | resolution | select | blank | — |

@@ -6,11 +6,18 @@
 - **The Lettering step runs.** `lettering` cuts words from cloth or from a wired picture and sews them onto cloth or another picture. It is free and local, and needs Chromium like `render3d`. Its pictures are the editor's, because the editor's own module draws them.
 - **An image input can hold a Texture maker recipe in place of a picture.** Such a graph used to end with `missing-input`, for example one from a share link, which carries only the recipe. Now the step draws the picture when it runs. That is free, needs Chromium, and happens once for equal recipes in one run. A saved picture, `--input` and a wire win over the recipe. `inspect` shows the recipe as the input's `def`, which is then an object.
 - Settings have a new kind, `color`: six hexadecimal digits, with or without `#`.
+- **Speech has a `language` setting.** It goes to the models that take one, and can be saved, wired or given with `--set`.
+- A setting that is left out because nothing says that the model takes it now gives the warning `setting-not-sent`. It names the setting and the model.
 
 ### Changed
+- **A song model that needs lyrics and has none stops the run before it starts**: Mureka Generate Song and Yue2, in Music and Remix. The provider used to refuse the request, after the steps before it were paid.
+- A length for Music or Remix outside the range in the catalog goes out as the nearest one the model takes.
 - A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
 
 ### Fixed
+- **Mirelo SFX 2.0 makes the number of samples that is saved in the step.** It used to make, and bill, two. The file type goes out under the name the model knows, and lyrics and `instrumental` no longer go to sound effect models. The estimate follows.
+- `yes`, `on`, `no` and `off`, and a choice in another case such as `END`, now work in every step when they are saved or arrive by wire. Only `--set` read them. A blank one is the default.
+- `modelOpts` and `loras` take a wire: the text is read as JSON. It used to be ignored. Text that does not fit ends the step before its request.
 - `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
 
 ## 0.17.1 (2026-12-22)
