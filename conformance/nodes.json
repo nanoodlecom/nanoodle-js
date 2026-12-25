@@ -804,7 +804,8 @@
    ],
    "inputPortFamilies": [
     "^image\\d*$",
-    "^mesh\\d*$"
+    "^mesh\\d*$",
+    "^vid\\d*$"
    ],
    "unsupportedInputPorts": [],
    "wireableFields": [

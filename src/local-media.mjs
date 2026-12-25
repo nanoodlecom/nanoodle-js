@@ -15,7 +15,7 @@ export {
 } from "./image-ops.mjs";
 export { fitImageInline, INLINE_IMAGE_BUDGET } from "./image-fit.mjs";
 export { encodeWavMono, extractAudioToWav, trimAudioToWav } from "./audio-ops.mjs";
-export { concatVideos, depthShiftFrame, depthShiftVideo, extractVideoFrames, muxSoundtrack } from "./video-ops.mjs";
+export { concatVideos, depthShiftFrame, depthShiftVideo, extractVideoFrames, muxSoundtrack, videoStills } from "./video-ops.mjs";
 // PNG codec internals — used by the nanoodle repo's dual-engine parity harness
 // (pixel-level mask comparison + headless canvas shim). Not part of the stable API.
 export { catBytes, crc32, decodePng, encodePngRgba, pngChunk } from "./image-ops.mjs";

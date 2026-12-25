@@ -476,7 +476,8 @@ class GraphRun {
       } : {}),
     };
     return {
-      chat: (messages, model, opts) => client.chat(messages, model, opts, io),
+      // onText hears the answer grow. A payment for one request at a time (x402) is not streamed.
+      chat: (messages, model, opts, onText) => client.chat(messages, model, opts, onText && !this.canPay ? { ...io, onText } : io),
       decide: (body) => client.decide(body, io),
       image: (args) => client.image(args, io),
       video: (model, prompt, opts, imageDataUrl) => client.video(model, prompt, opts, imageDataUrl, io),
@@ -490,6 +491,8 @@ class GraphRun {
       paysPerCall: this.canPay,
       catalog: this.catalog,
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
+      // How a long step is coming along: live.mjs. Not a remark, so a log can leave it out.
+      live: (info) => report({ type: "node-live", nodeId: n.id, name, ...info }),
       // Something else went out than what was wired or set. It stays in the result.
       note: (code, message) => this.note(step, code, message),
       // A wired extra the model cannot take.

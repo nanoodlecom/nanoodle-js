@@ -228,6 +228,36 @@ async function sampleByTime(video, fields, { count, onProgress, signal }) {
   return out;
 }
 
+/** Still pictures spread evenly over a clip, small, with what a page has to know of it. The twin of videoStills (video-ops.mjs). */
+export async function browserStills(url, { count = 16, side = 480, signal } = {}) {
+  signal?.throwIfAborted();
+  const { bytes, mime } = dataUrlBytes(url), src = URL.createObjectURL(new Blob([bytes], { type: mime || "video/mp4" })), video = document.createElement("video");
+  try {
+    video.muted = true; video.playsInline = true; video.preload = "auto";
+    await waitForMedia(new Promise((resolve, reject) => {
+      video.onloadeddata = resolve;
+      video.onerror = () => reject(new Error("This browser cannot read the wired video. Use an MP4 file with H.264 video."));
+      video.src = src;
+    }), signal);
+    const { duration, videoWidth, videoHeight } = video;
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error("Video has no readable duration.");
+    if (!videoWidth || !videoHeight) throw new Error("Choose a video with a picture track.");
+    const scale = Math.min(1, side / Math.max(videoWidth, videoHeight)), canvas = document.createElement("canvas"), stills = [];
+    canvas.width = Math.max(1, Math.round(videoWidth * scale)); canvas.height = Math.max(1, Math.round(videoHeight * scale));
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    for (let i = 0; i < count; i++) {
+      signal?.throwIfAborted();
+      await seekPicture(video, duration * i / count, signal);
+      paintPicture(ctx, video, canvas.width, canvas.height);
+      stills.push(canvas.toDataURL("image/jpeg", 0.8));
+    }
+    return { width: videoWidth, height: videoHeight, seconds: Math.round(duration * 100) / 100, stills };
+  } finally {
+    video.onloadeddata = video.onerror = null; video.removeAttribute("src"); video.load();
+    URL.revokeObjectURL(src);
+  }
+}
+
 /** Paint one prepared clip onto the shared recording canvas, fitting the first
  * clip's aspect ratio without stretching the next shot. The editor can start a
  * decoded audio buffer here. The player mixes audio from the element directly. */

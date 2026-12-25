@@ -789,6 +789,133 @@
   }
  },
  {
+  "name": "game-video",
+  "note": "a wired video is in the page, the page's player shows it, and the model gets a picture of it",
+  "requires": [
+   "chrome",
+   "ffmpeg"
+  ],
+  "killAfterMs": 180000,
+  "serial": true,
+  "env": {
+   "NANOODLE_CHROME_NO_SANDBOX": "1"
+  },
+  "graph": {
+   "nodes": [
+    {
+     "id": "v",
+     "type": "vupload",
+     "fields": {
+      "video": "{{data:clip}}"
+     }
+    },
+    {
+     "id": "g",
+     "type": "game",
+     "name": "Walk",
+     "fields": {
+      "model": "m",
+      "prompt": "walk to the flag"
+     }
+    }
+   ],
+   "links": [
+    {
+     "id": "1",
+     "from": {
+      "node": "v",
+      "port": "video"
+     },
+     "to": {
+      "node": "g",
+      "port": "vid1"
+     }
+    }
+   ]
+  },
+  "routes": [
+   {
+    "method": "POST",
+    "path": "/chat/completions$",
+    "json": {
+     "choices": [
+      {
+       "message": {
+        "content": "```html\n<!doctype html>\n<html><body style=\"margin:0\"><canvas id=\"game\" width=\"960\" height=\"540\" style=\"display:block;max-width:100vw;max-height:100vh\"></canvas>\n<script>\nconst c = document.getElementById(\"game\"), x = c.getContext(\"2d\"), held = {}, art = {};\nconst clip = kitVideo(window.art.video).play({ loop: true, sound: false }); let scene = \"title\", p = { x: 80, y: 270 }, left = 30, t = 0, last;\nconst GOAL = 800, SPEED = 200;\nfor (const [name, src] of Object.entries(window.art || {})) if (!/^(audio|video)/.test(name)) { art[name] = new Image(); art[name].src = src; }\naddEventListener(\"keydown\", e => { held[e.code] = true; if (e.code === \"Enter\" && scene !== \"play\") { scene = \"play\"; p = { x: 80, y: 270 }; left = 30; } });\naddEventListener(\"keyup\", e => { held[e.code] = false; });\nfunction hero(px, py, step) { x.fillStyle = \"#fa3\"; x.fillRect(px - 12, py - 30, 24, 30); x.fillStyle = \"#333\"; x.fillRect(px - 10 + Math.sin(step) * 6, py, 8, 12); x.fillRect(px + 2 - Math.sin(step) * 6, py, 8, 12); }\nfunction world() { for (let i = 0; i < 24; i++) { x.fillStyle = `hsl(${i * 15 + Math.sin(t * 3 + i) * 25} 55% 45%)`; x.fillRect(i * 40, 0, 40, 540); } x.fillStyle = \"#fff\"; x.fillRect(GOAL, 200, 12, 140); }\nfunction draw() { world(); x.drawImage(clip.picture, 400, 40, 160, 90); hero(p.x, p.y, t * 12); x.fillStyle = \"#fff\"; x.font = \"24px sans-serif\"; x.fillText(scene + \" \" + left.toFixed(0), 20, 40); }\nfunction frame(now) {\n  const dt = Math.min(0.05, (now - (last ?? now)) / 1000); last = now; t += dt;\n  if (scene === \"play\") {\n    if (held.ArrowRight || held.KeyD) p.x += SPEED * dt;\n    if (held.ArrowLeft || held.KeyA) p.x = Math.max(20, p.x - SPEED * dt);\n    left -= dt;\n    if (p.x >= GOAL) scene = \"won\"; else if (left <= 0) scene = \"lost\";\n  }\n  draw(); requestAnimationFrame(frame);\n}\nwindow.game = {\n  state: () => ({ scene, player: { ...p }, left }),\n  show(name) { t = 1; if (name === \"map\") world(); else { x.fillStyle = \"#246\"; x.fillRect(0, 0, 960, 540); for (let i = 0; i < 6; i++) { x.fillStyle = `hsl(${i * 60} 60% 50%)`; x.fillRect(80 + i * 140, 120, 90, 90); hero(120 + i * 140, 320, i); } } },\n  plays: [\n    { name: \"walks right\", steps: [[\"tap\", \"Enter\"], [\"ArrowRight\", 1000]], check: (a, b) => b.player.x > 200 || \"x is \" + b.player.x },\n    { name: \"the edge stops you\", steps: [[\"tap\", \"Enter\"], [\"ArrowLeft\", 2000]], check: (a, b) => b.player.x === 20 || \"x is \" + b.player.x },\n    { name: \"time runs out\", steps: [[\"tap\", \"Enter\"], [\"wait\", 40000]], check: (a, b) => b.scene === \"lost\" || \"still \" + b.scene },\n    { name: \"win\", seconds: 20, steps: s => s.scene === \"title\" ? [\"Enter\"] : s.scene === \"won\" ? null : [\"ArrowRight\"], check: (a, b) => b.scene === \"won\" || \"stuck at \" + b.player.x },\n  ],\n};\nrequestAnimationFrame(frame);\n</script></body></html>\n\n```"
+       }
+      }
+     ],
+     "cost": 0.01
+    }
+   }
+  ],
+  "expect": {
+   "statuses": {
+    "g": "done"
+   },
+   "outputs": {
+    "Walk": {
+     "$any": true
+    }
+   },
+   "costUsd": 0.01,
+   "costExact": true,
+   "report": {
+    "extraOutputs": {
+     "g": {
+      "report": {
+       "$re": "^finished: every check holds"
+      }
+     }
+    }
+   },
+   "requests": [
+    {
+     "method": "POST",
+     "path": {
+      "$re": "/chat/completions$"
+     },
+     "auth": true,
+     "body": {
+      "model": "m",
+      "reasoning_effort": {
+       "$absent": true
+      },
+      "messages": [
+       {
+        "role": "system"
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": {
+           "$re": "walk to the flag[\\s\\S]*art\\.video: "
+          }
+         },
+         {
+          "type": "image_url",
+          "image_url": {
+           "url": {
+            "$media": "image/jpeg"
+           }
+          }
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "assets": {
+   "clip": {
+    "fixture": "fixtures/ramp-sound.mp4"
+   }
+  }
+ },
+ {
   "name": "game-repair",
   "note": "a game that cannot be won gets the report and is repaired with a diff",
   "requires": [

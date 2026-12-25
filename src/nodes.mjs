@@ -14,7 +14,7 @@ import { bytesToDataUrl, dataUrlBytes, isDataUrl, MEDIA_INLINE_MAX } from "./med
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
-  compositeImages, depthShiftVideo,
+  compositeImages, depthShiftVideo, videoStills,
 } from "./local-media.mjs";
 import { dropsSeam } from "./video-ops.mjs";
 import { assetOutputs } from "./job-status.mjs";
@@ -23,7 +23,8 @@ import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 import { framePlayer } from "./game-frame.mjs";
 import { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } from "./game.mjs";
-import { gamePage, modelNames, unpackGame } from "./game-kit.mjs";
+import { gamePage, modelNames, unpackGame, videoNames } from "./game-kit.mjs";
+import { browserStills } from "./browser-media.mjs";
 import { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } from "./craft.mjs";
 import { craftPage } from "./craft-kit.mjs";
 import { readNote, writeNote } from "./png-note.mjs";
@@ -225,7 +226,7 @@ function llmOpts(n) {
 }
 
 /** Bytes of 3D files that one page can carry. */
-const MESH_MAX = 30 * 1024 * 1024;
+const MESH_MAX = 30 * 1024 * 1024, VIDEO_MAX = 60 * 1024 * 1024;
 
 /** Wired 3D files as data: URLs, checked before anything is paid for. */
 async function meshes(urls, ctx) {
@@ -239,6 +240,27 @@ async function meshes(urls, ctx) {
     files.push({ bytes, url: bytesToDataUrl(bytes, "model/gltf-binary") });
   }
   return files;
+}
+
+/** What the game's videos are, with still pictures of each, and one labelled sheet of them for the model. */
+async function surveyVideos(host, art, names, ctx, sees) {
+  const videos = {}, clips = [], inPage = typeof document === "object" && document.body;
+  for (const name of names) {
+    ctx.signal?.throwIfAborted();
+    videos[name] = inPage ? await browserStills(art[name], { signal: ctx.signal }) : await videoStills(art[name], { fetch: ctx.fetch, signal: ctx.signal });
+    if (!sees) continue;
+    const { stills, seconds } = videos[name], every = Math.max(1, Math.ceil(stills.length / 6));
+    const tiles = stills.map((src, i) => [`art.${name} at ${(seconds * i / stills.length).toFixed(1)} s`, src]).filter((_, i) => i % every === 0);
+    const sheet = await host.play(gamePage("", { playtest: true }), "sheet", [tiles, 340]);
+    if (sheet) clips.push(sheet);
+  }
+  return { videos, clips };
+}
+
+/** ctx.live for one step. Nothing follows once the step has ended. */
+function liveOf(ctx) {
+  let over = false;
+  return { live: (info) => { if (!over) ctx.live?.(info); }, hush: () => { over = true; } };
 }
 
 /** What is in the 3D files, in words and as a picture for the model. */
@@ -271,7 +293,7 @@ async function runCraft(kind, n, inp, ctx) {
   if (!three) for (const url of images) { while (Object.hasOwn(art, slot === 1 ? "image" : "image" + slot)) slot++; art[slot === 1 ? "image" : "image" + slot] = url; }
   const asked = jsNumber(n.fields.rounds), opts = llmOpts(n), sees = chatModelCan(ctx.catalog, model, "vision");
   if (isUnset(n.fields.reasoningEffort)) opts.reasoning_effort = CRAFT_EFFORT;
-  const host = ctx.playGame ? { play: ctx.playGame, close() {} } : await openHost(ctx, NODE_TYPES[n.type].title, three);
+  const { live, hush } = liveOf(ctx), host = ctx.playGame ? { play: ctx.playGame, close() {} } : await openHost(ctx, NODE_TYPES[n.type].title, three);
   try {
     const looks = [...images];
     if (base) {
@@ -283,9 +305,9 @@ async function runCraft(kind, n, inp, ctx) {
     }
     const keep = (code) => (three ? { nanoodle: base ? null : { code } } : undefined);
     const { code, result, stopped } = await craft({
-      kind, brief: promptOf(n, inp), start, about, art, images: looks, pictures: images.length, sees, signal: ctx.signal, progress: say, play: host.play, extras: keep,
+      kind, brief: promptOf(n, inp), start, about, art, images: looks, pictures: images.length, sees, signal: ctx.signal, progress: say, live, play: host.play, extras: keep,
       rounds: asked == null ? CRAFT_ROUNDS : Math.max(start ? 1 : 0, Math.min(CRAFT_ROUNDS_MAX, Math.trunc(asked))),
-      chat: (messages, other) => ctx.chat(messages, other || model, other ? { temperature: 0, reasoning_effort: "none" } : opts),
+      chat: (messages, other, onText) => ctx.chat(messages, other || model, other ? { temperature: 0, reasoning_effort: "none" } : opts, onText),
       patchling: ctx.patchling || (() => import("./patchling/index.js")),
     });
     const report = (craftFinished(result) ? "finished: every check holds\n" : "not finished\n") + craftReport(result, kind) + (stopped ? "\nstopped early: " + stopped : "");
@@ -293,7 +315,7 @@ async function runCraft(kind, n, inp, ctx) {
     const used = Object.fromEntries(Object.entries(art).filter(([name]) => new RegExp(`\\b${name}\\b`).test(code)));
     const image = bytesToDataUrl(writeNote(dataUrlBytes(result.image).bytes, "nanoodle", JSON.stringify({ code, ...(Object.keys(used).length && { art: used }) })), "image/png");
     return { image, sheet: result.sheet, layout: JSON.stringify(result.layout), report };
-  } finally { await host.close(); }
+  } finally { hush(); await host.close(); }
 }
 
 async function openHost(ctx, step = "game", three = false) {
@@ -623,35 +645,41 @@ const STEPS = {
     const before = page ? unpackGame(page) : null;
     const images = await Promise.all(collectPorts(inp, EDIT_IMG_RE).map(async (url) => inline(await fitImage(url, ctx, "game picture"))));
     const art = { ...before?.art };
-    // A change may bring new pictures. They must not take the names that the page already uses.
+    // A change may bring new files. They must not take the names that the page already uses.
     let slot = 1;
     for (const url of images) { while (Object.hasOwn(art, slot === 1 ? "image" : "image" + slot)) slot++; art[slot === 1 ? "image" : "image" + slot] = url; }
     if (inp.audio) art.audio = await inline(inp.audio);
     const wired = await meshes(collectPorts(inp, MESH_PORT_RE), ctx);
     let place = 1;
     for (const { url } of wired) { while (Object.hasOwn(art, place === 1 ? "model" : "model" + place)) place++; art[place === 1 ? "model" : "model" + place] = url; }
+    const films = await Promise.all(collectPorts(inp, VID_PORT_RE).map(inline)), size = films.reduce((sum, url) => sum + url.length * 0.75, 0);
+    if (size > VIDEO_MAX) throw new NanoodleError(`the wired videos are too large (${Math.ceil(size / 1048576)} MB, 60 MB fit in a game). Trim them or make them smaller first`, { code: "body-too-large" });
+    let reel = 1;
+    for (const url of films) { while (Object.hasOwn(art, reel === 1 ? "video" : "video" + reel)) reel++; art[reel === 1 ? "video" : "video" + reel] = url; }
     const models = modelNames(art), sees = chatModelCan(ctx.catalog, model, "vision");
     const known = Object.hasOwn(GAME_BUILDERS, model) ? GAME_BUILDERS[model] : null;
     if (!known) say(`${model} is not on the list of models that finish a game on their own`);
     const asked = jsNumber(n.fields.rounds);
     const opts = llmOpts(n);
     if (known?.effort) opts.reasoning_effort ??= known.effort;
-    const host = ctx.playGame ? { play: ctx.playGame, close() {} } : await openHost(ctx, "game", models.length > 0);
+    const { live, hush } = liveOf(ctx), host = ctx.playGame ? { play: ctx.playGame, close() {} } : await openHost(ctx, "game", models.length > 0);
     try {
+      if (films.length) say("looking at the videos…");
+      const { videos, clips } = await surveyVideos(host, art, videoNames(art), ctx, sees);
       const three = models.length ? await surveyMeshes(host, art, models, sees) : null;
       const { html, result, stopped } = await buildGame({
-        brief: promptOf(n, inp), start: before?.html, art, images, three, signal: ctx.signal, progress: say, play: host.play,
+        brief: promptOf(n, inp), start: before?.html, art, images, three, videos, clips, signal: ctx.signal, progress: say, live, play: host.play,
         rounds: asked == null ? GAME_ROUNDS : Math.max(before ? 1 : 0, Math.min(GAME_ROUNDS_MAX, Math.trunc(asked))),
         sees,
-        chat: (messages, other) => ctx.chat(messages, other || model, other ? { temperature: 0, reasoning_effort: "none" } : opts),
+        chat: (messages, other, onText) => ctx.chat(messages, other || model, other ? { temperature: 0, reasoning_effort: "none" } : opts, onText),
         patchling: ctx.patchling || (() => import("./patchling/index.js")),
       });
       return {
-        game: bytesToDataUrl(new TextEncoder().encode(gamePage(html, { art })), "text/html"),
+        game: bytesToDataUrl(new TextEncoder().encode(gamePage(html, { art, videos })), "text/html"),
         image: result.basics.start || result.basics.title, map: result.map.picture, cast: result.cast.picture,
         report: (gameFinished(result) ? "finished: every check holds\n" : "not finished\n") + gameReport(result) + (stopped ? "\nstopped early: " + stopped : ""),
       };
-    } finally { await host.close(); }
+    } finally { hush(); await host.close(); }
   },
 
   /** A model draws a picture or an animated sprite sheet as code, sees it, and improves it. */

@@ -11,6 +11,7 @@ import { gamePage, unpackGame } from "../src/game-kit.mjs";
 import { GAME_REPAIR_MODEL, applyParts, gameFinished, gamePageOf, playtestGame } from "../src/game.mjs";
 import { smartapply } from "../src/patchling/index.js";
 import { openGameHost } from "../src/game-host.mjs";
+import { liveFraction } from "../src/live.mjs";
 import { GAME_BUILDERS } from "../src/model-rules.mjs";
 import { dataUrlBytes } from "../src/media.mjs";
 import { startMockServer, mockOpts, PNG_DATA_URL } from "./harness/mock-server.mjs";
@@ -76,6 +77,19 @@ test("a game draws a wired 3D model with its clips, and is told when it leaves o
   assert.ok(gameFinished(good), JSON.stringify([good.checks, good.errors]));
   const left = await playtestGame(h.play, IN_3D, { art: { model: FOX, model2: FOX.replace("base64,", "base64, ") } });
   assert.match(left.errors.join(), /art\.model2 is there and no playtest saw it/);
+});
+
+test("a camera that loses the hero or looks at a wall is a fault, and one that follows is not", { timeout: 120000 }, async (t) => {
+  const h = await openGameHost({ three: true }); t.after(() => h.close());
+  // The state gives the hero's place in the world here, so the playtest can look for the hero in the picture.
+  const seenFrom = (x) => [["eye: [px / 60, 3, 7], look: [px / 60, .5, 0], fog: { color: \"#99bbdd\", near: 8, far: 30 }", `eye: [${x}, 180, 420], look: [${x}, 30, 0], far: 2000`],
+    ["at: [px / 60, 0, 0], turn: 90, scale: .012", "at: [px, 0, 0], turn: 90, scale: .72"], ["player: { ...p }", "player: { ...p, z: 0 }"]].reduce((page, [a, b]) => { assert.ok(page.includes(a), a); return page.replace(a, b); }, IN_3D);
+  // A long wall in front of the way, on the camera's side. Seen through, it is no trouble.
+  const wall = (alpha) => seenFrom("px").replace("things: [{ model: land }", `things: [{ model: land }, { model: wall, at: [600, 0, 60], alpha: ${alpha} }`).replace("function world3(px)", 'const wall = kit3d.make(group({}, box([500, 160, 10], { color: "#887766" }, { at: [0, 80, 0] })));\nfunction world3(px)');
+  const [follows, stands, blocked, through] = await Promise.all([seenFrom("px"), seenFrom("80"), wall(1), wall(.3)].map((page) => playtestGame(h.play, page, { art: { model: FOX } })));
+  for (const good of [follows, through]) assert.ok(gameFinished(good), JSON.stringify([good.checks, good.errors]));
+  assert.match(blocked.errors.join(), /^something stood between the camera and the hero for [4-9]\d% of the play "win"/);
+  assert.match(stands.errors.join(), /^the hero was outside the picture for [3-7]\d% of the play "win"/);
 });
 
 test("a wired sound counts as played however the game plays it, and is missed when it is not", { timeout: 60000 }, async (t) => {
@@ -175,6 +189,29 @@ test("wired pictures reach the model and the page", { timeout: 60000 }, async (t
   assert.deepEqual(unpackGame(new TextDecoder().decode(dataUrlBytes(out.game).bytes)).art, { image: PNG_DATA_URL });
 });
 
+test("wired videos reach the page, and the model sees pictures of them", { timeout: 120000 }, async (t) => {
+  const clip = (name) => "data:video/mp4;base64," + readFileSync(new URL("./fixtures/" + name, import.meta.url)).toString("base64");
+  const plain = swap('name !== "audio"', "!/^(?:audio|video)/.test(name)");
+  const drawn = plain.replace("function draw() { world();", () => "const films = [kitVideo(art_.video), kitVideo(art_.video2)]; films[0].play({ loop: true });\nfunction draw() { world(); films.forEach((film, i) => x.drawImage(film.picture, 700 + i * 110, 20, 100, 56));").replaceAll("art_", "window.art");
+  assert.notEqual(drawn, plain);
+  const nodes = ["video-a.mp4", "video-b.mp4"].map((name, i) => ({ id: "v" + i, type: "vupload", x: 0, y: 0, fields: { video: clip(name) } }));
+  const links = nodes.map((n, i) => ({ id: "l" + i, from: { node: n.id, port: "video" }, to: { node: "g", port: "vid" + (i + 1) } }));
+  const { asked, out, wrap } = await run(t, graph({ rounds: "0" }, nodes, links), [page(drawn)]);
+  assert.match(out.report, /^finished/, out.report);
+  const { content } = asked[0].messages[1], text = content[0].text;
+  assert.match(text, /art\.video: 2 s, 160 × 90, with sound/); assert.match(text, /art\.video2: 1 s, 90 × 160, without sound/);
+  assert.equal(content.filter((part) => part.type === "image_url").length, 2);
+  const saved = Buffer.from(dataUrlBytes(out.game).bytes).toString();
+  assert.deepEqual(Object.keys(unpackGame(saved).art), ["video", "video2"]);
+  assert.equal(unpackGame(saved).html, drawn);
+  assert.ok(!saved.includes('"stills"'));
+  // A page that ignores them is told so.
+  const { play } = await host(t), videos = { video: { width: 160, height: 90, seconds: 2, stills: [out.image] } };
+  const result = await playtestGame(play, plain, { art: { video: clip("video-a.mp4") }, videos });
+  assert.ok(result.errors.some((error) => /art\.video is there and no playtest saw it/.test(error)));
+  assert.equal(wrap.errors.length, 0);
+});
+
 test("a wired game is changed, not rebuilt", { timeout: 60000 }, async (t) => {
   const srv = await startMockServer(), asked = [];
   t.after(() => srv.close());
@@ -241,4 +278,41 @@ test("the CLI saves the game with its pictures and report, and changes a saved g
   assert.equal(asked.length, 2, "a saved game is not built again");
   assert.match(JSON.stringify(asked[1].messages), /REQUESTED CHANGE\\nwalk faster/);
   assert.match(readFileSync(join(dir, "two", "Game.html"), "utf8"), /SPEED = 300/);
+});
+
+/** A chat answer in pieces, as the provider streams it. */
+const streamed = (text, { reasoning = "First I plan the pond.", tail = [{ choices: [{ delta: {}, finish_reason: "stop" }] }, { choices: [], usage: { completion_tokens: 9 }, x_nanogpt_pricing: { costUsd: 0.02 } }], done = true } = {}) => {
+  const pieces = [{ choices: [{ delta: { reasoning } }] }, ...text.match(/[\s\S]{1,900}/g).map((content) => ({ choices: [{ delta: { content } }] })), ...tail];
+  return { headers: { "content-type": "text/event-stream" }, body: ": hello\n\n" + pieces.map((piece) => `data: ${JSON.stringify(piece)}\n\n`).join("") + (done ? "data: [DONE]\n\n" : "") };
+};
+
+test("a streamed answer costs what its last piece says, and the run tells how the game is coming along", { timeout: 60000 }, async (t) => {
+  const srv = await startMockServer(), events = [], asked = [];
+  t.after(() => srv.close());
+  srv.script("POST /api/v1/chat/completions", (req) => { asked.push(req.json); return streamed(asked.length === 1 ? page(STUCK) : FIX); });
+  const wrap = await Workflow.fromJSON(graph(), { ...mockOpts(srv) }).run({}, { onProgress: (e) => { if (e.type === "node-live") events.push(e); } });
+  assert.match(wrap.nodes.g.out.report, /^finished/);
+  assert.equal(asked[0].stream, true);
+  assert.equal(wrap.costUsd, 0.04); assert.equal(wrap.costExact, true);
+  assert.deepEqual([...new Set(events.map((e) => e.stage))], ["write", "look", "repair", "again"]);
+  assert.ok(events.some((e) => e.stage === "write" && e.lines > 5 && e.code.includes("requestAnimationFrame")), JSON.stringify(events.filter((e) => e.stage === "write")));
+  assert.deepEqual(events.filter((e) => e.picture && e.stage === "look").map((e) => e.label).sort(), ["cast", "map", "the edge stops you", "time runs out", "title", "walks right", "win"]);
+  const repair = events.find((e) => e.stage === "repair");
+  assert.deepEqual([repair.round, repair.rounds, repair.passed, repair.checks], [1, 3, 7, 9]);
+  // The bar only ever moves forward, and never claims to be full.
+  const bar = events.map((e) => liveFraction(e, 5000));
+  assert.ok(Math.max(...bar) < 1); const starts = ["write", "look", "repair", "again"].map((stage) => liveFraction({ stage, round: 1, rounds: 3 }));
+  assert.deepEqual(starts, starts.toSorted((a, b) => a - b)); assert.equal(starts[0], 0);
+});
+
+test("a stream that breaks off or ends in an error is an error, and its price still counts", { timeout: 60000 }, async (t) => {
+  const srv = await startMockServer();
+  t.after(() => srv.close());
+  const cases = [[{ done: false, tail: [{ choices: [], cost: 0.03 }] }, "network", /broke off/], [{ tail: [{ error: { message: "the model is overloaded" }, cost: 0.03 }] }, "http", /overloaded/]];
+  for (const [how, code, words] of cases) {
+    srv.script("POST /api/v1/chat/completions", () => streamed("half a page", how));
+    const { error } = await Workflow.fromJSON(graph(), { ...mockOpts(srv) }).run({}).then(() => ({}), (error) => ({ error }));
+    const step = error.result.nodes.g;
+    assert.match(step.error, words); assert.equal(error.result.errors[0].code, code); assert.equal(step.costUsd, 0.03);
+  }
 });
