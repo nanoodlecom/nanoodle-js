@@ -45,7 +45,7 @@
 // pricing path.
 
 import { fieldValue, wholeNumber } from "./values.mjs";
-import { EDIT_IMG_RE, isInputPort } from "./graph.mjs";
+import { EDIT_IMG_RE, isFieldWire, isInputPort } from "./graph.mjs";
 import { catItem, modelId, model3dInputMods, modelOpts } from "./catalog.mjs";
 import { model3dViews, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
@@ -1025,7 +1025,7 @@ function model3dInputs(model, node, graph) {
   let meshWired = false;
   for (const l of (graph && graph.links) || []) if (l.to && l.to.node === node.id) {
     if (EDIT_IMG_RE.test(l.to.port)) views.add(l.to.port);
-    if (l.to.port === "model") meshWired = true;
+    if (l.to.port === "model" && !isFieldWire(node, { from: {}, ...l })) meshWired = true; // a text names the model
   }
   const mods = model3dInputMods({ model3d: [model] }, model.id);
   if (String((node.fields || {}).image || "").trim()) views.add("image"); // a wire replaces the stored one
