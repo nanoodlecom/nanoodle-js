@@ -2,6 +2,7 @@
  * Video: taking frames out, joining clips, replacing the sound, and the depth-shift loop. Matching
  * MP4 files are joined here; everything else needs ffmpeg.
  */
+import { mixSoundtrack } from "./audio-mix.mjs";
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, ffprobe, h264Args, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
@@ -17,13 +18,13 @@ const badSetting = (message) => new NanoodleError(message, { code: "invalid-sett
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 
 const linkOf = (value) => String(value?.url ?? value);
-const inputFile = async (dir, name, url, io) => writeInput(dir, name, await mediaBytes(url, io), linkOf(url));
+const inputFile = async (dir, name, url, io) => writeInput(dir, name, await mediaBytes(url, { ...io, noPage: true }), linkOf(url));
 const outputUrl = async (file, mime) => bytesToDataUrl(await readOutput(file), mime);
 
 /* ---------- reading a clip ---------- */
 
 /** Half a millisecond. Times in files are rounded, in WebM to whole milliseconds. */
-const SLACK = 0.0005;
+export const SLACK = 0.0005;
 
 /** Filter that makes the pixels square, as a browser shows them: the shorter side grows. */
 const SQUARE = "scale=round(iw*max(sar\\,1)):round(ih/min(sar\\,1)),setsar=1";
@@ -31,11 +32,13 @@ const SQUARE = "scale=round(iw*max(sar\\,1)):round(ih/min(sar\\,1)),setsar=1";
 /**
  * What a file says about its picture: the size it is shown at, how many seconds it lasts (NaN when it
  * does not say) and how far apart the pictures are. `even`: they are all that far apart, for sure.
+ * `begins`: seconds from the start of the file to the first picture. `colors`: how they are stored, null for
+ * what the file does not name. A browser then takes it as `usual`, which goes by the height it is stored with.
  */
-async function probeClip(file, signal) {
+export async function probeClip(file, signal) {
   const { streams = [], format } = await ffprobe(["-show_entries",
-    "stream=codec_type,width,height,sample_aspect_ratio,duration,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:" +
-    "stream_side_data_list:format=duration", // before 5.1 "stream_side_data=rotation" is an error
+    "stream=codec_type,width,height,sample_aspect_ratio,color_space,color_primaries,color_transfer,start_time,duration,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:" +
+    "stream_side_data_list:format=start_time,duration", // before 5.1 "stream_side_data=rotation" is an error
   ], file, { signal });
   const v = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
   if (!v?.width || !v.height) throw failed("clip has no video track");
@@ -44,12 +47,18 @@ async function probeClip(file, signal) {
   const size = [Math.round(v.width * Math.max(shape, 1)), Math.round(v.height / Math.min(shape, 1))];
   if (v.side_data_list?.some((s) => Math.abs(s.rotation) % 180 === 90)) size.reverse();
   const [n, d] = String(v.avg_frame_rate).split("/").map(Number);
+  const named = (value) => (/^(unknown|reserved|gbr)?$/.test(value ?? "") ? null : value);
   return {
     width: size[0], height: size[1],
     duration: Number(v.duration) || Number(format?.duration),
     frame: n > 0 && d > 0 ? d / n : 1 / 30,
     // Matroska can state one rate for uneven pictures. It never states the length of a stream.
     even: v.duration > 0 && v.avg_frame_rate === v.r_frame_rate,
+    begins: Number(v.start_time) - Number(format?.start_time) || 0,
+    colors: {
+      usual: v.height < 720 ? "smpte170m" : "bt709",
+      matrix: named(v.color_space), primaries: named(v.color_primaries), transfer: named(v.color_transfer),
+    },
     audio: streams.some((s) => s.codec_type === "audio"),
   };
 }
@@ -59,7 +68,7 @@ async function probeClip(file, signal) {
  * `start` is where the file's own clock starts. Nothing is decoded. There are no pictures in the answer
  * when one of them has no time, as in AVI files with B-frames.
  */
-async function readPictures(file, signal) {
+export async function readPictures(file, signal) {
   const { packets = [], format } = await ffprobe(["-select_streams", "V:0",
     "-show_entries", "packet=pts_time,duration_time,flags:format=start_time"], file, { signal });
   const start = parseFloat(format?.start_time) || 0;
@@ -72,7 +81,7 @@ async function readPictures(file, signal) {
  * When the last of these pictures ends, or NaN when that is not known. A stated length of 1 ms is only
  * the tick of a recording's clock. Without a real one the last picture stays as long as the one before.
  */
-function endOf(pictures) {
+export function endOf(pictures) {
   const last = pictures.at(-1);
   return last?.at + (last?.length > 0.001 ? last.length : last?.at - pictures.at(-2)?.at);
 }
@@ -251,7 +260,7 @@ export async function concatVideos(urls, dedup = true, { fetch, onProgress, sign
   throwIfAborted(signal);
   const load = (i) => {
     onProgress?.(`loading clip ${i + 1}/${urls.length}…`);
-    return mediaBytes(urls[i], { fetch, signal });
+    return mediaBytes(urls[i], { fetch, signal, noPage: true });
   };
   let clips = null;
   if (!dedup) {
@@ -365,10 +374,11 @@ async function encodeJoin(files, dedup, dir, signal) {
 // ignoring attached covers, and read them unless they are even: other files can
 // state a length that ends before the last one, or none. A null pass is the last
 // resort: before ffmpeg 7 its clock stops where the last picture begins.
-export async function pictureDuration(file, signal) {
+// Sound can begin before the pictures. With `late` that time counts for every file.
+export async function pictureDuration(file, late, signal) {
   try {
-    const { even, duration } = await probeClip(file, signal);
-    if (even) return duration;
+    const { even, duration, begins } = await probeClip(file, signal);
+    if (even) return late ? begins + duration : duration;
     const end = endOf((await readPictures(file, signal)).pictures);
     if (end > 0) return end;
   } catch (e) {
@@ -380,14 +390,21 @@ export async function pictureDuration(file, signal) {
   return micros / 1e6;
 }
 
-/** Keep the complete picture. After the replacement track ends, loop or play silence. */
-export async function muxSoundtrack(videoUrl, audioUrl, loop = false, { fetch, onProgress, signal } = {}) {
+/**
+ * Keep the complete picture. After the replacement track ends, loop or play silence.
+ * `volumes`: keep the video's own sound too, both at these factors: { video, audio }.
+ */
+export async function muxSoundtrack(videoUrl, audioUrl, loop = false, { volumes, fetch, onProgress, signal } = {}) {
   return withTemp(async (dir) => {
     onProgress?.("adding soundtrack…");
     const video = await inputFile(dir, "video", videoUrl, { fetch, signal });
-    const audio = await inputFile(dir, "audio", audioUrl, { fetch, signal });
+    let audio = await inputFile(dir, "audio", audioUrl, { fetch, signal });
     const out = `${dir}/out.mp4`;
-    const duration = String(await pictureDuration(video, signal));
+    const seconds = await pictureDuration(video, !!volumes, signal), duration = String(seconds);
+    if (volumes) {
+      audio = await mixSoundtrack(video, audio, { seconds, loop, volumes }, dir, signal);
+      loop = false;
+    }
     // A repeated MP3 can include encoder delay in its timestamps on every
     // pass. Count decoded samples instead so the AAC clock has no holes.
     const clock = "asettb=1/sr,asetpts=N" + (loop ? "" : ",apad=whole_dur=" + duration);

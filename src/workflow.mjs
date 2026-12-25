@@ -12,6 +12,8 @@ import { isDataUrl, isSvgUrl, MediaRef, MEDIA_INLINE_MAX } from "./media.mjs";
 import { checkStillRender } from "./missing-outputs.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
 import { checkRequirements, meshSource, plannedPictures, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
+import { orPlain } from "./qr-code.mjs";
+import { knownPicture } from "./known-picture.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { planBranches } from "./branches.mjs";
@@ -85,15 +87,14 @@ function isPlainObject(v) {
   return proto === Object.prototype || proto === null;
 }
 
-/**
- * Does this clip only feed Trim steps, whose output is what reaches a request, or avatars, for which
- * soundOverLimit looks?
- */
-function isCheckedLater(entry, outbound, byId) {
-  if (entry.kind !== "audio" || byId.get(entry.nodeId)?.type !== "aupload") return false;
-  const destinations = outbound.get(entry.nodeId);
-  return destinations.length > 0 && destinations.every(({ from, to }) =>
-    from.port === "audio" && to.port === "audio" && ["trim", "lipsync"].includes(byId.get(to.node)?.type));
+/** Steps whose output is what reaches a request, and avatars, for which soundOverLimit looks. */
+const CHECKED_LATER = { aupload: ["trim", "mixaudio", "vlettering", "lipsync"], vupload: ["trimvideo", "extractaudio", "vframes", "vlettering"] };
+
+/** Does this clip only feed such steps? Mix audio has a port for each sound: audio, audio2, … */
+function isCheckedLater({ nodeId, kind }, outbound, byId) {
+  const steps = CHECKED_LATER[byId.get(nodeId)?.type], destinations = outbound.get(nodeId);
+  return !!steps && destinations.length > 0 && destinations.every(({ from, to }) =>
+    from.port === kind && to.port.replace(/\d+$/, "") === kind && steps.includes(byId.get(to.node)?.type));
 }
 
 /** An optional media input left empty: its wire will deliver a blank, not a file. */
@@ -122,11 +123,11 @@ function soundOverLimit(nodes, certain, supplied, inbound, held) {
 
 /**
  * What a wire will deliver, when that is known now: the clip an upload step holds, the list a Text step holds for a
- * video step, or that a cut sound is a file and no link.
+ * video step, or that a cut or mixed sound is a file and no link.
  */
 function heldMedia({ from, to }, byId, fields, pending) {
   const { type } = byId.get(from.node);
-  if (type === "trim" || type === "extractaudio") return "data:audio/wav,";
+  if (["trim", "extractaudio", "mixaudio"].includes(type)) return "data:audio/wav,";
   const [field] = type === "text" && JSON_PORTS.includes(to.port) ? ["text"] : REQUIRED_MEDIA_FIELD[type] ?? [];
   return field && !pending.get(from.node).has(field) ? fields.get(from.node)[field] : undefined;
 }
@@ -190,7 +191,7 @@ async function checkTools(tools, signal) {
       }
     }
     const error = answers.get(tool);
-    if (error) throw atNode(error, node);
+    if (error) throw atNode(node.type === "qr" ? orPlain(error) : error, node);
   }
 }
 
@@ -415,6 +416,7 @@ export class Workflow {
 
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
+    const pictures = { wiresTo: (id) => inbound.get(id), stepOf: (id) => byId.get(id), held: (wire) => heldMedia(wire, byId, fields, pending) };
     const tools = [], films = [];
     const isStill = (id) => byId.get(id).type === "render3d" && !pending.get(id).has("mode") && fields.get(id).mode !== "video";
     for (const n of certain) {
@@ -431,7 +433,7 @@ export class Workflow {
       const brought = n.type === "vlettering" ? forNode(n.id, () => broughtFields(n, inbound, byId, fields, pending)) : {};
       const later = new Set([...pending.get(n.id)].filter((port) => !Object.hasOwn(brought, port)));
       const own = { ...fields.get(n.id), ...brought };
-      const given = { ports, lists, media, svg, pending: later, catalog: this.catalog };
+      const given = { ports, lists, media, svg, picture: () => knownPicture(n.id, pictures), pending: later, catalog: this.catalog };
       try {
         checkRequirements(n.type, { ...n, fields: own }, given);
         checkStillRender(inbound.get(n.id), isStill, () => true);

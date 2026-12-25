@@ -31,6 +31,23 @@ test("the provider gets the file behind a link on the user's own network", async
   }
 });
 
+test("the link field of an input takes no local link, neither a saved one nor one from a wire", async () => {
+  for (const [link, port] of [["https://192.168.1.5/pic.png", "url"], ["https://nas.local/pic.png", "url"], ["http://localhost:3000/pic.png", "image"]]) {
+    const saved = port === "url" && await look(link, { from: { type: "upload", port: "image", fields: { url: link } } });
+    if (saved) assert.deepEqual([saved.asked, saved.read, saved.error?.code], [undefined, [], "invalid-input"], link);
+    const read = [], wf = Workflow.fromJSON({
+      nodes: [{ id: "t", type: "llm", fields: { model: "m", prompt: "p" } }, { id: "p", type: "upload", fields: {} }, { id: "v", type: "vision", fields: { model: "m" } }],
+      links: [["t", "text", "p", port], ["p", "image", "v", "image"]].map(([node, out, to, into], i) => ({ id: String(i), from: { node, port: out }, to: { node: to, port: into } })),
+    }, { apiKey: "k", fetch: async (url, { method = "GET", body } = {}) => {
+      read.push(method === "GET" ? String(url) : body.includes("image_url") ? "picture sent" : "text");
+      return Response.json({ choices: [{ message: { content: link } }], cost: 0 });
+    } });
+    const error = await wf.run().then(() => null, (e) => e);
+    assert.ok(error, `${port} ${link}`);
+    assert.ok(read.every((what) => what === "text"), `${port}: ${read}`);
+  }
+});
+
 test("a public link goes on as it is, and so does a local one to a provider on the same network", async () => {
   assert.deepEqual(await look("https://pictures.example/pic.png"), { asked: "https://pictures.example/pic.png", read: [], error: null });
   assert.deepEqual(await look("http://127.0.0.1:3000/pic.png", { baseUrl: "http://127.0.0.1:9000" }), { asked: "http://127.0.0.1:3000/pic.png", read: [], error: null });

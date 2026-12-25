@@ -1,6 +1,7 @@
 /**
  * What page-assets/page.html makes in Chromium. With the website's own drawing modules: the words of a
- * Lettering step cut from cloth, and the picture of a Texture maker recipe. By itself: an SVG as pixels.
+ * Lettering step cut from cloth, a QR code grown from two materials, and the picture of a Texture maker recipe.
+ * By itself: an SVG as pixels.
  */
 import { withChromium } from "./chromium.mjs";
 import { throwIfAborted } from "./deadline.mjs";
@@ -27,7 +28,7 @@ export async function picturesFor(pictures, files, { fetch, signal }) {
   const at = {};
   for (const [name, url] of Object.entries(pictures)) {
     if (!url) continue;
-    const bytes = await mediaBytes(url, { fetch, signal, what: `the ${name} picture`, maxBytes: MAX_PICTURE_BYTES });
+    const bytes = await mediaBytes(url, { fetch, signal, what: `the ${name} picture`, maxBytes: MAX_PICTURE_BYTES, noPage: true });
     // Chromium looks at the bytes of every picture but an SVG. From an address an SVG with HTML inside makes the drawing unreadable.
     const type = b64ImageMime(bytesToBase64(bytes.subarray(0, 6144)));
     at[name] = type === "image/svg+xml" ? bytesToDataUrl(bytes, type) : `/${name}`;
@@ -36,13 +37,19 @@ export async function picturesFor(pictures, files, { fetch, signal }) {
   return at;
 }
 
-/** A JPEG data URL of the words in `fields`, cut from the picture `material` and sewn on `background` when they are given. */
-export function drawLettering(fields, pictures, { fetch, signal } = {}) {
-  return withChromium("lettering", signal, async ({ signal, open }) => {
+/** Run a job of the page whose `pictures` it loads by name. */
+function drawWith(job, step, fields, pictures, { fetch, signal } = {}) {
+  return withChromium(step, signal, async ({ signal, open }) => {
     const files = new Map(), input = { ...fields, ...await picturesFor(pictures, files, { fetch, signal }) };
-    return (await start(open, files))("lettering", input);
+    return (await start(open, files))(job, input);
   });
 }
+
+/** A JPEG data URL of the words in `fields`, cut from the picture `material` and sewn on `background` when they are given. */
+export const drawLettering = (fields, pictures, options) => drawWith("lettering", "lettering", fields, pictures, options);
+
+/** A JPEG data URL of the QR code for `fields`, on the picture when there is one. */
+export const drawQr = (fields, picture, options) => drawWith("qr", "QR code", fields, { picture }, options);
 
 /**
  * The JPEG data URL of a valid recipe. Steps that share `drawings` share one drawing of equal recipes.

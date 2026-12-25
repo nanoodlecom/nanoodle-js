@@ -20,7 +20,7 @@ const FAST_START = ["-movflags", "+faststart"];
 
 const unreadable = (what, cause) => (isFinal(cause) ? cause
   : new NanoodleError(`Couldn’t read the connected ${what}. Try another one.`, { code: "media-failed", cause }));
-const save = async (dir, name, url, io) => writeInput(dir, name, await mediaBytes(url, io), String(url?.url ?? url));
+const save = async (dir, name, url, io) => writeInput(dir, name, await mediaBytes(url, { ...io, noPage: true }), String(url?.url ?? url));
 
 /** Save a clip, and find out what the page must know about it and how its own sound gets into the film. */
 async function openClip(dir, url, io) {
@@ -38,7 +38,7 @@ async function openClip(dir, url, io) {
       begins: begins(picture),
       copySound: /^(aac|mp3|opus)$/.test(sound?.codec_name) && Math.abs(begins(sound) - begins(picture)) <= TOGETHER_SECONDS,
       facts: {
-        width, height, fps, sound: !!sound, seconds: duration > 0 ? duration : await pictureDuration(file, signal),
+        width, height, fps, sound: !!sound, seconds: duration > 0 ? duration : await pictureDuration(file, false, signal),
         colors: { matrix: picture.color_space, primaries: picture.color_primaries, transfer: picture.color_transfer },
       },
     };

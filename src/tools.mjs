@@ -11,20 +11,23 @@ const H264 = "an H.264 encoder", CHROMIUM = "chromium";
 const NEEDS = {
   extractaudio: () => ["ffmpeg"],
   soundtrack: () => ["ffmpeg"],
+  mixaudio: () => ["ffmpeg"],
   vframes: () => ["ffmpeg", "ffprobe"],
+  trimvideo: () => ["ffmpeg", "ffprobe", H264],
   depthshift: () => ["ffmpeg", H264],
   // Matching clips are joined without ffmpeg when every picture stays.
   combine: (f, { known }) => (known("dedup") && dropsSeam(f.dedup) ? ["ffmpeg", "ffprobe", H264] : []),
   render3d: (f, { known }) => [CHROMIUM, ...(known("mode") && f.mode === "video" ? ["ffmpeg", H264] : [])],
   lettering: () => [CHROMIUM],
   vlettering: (f, { ports }) => [CHROMIUM, "ffmpeg", H264, ...(ports.get("video") ? ["ffprobe"] : [])],
+  qr: (f, { known }) => (known("look") && f.look !== "plain" ? [CHROMIUM] : []),
   upload: (f, { known }) => (known("image") && textureRecipe(f.image) ? [CHROMIUM] : []),
   // Pictures are made smaller for the decision model.
   decide: (f, { ports }) => ([...ports].some(([port, ok]) => ok && IMG_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : []),
 };
 
 /** Step type → the ports whose pictures it draws, also those behind a link. For an SVG that takes Chromium. */
-const DRAWS = { resize: /^image$/, inpaint: /^(?:image|mask)$/, composite: EDIT_IMG_RE, depthshift: /^(?:image|depth)$/, decide: IMG_PORT_RE };
+const DRAWS = { resize: /^image$/, mask: /^image$/, qr: /^image$/, inpaint: /^(?:image|mask)$/, composite: EDIT_IMG_RE, depthshift: /^(?:image|depth)$/, decide: IMG_PORT_RE };
 /** The picture ports of the other steps at the provider. They draw an SVG that they have as a file, and send a link on. */
 const SENDS = /^(?:image|img|ref)\d*$|^(?:endframe|keyframe|reference|(?:presenter|guest)_image)$/;
 /** Step type → the fields that can hold a picture instead of the port. */

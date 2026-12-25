@@ -17,6 +17,7 @@ export const INPUT_SPECS = {
   endpoint:[{ f: "prompt", label: "Prompt", kind: "textarea" }],
   lettering: [{ f: "text", label: "Words", kind: "textarea" }],
   vlettering: [{ f: "text", label: "Words", kind: "textarea" }],
+  qr: [{ f: "text", label: "Link or text", kind: "textarea" }],
 };
 
 // Option lists verbatim from play.html (SIZES line 897, DURATIONS line 3232).
@@ -26,7 +27,10 @@ export const INPUT_SPECS = {
 const SIZES = ["1024x1024", "1024x1536", "1536x1024", "auto"];
 const DURATIONS = ["5", "10"];
 
-/** Per-node knobs that are not part of the IO shape (mirrors play.html SETTING_SPECS). */
+/**
+ * Per-node knobs that are not part of the IO shape (mirrors play.html SETTING_SPECS).
+ * `when: [field, value]`: it counts only while that field has that value. A form can hide it otherwise.
+ */
 export const SETTING_SPECS = {
   llm: [
     { f: "model", label: "Model", kind: "model" },
@@ -210,9 +214,23 @@ export const SETTING_SPECS = {
     { f: "dedup", label: "Trim duplicate seam frame", kind: "boolean", def: true },
   ],
   composite: [
-    { f: "layout", label: "Layout", kind: "select", options: ["over", "row", "grid"], def: "over" },
+    { f: "layout", label: "Layout", kind: "select", options: ["layer", "over", "row", "grid"], def: "over" },
+    // Out of range is moved into it, so there are no limits to refuse by.
+    { f: "scale", label: "Size (%)", kind: "number", def: "50", when: ["layout", "layer"] },
+    { f: "x", label: "Left to right (%)", kind: "number", def: "50", when: ["layout", "layer"] },
+    { f: "y", label: "Top to bottom (%)", kind: "number", def: "50", when: ["layout", "layer"] },
     { f: "gap", label: "Gap (px)", kind: "number", def: "0" },
     { f: "background", label: "Background", kind: "select", options: ["transparent", "dark", "light"], def: "transparent" },
+  ],
+  mask: [
+    { f: "from", label: "White is", kind: "select", options: ["transparency", "brightness"], def: "transparency" },
+    { f: "level", label: "Cut-off (%)", kind: "number", def: "50" },
+    { f: "grow", label: "Grow the white (px)", kind: "number", def: "0" },
+    { f: "invert", label: "Swap black and white", kind: "boolean", def: false },
+  ],
+  qr: [
+    { f: "look", label: "Look", kind: "select", options: ["snow", "lawn", "marble", "walnut", "velvet", "cotton", "plain"], def: "snow" },
+    { f: "place", label: "Place on the picture", kind: "select", options: ["bottom right", "bottom left", "top right", "top left", "center"], def: "bottom right" },
   ],
   lettering: [
     { f: "font", label: "Font", kind: "select", options: ["rounded", "varsity", "slab", "serif", "script", "western", "blackletter", "retro"], def: "rounded" },
@@ -236,12 +254,23 @@ export const SETTING_SPECS = {
   ],
   soundtrack: [
     { f: "loop", label: "Loop audio to fill video", kind: "boolean", def: false },
+    { f: "keepSound", label: "Keep the video’s own sound", kind: "boolean", def: false },
+    { f: "videoVolume", label: "Video volume (%)", kind: "number", def: "100", when: ["keepSound", true] },
+    { f: "audioVolume", label: "New audio volume (%)", kind: "number", def: "100", when: ["keepSound", true] },
   ],
   depthshift: [
     { f: "shiftX", label: "Horizontal shift (px at nearest depth)", kind: "number", def: "24" },
     { f: "shiftY", label: "Vertical shift (px at nearest depth)", kind: "number", def: "0" },
     { f: "frames", label: "Frames (one seamless loop)", kind: "number", def: "24" },
     { f: "fps", label: "FPS", kind: "number", def: "24" },
+  ],
+  mixaudio: [ // the volumes and starts of its sounds are listed by mixSettings below
+    { f: "mode", label: "Play them", kind: "select", options: ["together", "sequence"], def: "together" },
+  ],
+  trimvideo: [
+    { f: "start", label: "Start (s)", kind: "number", def: "0" },
+    { f: "length", label: "Length (s)", kind: "number" },
+    { f: "size", label: "Size", kind: "select", options: ["send", "keep", "1920", "1280", "854", "640"], def: "send" },
   ],
   trim: [
     { f: "start", label: "Start (s)", kind: "number", def: "0" },
@@ -252,3 +281,12 @@ export const SETTING_SPECS = {
     { f: "length", label: "Length (s)", kind: "number" },
   ],
 };
+
+/** The settings of a Mix audio step for the sound on one port. The number of the port is in their names. */
+export function mixSettings(port) {
+  const n = port.slice("audio".length);
+  return [
+    { f: `volume${n}`, label: `Volume ${n || 1} (%)`, kind: "number", def: "100" },
+    { f: `start${n}`, label: `Start ${n || 1} (s)`, kind: "number", def: "0", when: ["mode", "together"] },
+  ];
+}

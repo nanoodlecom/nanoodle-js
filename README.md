@@ -207,9 +207,13 @@ await wf.run({ Image: "https://example.com/photo.jpg" });      // link
 await wf.run({ Image: bytesUint8Array });                      // bytes
 ```
 
+A saved graph can hold such a link in the `url` of an image, audio or video input. There it has
+to start with `https://`, and it must not lead to your own computer or network.
+
 Files travel inside the request, so they are limited to about 4.4 MB (3.5 MB for
 Transcribe). Larger pictures are compressed, and made smaller only when that is not enough.
-`result.warnings` then has both sizes. Other files are refused before paying.
+`result.warnings` then has both sizes. Other files are refused before paying. A Trim video step
+makes a video small enough.
 A public `https` link to a recording goes to Transcribe as a link, so it can be longer.
 
 ### Progress and errors
@@ -265,14 +269,14 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 |---|---|
 | local | text, upload (image/audio/video), mupload (3D asset), choice, join, comment |
 | local 3D rendering | slice-3d, sprite-stack-render, render3d |
-| local media† | resize, vframes, combine, soundtrack, trim, extractaudio |
+| local media† | resize, vframes, combine, soundtrack, trim, trimvideo, extractaudio, mixaudio |
 | NanoGPT | llm (incl. picture, sound and video input), image, edit, inpaint*, vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts, transcribe, cleanvoice§ |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
-**composite** (several pictures into one), **depthshift** (a picture with a depth map
-into a moving video), **lettering** (words cut from cloth or any picture) and **vlettering**
-(words that move, alone or over a clip) are local too.
-They need no key.
+**composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
+code, also on a picture), **depthshift** (a picture with a depth map into a moving video),
+**lettering** (words cut from cloth or any picture) and **vlettering** (words that move, alone
+or over a clip) are local too. They need no key.
 
 [Every step with its ports, fields and needs](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-format.md#node-types-and-ports).
 
@@ -296,6 +300,10 @@ Install Chromium, or set `NANOODLE_CHROME` to the path of Chrome or Chromium. Fo
 video, install FFmpeg too.
 
 ### Draw words and textures locally
+
+`qr` makes a code out of a link or a text. With `"look": "plain"` it is black and white and
+needs no other program, except FFmpeg to lay it on a picture that is not a PNG. The other looks,
+such as `snow` and `marble`, need Chromium and about half a minute.
 
 `lettering` sews words onto cloth. Wire a picture to `material` or `background` to make the
 letters or the ground from it. An image input can hold a recipe of the editor's Texture maker
