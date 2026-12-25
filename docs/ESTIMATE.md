@@ -46,7 +46,7 @@ An upload step that is still empty counts as filled, also when it is optional: t
 
 | Topic | What is priced | A guess when |
 | --- | --- | --- |
-| Text steps | 1000 tokens in, 500 or `maxTokens` out. Never exact. `maxTokens` below 1 has no price. | a sound or a clip is wired. It is billed by a length that is not known |
+| Text steps | 1000 tokens in, 500 or `maxTokens` out. Never exact. `maxTokens` below 1 has no price. | a sound, a clip or a document is wired. It is billed by a length that is not known |
 | Image size | the size that the run sends: the one on the step when the model offers it, else its first size. With `matchSource` the size that goes with the picture | the list has no price for that size, or the sizes that `matchSource` can choose have different prices and the picture is not known |
 | Image settings | the prices of the chosen `rendering_speed`, and a web search on top | the list does not have that speed |
 | Price per block of megapixels (Topaz) | the rate of the algorithm for every started block, by the size of the picture and the factor, or by the target size | no algorithm is named and their prices differ, or the size of the picture is not known |

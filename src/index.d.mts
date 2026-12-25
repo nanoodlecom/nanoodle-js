@@ -6,7 +6,7 @@
 /* ---------- graph ---------- */
 
 /** The type of data a port carries. */
-export type PortType = "text" | "image" | "audio" | "video" | "model3d" | "game";
+export type PortType = "text" | "image" | "audio" | "video" | "model3d" | "game" | "document";
 
 export interface GraphNode {
   id: string;
@@ -33,6 +33,7 @@ export interface Port { name: string; type: PortType }
 export interface NodeType {
   title: string;
   inputs: string[];
+  /** Empty for `split`, which has one for each of its names. See deriveOutputs(). */
   outputs: Port[];
   /** Runtime outputs that are absent from the standard list. */
   extraSourcePorts?: string[];
@@ -57,7 +58,7 @@ export interface Catalog {
 
 /* ---------- inputs, outputs, settings ---------- */
 
-export type InputKind = "textarea" | "text" | "choice" | "image" | "audio" | "video" | "model3d";
+export type InputKind = "textarea" | "text" | "choice" | "image" | "audio" | "video" | "model3d" | "document";
 export type SettingKind = "model" | "number" | "select" | "boolean" | "textarea" | "text" | "color";
 
 export interface WorkflowInput {
@@ -108,8 +109,8 @@ export interface WorkflowSetting {
   locked?: true;
 }
 
-/** A file as mediaFromFile() reads it. */
-export interface MediaFile { data: Uint8Array; mime: string }
+/** A file as mediaFromFile() reads it. A Document input needs its name: in a page, `{ data: new Uint8Array(await file.arrayBuffer()), name: file.name }`. */
+export interface MediaFile { data: Uint8Array; mime?: string; name?: string }
 
 /** Text, a data: or http(s) URL, bytes, a file, or a MediaRef from an earlier run. */
 export type InputValue = string | number | boolean | Uint8Array | ArrayBuffer | MediaFile | MediaRef | null | undefined;
@@ -364,7 +365,7 @@ export class MediaRef {
   save(path: string): Promise<string>;
 }
 
-/** Read a file as a media input (Node only). */
+/** Read a file as an input: a picture, a sound, a clip, a 3D file or a document (Node only). */
 export function mediaFromFile(path: string | URL, mime?: string): Promise<MediaFile>;
 /** Longest data: URL, in characters, that goes into a request. */
 export const MEDIA_INLINE_MAX: number;

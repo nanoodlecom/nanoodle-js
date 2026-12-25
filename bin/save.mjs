@@ -30,6 +30,9 @@ function fileName(name) {
   return (/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(base) ? "_" + base : base).slice(0, NAME_MAX);
 }
 
+/** What the file of another output has after the name of its step. The author of a Split text step chose the name of the port. */
+const suffixFor = (port) => "_" + port.replace(/[^\w.-]+/g, "_").slice(0, NAME_MAX);
+
 /** Files under --out. `save` returns the path, or null after noting the failure in `errors`. */
 class OutputFolder {
   constructor(dir, { signal, say }) {
@@ -38,7 +41,7 @@ class OutputFolder {
     this.names = new Set();
   }
 
-  async save(nodeId, name, label, value, { suffix = "", step = false } = {}) {
+  async save(nodeId, name, label, value, { suffix = "", step = false, json = false } = {}) {
     const media = value instanceof MediaRef;
     try {
       // The deadline is for downloads. A result that is already here is always written.
@@ -48,7 +51,7 @@ class OutputFolder {
       // Fetch before naming. Hosted media may reveal its type only in the response.
       const data = media ? await value.bytes(hosted ? { signal: this.signal } : {}) : String(value);
       if (hosted) throwIfAborted(this.signal);
-      const ext = media ? extForMime(value.mime) : /^_(?:layout|layers|assets|decision)$/.test(suffix) ? "json" : "txt";
+      const ext = media ? extForMime(value.mime) : json ? "json" : "txt";
       const path = await this.write(fileName(label) + suffix, ext, data, step ? { flag: "wx", mode: 0o600 } : { flag: "wx" });
       this.say(`${label}${suffix}: saved ${path}`);
       return path;
@@ -94,7 +97,7 @@ export async function saveResults(wf, result, steps, { dir, signal, say }) {
   const kept = new Map(); // what became of the files of the final steps
   const keep = async (o, { port, value, text }, suffix) => {
     const saved = value instanceof MediaRef ? await folder.save(o.nodeId, o.key, o.key, value, { suffix }) : value;
-    if (!text) kept.set(`${o.nodeId}.${port}`, saved);
+    if (!text) kept.set(JSON.stringify([o.nodeId, port]), saved);
     return saved;
   };
   // The main results come first, so that the others cannot take the file name of one.
@@ -104,20 +107,20 @@ export async function saveResults(wf, result, steps, { dir, signal, say }) {
   }
   for (const { o, results: [, ...others] } of finals) {
     for (const other of others) {
-      const saved = await keep(o, other, "_" + other.port);
-      if (other.port === "report") say(`${o.key} report: ${saved}`);
+      const saved = await keep(o, other, suffixFor(other.port));
+      if (other.port === "report" || o.type === "split") say(`${o.key} ${other.port}: ${saved}`);
       if (o.type === "vframes") (frameFiles[o.key] ??= [outputs[o.key]]).push(saved);
       else (extraOutputs[o.nodeId] ??= Object.create(null))[other.port] = saved;
     }
   }
 
   for (const node of steps) {
-    for (const [i, { port, value, text }] of [...stepResults(node, result, fetch)].entries()) {
-      const files = stepFiles[node.id] ??= Object.create(null), id = `${node.id}.${port}`;
+    for (const [i, { port, value, text, json }] of [...stepResults(node, result, fetch)].entries()) {
+      const files = stepFiles[node.id] ??= Object.create(null), id = JSON.stringify([node.id, port]);
       // Never download a final result twice, even if the first save failed.
       if (kept.has(id)) files[port] = kept.get(id);
       else if (value === "" && !text) files[port] = ""; // an optional upload that was left out
-      else files[port] = await folder.save(node.id, node.id, "step-" + node.id, value, { suffix: i ? "_" + port : "", step: true });
+      else files[port] = await folder.save(node.id, node.id, "step-" + node.id, value, { suffix: i ? suffixFor(port) : "", step: true, json });
     }
   }
   return { outputs, frameFiles, extraOutputs, stepFiles, errors: folder.errors };

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.20.0 (unreleased)
+
+### Added
+- **Document input runs.** `dupload` takes a PDF, or a `.txt`, `.md` or `.csv` file, from the graph, from `--input Document=@report.pdf` or from `mediaFromFile("report.pdf")`. Its output `document` goes into the new port `document` of an LLM step: a PDF as a file, the words of a text file under the prompt. Its output `text` goes anywhere that takes text. A file that cannot be read or is too large, a PDF whose text is wired, a model that cannot read documents, and a request that would be over the limit are refused before anything is paid.
+- **Split text runs.** `split` takes fields out of a JSON answer, or lines out of a list, and has one output for each name. It is free. A step that is sure to fail is refused before anything is paid, and so is a wire from a name that the step does not have.
+- `mediaFromFile()` also gives the `name` of the file. In a page, pass `{ data, name }` for a document.
+- Saved files can end in `.pdf`, `.md` and `.csv`.
+
+### Fixed
+- A text that a branching Decide or a Split text step brings to the `model` of a 3D step picks the model. It used to be taken for a mesh, and the step failed after the Decide was paid for.
+- A graph file with a very long damaged `data:` URL no longer keeps the check before the run busy for minutes.
+
 ## 0.19.0 (unreleased)
 
 ### Added

@@ -1,10 +1,11 @@
 import { NanoodleError, RunError, UnsupportedNodeError, fileErrorCode } from "./errors.mjs";
 import { enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline } from "./deadline.mjs";
-import { NODE_TYPES, assertNodeRecord, displayName, isFieldWire, lockedNode, materialize, optionalNode, topoSort, wireIssue } from "./graph.mjs";
+import { NODE_TYPES, assertNodeRecord, displayName, isFieldWire, lockedNode, materialize, topoSort, wireIssue } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, conditionalNodes, linksBy, staticCompetingInputIssues } from "./input-wires.mjs";
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
 import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
+import { documentText } from "./documents.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { hasTimes } from "./lettering.mjs";
@@ -17,6 +18,7 @@ import { knownPicture } from "./known-picture.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { planBranches } from "./branches.mjs";
+import { isQuietText } from "./quiet-wires.mjs";
 import { savedFields } from "./texture-recipe.mjs";
 import { chosenOption, coerceInput, coerceSetting, normalizeFields, settingValueProblem, wiredFieldValue } from "./values.mjs";
 import { JSON_PORTS } from "./video-reference.mjs";
@@ -135,7 +137,7 @@ function soundOverLimit(nodes, certain, supplied, inbound, held) {
 function heldMedia({ from, to }, byId, fields, pending) {
   const { type } = byId.get(from.node);
   if (["trim", "extractaudio", "mixaudio"].includes(type)) return "data:audio/wav,";
-  const [field] = type === "text" && JSON_PORTS.includes(to.port) ? ["text"] : REQUIRED_MEDIA_FIELD[type] ?? [];
+  const [field] = type === "text" && JSON_PORTS.includes(to.port) ? ["text"] : from.port === "text" ? [] : REQUIRED_MEDIA_FIELD[type] ?? [];
   return field && !pending.get(from.node).has(field) ? fields.get(from.node)[field] : undefined;
 }
 
@@ -147,15 +149,24 @@ function svgFrom(link, byId, fields, pending) {
   return makes && SVG_MODELS.has(String(fields.get(node).model ?? "").trim()) ? "result" : null;
 }
 
-/** What Text and Choice steps without a wire of their own will bring to the settings of this step. */
+/** What this wire will bring from a Text, Choice or Document input without a wire of its own. Undefined when only the run can tell. */
+function knownText({ from }, inbound, byId, fields) {
+  const { type } = byId.get(from.node), held = fields.get(from.node);
+  if (inbound.get(from.node).length) return undefined;
+  if (type === "text") return held.text ?? "";
+  if (type === "choice") return chosenOption(held) ?? "";
+  if (type === "dupload") return from.port === "text" ? documentText(held.document) : held.document;
+  return undefined;
+}
+
+/** What such steps will bring to the settings of this step. Which of two wires brings one, only the run can tell. */
 function broughtFields(node, inbound, byId, fields, pending) {
-  const brought = {};
-  for (const { from, to } of inbound.get(node.id)) {
-    const { type } = byId.get(from.node), held = fields.get(from.node);
-    if (!pending.get(node.id).has(to.port) || inbound.get(from.node).length || !["text", "choice"].includes(type)) continue;
-    const value = (type === "text" ? held.text : chosenOption(held)) ?? "";
+  const brought = {}, wires = inbound.get(node.id);
+  for (const link of wires) {
+    const { from, to } = link, value = knownText(link, inbound, byId, fields);
+    if (!pending.get(node.id).has(to.port) || value === undefined || wires.some((l) => l !== link && l.to.port === to.port)) continue;
     // An optional text that was left empty leaves the field alone (quiet-wires.mjs).
-    const quiet = type === "text" && optionalNode(byId.get(from.node)) && !String(value).trim();
+    const quiet = isQuietText(byId.get(from.node), from.port, value);
     brought[to.port] = quiet ? fields.get(node.id)[to.port] : wiredFieldValue(node, to.port, value);
   }
   return brought;
@@ -407,7 +418,7 @@ export class Workflow {
       fields.get(entry.nodeId)[entry.field] = forNode(entry.nodeId, () => coerceInput(entry, value, { enforceInlineMax }));
     }
     const pending = new Map(graph.nodes.map((n) =>
-      [n.id, new Set(inbound.get(n.id).filter((l) => isFieldWire(n, l)).map((l) => l.to.port))]));
+      [n.id, new Set(inbound.get(n.id).filter((l) => isFieldWire(n, l, byId.get(l.from.node))).map((l) => l.to.port))]));
     for (const n of graph.nodes) normalizeFields(n, fields.get(n.id), pending.get(n.id));
     for (const n of graph.nodes) {
       if (n.type !== "mupload" || pending.get(n.id).has("model")) continue;
@@ -427,20 +438,23 @@ export class Workflow {
     const tools = [], films = [];
     const isStill = (id) => byId.get(id).type === "render3d" && !pending.get(id).has("mode") && fields.get(id).mode !== "video";
     for (const n of certain) {
-      const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l));
+      const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l, byId.get(l.from.node)));
       const ports = new Map(wires.map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
-      const media = new Map(wires.map((l) => [l.to.port, heldMedia(l, byId, fields, pending)]));
+      const media = new Map(wires.map((l) => [l.to.port, n.type === "split" ? knownText(l, inbound, byId, fields) : heldMedia(l, byId, fields, pending)]));
       const svg = new Map(wires.map((l) => [l.to.port, svgFrom(l, byId, fields, pending)]).filter(([, from]) => from));
       const lists = new Map();
       for (const { from, to } of wires) {
         // Two sides of a Decide can share the port: then one that nobody knows leaves it open.
         if (from.port === "images" && lists.get(to.port) !== 0) lists.set(to.port, plannedPictures(byId.get(from.node), fields.get(from.node), pending.get(from.node), this.catalog));
       }
-      // The editor looks this far ahead for a film, which may stand behind steps that cost money.
-      const brought = n.type === "vlettering" ? forNode(n.id, () => broughtFields(n, inbound, byId, fields, pending)) : {};
+      // The editor looks this far ahead for a film, which may stand behind steps that cost money, and for the model that gets a document.
+      const looksAhead = ["vlettering", "dupload", "split"].includes(n.type) || ports.get("document");
+      let brought = looksAhead ? forNode(n.id, () => broughtFields(n, inbound, byId, fields, pending)) : {};
+      if (n.type === "llm") brought = String(brought.model ?? "").trim() ? { model: brought.model } : {};
       const later = new Set([...pending.get(n.id)].filter((port) => !Object.hasOwn(brought, port)));
       const own = { ...fields.get(n.id), ...brought };
-      const given = { ports, lists, media, svg, picture: () => knownPicture(n.id, pictures), pending: later, catalog: this.catalog };
+      const given = { ports, lists, media, svg, picture: () => knownPicture(n.id, pictures), pending: later, catalog: this.catalog,
+        textWired: outbound.get(n.id).some((l) => l.from.port === "text") };
       try {
         checkRequirements(n.type, { ...n, fields: own }, given);
         checkStillRender(inbound.get(n.id), isStill, () => true);

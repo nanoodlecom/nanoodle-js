@@ -13,6 +13,7 @@ if (!existsSync(at("../src/graph.mjs"))) {
 }
 const { NODE_TYPES, MAX_FRAMES, isInputPort, materialize, wireIssue } = await import("../src/graph.mjs");
 const { INPUT_SPECS, SETTING_SPECS } = await import("../src/io-specs.mjs");
+const { SPLIT_MAX, SPLIT_NAMES } = await import("../src/split-text.mjs");
 const { MODEL3D_IMAGE_DEFAULT } = await import("../src/catalog.mjs");
 const { CLEANVOICE_DEFAULT_MODEL } = await import("../src/cleanvoice.mjs");
 const { CHARACTER_SLICE_DEFAULTS } = await import("../src/sprite-slices.mjs");
@@ -30,6 +31,8 @@ const REQUIRED = {
   aupload: [{ ports: ["audio"], fields: ["audio", "url"], unless: "optional" }],
   vupload: [{ ports: ["video"], fields: ["video", "url"], unless: "optional" }],
   mupload: [{ ports: ["model"], fields: ["model", "url"], unless: "optional" }],
+  dupload: [{ ports: ["document"], fields: ["document"], unless: "optional" }],
+  split: [{ ports: ["text"], when: "missing is stop" }],
   resize: [{ ports: ["image"] }],
   mask: [{ ports: ["image"] }],
   vision: [{ ports: ["image"] }],
@@ -82,6 +85,9 @@ const NEEDS_WHEN = {
   qr: [{ program: "chrome", when: "look is not plain, or the picture is an SVG. The default look is not plain" }],
   resize: SVG, mask: SVG, composite: SVG, inpaint: SVG, depthshift: SVG, decide: SVG,
 };
+
+// Steps whose output ports are called like the lines of a field, max at most. SPEC-engine "Split text" has the rules.
+const OUTPUT_NAMES = { split: { field: "names", default: SPLIT_NAMES, max: SPLIT_MAX } };
 
 // Settings of the run itself, which never take a wire. A wire to one is refused with unsupported-target-port.
 const NEVER_WIRED = ["onError", "branch"];
@@ -171,7 +177,7 @@ function describe(type) {
   const t = NODE_TYPES[type], node = { type };
   const inputs = namesAndFamilies(words, (p) => !!isInputPort(node, p), type);
   const target = namesAndFamilies(words, (p) => !NEVER_WIRED.includes(p) && wire("text", "text", type, p) !== "invalid-target-port", type);
-  const sources = namesAndFamilies(words, (p) => wire(type, p, "join", "a") !== "invalid-source-port", type);
+  const sources = namesAndFamilies(words, (p) => !OUTPUT_NAMES[type] && wire(type, p, "join", "a") !== "invalid-source-port", type);
   const main = (t.outputs || []).map((o) => ({ ...o }));
   return {
     title: t.title,
@@ -185,6 +191,7 @@ function describe(type) {
     outputs: main,
     extraOutputPorts: sources.names.filter((p) => !main.some((o) => o.name === p) && !sources.families.some((f) => new RegExp(f).test(p))),
     outputPortFamilies: sources.families,
+    ...(OUTPUT_NAMES[type] ? { outputNames: OUTPUT_NAMES[type] } : {}),
     required: REQUIRED[type] ?? [],
     needs: NEEDS[type] ?? [],
     ...(NEEDS_WHEN[type] ? { needsWhen: NEEDS_WHEN[type] } : {}),

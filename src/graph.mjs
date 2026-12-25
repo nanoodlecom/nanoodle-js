@@ -3,6 +3,7 @@ import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { planBranches } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues, staticCompetingInputIssues } from "./input-wires.mjs";
+import { splitNames } from "./split-text.mjs";
 
 /* Dynamic input-port families also used by the runners to collect their values. */
 export const IMG_PORT_RE = /^img\d*$/;      // llm vision references, decide candidates
@@ -53,6 +54,7 @@ const EXTRA_WIRED_FIELDS = new Map([
   ["aupload", ["optional"]],
   ["vupload", ["optional"]],
   ["mupload", ["optional"]],
+  ["dupload", ["optional"]],
   ["choice", ["options", "selected"]],
   ["image", ["sel", ...IMAGE_FIELDS]],
   ["edit", IMAGE_FIELDS],
@@ -100,9 +102,11 @@ export const NODE_TYPES = {
   "slice-3d": { title: "Slice 3D", inputs: ["model", "paletteImage"], outputs: [{ name: "sheet", type: "image" }, { name: "layout", type: "text" }, { name: "image", type: "image" }], local: true },
   "sprite-stack-render": { title: "Sprite stack render", inputs: ["sheet"], outputs: [{ name: "image", type: "image" }, { name: "video", type: "video" }], local: true },
   mupload: { title: "3D input",        inputs: [], outputs: [{ name: "model", type: "model3d" }], local: true },
+  dupload: { title: "Document input",  inputs: [], outputs: [{ name: "document", type: "document" }, { name: "text", type: "text" }], local: true },
   choice:  { title: "Choice",          inputs: [], outputs: [{ name: "text", type: "text" }], local: true },
   join:    { title: "Join",            inputs: ["a", "b"], outputs: [{ name: "text", type: "text" }], local: true },
-  llm:     { title: "LLM",             inputs: ["audio", "video"], outputs: [{ name: "text", type: "text" }], network: true },
+  split:   { title: "Split text",      inputs: ["text"], outputs: [], local: true }, // an output for each of its names (outputPorts)
+  llm:     { title: "LLM",             inputs: ["audio", "video", "document"], outputs: [{ name: "text", type: "text" }], network: true },
   game:    { title: "Game",            inputs: ["game", "audio"], outputs: [{ name: "game", type: "game" }, { name: "image", type: "image" }, { name: "map", type: "image" }, { name: "cast", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … pictures to use (EDIT_IMG_RE), mesh, mesh2, … 3D models (MESH_PORT_RE), vid1, vid2, … videos (VID_PORT_RE)
   draw2d:  { title: "Draw 2D",         inputs: ["drawing"], outputs: [{ name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "layout", type: "text" }, { name: "report", type: "text" }], network: true }, // image, image2, … what it should look like (EDIT_IMG_RE)
   build3d: { title: "Build 3D",        inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … what it should look like (EDIT_IMG_RE)
@@ -179,17 +183,23 @@ export function isInputPort(node, port) {
 }
 
 /** Does this wire set a field of its target, rather than supply one of its data inputs? */
-export function isFieldWire(target, { from, to }) {
+export function isFieldWire(target, { from, to }, source) {
   if (!isInputPort(target, to.port)) return true;
   // The editor uses the same name for a mesh input and the model picker.
   // A text/Choice wire selects a generator, a 3D output supplies geometry.
-  return target.type === "model3d" && to.port === "model" && from.port === "text";
+  // Every output of these two is text, whatever it is called.
+  return target.type === "model3d" && to.port === "model" && (from.port === "text" || ["split", "decide"].includes(source?.type));
+}
+
+/** The outputs of a step, its main one first. Those of a Split text step are called like what it takes. */
+export function outputPorts(node) {
+  return node.type === "split" ? splitNames(node.fields).map((name) => ({ name, type: "text" })) : NODE_TYPES[node.type]?.outputs ?? [];
 }
 
 /** Check the possible source ports without depending on what a particular run emits. */
 function isSourcePort(source, port) {
   const type = NODE_TYPES[source.type];
-  return type?.outputs?.some(output => output.name === port) || type?.extraSourcePorts?.includes(port) ||
+  return outputPorts(source).some(output => output.name === port) || type?.extraSourcePorts?.includes(port) ||
     (source.type === "model3d" && /^model(?:[2-9]|[1-9]\d+)$/.test(port)) ||
     (type?.framesOut && FRAME_PORT_RE.test(port) && Number(port.slice(5)) <= MAX_FRAMES);
 }
@@ -219,6 +229,12 @@ export function wireIssue({ from, to }, byId) {
   if (!target.unknown && !isTargetPort(target, to.port)) {
     return { code: "invalid-target-port", message: `${wire} uses undeclared target port "${to.port}" on ${displayName(target)}` };
   }
+  // Anywhere else the file would go out as megabytes of base64 in a paid prompt.
+  const brings = source.type === "dupload" && from.port === "document", takes = target.type === "llm" && to.port === "document";
+  if (!source.unknown && !target.unknown && (brings ? to.port !== "document" : takes)) {
+    return { code: "invalid-target-port", message: brings ? `${wire}: a document goes only into the “document” port of an LLM step — wire “text” to ${displayName(target)}`
+      : `${wire}: the “document” port takes only the “document” output of a Document input` };
+  }
 }
 
 /**
@@ -232,26 +248,28 @@ export function wireIssue({ from, to }, byId) {
  */
 const MEDIA_FIELD_KEYS = ["image", "mask", "audio", "video"];
 const MEDIA_URL_RE = /^(data:|https?:)/i;
+const isStoredFile = (key, v) => (key === "document" ? /^data:/i.test(v) : MEDIA_URL_RE.test(v.trim())); // a document is never a link
 
 function scrubMediaPlaceholders(n, warn) {
   // mupload stores the .glb on fields.model. That key is an AI model id on every
   // other node, so it is only treated as media here.
-  const keys = n.type === "mupload" ? MEDIA_FIELD_KEYS.concat(["model"]) : MEDIA_FIELD_KEYS;
+  const own = { mupload: ["model"], dupload: ["document"] }[n.type];
+  const keys = own ? MEDIA_FIELD_KEYS.concat(own) : MEDIA_FIELD_KEYS;
   for (const k of keys) {
     const v = n.fields[k];
     // Built-in editor examples store their same-origin assets as relative paths.
-    if (typeof v === "string" && /^examples\/[A-Za-z0-9_./-]+$/.test(v) && !v.includes("..")) {
+    if (k !== "document" && typeof v === "string" && /^examples\/[A-Za-z0-9_./-]+$/.test(v) && !v.includes("..")) {
       const origin = globalThis.location?.origin;
       n.fields[k] = (/^https?:\/\//.test(origin || "") ? origin : "https://nanoodle.com") + "/" + v;
       continue;
     }
-    if (v == null || v === "" || (typeof v === "string" && MEDIA_URL_RE.test(v.trim()))) continue;
+    if (v == null || v === "" || (typeof v === "string" && isStoredFile(k, v))) continue;
     const shown = typeof v === "string"
       ? `"${v.length > 60 ? v.slice(0, 57) + "…" : v}"`
       : Array.isArray(v) ? "an array" : typeof v === "object" ? "an object" : `a ${typeof v}`;
     n.fields[k] = "";
     warn("media-placeholder",
-      `node ${n.id} (${displayName(n)}): fields.${k} held ${shown} — not a data: or http(s) URL, so it was ` +
+      `node ${n.id} (${displayName(n)}): fields.${k} held ${shown} — not a data: ${k === "document" ? "" : "or http(s) "}URL, so it was ` +
       `treated as empty. Leave media fields "" in the graph and supply the ${k} at run time ` +
       `(CLI: --input "<key>=@file", library: run({ "<key>": mediaFromFile(path) }), key from inspect/wf.inputs), ` +
       `or inline a data: URL.`, n.id);

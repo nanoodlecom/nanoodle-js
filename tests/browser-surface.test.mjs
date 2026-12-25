@@ -38,7 +38,7 @@ test("errors/graph/io/client/x402 have no top-level node: imports", () => {
 });
 
 test("local-media/share/zlib/nodes have no top-level node: imports (Phase D: local graphs run in-browser)", () => {
-  for (const f of ["local-media.mjs", "browser-media.mjs", "browser-mp4.mjs", "share.mjs", "zlib.mjs", "nodes.mjs"]) {
+  for (const f of ["local-media.mjs", "browser-media.mjs", "browser-mp4.mjs", "share.mjs", "zlib.mjs", "nodes.mjs", "documents.mjs", "split-text.mjs"]) {
     assert.deepEqual(topLevelNodeImports(src(f)), [], f);
   }
 });

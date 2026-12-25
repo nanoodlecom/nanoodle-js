@@ -168,12 +168,12 @@ test("the node tables in SPEC-format.md are conformance/nodes.json", () => {
       assert.deepEqual(single.sort(), node.inputPorts.filter((p) => !node.unsupportedInputPorts.includes(p)).sort(), type + " input ports");
       assert.equal(covered.size, families.length, type + " input port families");
       const made = [...node.outputs.map((o) => o.name), ...node.extraOutputPorts];
-      const expected = type === "vframes" ? ["frame1…frame48"] : node.outputPortFamilies.length ? [...made, "model2…"] : made;
+      const expected = node.outputNames ? ["one for each [name](#split-text)"] : type === "vframes" ? ["frame1…frame48"] : node.outputPortFamilies.length ? [...made, "model2…"] : made;
       assert.deepEqual(names(outputs).sort(), expected.sort(), type + " output ports");
       const known = new Set([...node.settings, ...node.inputs, ...(node.conditionalSettings ?? [])].map((s) => s.field).concat(node.wireableFields));
       for (const common of ["timeoutMs", "optional"]) known.delete(common);
       // Fields that only the file can set, so that nodes.json does not list them.
-      for (const fixed of { decide: ["branch"], vedit: ["keyframeTime"], edit: ["matchSource"], inpaint: ["matchSource"] }[type] ?? []) known.add(fixed);
+      for (const fixed of { decide: ["branch"], vedit: ["keyframeTime"], edit: ["matchSource"], inpaint: ["matchSource"], split: ["names"] }[type] ?? []) known.add(fixed);
       assert.deepEqual(names(fields).sort(), [...known].sort(), type + " fields");
     }
   }

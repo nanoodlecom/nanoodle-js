@@ -134,7 +134,7 @@ const isMediaValue = (value) => /^(?:https?|data|blob):/i.test(value);
  * Does this wire bring an input, and not a value for a field? The url and mode of a custom endpoint are inputs too:
  * endpointResolveTarget joins a path like "/post" from a Choice onto the typed host.
  */
-const isInput = (n, link) => !isFieldWire(n, link) || (n.type === "endpoint" && (link.to.port === "url" || link.to.port === "mode"));
+const isInput = (n, link, source) => !isFieldWire(n, link, source) || (n.type === "endpoint" && (link.to.port === "url" || link.to.port === "mode"));
 const isBlank = (value) => value == null || (typeof value === "string" && value.trim() === "");
 
 function foreignLink(value) {
@@ -354,10 +354,10 @@ class GraphRun {
     const brought = new Set(supplied.map(({ link }) => link.to.port));
     for (const link of this.inbound.get(n.id)) {
       const { port } = link.to;
-      if (isFieldWire(n, link) && !brought.has(port)) fields = { ...fields, [port]: storedFieldValue(n, port, fields[port], this) };
+      if (isFieldWire(n, link, this.byId.get(link.from.node)) && !brought.has(port)) fields = { ...fields, [port]: storedFieldValue(n, port, fields[port], this) };
     }
     for (const { link, value } of supplied) {
-      if (isInput(n, link)) continue;
+      if (isInput(n, link, this.byId.get(link.from.node))) continue;
       const port = link.to.port;
       fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
       if (port === "language") fields.languagePicked = fields.language; // a choice (audio-params.mjs)
@@ -381,7 +381,7 @@ class GraphRun {
     let inp = {};
     for (const { link, value } of supplied) {
       const { port } = link.to;
-      if (isInput(n, link)) inp[port] = HANDED_MEDIA_PORT.test(port) ? await this.wiredMedia(n, link, value, signal) : wiredText(value);
+      if (isInput(n, link, this.byId.get(link.from.node))) inp[port] = HANDED_MEDIA_PORT.test(port) ? await this.wiredMedia(n, link, value, signal) : wiredText(value);
     }
     const saved = this.fields.get(n.id).model;
     if (n.type === "model3d" && fields.model !== saved) inp = moveViews(inp, saved, fields.model, this.catalog);
@@ -617,6 +617,7 @@ class GraphRun {
       drawings: this.drawings, // Texture maker pictures, see page-drawing.mjs
       // How good a cut sound must be for the steps that take it.
       sound: soundFor(this.outbound.get(n.id).map((link) => this.byId.get(link.to.node)?.type)),
+      textWired: this.outbound.get(n.id).some((link) => link.from.port === "text"),
       wantsGlb: feedsGlbStep(this.outbound.get(n.id), (id) => this.byId.get(id)?.type),
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
       // How a long step is coming along: live.mjs. Not a remark, so a log can leave it out.
