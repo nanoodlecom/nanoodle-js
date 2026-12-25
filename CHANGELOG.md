@@ -13,6 +13,15 @@
 - **`matchSource: true` on `edit` and `inpaint` keeps the shape of the source picture.** The model gets its automatic shape, or else the listed one that is nearest to the picture.
 - **An LLM and a Decide step get every picture of a list wired from `images`.** They used to see only the first.
 - The estimate covers Topaz upscalers and restorers, MoGe 3D models and web searches. When the size of a picture is not known, it is the least that the run can cost, and a guess.
+- **Transcribe takes a public `https` link to a recording**, wired or in its new field `url`. It goes to the model as a link, so it can be longer than an upload allows. If the provider refuses the link, the file is uploaded once instead.
+- **Transcribe works with models that answer later**, also when you pay per run without an account. The job is followed until it is done, can be resumed and is never submitted twice.
+- **Transcribe has a new setting, `output`**: the text, lines with times, subtitles (`srt`) or speakers.
+- **Remix sends the track as a link to models that list `audio_url`**, together with `music_mode`, `strength` and the part to repaint. Where only a link works, a local file or the result of `trim` or `extractaudio` is refused before anything is paid.
+- **A finished 3D job counts when it returns any 3D file, picture or report.** A new output of `model3d`, `text`, holds the report.
+- **The views of a 3D model go out with their sides on models that name them**, and work together with a 3D file on models that allow it.
+- `model3d` has a new input, `reference`, for a texture, style or mask picture.
+- When `render3d` or `slice-3d` follows, a 3D model is asked for as GLB if it offers that.
+- `mupload` takes a public `https` link in `url` when no file is uploaded.
 - `--catalog` takes a sixth list, `decision`. A Decide step reads its picture limits there first, then under `chat`. A text-only model in that list is refused before anything is paid.
 - Settings have a new kind, `color`: six hexadecimal digits, with or without `#`.
 
@@ -31,6 +40,11 @@
 - **A song model that needs lyrics and has none stops the run before it starts**: Mureka Generate Song and Yue2, in Music and Remix. The provider used to refuse the request, after the steps before it were paid.
 - **Wired references ask for the job that uses them**, and a job that the step cannot do is no longer sent.
 - **More problems of a video step stop the run before anything is paid**: a missing sound or second voice, an end frame together with references, a file where the model needs a public link, a list that is not valid JSON, and clips and sounds in the graph that are too large together. Sounds saved in `modelOpts` count, so graphs that give them there keep working.
+- **`trim` and `extractaudio` keep the sample rate and stereo of the clip.** They write 16 kHz mono only for speech steps, or when the result would not fit in a request.
+- **A missing side, too many pictures or too few stop a 3D step before it is paid for.** So do several pictures beside a 3D file, unless the model takes both, and several pictures for a model that takes only a 3D file. Before, pictures were left out.
+- A setting of a 3D model with broken JSON is refused before it is paid for.
+- A clip that `trim` or `extractaudio` will make is refused for Clean voice before an earlier step is paid for.
+- A step that wants the video of a `render3d` set to a still picture stops before it is paid for.
 - An LLM step with a wired sound or clip is a guess in the estimate, because it is billed by its length. With `strict` it is `unpriced`.
 - A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
 
@@ -38,6 +52,12 @@
 - **Mirelo SFX makes the number of samples that is saved in the step.** Music and video steps used to make, and bill, two. The file type goes out under the name the model knows, and sound effect models no longer get lyrics or `instrumental`.
 - **The estimate of a video step follows its `num_samples`**, and the `fps` that goes out for a blank one.
 - Reference pictures of a video are made smaller when the request would be too large. The step was refused before.
+- **3D files whose link does not say what they are, such as NanoGPT's own links, reach the right output.** Before, a depth map or a mesh could be left out without a word.
+- A file of a 3D model that cannot be downloaded no longer costs you the others. A step that needs it stops before it is paid for.
+- When a request is too large, the message names what takes the room: the 3D file, video, sound, pictures or text.
+- Signed links to finished files are used as they are, without your key, and without a download when it is known what they are.
+- `render3d` and `slice-3d` say what kind of file they were given and which kinds they open, and say when the file behind a link cannot be read.
+- A hosted file over the upload limit is refused by Transcribe without downloading all of it.
 - **SVG, GIF, AVIF and other pictures are turned into PNG for models, which read only PNG, JPEG and WebP.** When the PNG is too large to send, it goes out as a JPEG of the same size.
 - **Pictures larger than a model takes are made smaller before they are sent**, with the warning `image-resized`.
 - `edit` and `inpaint` run without a prompt on models that take none, such as background removers.

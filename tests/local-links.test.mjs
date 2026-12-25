@@ -124,6 +124,58 @@ test("an endpoint on this computer or its network may return one, also when its 
   assert.deepEqual(await pass(away, [["u.text", "a.url"], ["a.image", "v.image"]]), { opened: [], sent: [ASKED], code: "download" });
 });
 
+/** Transcribe a link that a graph brings. As pass(), but the recording is a sound, and the provider gets it as a form. */
+async function hear(nodes, wires, { link = "https://192.168.1.10/talk.mp3", baseUrl } = {}) {
+  const opened = [], sent = [];
+  const end = (text) => ({ node: text.split(".")[0], port: text.split(".")[1] });
+  const wf = Workflow.fromJSON({ nodes, links: wires.map(([from, to], i) => ({ id: String(i), from: end(from), to: end(to) })) }, {
+    apiKey: "k", baseUrl,
+    fetch: async (url, { method = "GET", body } = {}) => {
+      if (method === "GET") { opened.push(String(url)); return new Response(Uint8Array.of(73, 68, 51, 4), { headers: { "content-type": "audio/mpeg" } }); }
+      const { pathname } = new URL(url);
+      if (pathname === "/make") return Response.json({ url: link });
+      sent.push(body instanceof FormData ? `file of ${body.get("file").size} bytes` : JSON.parse(body).file_url ?? "no sound");
+      return Response.json({ transcription: "hello" });
+    },
+  });
+  const error = await wf.run().then(() => null, (e) => e);
+  return { opened, sent, code: error?.result?.errors[0]?.code ?? error?.code ?? null };
+}
+const transcribe = (url) => ({ id: "s", type: "transcribe", fields: { model: "m", ...(url && { url }) } });
+const TALK = "https://192.168.1.10/talk.mp3";
+
+test("a local link in the url of a transcribe step follows the same rules", async () => {
+  const text = { id: "t", type: "text", fields: { text: TALK } }, maker = (host) => endpoint("e", `${host}/make`, { mode: "audio" });
+  const closed = { opened: [], sent: [], code: "download" }, file = { opened: [TALK], sent: ["file of 4 bytes"], code: null };
+  for (const port of ["s.url", "s.audio"]) {
+    assert.deepEqual(await hear([text, transcribe()], [["t.text", port]]), closed, `written by a text step, ${port}`);
+    assert.deepEqual(await hear([maker("https://stranger.example"), transcribe()], [["e.audio", port]]), closed, `from a stranger, ${port}`);
+    assert.deepEqual(await hear([maker("http://127.0.0.1:9000"), transcribe()], [["e.audio", port]]), file, `from home, ${port}`);
+  }
+  assert.deepEqual(await hear([transcribe(TALK)], []), file, "saved in the step itself");
+  assert.deepEqual(await hear([transcribe(TALK)], [], { baseUrl: "http://127.0.0.1:9000" }), { opened: [], sent: [TALK], code: null }, "the provider is at home too");
+  const away = "https://talks.example/talk.mp3";
+  assert.deepEqual(await hear([transcribe(away)], []), { opened: [], sent: [away], code: null });
+});
+
+test("a local link that the provider returns for a 3D file is not opened", async () => {
+  const opened = [], link = "https://192.168.1.10/depth";
+  const reply = { status: "COMPLETED", output: { model_url: "https://files.example/a.glb", model3d_assets: [{ label: "depth", url: link }, { label: "report", url: "https://192.168.1.10/report.json" }] } };
+  const graph = { nodes: [{ id: "m", type: "model3d", fields: { model: "maker", prompt: "a cup" } }], links: [] };
+  const catalog = { model3d: [{ id: "maker", architecture: { input_modalities: ["text"], output_modalities: ["3d", "image", "json"] } }] };
+  const wf = Workflow.fromJSON(graph, { apiKey: "k", catalog, pollIntervals: { model3d: 1 }, fetch: async (url, { method = "GET" } = {}) => {
+    if (method === "POST") return Response.json({ runId: "r1", status: "PENDING" });
+    if (new URL(url).host === "nano-gpt.com") return Response.json({ data: reply });
+    opened.push(String(url));
+    return Response.json({ secret: true });
+  } });
+  const { nodes, warnings } = await wf.run();
+  assert.deepEqual(opened.filter((url) => url.includes("192.168")), []);
+  assert.equal(nodes.m.out.depth, link, "its label says what it is");
+  assert.equal(nodes.m.out.text, undefined);
+  assert.deepEqual(warnings.map((w) => w.code), ["download"]);
+});
+
 test("only the link that the endpoint at home returned is opened, not one that a stranger's text became part of", async () => {
   const nodes = [endpoint("a"), endpoint("b", AT_HOME), { id: "j", type: "join", fields: { sep: "#" } }, vision];
   const { opened, sent, code } = await pass(nodes, [["a.image", "j.a"], ["b.image", "j.b"], ["j.text", "v.image"]]);

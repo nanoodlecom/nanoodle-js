@@ -25,7 +25,7 @@ const NEEDS = {
 /** Step type → the ports whose pictures it draws, also those behind a link. For an SVG that takes Chromium. */
 const DRAWS = { resize: /^image$/, inpaint: /^(?:image|mask)$/, composite: EDIT_IMG_RE, depthshift: /^(?:image|depth)$/, decide: IMG_PORT_RE };
 /** The picture ports of the other steps at the provider. They draw an SVG that they have as a file, and send a link on. */
-const SENDS = /^(?:image|img|ref)\d*$|^(?:endframe|keyframe|(?:presenter|guest)_image)$/;
+const SENDS = /^(?:image|img|ref)\d*$|^(?:endframe|keyframe|reference|(?:presenter|guest)_image)$/;
 /** Step type → the fields that can hold a picture instead of the port. */
 const PICTURE_FIELDS = { inpaint: ["image", "mask"], model3d: ["image"] };
 

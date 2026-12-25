@@ -200,7 +200,7 @@ test("local-only graph accepts oversized data: media input", async () => {
   assert.ok(bigUrl.length > MEDIA_INLINE_MAX);
 
   // coerce alone with enforceInlineMax true still refuses
-  assert.throws(() => coerceMediaInput(bigUrl, "x"), /too large to send inline/);
+  assert.throws(() => coerceMediaInput(bigUrl, "x"), /too large to send/);
   // local-only: coerce with enforce false
   assert.equal(coerceMediaInput(bigUrl, "x", { enforceInlineMax: false }), bigUrl);
 
@@ -232,7 +232,7 @@ test("network graph still refuses oversized audio inputs before any spend", asyn
       { from: { node: "u", port: "audio" }, to: { node: "s", port: "audio" } },
     ],
   }, { apiKey: "k", baseUrl: "http://127.0.0.1:1", fetch: () => assert.fail("unexpected provider request") });
-  await assert.rejects(() => wf.run({ Audio: bigUrl }), /too large to send inline/);
+  await assert.rejects(() => wf.run({ Audio: bigUrl }), /too large to send/);
 });
 
 test("oversized audio is accepted when all uses go through local Trim first", async () => {
@@ -265,7 +265,7 @@ test("oversized audio is accepted when all uses go through local Trim first", as
 
   graph.nodes.push({ id: "direct", type: "transcribe", fields: { model: "fixture-asr" } });
   graph.links.push(wire("source", "direct"));
-  await assert.rejects(Workflow.fromJSON(graph, options).run({ Audio: audio }), /too large to send inline/);
+  await assert.rejects(Workflow.fromJSON(graph, options).run({ Audio: audio }), /too large to send/);
   assert.deepEqual(uploads, [32044]);
 });
 

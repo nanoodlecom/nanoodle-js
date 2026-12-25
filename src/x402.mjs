@@ -76,7 +76,8 @@ export function parseNanoInvoice(body, baseUrl) {
   });
 }
 
-const RESULT_KEYS = ["choices", "data", "output", "runId", "url", "audioUrl", "transcription", "text"];
+// A job is a result too. Transcriptions spell its id run_id.
+const RESULT_KEYS = ["choices", "data", "output", "runId", "run_id", "url", "audioUrl", "transcription", "text"];
 
 /**
  * Does a complete-endpoint body already carry the replayed API result?

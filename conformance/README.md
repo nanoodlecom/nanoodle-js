@@ -197,7 +197,7 @@ A request expectation has `method`, `path` (exact text with the query, or a matc
 - `body`: these keys must match and others are ignored.
 - `bodyExact`: no other keys at any depth.
 - `bodyText`: the raw text, for number spelling and key order.
-- `form`: multipart fields. A file field takes a `$media` matcher.
+- `form`: multipart fields. A file field takes a `$media` matcher. A field that is sent more than once is a list.
 
 Every case also checks, without asking: the report has the agreed shape, warnings are `{ code, message, nodeId?, url? }`, there is no `unfetched` key, the query of a lost link (`url` of an error or warning) is in no message and not on stderr, codes are lowercase words with dashes, a skipped step that is no comment has the `skipReason` `branch`, `gated` or `error`, a failed `inspect` has empty lists and a `runError`, `runError` is null exactly when the exit code is 0 and has the code of the first cause in `errors` (never `upstream-failed`), `costUsd` is the sum of the steps, every failed step is in `errors`, `test-key` never reaches `{{other}}` and is never printed, whole numbers in request bodies have no `.0`, and nothing outside the mock is contacted.
 
@@ -236,7 +236,7 @@ A file in `estimates/` is named after a list of the catalog: `video`, `image`, `
 { "note": "ten minutes", "type": "transcribe", "fields": { "model": "m" }, "wires": { "audio": { "type": "aupload", "fields": { "duration": 600 } } }, "usd": 0.1, "basis": "catalog" }
 ```
 
-`wires` gives, for each input port, the upload step to connect to it: its type (`upload`, `vupload` or `aupload`), or an object with its type and `fields`. With only the type the step is empty and has `optional: true`, and still counts as filled. A picture is a PNG that ends after its header, which has the size. `usd` and `basis` are what the estimate says for the step when the catalog has only that row, in the list that the file is named after. `tests/estimate-cases.test.mjs` runs them for JavaScript.
+`wires` gives, for each input port, the upload step to connect to it: its type (`upload`, `vupload`, `aupload` or `mupload`), or an object with its type and `fields`. With only the type the step is empty and has `optional: true`, and still counts as filled. A picture is a PNG that ends after its header, which has the size. `usd` and `basis` are what the estimate says for the step when the catalog has only that row, in the list that the file is named after. `tests/estimate-cases.test.mjs` runs them for JavaScript.
 
 ## Add a case
 

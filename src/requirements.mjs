@@ -3,7 +3,7 @@
  * before a run sends anything, and by the step itself once its wires have delivered.
  */
 import { airParams } from "./air.mjs";
-import { extraParams, filledText } from "./audio-params.mjs";
+import { extraParams, remixTrack } from "./audio-params.mjs";
 import { catItem, chatModelCan, model3dInputMods, modelId, modelOpts, MODEL3D_IMAGE_DEFAULT, takesNoPrompt, videoInputMods } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
@@ -14,11 +14,13 @@ import { checkWords } from "./lettering.mjs";
 import { loraParams } from "./lora.mjs";
 import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
 import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
-import { AUDIO_LYRICS_MODEL_RE, AUDIO_URL_MODELS, IMG_INPUT_ROLES, MESH_MODE_MODELS, ruleFor } from "./model-rules.mjs";
+import { checkJsonSettings, placePictures, planPictures } from "./model3d-request.mjs";
+import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, ruleFor } from "./model-rules.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
+import { transcriptFields, transcriptSource } from "./transcript.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
 import { checkVideoWires, videoEntry } from "./video-reference.mjs";
@@ -35,7 +37,6 @@ const REQUIRED_PORTS = {
   extractaudio: { video: VIDEO },
   soundtrack: { video: VIDEO, audio: AUDIO },
   trim: { audio: AUDIO },
-  transcribe: { audio: AUDIO },
   lipsync: { audio: AUDIO },
   remix: { audio: "no audio — wire a source track into the audio port" },
   depthshift: { image: IMAGE, depth: "no depth input — wire a depth map (e.g. model3d's depth port from MoGe)" },
@@ -49,7 +50,7 @@ export const REQUIRED_MEDIA_FIELD = {
   upload: ["image", "no image — this Image input has no image"],
   aupload: ["audio", "no audio — this Audio input has no clip"],
   vupload: ["video", "no video — this Video input has no clip"],
-  mupload: ["model", "no 3D file — drop a .glb first"],
+  mupload: ["model", "no 3D file — add one, or a public link to it"],
 };
 
 const NO_PROMPT = {
@@ -83,6 +84,14 @@ const imgSlot = (i) => (i === 1 ? "image" : "image" + i); // slot index → EDIT
 const filled = (value) => value != null && String(value).trim() !== "";
 const missing = (message) => new NanoodleError(message, { code: "missing-input" });
 const unsupported = (message) => new NanoodleError(message, { code: "unsupported-model-input" });
+
+/** The file of a 3D input: the uploaded one, else its public link, else "". Whether the link works shows when a step opens it. */
+export function meshSource({ model, url }) {
+  if (filled(model)) return model;
+  const link = String(url ?? "").trim();
+  if (link && !/^https:\/\//i.test(link)) throw new NanoodleError("the link to the 3D file must start with https://", { code: "invalid-input" });
+  return link;
+}
 
 /**
  * Does this avatar/lipsync model need a portrait image? True unless the model is in the
@@ -173,7 +182,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   }
 
   const field = REQUIRED_MEDIA_FIELD[type];
-  if (field && known("optional", field[0]) && !filled(f[field[0]]) && !optionalNode(node)) throw missing(field[1]);
+  if (field && known("optional", field[0]) && !filled(type === "mupload" ? meshSource(f) : f[field[0]]) && !optionalNode(node)) throw missing(field[1]);
 
   if (type === "lipsync" && known("model") && has("image") && avatarRefusesPortrait(catalog, f.model)) {
     throw unsupported(`${modelId({ fields: f })} takes no portrait — remove the image wire, or pick a model that animates one`);
@@ -205,9 +214,13 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     const source = ["audio", "video"].find(has);
     if (source ? media.get(source) : known("url")) cleanVoiceSource({ [source]: media.get(source) }, f);
   }
-  checkHeldMedia(type, f, { media, ports, known });
+  if (type === "transcribe") {
+    if (!has("audio") && known("url")) transcriptSource(null, f.url);
+    if (known("model", "output")) transcriptFields(f.output, catItem(catalog, "audio", f.model));
+  }
+  checkHeldMedia(type, f, { media, ports, known, catalog });
   if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), lists, limits: decideLimits(catalog, modelId({ type, fields: f })) });
-  if (type === "model3d" && known("model")) checkModel3d(f, { known, has, count, hasPortOrField, catalog });
+  if (type === "model3d" && known("model")) checkModel3d(f, { known, has, ports, count, hasPortOrField, catalog });
   const alone = type === "inpaint" && known("model") && takesNoPrompt(catalog, f.model);
   if (PROMPT_STEPS.has(type) && !alone && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
 
@@ -242,24 +255,17 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
  * The clips and pictures the graph itself holds that no request can carry. The steps refuse them too,
  * but by then an earlier step may have been paid for.
  */
-function checkHeldMedia(type, f, { media, ports, known }) {
+function checkHeldMedia(type, f, { media, ports, known, catalog }) {
   const held = (port) => { const v = media.get(port); return typeof v === "string" && /^data:/i.test(v) ? v : ""; };
   const tooLarge = (message) => new NanoodleError(message, { code: "body-too-large" });
-  if (type === "remix" && held("audio").length > MEDIA_INLINE_MAX && known("model", "extraJson") && !sendsAudioLink(f)) {
-    throw tooLarge("source audio is too large to inline (~4 MB send limit) — use a shorter clip");
-  }
+  if (type === "remix" && held("audio") && known("model", "extraJson")) remixTrack({ type, fields: f }, held("audio"), catItem(catalog, "audio", f.model));
   if (type === "llm") for (const port of ["audio", "video"]) if (held(port)) checkInlineClip(held(port), port);
   if (type === "transcribe" && /;base64,/i.test(held("audio")) && held("audio").length > TRANSCRIBE_MAX_BYTES / 3 * 4 + 200) {
-    throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip");
+    throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip or a public https link");
   }
   // Other steps make a picture smaller. This one's has to keep the size of its mask.
   const source = ports.has("image") ? held("image") : known("image") && /^data:/i.test(f.image) ? f.image : "";
   if (type === "inpaint" && source.length > MEDIA_INLINE_MAX) throw tooLarge("the image to repaint is too large to inline (~4 MB send limit) — use a smaller image");
-}
-
-/** Does this Remix send a pasted link instead of the clip that is wired in? */
-function sendsAudioLink(f) {
-  return AUDIO_URL_MODELS.has(modelId({ fields: f }).toLowerCase()) && filledText(extraParams(f).audio_url);
 }
 
 /** The limits every reader of the node table is told about. */
@@ -312,20 +318,21 @@ function checkDecide(f, { known, has, images: ports, lists, limits }) {
   }
 }
 
-function checkModel3d(f, { known, has, count, hasPortOrField, catalog }) {
+function checkModel3d(f, { known, has, ports, count, hasPortOrField, catalog }) {
   const model = String(f.model || "").trim() || MODEL3D_IMAGE_DEFAULT;
-  const takes = model3dInputMods(catalog, model);
-  if (takes.mesh !== false && has("model")) return;
-  const fromScratch = MESH_MODE_MODELS.has(model) && !(known("modelOpts") && f.modelOpts?.input_mode === "mesh");
-  if (takes.mesh && !fromScratch) throw missing("Connect a model first.");
-  if (!takes.image && count(EDIT_IMG_RE)) {
+  const takes = model3dInputMods(catalog, model), opts = modelOpts({ fields: f });
+  if (!takes.image && !takes.mesh && count(EDIT_IMG_RE)) {
     throw unsupported("this 3D model takes text only — remove the image wire, or pick a model that takes pictures");
   }
-  const image = takes.image && hasPortOrField("image"), prompt = takes.text && hasPortOrField("prompt");
+  const wired = [...ports.keys()].filter((port) => EDIT_IMG_RE.test(port) && has(port)).map((port) => +port.slice(5) || 1);
+  if (!ports.has("image") && filled(f.image)) wired.push(1);
+  const plan = planPictures({ catalog, model, wired: wired.sort((a, b) => a - b), mesh: has("model"), reference: has("reference") });
+  if (known("modelOpts")) checkJsonSettings(placePictures(opts, plan, () => null, null), catalog, model);
+  if (takes.mesh !== false && has("model")) return;
+  const fromScratch = MESH_MODE_MODELS.has(model) && !(known("modelOpts") && opts.input_mode === "mesh");
+  if (takes.mesh && !fromScratch) throw missing("Connect a model first.");
+  const image = takes.image && wired.length > 0, prompt = takes.text && hasPortOrField("prompt");
   if (!image && !prompt) {
     throw missing(!takes.text ? "Connect an image first." : !takes.image ? "Add a prompt first." : "Add a prompt or connect an image first.");
-  }
-  if (takes.image && !image && count(EDIT_IMG_RE)) {
-    throw missing("connect the first view to the image port before adding other views");
   }
 }

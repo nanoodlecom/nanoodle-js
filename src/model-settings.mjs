@@ -7,7 +7,8 @@
  * All of them return { send, notSent }: the request keys, and every chosen value that the model will
  * not use as it is, for a warning. { field, value } was left out because nothing says that the model
  * takes the setting; { field, value, used } gave way to a value that the model offers. With `copy`
- * the value stood in modelOpts and gave way to the step's own; with `filledIn` nobody chose it.
+ * the value stood in modelOpts and gave way to the step's own; with `filledIn` nobody chose it; with
+ * `opens` it gave way because the next step opens only that kind of file (model3d-request.mjs).
  * What a step saved for another model than the one a wire names is taken out first: wired-model.mjs.
  */
 import { isAirModel } from "./air.mjs";
@@ -239,11 +240,12 @@ export function samplesOf(node, row) {
 /* ---- the warning ---- */
 
 /** The warning for one entry of notSent. A `used` that is null is the model's own default, which the catalog does not name. */
-export function notSentMessage({ field, value, used, copy, filledIn }, model) {
+export function notSentMessage({ field, value, used, copy, filledIn, opens }, model) {
   const shown = JSON.stringify(String(value).slice(0, 60));
   // A step has no field that sends a language against the list.
   const byHand = field === "language" ? ` To ask for it all the same, put {"language": ${JSON.stringify(value)}} into extraJson.` : "";
   if (filledIn) return `${field} ${shown} was not sent, because the editor used to fill it in by itself. ${model} detects the language.${byHand}`;
+  if (opens) return `${field} ${shown} was not sent, because the next step opens only ${opens}. Remove its wire to get ${shown}.`;
   if (used === undefined) return `${field} was not sent, because nothing says that ${model} takes it. Pass a model catalog that has this model with --catalog.${byHand}`;
   if (copy) return `${field} ${shown} in modelOpts gave way to ${JSON.stringify(String(used))}, the step's own value. Remove it there, or change the step.`;
   return `${field} ${shown} is not offered by ${model}, so ${used === null ? "its default" : JSON.stringify(String(used))} is used. Change or clear the setting.${byHand}`;

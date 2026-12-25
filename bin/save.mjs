@@ -48,7 +48,7 @@ class OutputFolder {
       // Fetch before naming. Hosted media may reveal its type only in the response.
       const data = media ? await value.bytes(hosted ? { signal: this.signal } : {}) : String(value);
       if (hosted) throwIfAborted(this.signal);
-      const ext = media ? extForMime(value.mime) : suffix ? "json" : "txt";
+      const ext = media ? extForMime(value.mime) : suffix && suffix !== "_text" ? "json" : "txt";
       const path = await this.write(fileName(label) + suffix, ext, data, step ? { flag: "wx", mode: 0o600 } : { flag: "wx" });
       this.say(`${label}${suffix}: saved ${path}`);
       return path;

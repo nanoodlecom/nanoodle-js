@@ -80,7 +80,7 @@ test("coerceMediaInput: URLs verbatim, bytes → sniffed data:, plain strings re
   assert.equal(coerceMediaInput({ data: PNG_BYTES, mime: "image/png" }, "x"), PNG_DATA_URL);
   assert.throws(() => coerceMediaInput("./photo.png", "x"), /mediaFromFile/);
   const big = "data:image/png;base64," + "A".repeat(MEDIA_INLINE_MAX);
-  assert.throws(() => coerceMediaInput(big, "x"), /too large to send inline/);
+  assert.throws(() => coerceMediaInput(big, "x"), /too large to send/);
   // local-only graphs opt out of the inline cap
   assert.equal(coerceMediaInput(big, "x", { enforceInlineMax: false }), big);
 });

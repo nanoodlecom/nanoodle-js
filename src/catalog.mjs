@@ -87,6 +87,18 @@ export function model3dInputMods(catalog, id) {
   return { image: true, text: true, mesh: null };
 }
 
+/**
+ * What a 3D model returns, by its row: { returns, picture }, or {} when the catalog does not say. `picture` is the
+ * port of its only picture; its description names what the pictures show.
+ */
+export function model3dReturns(catalog, id) {
+  const row = catItem(catalog, "model3d", id), returns = row?.architecture?.output_modalities;
+  if (!Array.isArray(returns)) return {};
+  const ports = !returns.includes("image") ? [] : [["depth", /\bdepth\b/i], ["normals", /\bnormals\b/i], ["mask", /\b(mask|validity)\b/i]]
+    .filter(([, named]) => named.test(row.description || "")).map(([port]) => port);
+  return { returns, picture: ports.length === 1 ? ports[0] : undefined };
+}
+
 /** The input kinds the catalog states for a video model, or null when it says nothing about them. */
 export function videoInputMods(catalog, model) {
   const a = catItem(catalog, "video", model)?.architecture || {};

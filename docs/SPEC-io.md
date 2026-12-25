@@ -25,7 +25,7 @@ A field is an input when callers are meant to fill it and no wire feeds it. Step
 | --- | --- |
 | `text`, `lettering` | `text` |
 | `choice` | `selected`: one of the lines in `options` |
-| `upload`, `aupload`, `vupload`, `mupload` | `image`, `audio`, `video`, `model` |
+| `upload`, `aupload`, `vupload`, `mupload` | `image`, `audio`, `video`, `model`. The `url` of a `mupload` is the default of its `model`. |
 | `llm` | `prompt`, and `system`, which is optional |
 | `image`, `tvideo`, `music`, `remix`, `tts` | `prompt` |
 | `inpaint` | `prompt`, `image` and `mask`. White in the mask marks what to repaint. `prompt` is optional when the catalog says that the model takes none. |
@@ -90,7 +90,7 @@ What happens to a value that cannot be used:
 | `--set` or the library | Refused with `invalid-setting` before anything is sent | The same |
 | A wire | A number, a color, `modelOpts` or `loras` fails the step with `invalid-setting` before it sends anything. A yes/no or a choice is treated as if it were saved. | The same |
 
-A choice that is not in the list goes to the step unchanged, whether it was saved or wired. `clipAxis` of `render3d` and `upAxis` of `slice-3d` are then refused with `invalid-setting`. `background` of `render3d` and `composite` can be a color such as `#ff8800`. An unknown `mode` of `decide` is `pick`, and with an unknown `dir` a `vframes` step begins at the start.
+A choice that is not in the list goes to the step unchanged, whether it was saved or wired. `clipAxis` of `render3d`, `upAxis` of `slice-3d` and `output` of `transcribe` are then refused with `invalid-setting`. `background` of `render3d` and `composite` can be a color such as `#ff8800`. An unknown `mode` of `decide` is `pick`, and with an unknown `dir` a `vframes` step begins at the start.
 
 A wired number is checked against the limits as it arrived. `0`, `-1`, `49` or `100` on `frames` of a `vframes` step fails the step. It is not moved into the range first.
 
@@ -131,7 +131,7 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 
 `blank` is an empty text. "Suggested" lists are open: the model decides which values work. A `—` under Default means that nothing is set.
 
-The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion`, `resolution`, `fps`, `num_samples` and `language` of `tts` go out only to a model that is known to take them. The catalog also holds their real defaults and limits. See [which settings go out](SPEC-engine.md#settings-that-only-some-models-take). `promptExpansion` is read as yes/no wherever it comes from, so a wired `false` turns it off, although the editor ignores a wired text there.
+The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion`, `resolution`, `fps`, `num_samples`, `language` of `tts` and the mode, strength and repainting range of `remix` go out only to a model that is known to take them. The catalog also holds their real defaults and limits. See [which settings go out](SPEC-engine.md#settings-that-only-some-models-take). `promptExpansion` is read as yes/no wherever it comes from, so a wired `false` turns it off, although the editor ignores a wired text there.
 
 `model` has no default, except `tripo3d/v2.5` for `model3d`, `elevenlabs/audio-isolation` for `cleanvoice` and `local` for `endpoint`.
 
@@ -201,6 +201,10 @@ The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion
 | `music` | seed | number | — | — |
 | `remix` | lyrics | textarea | — | — |
 | `remix` | duration | number | — | — |
+| `remix` | music_mode | select | blank | — |
+| `remix` | strength | number | — | — |
+| `remix` | repainting_start | number | — | — |
+| `remix` | repainting_end | number | — | — |
 | `render3d` | mode | select | `image` | image, video |
 | `render3d` | azimuth | number | `35` | — |
 | `render3d` | elevation | number | `18` | — |
@@ -240,6 +244,8 @@ The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion
 | `sprite-stack-render` | yawStart | number | `0` | — |
 | `sprite-stack-render` | yawEnd | number | `360` | — |
 | `transcribe` | language | text | `auto` | — |
+| `transcribe` | output | select | `text` | text, times, srt, speakers |
+| `transcribe` | url | text | — | — |
 | `trim` | start | number | `0` | — |
 | `trim` | length | number | `30` | — |
 | `tts` | voice | text | — | — |

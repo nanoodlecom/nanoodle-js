@@ -1,15 +1,16 @@
 /**
  * Links to results: which are fetched with the key, and which are handed on as they are.
  *
- * The provider answers with three kinds. A content path on its own host needs the key, so nobody
+ * The provider answers with four kinds. A content path on its own host needs the key, so nobody
  * else can open it: it is fetched here and either leads to a file host, whose link is handed on, or
- * answers with the file. Any other API address is refused, because its answer would be fetched with
- * the caller's key and end up in an output. Every other link is public and is not touched.
+ * answers with the file. A content path with a signature that is still valid opens without the key
+ * and is handed on. Any other API address is refused, because its answer would be fetched with the
+ * caller's key and end up in an output. Every other link is public and is not touched.
  */
 import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { discard, download, isPassingStatus, MAX_HOPS, redirectTarget, retryGet } from "./http.mjs";
-import { bytesToDataUrl, isPageType, mediaTypeOf, redactUrl } from "./media.mjs";
+import { bytesToDataUrl, isNoFile, mediaTypeOf, redactUrl } from "./media.mjs";
 
 /** The exact paths that answer with a file. A prefix is not enough. */
 const CONTENT_PATHS = new Set([
@@ -41,9 +42,15 @@ export function absoluteLink(link, baseUrl) {
   return parseLink(String(link).trim(), baseUrl)?.href ?? String(link);
 }
 
-/** True for a content path, false for a public link. Throws for the rest of the provider's API. */
+/** Does the link's own signature open the file, until `expires` (in seconds)? Picture links always need the key. */
+function isSigned(url) {
+  return /\/content\/?$/.test(url.pathname) && !/\/images\//.test(url.pathname)
+    && !!url.searchParams.get("sig") && Number(url.searchParams.get("expires")) * 1000 > Date.now();
+}
+
+/** True for a content path, false for a public or signed link. Throws for the rest of the provider's API. */
 function needsKey(url, origin) {
-  if (url.origin !== origin || !/^\/(?:api|v1)(?:\/|$)/.test(url.pathname)) return false;
+  if (url.origin !== origin || !/^\/(?:api|v1)(?:\/|$)/.test(url.pathname) || isSigned(url)) return false;
   if (CONTENT_PATHS.has(url.pathname)) return true;
   throw new NanoodleError(`${redactUrl(url)} is not a provider content file, so it was not fetched`, { code: "download" });
 }
@@ -58,12 +65,14 @@ function parseLink(link, baseUrl) {
  * Turn a provider link into one anybody can open, or into a data: URL with the file. data:, blob:
  * and public links come back unchanged; a path outside the API becomes an absolute URL.
  *
+ * The file may be JSON only with `json`: otherwise that is what a server says when it has none.
+ *
  * The file's size does not matter here: only a request body has a limit, and the client checks it.
  * Errors have code "download", name the address without its query, and the job when `runId` is
  * given, so a result that was paid for can still be found. The whole link, which may be signed, is
  * only in their `url`.
  */
-export async function resolveProviderMediaUrl(url, { baseUrl, fetch: fetchFn = globalThis.fetch, authHeaders, apiKey, signal, runId, idleMs } = {}) {
+export async function resolveProviderMediaUrl(url, { baseUrl, fetch: fetchFn = globalThis.fetch, authHeaders, apiKey, signal, runId, json, idleMs } = {}) {
   if (typeof url !== "string") return url;
   const link = url.trim();
   if (!link || /^(?:data|blob):/i.test(link)) return link;
@@ -102,7 +111,7 @@ export async function resolveProviderMediaUrl(url, { baseUrl, fetch: fetchFn = g
       const { response, bytes } = await retryGet(() => read(current), signal);
       if (bytes) {
         const type = mediaTypeOf(response);
-        if (!bytes.length || isPageType(type)) {
+        if (isNoFile(bytes, type, json)) {
           throw new NanoodleError(`${redactUrl(current)} answered with ${bytes.length ? type : "nothing"} instead of a file`, { code: "download" });
         }
         return bytesToDataUrl(bytes, type || undefined);

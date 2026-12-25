@@ -1,7 +1,8 @@
 /** The settings of a Music, Speech or Remix step as request keys. */
 import { modelId } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { AUDIO_FORMAT_MODELS, AUDIO_LANGUAGE_RE, FILLED_IN_LANGUAGES, SONG_COUNT_RE, SOUND_EFFECT_RE } from "./model-rules.mjs";
+import { MEDIA_INLINE_MAX } from "./media.mjs";
+import { AUDIO_FORMAT_MODELS, AUDIO_LANGUAGE_RE, AUDIO_URL_MODELS, FILLED_IN_LANGUAGES, SONG_COUNT_RE, SOUND_EFFECT_RE } from "./model-rules.mjs";
 import { clamp, isSame, samplesOf } from "./model-settings.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber } from "./values.mjs";
@@ -41,6 +42,9 @@ function catalogFormat(sp) {
 }
 
 const isAuto = (language) => /^\s*auto\s*$/i.test(language);
+
+/** What a remix model can do with a track. "text" is not among it: that writes a new song from the prompt. */
+const trackModes = (sp) => (Array.isArray(sp?.music_mode) ? sp.music_mode.filter((mode) => mode !== "text") : []);
 
 /**
  * The step's own settings as request keys: { send, notSent }, as in model-settings.mjs. `row` is the
@@ -97,6 +101,19 @@ export function audioSettings(n, row) {
     else notSent.push({ field: "language", value: language });
   };
 
+  // What a Remix step does with its track. audioParams adds the mode of a step that has none.
+  const putTrackWork = () => {
+    const modes = trackModes(sp), mode = filledText(f.music_mode) ? String(f.music_mode).trim() : "";
+    if (modes.includes(mode)) send.music_mode = mode;
+    else if (mode && (modes.length || !sp)) notSent.push({ field: "music_mode", value: mode, used: modes[0] });
+    for (const field of ["strength", "repainting_start", "repainting_end"]) {
+      const asked = jsNumber(f[field]), limits = sp?.[field];
+      if (asked == null || (sp && !limits)) continue;
+      if (limits) send[field] = clamp(asked, { min: jsNumber(limits.min) ?? -Infinity, max: jsNumber(limits.max) ?? Infinity });
+      if (send[field] !== asked) notSent.push({ field, value: asked, used: send[field] });
+    }
+  };
+
   if (n.type === "music") {
     // Nothing is sung in a sound effect.
     if (!SOUND_EFFECT_RE.test(`${model} ${row?.name ?? ""}`)) {
@@ -120,6 +137,7 @@ export function audioSettings(n, row) {
     if (hasRange && pricedBySecond) putDuration();
     // A cover model whose catalog row lists no formats must not receive a stale response_format.
     if (!sp || format) putFormat();
+    putTrackWork();
   }
   return { send, notSent };
 }
@@ -133,5 +151,34 @@ export function audioParams(n, row) {
   if (n.type === "music" || n.type === "remix") {
     for (const key of Object.keys(send)) if (SONG_COUNT_RE.test(key)) delete send[key];
   }
-  return { send, notSent: notSent.filter(({ field, key = field }) => !Object.hasOwn(extra, key)) };
+  let dropped = [];
+  if (n.type === "remix") {
+    // A model with modes must be told what to do with the track, or it could write a new song.
+    const [first] = trackModes(row?.supported_parameters);
+    if (first && !filledText(send.music_mode)) send.music_mode = first;
+    if (send.music_mode === "cover") dropped = ["repainting_start", "repainting_end"]; // it takes the whole track
+    for (const key of dropped) delete send[key];
+  }
+  return { send, notSent: notSent.filter(({ field, key = field }) => !Object.hasOwn(extra, key) && !dropped.includes(key)) };
+}
+
+/**
+ * The source track of a Remix step under the name that its model reads. Most read `audio`. A row that lists
+ * audio_url takes only a link there. An audio_url in extraJson wins over the wire.
+ */
+export function remixTrack(n, source, row) {
+  const listed = !!row?.supported_parameters?.audio_url, hosted = /^https?:/i.test(source);
+  if (listed || AUDIO_URL_MODELS.has(modelId(n).toLowerCase())) {
+    const typed = extraParams(n.fields).audio_url;
+    if (filledText(typed)) return { audio_url: typed };
+    if (hosted) return { audio_url: source };
+    if (listed) {
+      throw new NanoodleError("this model needs a hosted track, and this one is a file — wire a track from a Music step or a public link, or pick another model",
+        { code: "unsupported-model-input" });
+    }
+  }
+  if (!hosted && source.length > MEDIA_INLINE_MAX) {
+    throw new NanoodleError("source audio is too large to inline (~4 MB send limit) — use a shorter clip", { code: "body-too-large" });
+  }
+  return { audio: source };
 }

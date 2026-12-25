@@ -210,6 +210,7 @@ await wf.run({ Image: bytesUint8Array });                      // bytes
 Files travel inside the request, so they are limited to about 4.4 MB (3.5 MB for
 Transcribe). Larger pictures are compressed, and made smaller only when that is not enough.
 `result.warnings` then has both sizes. Other files are refused before paying.
+A public `https` link to a recording goes to Transcribe as a link, so it can be longer.
 
 ### Progress and errors
 
@@ -279,7 +280,9 @@ They need no key.
   An SVG needs Chromium.
 - \* **inpaint:** white in the mask is painted, black is kept.
 - † **decide:** picks a picture, chooses a label, scores, or answers yes or no.
-- ‡ **model3d:** turns a picture or a prompt into a GLB. The output port is `model`.
+- ‡ **model3d:** turns pictures or a prompt into a 3D file, or works on a file you have.
+  The output port is `model`, and models that also give depth, masks, points or a report
+  have [ports for those](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#what-a-3d-job-returns).
 - § **cleanvoice:** needs a public `http(s)` link to the sound or video.
 
 Try [joining two shots](https://github.com/nanoodlecom/awesome-noodles/blob/main/recipes/join-two-shots.md) without a key.

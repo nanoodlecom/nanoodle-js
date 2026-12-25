@@ -109,6 +109,11 @@ export const SETTING_SPECS = {
     { f: "model", label: "Model", kind: "model" },
     { f: "lyrics", label: "Lyrics", kind: "textarea" },
     { f: "duration", label: "Duration (s)", kind: "number" },
+    // Only for models that list them, and in the ranges that they list.
+    { f: "music_mode", label: "What to do with the track", kind: "select", def: "" },
+    { f: "strength", label: "Strength", kind: "number" },
+    { f: "repainting_start", label: "Repaint or extend from (s)", kind: "number" },
+    { f: "repainting_end", label: "Repaint or extend to (s)", kind: "number" },
   ],
   tts: [
     { f: "model", label: "Model", kind: "model" },
@@ -120,6 +125,8 @@ export const SETTING_SPECS = {
   transcribe: [
     { f: "model", label: "Model", kind: "model" },
     { f: "language", label: "Language", kind: "text", def: "auto" },
+    { f: "output", label: "Output", kind: "select", options: ["text", "times", "srt", "speakers"], def: "text" },
+    { f: "url", label: "Public link (when nothing is wired)", kind: "text" },
   ],
   cleanvoice: [
     { f: "model", label: "Model", kind: "model" },

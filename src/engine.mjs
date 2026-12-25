@@ -5,17 +5,20 @@
  */
 import { isBranchDecider } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
-import { absoluteLink } from "./content-url.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { endpointResolveTarget, isLocalLink } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
+import { soundFor } from "./local-media.mjs";
 import { readFileOfKind, redactUrl } from "./media.mjs";
+import { checkMissingFiles, checkStillRender } from "./missing-outputs.mjs";
+import { feedsGlbStep, moveViews } from "./model3d-request.mjs";
 import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
 import { withoutQuietWires } from "./quiet-wires.mjs";
+import { ResultFiles } from "./result-files.mjs";
 import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
 import { fitWiredModel } from "./wired-model.mjs";
 
@@ -23,9 +26,11 @@ import { fitWiredModel } from "./wired-model.mjs";
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
 /** Ports whose value is media a later node will fetch or inline. */
-const HANDED_MEDIA_PORT = /^(?:video|audio2?|image|mask|depth|endframe|keyframe|background|material|model|sheet|paletteImage|(?:presenter|guest)_(?:image|audio))$|^(?:img|image|vid|clip|ref|refvideo|refaudio|frame)\d*$/;
+const HANDED_MEDIA_PORT = /^(?:video|audio2?|image|mask|depth|endframe|keyframe|background|material|model|reference|sheet|paletteImage|(?:presenter|guest)_(?:image|audio))$|^(?:img|image|vid|clip|ref|refvideo|refaudio|frame)\d*$/;
 /** The ports that take a whole list of pictures. */
 const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
+/** The steps that take the link to a sound as a setting too. */
+const LINKED_SOUND_STEPS = new Set(["transcribe", "cleanvoice"]);
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
 
 export function mediaOutputKeys(node, out) {
@@ -48,45 +53,23 @@ export function mediaOutputKeys(node, out) {
 
 /**
  * Resolve provider-relative content URLs on a node's media outputs before they
- * are stored or wired onward. One fetch per distinct URL (image + images[]).
- * `runId` names the paid job when its result cannot be collected. `foreign` values are left alone.
+ * are stored or wired onward. `files` fetches each distinct link once.
  *
  * All of it was paid for, so what can be collected is kept: a companion file or one picture of
- * several that cannot is left out and `leftOut(message, link)` is told. Only without the main result
- * the step fails.
+ * several that cannot is left out and `leftOut(message, link, port)` is told. Only without the main result
+ * the step fails. A 3D job that has no mesh has no main result: it fails when nothing could be collected.
  */
-async function publishNodeMedia(client, node, out, { signal, runId, foreign, leftOut }) {
+async function publishNodeMedia(files, node, out, { foreign, leftOut }) {
   if (foreign || !out || typeof out !== "object" || Array.isArray(out)) return out;
   const keys = mediaOutputKeys(node, out).filter((key) => out[key] != null);
-  if (!keys.length) return out;
+  const report = node.type === "model3d" ? out.text?.url : null; // it came as a file
+  if (!keys.length && !report && !files.errors().length) return out;
   const { network } = NODE_TYPES[node.type];
-  const seen = new Map();
-  /** { value } or, when the link leads nowhere, { error }. */
-  const collect = async (link) => {
-    if (typeof link !== "string" || !link) return { value: link };
-    if (!seen.has(link)) seen.set(link, await resolve(link));
-    return seen.get(link);
-  };
-  const resolve = async (link) => {
-    throwIfAborted(signal);
-    try {
-      const value = await client.resolveContentUrl(link, { signal, runId });
-      // Whatever a provider calls a result, only a web link or the file itself may become an output.
-      if (network && !/^(?:https?|data|blob):/i.test(value)) {
-        throw new NanoodleError("the result is not an http(s) link" + (runId == null ? "" : ` — NanoGPT job ${runId}`),
-          { code: "download", url: absoluteLink(link, client.baseUrl) });
-      }
-      return { value };
-    } catch (error) {
-      throwIfAborted(signal);
-      return { error };
-    }
-  };
 
   const published = { ...out };
   if (Array.isArray(out.images)) {
     const pictures = [];
-    for (const link of out.images) pictures.push(await collect(link));
+    for (const link of out.images) pictures.push(await files.collect(link));
     const kept = pictures.filter((p) => !p.error);
     const lost = pictures.filter((p) => p.error);
     if (lost.length && (!kept.length || !network)) throw lost[0].error;
@@ -94,7 +77,7 @@ async function publishNodeMedia(client, node, out, { signal, runId, foreign, lef
       published.images = kept.map((p) => p.value);
       // The layer notes are read by position, beside the pictures.
       if (Array.isArray(out.layers)) published.layers = out.layers.filter((_, i) => !pictures[i].error);
-      const chosen = await collect(out.image);
+      const chosen = await files.collect(out.image);
       published.image = chosen.error ? kept[0].value : chosen.value;
       pictures.forEach(({ error }, i) => {
         if (error) leftOut(`picture ${i + 1} of ${pictures.length} could not be collected and is left out (${error.message})`, error.url);
@@ -103,17 +86,26 @@ async function publishNodeMedia(client, node, out, { signal, runId, foreign, lef
     }
     published.images = pictures.map((p) => p.value);
   }
-  const [main] = keys;
-  for (const key of keys) {
-    if (key === "images") continue;
-    const { value, error } = await collect(out[key]);
+  const main = node.type === "model3d" && out.model == null ? null : keys[0];
+  const ports = keys.filter((key) => key !== "images"), lost = [];
+  if (report) ports.push("text");
+  for (const key of ports) {
+    const { value, error } = await (key === "text" ? files.read(report) : files.collect(out[key]));
     if (!error) published[key] = value;
     else if (key === main || !network) throw error;
     else {
       delete published[key];
-      leftOut(`the ${key} file could not be collected and is left out (${error.message})`, error.url);
+      lost.push({ key, error });
     }
   }
+  // A 3D step also looked into files that have no output of their own.
+  const others = files.errors().filter((error) => !lost.some((one) => one.error === error));
+  if (main === null && lost.length === ports.length && !published.text) {
+    const error = lost[0]?.error ?? others[0];
+    if (error) throw error;
+  }
+  for (const { key, error } of lost) leftOut(`the ${key} file could not be collected and is left out (${error.message})`, error.url, key);
+  for (const error of others) leftOut(`one of the files could not be collected and is left out (${error.message})`, error.url, "");
   return published;
 }
 
@@ -206,6 +198,7 @@ class GraphRun {
     this.gated = [];
     this.payments = [];
     this.promptTrims = [];
+    this.lostFiles = new Map(); // "node.port" → the link of a file that could not be collected, "node." when its port is not known
     this.warnings = [];
     this.drawings = new Map();
     this.cost = { total: 0, exact: true, balance: null };
@@ -320,6 +313,13 @@ class GraphRun {
       this.skip(step, "branch");
       return null;
     }
+    checkMissingFiles(inbound, {
+      out: (id) => (this.nodes[id].status === "done" ? this.nodes[id].out : null),
+      lost: ({ from }) => this.lostFiles.get(`${from.node}.${from.port}`) ?? this.lostFiles.get(from.node + "."),
+      is3d: (id) => this.byId.get(id).type === "model3d",
+      nameOf: (id) => this.nameOf(id),
+    });
+    checkStillRender(inbound, (id) => this.byId.get(id).type === "render3d" && this.nodes[id].out?.image != null, (link) => this.carries(link));
     const conflict = competingInputIssues(supplied.map(({ link }) => link))[0];
     if (conflict) throw new NanoodleError(conflict, { code: COMPETING_INPUT_WIRES });
     return withoutQuietWires(n, this.fields.get(n.id), supplied, (id) => ({ node: this.byId.get(id), out: this.nodes[id].out }));
@@ -339,8 +339,7 @@ class GraphRun {
 
   /** Sort wired values into port inputs and field overrides. */
   async resolveInputs(n, supplied) {
-    const inp = {};
-    let fields = this.fields.get(n.id);
+    let inp = {}, fields = this.fields.get(n.id);
     // Wires that brought nothing leave the stored value, read as if they were not there.
     const brought = new Set(supplied.map(({ link }) => link.to.port));
     for (const link of this.inbound.get(n.id)) {
@@ -360,6 +359,14 @@ class GraphRun {
     }
     const own = this.fields.get(n.id), fitted = brought.has("model") ? fitWiredModel(n, fields, { catalog: this.catalog, saved: own, wired: brought }) : null;
     if (fitted) ({ fields } = fitted);
+    if (n.type === "model3d" && fields.model !== own.model) inp = moveViews(inp, own.model, fields.model, this.catalog);
+    // The link in the step stands in for a wired sound.
+    const link = LINKED_SOUND_STEPS.has(n.type) && isBlank(inp.audio) && isBlank(inp.video) ? String(fields.url ?? "").trim() : "";
+    if (/^https:/i.test(link)) {
+      const from = supplied.find((wire) => wire.link.to.port === "url")?.link.from ?? { node: n.id };
+      const sound = await this.openLink(n, { from, to: { port: "audio" } }, link);
+      if (sound !== link) inp.audio = sound;
+    }
     // The floor applies to the resolved frame count, which a wire can override.
     // The extractor still uses the requested stride and range.
     if (n.type === "vframes") {
@@ -421,9 +428,10 @@ class GraphRun {
     refuse(`the ${kind} could not be read there`, foreign ? "Have your server return the file itself" : "Put the file itself into the input step");
   }
 
-  /** Did the user put this link into an input step of the graph? */
+  /** Did the user put this link into an input step of the graph, or into the setting of a step that takes one? */
   isUsersLink(media) {
-    return [...this.byId.values()].some((n) => /upload$/.test(n.type) && Object.values(this.fields.get(n.id) ?? {}).includes(media));
+    const held = ({ type }, f) => (/upload$/.test(type) ? Object.values(f) : LINKED_SOUND_STEPS.has(type) ? [f.url] : []);
+    return [...this.byId.values()].some((n) => held(n, this.fields.get(n.id) ?? {}).some((v) => typeof v === "string" && v.trim() === media.trim()));
   }
 
   /** Did a custom endpoint on this computer or its network return exactly this link, which `id` gives or passes on? */
@@ -459,11 +467,15 @@ class GraphRun {
       throwIfAborted(step.signal);
     }
     const nodeForRun = step.node = { ...n, fields };
+    step.files = new ResultFiles(this.client, { network: NODE_TYPES[n.type].network, signal: step.signal, runId: () => rec.runId });
     const out = await withSignal(async () => {
       const rawOut = await RUNNERS[n.type](nodeForRun, resolved.inp, this.contextFor(step));
       throwIfAborted(step.signal);
-      return publishNodeMedia(this.client, nodeForRun, rawOut, { signal: step.signal, runId: rec.runId, foreign: this.foreign.has(n.id),
-        leftOut: (message, url) => this.note(step, "download", message, url) });
+      return publishNodeMedia(step.files, nodeForRun, rawOut, { foreign: this.foreign.has(n.id),
+        leftOut: (message, url, port) => {
+          if (port != null) this.lostFiles.set(`${n.id}.${port}`, url ?? "");
+          this.note(step, "download", message, url);
+        } });
     }, step.signal);
     throwIfAborted(step.signal);
     step.final = true;
@@ -567,8 +579,9 @@ class GraphRun {
       image: (args) => client.image(args, io),
       video: (model, prompt, opts, imageDataUrl) => client.video(model, prompt, opts, imageDataUrl, io),
       audio: (model, input, extra) => client.audio(model, input, extra, io),
-      transcribe: (model, audioUrl, language) => client.transcribe(model, audioUrl, language, io),
+      transcribe: (model, source, language, { fields, link } = {}) => client.transcription(model, source, { language, ...fields }, { ...io, link }),
       fetchMedia: (url) => client.fetchMediaDataUrl(url, io),
+      fileKind: (link, opts) => step.files.kindOf(link, opts),
       // local media (resize/combine/…) and custom endpoints — same fetch + signal as network I/O
       fetch: client.fetch,
       signal,
@@ -576,6 +589,9 @@ class GraphRun {
       paysPerCall: this.canPay,
       catalog: this.catalog,
       drawings: this.drawings, // Texture maker pictures, see page-drawing.mjs
+      // How good a cut sound must be for the steps that take it.
+      sound: soundFor(this.outbound.get(n.id).map((link) => this.byId.get(link.to.node)?.type)),
+      wantsGlb: feedsGlbStep(this.outbound.get(n.id), (id) => this.byId.get(id)?.type),
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
       // Something else went out than what was wired or set. It stays in the result.
       note: (code, message) => this.note(step, code, message),

@@ -15,6 +15,7 @@ import { NanoodleError } from "./errors.mjs";
 import { unpackGlb } from "./gltf-scene.mjs";
 import { ffmpeg, h264Args, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
 import { mediaBytes, sniffMime } from "./media.mjs";
+import { openMesh } from "./mesh-file.mjs";
 import { render3dPlan } from "./render3d-plan.mjs";
 
 export { render3dSceneFields } from "./render3d-plan.mjs";
@@ -57,10 +58,13 @@ export async function render3dMedia(modelUrl, fields = {}, { fetch: fetchFn, sig
   const plan = render3dPlan(fields);
   const { scene } = plan;
   return withChromium("render3d", signal, async ({ signal: renderSignal, open }) => {
-    const bytes = await mediaBytes(modelUrl, { fetch: fetchFn, signal: renderSignal, what: "render3d model", maxBytes: MAX_MODEL_BYTES });
-    throwIfAborted(renderSignal);
-    checkModelAssets(bytes);
-    const evaluate = await open({ ...SCENE, files: new Map([["/model.glb", { type: "model/gltf-binary", bytes }]]) });
+    const evaluate = await openMesh(modelUrl, ["glb", "gltf"],
+      (url) => mediaBytes(url, { fetch: fetchFn, signal: renderSignal, what: "render3d model", maxBytes: MAX_MODEL_BYTES }),
+      (bytes) => {
+        throwIfAborted(renderSignal);
+        checkModelAssets(bytes);
+        return open({ ...SCENE, files: new Map([["/model.glb", { type: "model/gltf-binary", bytes }]]) });
+      });
     if (plan.mode === "image") {
       const png = await renderFrame(evaluate, scene);
       return { image: "data:image/png;base64," + png.toString("base64") };

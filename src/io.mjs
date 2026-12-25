@@ -124,7 +124,9 @@ export function deriveInputs(graph, catalog = null) {
     for (const s of specs) {
       if (fed(n.id, s.f)) continue;
       const optional = s.optional || (n.type === "endpoint" && s.f === "prompt" && ["text", "image", "audio", "video"].some((port) => fed(n.id, port)));
-      entries.push(mk(n, s.f, s.label, s.kind, optional, s.def));
+      // The public link of a 3D input stands in for the file.
+      const def = n.type === "mupload" ? String(n.fields.url ?? "").trim() || undefined : s.def;
+      entries.push(mk(n, s.f, s.label, s.kind, optional, def));
     }
   }
   // Friendly keys: a node's custom name labels its input when it contributes exactly one
@@ -272,11 +274,11 @@ function lockedInput(graph, userKey) {
 
 /* ============================== OUTPUTS ============================== */
 
-/** The port that has a step's result. An endpoint and Render 3D fill one of several, which only the run knows. */
+/** The port that has a step's result. An endpoint and Render 3D fill one of several, and a 3D job need not return a mesh: only the run knows. */
 export function mainPort(node, out) {
   const ports = NODE_TYPES[node.type].outputs;
   if (node.type === "endpoint") return endpointOutPort(node, out);
-  if (node.type === "render3d") return ports.find((p) => Object.hasOwn(out, p.name)) ?? ports[0];
+  if (node.type === "render3d" || node.type === "model3d") return ports.find((p) => Object.hasOwn(out, p.name)) ?? ports[0];
   return ports[0];
 }
 

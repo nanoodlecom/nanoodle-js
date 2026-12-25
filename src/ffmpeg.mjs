@@ -43,6 +43,8 @@ export async function writeInput(dir, name, bytes, url = "") {
 /** Read what a program wrote. */
 export const readOutput = (file) => fsp.readFile(file);
 
+export const fileSize = async (file) => (await fsp.stat(file)).size;
+
 /* ---------- programs ---------- */
 
 /** Load a module that draws in Chromium. Those and their assets stay out of the classic browser bundle. */

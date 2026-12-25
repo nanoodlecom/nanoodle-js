@@ -52,8 +52,8 @@ Hello — reader!
 | `catalog` | none | `{ chat, image, video, audio, model3d, decision }`, lists of [models](SPEC-engine.md#catalogs). Never downloaded for you. |
 | `payment` | none | Function that gets an invoice, for [paying per run](../README.md#no-account-at-all-pay-per-run-in-nano-x402). |
 | `fetch` | the built-in one | Your own `fetch`, for tests or proxies. |
-| `timeouts` | `submit` 1800000, `video` none, `audio` 300000, `model3d` 1500000 | Milliseconds. `submit` is for one request that can bill, the others for a whole job. |
-| `pollIntervals` | `video` and `model3d` 5000, `audio` and `x402` 3000 | Milliseconds between status checks. |
+| `timeouts` | `submit` 1800000, `video` none, `audio` 300000, `model3d` 1500000, `transcribe` 1800000 | Milliseconds. `submit` is for one request that can bill, the others for a whole job. |
+| `pollIntervals` | `video` and `model3d` 5000, `audio`, `transcribe` and `x402` 3000 | Milliseconds between status checks. |
 | `maxPollFailures` | 60 | Status checks in a row that may fail before a job is given up. |
 | `quiet` | `false` | Do not print warnings. They are in `loadWarnings` and in the result. |
 
@@ -129,11 +129,12 @@ Source, by task:
 | `io`, `io-specs`, `values`, `unset` | Inputs, outputs, settings and how values are read |
 | `nodes`, `requirements`, `model-settings`, `source-shape`, `wired-model`, `picture-size`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
 | `video-reference` | What a video model takes besides its picture or clip, and which job it does. The website has the same functions in `scripts/lib/video-reference.js` |
-| `decide`, `endpoint`, `cleanvoice`, `audio-params`, `air`, `lora`, `image-options` | Request details of single steps |
+| `decide`, `endpoint`, `cleanvoice`, `audio-params`, `model3d-request`, `air`, `lora`, `image-options` | Request details of single steps |
+| `transcript`, `model3d-result`, `result-files`, `missing-outputs` | What comes back: lines, subtitles and speakers of a transcription, the outputs of a 3D job, files that have to be opened to know what they are, and outputs that a next step waits for in vain |
 | `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
 | `estimate`, `video-price`, `area-pricing`, `price-tables` | [Price forecast](ESTIMATE.md). `video-price` has the rates of edits, longer clips and references, as the website's `scripts/lib/video-reference.js` does. `area-pricing` has prices by the pixels of the source |
 | `media`, `local-media`, `image-ops`, `image-fit`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
-| `render3d*`, `gltf-*`, `sprite-*` | Local 3D |
+| `render3d*`, `gltf-*`, `sprite-*`, `mesh-file` | Local 3D. `mesh-file` tells the kinds of 3D files apart |
 | `chromium` | Opens one of our pages in a local Chromium, for `render3d` and `page-drawing` |
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
 | `browser-media`, `browser-mp4` | Media in the browser |
@@ -147,7 +148,7 @@ Source, by task:
 ## Money and keys in the code
 
 - `onSend` in [`client.mjs`](../src/client.mjs) runs just before a request that can bill leaves. From then on a missing price makes `costExact` false. A new paid request must go through it.
-- Nothing sends such a request twice. Only status checks and downloads are repeated.
+- Nothing sends such a request twice, but for the [two refusals in the spec](SPEC-engine.md#sent-once). Only status checks and downloads are repeated.
 - [`http.mjs`](../src/http.mjs) follows redirects by hand, so that the key stays on the provider's address.
 - A job id is reported with `onRunId` before the first status check. It must survive every later failure.
 
@@ -175,8 +176,12 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | `ctx` | Default | What it does |
 | --- | --- | --- |
 | `progress(message)` | none | A passing remark. |
-| `note(code, message)` | `progress` | Something else went out than what was wired or set. Keep it with the result. The codes are `setting-dropped`, `image-resized` and `audio-trimmed`. |
+| `note(code, message)` | `progress` | Something else went out than what was wired or set. Keep it with the result. The codes are `setting-dropped`, `output-missing`, `image-resized` and `audio-trimmed`. |
 | `inputDropped(message)` | `progress` | A wired file was left out. |
 | `fitImage(url, { budget, onShrink, fetch, signal })` | the canvas of the page | Returns the picture as a data URL of at most `budget` characters. Call `onShrink({ from: { w, h }, to: { w, h } })` so that the sizes can be reported. |
 | `maskToSource(mask, source, { fetch, signal })` | PNG only | The mask at the size of the picture. |
+| `sound` | 16 kHz mono | How good a cut sound must be: a rate in Hz for mono, `"fit"` or `"full"` for the sound of the clip itself. See [the quality of a cut sound](SPEC-engine.md#the-quality-of-a-cut-sound). |
+| `video(…)` of a 3D step | the request and the wait | Returns `{ url, assets, text }`, where `url` is empty without a mesh. An output `text` of the step that is `{ url }` is a report in a file, which the page still has to read. |
+| `fileKind(link, { json, open })` | by the label of the file | What is behind a link that does not tell: `"image"`, `"model3d"`, `"text"`, `"video"`, `"audio"`, `"file"` when the file does not tell either, or `""` when it cannot be read. `json` says that a JSON file is a report. With `open: false`, a link that anybody can open is not read. |
+| `wantsGlb` | `false` | Whether a step that takes the 3D model opens it here, so that it is asked for as GLB. |
 | `trimAudio(url, start, seconds, rate)` | PCM WAV only | The piece as a mono WAV data URL. |

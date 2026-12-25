@@ -266,6 +266,11 @@ function percentBytes(text) {
   return bytes.subarray(0, size);
 }
 
+/** Did a server answer with no file: with nothing, or with a page? `json`: the file may be JSON. */
+export function isNoFile(bytes, type, json = false) {
+  return !bytes.length || (isPageType(type) && !(json && isJsonType(type)));
+}
+
 /** Decode a data: URL into { bytes, mime }. */
 export function dataUrlBytes(url) {
   const comma = url.indexOf(",");
@@ -307,9 +312,10 @@ export function isSvgUrl(value) {
 /**
  * Internal hosted-media GET, without credentials. A busy host, a lost connection or a cut-off body
  * is tried again from scratch. Errors have code "download" and stay redacted even when fetch puts a
- * signed URL in its exception. More than `maxBytes` is refused as soon as it is known.
+ * signed URL in its exception. More than `maxBytes` is refused as soon as it is known. After `enough`
+ * bytes the rest is left.
  */
-export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes, idleMs, noPage = false } = {}) {
+export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes, enough, idleMs, noPage = false, json = false } = {}) {
   if (typeof fetchFn !== "function") throw new NanoodleError("can't download media: no fetch available", { code: "download" });
   try {
     return await retryGet(() => download(async (get) => {
@@ -321,9 +327,12 @@ export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, si
         await discard(r);
         throw tooLarge(what, maxBytes);
       }
-      const bytes = await get.read(r, (total) => { if (total > maxBytes) throw tooLarge(what, maxBytes); });
+      const bytes = await get.read(r, (total) => {
+        if (total > maxBytes) throw tooLarge(what, maxBytes);
+        return total >= enough;
+      });
       // For a file that goes into a request: a page is what a server sends when it has no file to give.
-      if (noPage && (!bytes.length || isPageType(mediaTypeOf(r)))) {
+      if (noPage && isNoFile(bytes, mediaTypeOf(r), json)) {
         throw new NanoodleError(`couldn't download ${what}: ${redactUrl(url)} answered with ${bytes.length ? "a page or message" : "nothing"} instead of a file`, { code: "download" });
       }
       return { bytes, response: r };
@@ -424,6 +433,36 @@ export async function mediaFromFile(path, mime) {
   return { data: u8, mime: mime || (MEDIA_TYPE.test(named) ? named : sniffMime(u8)) };
 }
 
+const TOO_LARGE = {
+  model: (length) => `this 3D file is too large to send (${(length * 0.75 / 1048576).toFixed(1)} MB, and about 3 MB fits) — use a smaller file, or give the 3D input a public link to it`,
+  video: () => "this video is too large to send (~4 MB limit of one request) — use a shorter or smaller clip, or a public link to it",
+  audio: () => "this audio is too large to send (~4 MB limit of one request) — shorten it with a Trim audio step, or use a public link to it",
+  image: () => "these pictures are too large to send (~4 MB limit of one request) — use fewer or smaller pictures",
+  file: () => "this file is too large to send (~4 MB limit of one request) — use a smaller one",
+  text: () => "request body is too large (~4 MB max) — shorten the text",
+};
+
+/**
+ * The error for a request over the limit, named after what fills most of it.
+ * @param {{ model?: number, video?: number, audio?: number, image?: number, file?: number, text?: number }} sizes characters.
+ *   A 3D file always gives the name, because the pictures beside it are made to fit.
+ */
+export function requestTooLarge(sizes, cause) {
+  const kind = sizes.model > 0 ? "model" : Object.keys(TOO_LARGE).reduce((most, k) => ((sizes[k] ?? 0) > (sizes[most] ?? 0) ? k : most), "text");
+  return new NanoodleError(TOO_LARGE[kind](sizes[kind]), { code: "body-too-large", ...(cause ? { cause } : {}) });
+}
+
+const kindOf = (dataUrl) => /^data:(model|video|audio|image)\//i.exec(dataUrl)?.[1].toLowerCase() ?? "file";
+
+/** How many characters of each kind of file a JSON body holds, for requestTooLarge. */
+export function inlineSizes(body) {
+  const sizes = {};
+  const add = (kind, length) => { sizes[kind] = (sizes[kind] ?? 0) + length; };
+  for (const [part, model] of body.matchAll(/("model_url":)?"data:[^"]*/g)) add(model ? "model" : kindOf(part.slice(1)), part.length);
+  for (const [part] of body.matchAll(/"input_audio":\{"data":"[^"]*/g)) add("audio", part.length);
+  return sizes;
+}
+
 /**
  * Refuse a data: URL that exceeds NanoGPT's inline body cap.
  * Used at network send sites and when coercing inputs for graphs that call NanoGPT.
@@ -431,9 +470,8 @@ export async function mediaFromFile(path, mime) {
  */
 export function assertInlineMediaSize(url, what = "media") {
   if (isDataUrl(url) && url.length > MEDIA_INLINE_MAX) {
-    throw new NanoodleError(
-      what + ": media is too large to send inline (~4 MB max). nanoodle sends media as base64 in the request body " +
-      "(NanoGPT has no upload endpoint) — use a smaller file.", { code: "body-too-large" });
+    const { message, code } = requestTooLarge({ [kindOf(url)]: url.length });
+    throw new NanoodleError(`${what}: ${message}`, { code });
   }
 }
 

@@ -7,8 +7,9 @@ import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { isDataUrl, isSvgUrl, MediaRef, MEDIA_INLINE_MAX } from "./media.mjs";
+import { checkStillRender } from "./missing-outputs.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
-import { checkRequirements, plannedPictures, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
+import { checkRequirements, meshSource, plannedPictures, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { planBranches } from "./branches.mjs";
@@ -117,9 +118,13 @@ function soundOverLimit(nodes, certain, supplied, inbound, held) {
   return null;
 }
 
-/** What a wire will deliver, when that is known now: the clip an upload step holds, or the list a Text step holds for a video step. */
+/**
+ * What a wire will deliver, when that is known now: the clip an upload step holds, the list a Text step holds for a
+ * video step, or that a cut sound is a file and no link.
+ */
 function heldMedia({ from, to }, byId, fields, pending) {
   const { type } = byId.get(from.node);
+  if (type === "trim" || type === "extractaudio") return "data:audio/wav,";
   const [field] = type === "text" && JSON_PORTS.includes(to.port) ? ["text"] : REQUIRED_MEDIA_FIELD[type] ?? [];
   return field && !pending.get(from.node).has(field) ? fields.get(from.node)[field] : undefined;
 }
@@ -367,6 +372,13 @@ export class Workflow {
     const pending = new Map(graph.nodes.map((n) =>
       [n.id, new Set(inbound.get(n.id).filter((l) => isFieldWire(n, l)).map((l) => l.to.port))]));
     for (const n of graph.nodes) normalizeFields(n, fields.get(n.id), pending.get(n.id));
+    for (const n of graph.nodes) {
+      if (n.type !== "mupload" || pending.get(n.id).has("model")) continue;
+      const own = fields.get(n.id), source = forNode(n.id, () => meshSource(own));
+      // An empty value given for this run also takes the link away.
+      if (!suppliedInputs.some(({ entry }) => entry.nodeId === n.id)) own.model = source;
+      own.url = "";
+    }
     this._fillInputs(fields, new Set(suppliedInputs.map(({ entry }) => entry)), defaults);
 
     // A wired timeout is read when it arrives.
@@ -375,6 +387,7 @@ export class Workflow {
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
     const tools = [];
+    const isStill = (id) => byId.get(id).type === "render3d" && !pending.get(id).has("mode") && fields.get(id).mode !== "video";
     for (const n of certain) {
       const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l));
       const ports = new Map(wires.map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
@@ -388,6 +401,7 @@ export class Workflow {
       const given = { ports, lists, media, svg, pending: pending.get(n.id), catalog: this.catalog };
       try {
         checkRequirements(n.type, { ...n, fields: fields.get(n.id) }, given);
+        checkStillRender(inbound.get(n.id), isStill, () => true);
       } catch (e) {
         throw atNode(e, n);
       }

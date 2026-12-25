@@ -169,9 +169,9 @@ export interface NodeError {
 
 export interface GatedStep { nodeId: string; name: string; yes: number | null; message: string; skipped: string[] }
 export interface PromptTrim { nodeId: string; name: string; from: number; to: number; cap: number }
-/** `code` is "media-placeholder", "share-link-recovered", "input-dropped", "setting-dropped", "image-resized",
+/** `code` is "media-placeholder", "share-link-recovered", "input-dropped", "setting-dropped", "output-missing", "image-resized",
  * "audio-trimmed", "cycle", the code of a bad wire, or "download": a file beside the main result could not be collected. */
-export interface Warning { code: ErrorCode | "media-placeholder" | "share-link-recovered" | "input-dropped" | "setting-dropped" | "image-resized" | "audio-trimmed"; message: string; nodeId?: string;
+export interface Warning { code: ErrorCode | "media-placeholder" | "share-link-recovered" | "input-dropped" | "setting-dropped" | "output-missing" | "image-resized" | "audio-trimmed"; message: string; nodeId?: string;
   /** The link of a file that was left out, for the code "download". It may be signed. */
   url?: string;
 }
@@ -224,12 +224,12 @@ export interface ClientOptions {
   baseUrl?: string | undefined;
   fetch?: typeof fetch | undefined;
   /** Milliseconds between two status checks, per kind of job. */
-  pollIntervals?: { video?: number; audio?: number; model3d?: number; x402?: number } | undefined;
+  pollIntervals?: { video?: number; audio?: number; model3d?: number; transcribe?: number; x402?: number } | undefined;
   /**
    * Milliseconds. `submit` is how long a request that can bill may take to answer (default
    * 1800000). The others are how long to wait for a job of that kind. 0 is no limit for each.
    */
-  timeouts?: { submit?: number; video?: number; audio?: number; model3d?: number } | undefined;
+  timeouts?: { submit?: number; video?: number; audio?: number; model3d?: number; transcribe?: number } | undefined;
   /** Status checks in a row that may fail before a job is given up. Default 60. */
   maxPollFailures?: number | undefined;
   /** Pay per call without a key: sends the Nano payment from your own wallet. Never pass a seed. */
@@ -375,7 +375,7 @@ export interface CallHooks {
   onSend?: () => (() => void) | void;
   onCost?: (cost: Cost) => void;
   onPoll?: (info: { status: string; elapsedMs: number; runId: string; queuePosition?: number }) => void;
-  /** The accepted job: an id for video and 3D, the submit answer for audio. */
+  /** The accepted job: an id for video and 3D, the submit answer for audio, `{ runId, ... }` for a transcription. */
   onRunId?: (job: any) => void;
   /** Go on with a job that was already paid for. */
   resume?: any;
@@ -405,9 +405,16 @@ export class NanoClient {
   /** Submit a video or 3D job and wait for its link. */
   video(model: string, prompt: string, options?: Record<string, any>, imageDataUrl?: string | null, hooks?: CallHooks): Promise<any>;
   audio(model: string, input: string, extra?: Record<string, any>, hooks?: CallHooks): Promise<string>;
-  transcribe(model: string, audioUrl: string, language?: string, hooks?: CallHooks): Promise<string>;
+  /** Speech to text, as text alone. */
+  transcribe(model: string, audioUrl: string, language?: string, hooks?: CallHooks & { link?: boolean }): Promise<string>;
+  /**
+   * The whole answer to a transcription, with its segments or words. An https source goes out as a link,
+   * unless `link` is false. `fields`: language, response_format, timestamp_granularities, diarize.
+   */
+  transcription(model: string, source: string, fields?: Record<string, any>, hooks?: CallHooks & { link?: boolean }): Promise<Record<string, any>>;
   fetchMediaDataUrl(url: string, options?: { signal?: AbortSignal }): Promise<string>;
-  resolveContentUrl(url: string, options?: { signal?: AbortSignal; runId?: string }): Promise<string>;
+  /** `json`: the file may be JSON. Otherwise that counts as no file. */
+  resolveContentUrl(url: string, options?: { signal?: AbortSignal; runId?: string; json?: boolean }): Promise<string>;
   /** Free. */
   checkBalance(signal?: AbortSignal): Promise<any>;
 }
