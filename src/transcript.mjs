@@ -3,6 +3,8 @@ import { NanoodleError } from "./errors.mjs";
 import { wiredText } from "./values.mjs";
 
 export const TRANSCRIPT_OUTPUTS = ["text", "times", "srt", "speakers"];
+/** Its list says only JSON, yet its finished job has the times of each word. It needs no key for them. */
+const JOB_TIMES = "Elevenlabs-STT";
 const outputOf = (value) => String(value ?? "").trim() || "text";
 
 /** The sound to transcribe: the wired one, else the step's public link. */
@@ -26,7 +28,7 @@ export function transcriptFields(output, model) {
   if (wanted === "text") return {};
   const sp = model?.supported_parameters, bySpeaker = wanted === "speakers";
   const timed = !sp || !!sp.response_formats?.includes("verbose_json");
-  if (bySpeaker ? model?.capabilities && !model.capabilities.diarization : !timed) {
+  if (bySpeaker ? model?.capabilities && !model.capabilities.diarization : !timed && model.id !== JOB_TIMES) {
     const lacking = bySpeaker ? "who speaks" : "times";
     throw new NanoodleError(`this model cannot return ${lacking} — set the output to text, or pick another model`, { code: "invalid-setting" });
   }
@@ -58,13 +60,25 @@ export function plainText(answer) {
   return text == null ? null : Array.isArray(text) ? text.join(",") : wiredText(text);
 }
 
+/** The texts of parts in a row. Japanese and Chinese are written without spaces. */
+const joinTexts = (texts) => texts.reduce((all, text) => all + (/[\u3040-\u30ff\u3400-\u9fff。！？]$/.test(all) || !all ? "" : " ") + text, "");
+
+/** The words of an answer, or null when it has none. */
+function wordsOf(answer) {
+  if (!Array.isArray(answer)) return plainText(answer);
+  const texts = answer.map(({ reply }) => plainText(reply));
+  return texts.every((text) => text == null) ? null : joinTexts(texts.map((text) => text?.trim()).filter(Boolean));
+}
+
 /**
  * An answer as the text that a step hands on. `missing` says what was asked for and did not come: the
- * answer is paid for, so its plain text stands in.
+ * answer is paid for, so its plain text stands in. A recording that went out in parts has a list of answers:
+ * { start: where the part begins, in seconds, reply }. `none` is the text of an answer without one. Without it that is an error.
  */
-export function transcriptText(answer, output) {
+export function transcriptText(answer, output, none = null) {
   if (typeof answer === "string") answer = { text: answer }; // a host's own ctx.transcribe may give the text alone
   const wanted = outputOf(output), bySpeaker = wanted === "speakers";
+  if (bySpeaker && answer.length > 1) return speakersByPart(answer, wanted);
   if (wanted !== "text") {
     const lines = spokenLines(answer, bySpeaker);
     if (bySpeaker) {
@@ -73,7 +87,7 @@ export function transcriptText(answer, output) {
       return { text: wanted === "srt" ? subtitles(lines) : withTimes(lines) };
     }
   }
-  const text = plainText(answer);
+  const text = wordsOf(answer) ?? none;
   if (text == null) throw new NanoodleError("no transcription in response", { code: "empty-result" });
   return wanted === "text" ? { text } : { text, missing: bySpeaker ? "speakers" : "times" };
 }
@@ -87,8 +101,27 @@ function readPieces(list) {
   })).filter((item) => item.text);
 }
 
+/** The model tells the speakers apart in each part on its own, so every part has a heading. A part in which nobody speaks costs the others nothing. */
+function speakersByPart(parts, output) {
+  const isHeard = parts.some(({ reply }) => plainText(reply) != null || spokenLines(reply, true).length);
+  const texts = parts.map(({ reply }) => transcriptText(reply, output, isHeard ? "" : null));
+  const { missing } = texts.find((part) => part.missing) ?? {};
+  return { text: texts.map(({ text }, i) => `[Part ${i + 1}, from ${clockText(Math.floor(parts[i].start))}]\n${text}`).join("\n\n"), ...(missing ? { missing } : {}) };
+}
+
+/** The lines of all parts at their place in the recording. A part without times is one line. */
+function linesOfParts(parts, bySpeaker) {
+  const own = parts.map(({ reply }) => spokenLines(reply, bySpeaker));
+  if (!own.some((lines) => lines.length)) return [];
+  return parts.flatMap(({ start, reply }, i) => {
+    const text = plainText(reply)?.trim(), lines = own[i].length ? own[i] : text ? [{ start: 0, text }] : [];
+    return lines.map((line) => ({ ...line, start: line.start + start, end: line.end + start }));
+  });
+}
+
 /** The lines of an answer: its segments, or else its words put together. A finished job keeps both in `metadata`. */
 function spokenLines(answer, bySpeaker) {
+  if (Array.isArray(answer)) return linesOfParts(answer, bySpeaker);
   const found = [answer, answer.data, answer.metadata]
     .find((part) => part && (part.segments?.length || part.words?.length || part.diarization)) ?? answer;
   for (const list of [found.diarization?.segments, found.segments]) {
@@ -127,12 +160,13 @@ function clock(seconds) {
   return { hours: Math.floor(ms / 3600000), minutes: Math.floor(ms / 60000) % 60, seconds: Math.floor(ms / 1000) % 60, ms: ms % 1000 };
 }
 
-function withTimes(lines) {
-  return lines.map(({ start, text }) => {
-    const { hours, minutes, seconds } = clock(start);
-    return `[${hours ? `${hours}:${pad(minutes)}` : minutes}:${pad(seconds)}] ${text}`;
-  }).join("\n");
+/** 14:32, and 1:02:07 from one hour on. */
+function clockText(at) {
+  const { hours, minutes, seconds } = clock(at);
+  return `${hours ? `${hours}:${pad(minutes)}` : minutes}:${pad(seconds)}`;
 }
+
+const withTimes = (lines) => lines.map(({ start, text }) => `[${clockText(start)}] ${text}`).join("\n");
 
 /** SubRip. A line without an end lasts until the next one, and the last one for 3 seconds. */
 function subtitles(lines) {

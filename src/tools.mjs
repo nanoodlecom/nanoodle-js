@@ -3,6 +3,7 @@ import { modelId } from "./catalog.mjs";
 import { findProgram, h264Args, headless, missingProgram } from "./ffmpeg.mjs";
 import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE } from "./graph.mjs";
 import { isSvgUrl } from "./media.mjs";
+import { ownSides } from "./qr-code.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { dropsSeam } from "./video-ops.mjs";
 import { needsConverting } from "./voice-sample.mjs";
@@ -17,12 +18,14 @@ const NEEDS = {
   vframes: () => ["ffmpeg", "ffprobe"],
   trimvideo: () => ["ffmpeg", "ffprobe", H264],
   depthshift: () => ["ffmpeg", H264],
+  // Without it there is still the video.
+  videosound: (f, { taken }) => (taken?.has("audio") ? ["ffmpeg"] : []),
   // Matching clips are joined without ffmpeg when every picture stays.
   combine: (f, { known }) => (known("dedup") && dropsSeam(f.dedup) ? ["ffmpeg", "ffprobe", H264] : []),
   render3d: (f, { known }) => [CHROMIUM, ...(known("mode") && f.mode === "video" ? ["ffmpeg", H264] : [])],
   lettering: () => [CHROMIUM],
   vlettering: (f, { ports }) => [CHROMIUM, "ffmpeg", H264, ...(ports.get("video") ? ["ffprobe"] : [])],
-  qr: (f, { known }) => (known("look") && f.look !== "plain" ? [CHROMIUM] : []),
+  qr: (f, { known, ports }) => ((known("look") && f.look !== "plain") || ownSides(f, (port) => ports.get(port)) ? [CHROMIUM] : []),
   upload: (f, { known }) => (known("image") && textureRecipe(f.image) ? [CHROMIUM] : []),
   // The model and the playtest see still pictures of a video.
   game: (f, { ports }) => [CHROMIUM, ...([...ports.keys()].some((port) => VID_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : [])],
@@ -43,11 +46,12 @@ const PICTURE_FIELDS = { inpaint: ["image", "mask"], model3d: ["image"] };
 /**
  * @param {string} type node type
  * @param {object} fields as they will run
- * @param {{ ports: Map<string, boolean>, pending?: Set<string>, svg?: Map<string, "file"|"result">, media?: Map<string, string>, catalog?: object }} given as for
- *   checkRequirements. svg: the ports that are sure to get an SVG, and whether the graph holds the file
+ * @param {{ ports: Map<string, boolean>, pending?: Set<string>, svg?: Map<string, "file"|"result">, media?: Map<string, string>, taken?: Set<string>, shrinks?: boolean, catalog?: object }} given as for
+ *   checkRequirements. taken: the outputs that lead to another step. shrinks: whether it has to make a smaller copy of a sound that is no WAV, or parts of it. svg: the ports that are sure to get an SVG, and whether the graph holds the file
  */
 export function neededTools(type, fields, { ports, pending = new Set(), svg = new Map(), ...given }) {
   const tools = NEEDS[type]?.(fields, { ...given, ports, known: (field) => !pending.has(field) }) ?? [];
+  if (given.shrinks) tools.push("ffmpeg");
   const drawn = ([port, from]) => (DRAWS[type] ? DRAWS[type].test(port) : NODE_TYPES[type].network && from === "file" && SENDS.test(port));
   const saved = PICTURE_FIELDS[type]?.some((port) => !ports.has(port) && isSvgUrl(fields[port]));
   return saved || [...svg].some(drawn) ? [...tools, CHROMIUM] : tools;

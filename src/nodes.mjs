@@ -30,13 +30,19 @@ import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { compareText } from "./compare.mjs";
+import { SONG_SPLITTER, splitSong, videoSound, VIDEO_SOUND_MODEL } from "./linked-sound.mjs";
+import { withFittedSounds } from "./fitted-sound.mjs";
+import { checkSoundLength } from "./sound-limit.mjs";
+import { promptCap, SHORTEST_SPEECH, speaksInParts } from "./prompt-caps.mjs";
+import { speakInParts, speechTexts } from "./speech-parts.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 import { checkDocumentFits, documentText, documentTooMuch, withDocument } from "./documents.mjs";
 import { splitText } from "./split-text.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { maskImage } from "./mask.mjs";
 import { inputMedia } from "./public-link.mjs";
-import { orPlain, plainQr } from "./qr-code.mjs";
+import { orPlain, ownSides, plainQr } from "./qr-code.mjs";
+import { picturesAsked } from "./picture-sets.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { transcriptFields, transcriptSource, transcriptText } from "./transcript.mjs";
 import { portName, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withVideoWires } from "./video-reference.mjs";
@@ -48,6 +54,12 @@ import { browserStills } from "./browser-media.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
 export { loraParams } from "./lora.mjs";
+
+/** For a step that cuts a sound: what it can do and whom it tells that the cut has less than its source. */
+const cutOpts = (ctx) => ({
+  ...mediaOpts(ctx),
+  onReduced: (rate) => noteChanged(ctx, "sound-reduced", `this sound is too long to keep as it is, so it is in mono at ${rate / 1000} kHz`),
+});
 
 /** Match a refusal's words whole: "enlarge" is not "large". The words of an ERROR_CODE count too. */
 const words = (source) => new RegExp(`(?<![a-z0-9])(?:${source})(?![a-z0-9])`, "i");
@@ -190,18 +202,18 @@ function collectPorts(inp, re) {
 }
 
 /**
- * edit/inpaint surface EVERY image a model returns. `image` stays the first — the
- * long-standing single-output contract, unchanged for existing graphs — `images`
+ * edit/inpaint surface EVERY image a model returns. `image` is the picked one
+ * (fields.sel), or the first, `images`
  * carries them all in response order (mirroring the image node's variations
  * output), and when response items carry layer metadata (layer-decomposition
  * models), `layers` carries it aligned by index with `images`. Fixed-batch
  * models (midjourney fixed_image_count: 4) surface their variants the same way;
  * nothing a model returns is dropped silently anymore.
  */
-function multiOut(res) {
+function multiOut(res, { sel }) {
   if (typeof res === "string") return { image: res, images: [res] }; // a host-injected ctx.image that ignores multi/items → already one url
   const urls = Array.isArray(res) ? res : res.urls; // …or one that honors multi but not `items` → bare urls
-  const out = { image: urls[0], images: urls };
+  const out = { image: urls[wholeNumber(sel, 0)] ?? urls[0], images: urls };
   if (!Array.isArray(res) && res.layers) out.layers = res.layers;
   return out;
 }
@@ -306,8 +318,8 @@ async function openHost(ctx, step, three, size) {
 }
 
 /**
- * What ctx.image gets for a picture step: its size, and as `extra` the model knobs, LoRA, seed, AIR and the settings the
- * catalog lists. `source`: the first picture of an edit, which can decide the shape (matchSource).
+ * What ctx.image gets for a picture step: its size, how many pictures as `n`, and as `extra` the model knobs, LoRA, seed,
+ * AIR and the settings the catalog lists. `source`: the first picture of an edit, which can decide the shape (matchSource).
  */
 async function imageRequest(n, ctx, source) {
   const e = { ...imageModelOpts(n.fields.modelOpts), ...loraParams(n) };
@@ -318,7 +330,7 @@ async function imageRequest(n, ctx, source) {
   let settings = imageSettings(n, row, e);
   if (settings.open) settings = imageSettings(n, row, e, await sourceSize(source, ctx));
   const { size, ...own } = ownSettings(n, ctx, settings);
-  return { size, extra: Object.assign(e, own) };
+  return { size, n: picturesAsked(n, row), extra: Object.assign(e, own) };
 }
 
 /** The request keys of a Music, Speech or Remix step. */
@@ -512,10 +524,9 @@ const STEPS = {
 
   async lettering(n, inp, ctx) {
     const { drawLettering } = await headless(() => import("./page-drawing.mjs"));
-    const { text, font, finish, color, backgroundColor } = n.fields, { material, background } = inp;
-    return {
-      image: await drawLettering({ text, font: word(font), finish: word(finish), color, backgroundColor }, { material, background }, mediaOpts(ctx)),
-    };
+    const { text, font, finish, color, backing, backgroundColor, shape } = n.fields, { material, background } = inp;
+    const settings = { text, font: word(font), finish: word(finish), color, backing: word(backing), backgroundColor, shape: word(shape) };
+    return { image: await drawLettering(settings, { material, background }, mediaOpts(ctx)) };
   },
 
   async vlettering(n, inp, ctx) {
@@ -524,11 +535,16 @@ const STEPS = {
   },
 
   async qr(n, inp, ctx) {
-    const { text, look, place, seed } = n.fields, media = mediaOpts(ctx);
-    if (word(look) === "plain") return { image: await plainQr(text, inp.image, word(place), media) };
+    const { text, look, codeTexture, codeColor, backTexture, backColor, place, seed } = n.fields, { image, material, background } = inp;
+    const media = mediaOpts(ctx), own = ownSides(n.fields, (port) => inp[port]);
+    if (word(look) === "plain" && !own) return { image: await plainQr(text, image, word(place), media) };
     const { drawQr } = await headless(() => import("./page-drawing.mjs"));
-    try { return { image: await drawQr({ text, look: word(look), place: word(place), seed }, inp.image, media) }; }
-    catch (e) { throw e.code === "missing-tool" ? orPlain(e) : e; }
+    const settings = { text, look: word(look), codeTexture, codeColor, backTexture, backColor, place: word(place), seed };
+    try {
+      const { picture, note } = await drawQr(settings, { picture: image, material, background }, media);
+      if (note) noteChanged(ctx, "qr-colors", note);
+      return { image: picture };
+    } catch (e) { throw e.code === "missing-tool" && !own ? orPlain(e) : e; }
   },
 
   async combine(n, inp, ctx) {
@@ -568,7 +584,7 @@ const STEPS = {
   },
 
   async trim(n, inp, ctx) {
-    return { audio: await trimAudioToWav(inp.audio, n.fields.start, n.fields.length, ctx?.sound, mediaOpts(ctx)) };
+    return { audio: await trimAudioToWav(inp.audio, n.fields.start, n.fields.length, ctx?.sound, cutOpts(ctx)) };
   },
 
   async trimvideo(n, inp, ctx) {
@@ -577,7 +593,7 @@ const STEPS = {
   },
 
   async extractaudio(n, inp, ctx) {
-    return { audio: await extractAudioToWav(inp.video, n.fields.start, n.fields.length, ctx?.sound, mediaOpts(ctx)) };
+    return { audio: await extractAudioToWav(inp.video, n.fields.start, n.fields.length, ctx?.sound, cutOpts(ctx)) };
   },
 
   async llm(n, inp, ctx) {
@@ -632,14 +648,7 @@ const STEPS = {
   },
 
   async image(n, inp, ctx) {
-    const prompt = promptOf(n, inp);
-    let want = Math.max(1, wholeNumber(n.fields.variations, 1));
-    // clamp to the model's real max output (catalog item present but silent → 1, the
-    // conservative default; absent → unclamped) so we never bill for surplus images.
-    // Some models make, and bill, the same number whatever they are asked for.
-    const catIt = catItem(ctx.catalog, "image", mdl(n)), { max_output_images: most, fixed_image_count: fixed } = catIt?.supported_parameters ?? {};
-    if (catIt) want = fixed > 1 ? fixed : Math.min(want, most || 1);
-    const urls = await ctx.image({ prompt, model: mdl(n), ...await imageRequest(n, ctx), n: want, multi: true });
+    const urls = await ctx.image({ prompt: promptOf(n, inp), model: mdl(n), ...await imageRequest(n, ctx), multi: true });
     const sel = Math.min(Math.max(0, wholeNumber(n.fields.sel, 0)), urls.length - 1);
     return { image: urls[sel], images: urls };
   },
@@ -661,7 +670,7 @@ const STEPS = {
     return multiOut(await sendPictures(n, imgs.map((url) => ({ url, what: "source image" })), { text: textLength(prompt) }, ctx, (urls) => {
       const src = urls.length > 1 ? urls : urls[0]; // array → multi-image composite; string → single edit
       return ctx.image({ prompt, model: mdl(n), imageDataUrl: src, ...request, multi: true, items: true });
-    }));
+    }), n.fields);
   },
 
   async inpaint(n, inp, ctx) {
@@ -675,13 +684,13 @@ const STEPS = {
     const maskFor = (picture) => (ctx.maskToSource || maskToSource)(rawMask, picture, mediaOpts(ctx));
     const mask = await maskFor(source);
     const paint = (image, over) => ctx.image({ prompt, model: mdl(n), imageDataUrl: image, maskDataUrl: over, ...request, multi: true, items: true });
-    if (source === original) return multiOut(await paint(source, mask));
+    if (source === original) return multiOut(await paint(source, mask), n.fields);
     // A copy that was drawn for the model can take more room than the file it was drawn from: a small AVIF is a large PNG.
     const drawn = await pictureSize(source);
     return multiOut(await sendPictures(n, [{ url: source, what: "source image" }], { image: inlineLength(mask), text: textLength(prompt) }, ctx, async ([image]) => {
       const sent = image === source ? drawn : await pictureSize(image);
       return paint(image, sent?.w === drawn?.w && sent?.h === drawn?.h ? mask : await maskFor(image));
-    }));
+    }), n.fields);
   },
 
   async tvideo(n, inp, ctx) {
@@ -766,7 +775,15 @@ const STEPS = {
       ...mediaOpts(ctx), catalog: ctx?.catalog, trim: ctx.trimAudio,
       onCut: () => noteChanged(ctx, "audio-trimmed", "only the first 30 s of the voice sample were used: that is enough to copy a voice"),
     });
-    return { audio: await ctx.audio(mdl(n), text, params) };
+    const speak = (part, hooks) => ctx.audio(mdl(n), part, params, hooks);
+    const row = ctx.findRow && text.length > SHORTEST_SPEECH ? await ctx.findRow() : catItem(ctx.catalog, "audio", mdl(n));
+    const texts = speaksInParts(n.type, mdl(n)) ? speechTexts(text, promptCap(n, { catalog: { audio: row ? [row] : [] }, learned: ctx.promptCaps })) : [text];
+    if (texts.length < 2) return { audio: await speak(text) };
+    return { audio: await speakInParts(texts, {
+      name: [mdl(n), params], speak, run: ctx.inParts, signal: ctx.signal,
+      open: ctx.openFile ?? ((link) => ctx.fetchMedia(link).catch(() => null)),
+      progress: (message) => ctx.progress?.(message), note: (message) => noteChanged(ctx, "text-cut", message),
+    }) };
   },
 
   async remix(n, inp, ctx) {
@@ -791,6 +808,15 @@ const STEPS = {
   async cleanvoice(n, inp, ctx) {
     const model = String((n.fields && n.fields.model) || "").trim() || CLEANVOICE_DEFAULT_MODEL;
     return cleanVoiceRun(model, inp, n.fields, (m, extra) => ctx.audio(m, "", extra));
+  },
+
+  async splitsong(n, inp, ctx) {
+    return splitSong(inp.audio, (extra) => ctx.audioFiles(mdl(n) || SONG_SPLITTER, "", extra), mediaOpts(ctx));
+  },
+
+  async videosound(n, inp, ctx) {
+    return videoSound(inp.video, (extra) => ctx.audio(mdl(n) || VIDEO_SOUND_MODEL, String(promptOf(n, inp)).trim(), extra),
+      { ...mediaOpts(ctx), open: ctx.openFile, note: (message) => noteChanged(ctx, "output-missing", message) });
   },
 
   // 🧊 3D model: image and/or text → model asset via the video submit/poll API.
@@ -858,7 +884,10 @@ const STEPS = {
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
   checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), catalog: ctx?.catalog, textWired: ctx?.textWired });
-  if (NODE_TYPES[type].network || type === "endpoint") return run(n, inp, ctx);
+  if (NODE_TYPES[type].network || type === "endpoint") {
+    await checkSoundLength(n, inp, ctx?.catalog, mediaOpts(ctx));
+    return run(n, await withFittedSounds(n, inp, ctx, (message) => noteChanged(ctx, "sound-reduced", message)), ctx);
+  }
   try {
     return await run(n, inp, ctx);
   } catch (e) {

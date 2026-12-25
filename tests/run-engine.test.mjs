@@ -182,12 +182,12 @@ test("cancellation codes are words, and the caller's reason is kept", async () =
 });
 
 test("a trimmed prompt is listed on the result", async () => {
-  const wf = Workflow.fromJSON(graphOf([["t", "tts", { model: "short", prompt: "one two three four five" }]]), {
+  const wf = Workflow.fromJSON(graphOf([["t", "music", { model: "short", prompt: "one two three four five" }]]), {
     ...stubProvider({ short: { json: { url: "https://cdn.example/a.mp3", cost: 0.01 } } }).opts,
     catalog: { audio: [{ id: "short", supported_parameters: { max_chars: 12 } }] },
   });
   const r = await wf.run();
-  assert.deepEqual(r.promptTrims, [{ nodeId: "t", name: "Speech", from: 23, to: 12, cap: 12 }]);
+  assert.deepEqual(r.promptTrims, [{ nodeId: "t", name: "Music", from: 23, to: 12, cap: 12 }]);
 });
 
 test("a failed run goes by the code of the first failure it did not tolerate", async () => {

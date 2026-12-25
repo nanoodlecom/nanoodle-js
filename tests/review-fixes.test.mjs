@@ -29,7 +29,7 @@ test("image LoRA: fields.loras → lora_url/lora_strength on the image payload",
   assert.equal(body.lora_strength, 0.8);
 });
 
-test("image LoRA: FLUX.2 Klein and FLUX.3 Klein text-to-image take numbered slots; FLUX.3 Klein edit gets none", async (t) => {
+test("image LoRA: FLUX.2 Klein and FLUX.3 Klein text-to-image take numbered slots, and so does FLUX.3 Klein edit", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
   for (let i = 0; i < 3; i++) srv.script("POST /v1/images/generations", { json: { data: [{ b64_json: PNG_B64 }], cost: 0.02 } });
@@ -49,8 +49,9 @@ test("image LoRA: FLUX.2 Klein and FLUX.3 Klein text-to-image take numbered slot
     assert.ok(!("lora_url" in f3) && !("lora_strength" in f3), model + " uses numbered slots only");
   }
 
-  // FLUX.3 Klein edit-image still has no lora_url (nanoodle #732 still holds there)
-  assert.deepEqual(loraParams({ type: "edit", fields: { model: "blackforestlabs/flux-3/klein/edit-image", loras } }), {});
+  for (const model of ["blackforestlabs/flux-3/klein/edit-image", "blackforestlabs/flux-3/klein/base/edit-image"]) {
+    assert.deepEqual(loraParams({ type: "edit", fields: { model, loras } }), { lora_url_1: "https://host.example/k.safetensors", lora_scale_1: 0.6 });
+  }
 });
 
 test("image LoRA: legacy loraUrl/loraStrength fields still ride", async (t) => {

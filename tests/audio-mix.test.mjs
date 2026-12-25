@@ -75,7 +75,7 @@ test("a large sound may go into a mix, because the mix is what is sent", async (
     nodes: [
       { id: "s", type: "aupload", fields: {} }, { id: "m", type: "mixaudio", fields: {} },
       { id: "t", type: "transcribe", fields: { model: "m1" } }, { id: "d", type: "aupload", name: "Direct", fields: {} },
-      { id: "u", type: "transcribe", fields: { model: "m1" } },
+      { id: "u", type: "llm", fields: { model: "m1", prompt: "What is this?" } },
     ],
     links: [wire("s", "audio", "m", "audio"), wire("m", "audio", "t", "audio"), wire("d", "audio", "u", "audio")],
   };

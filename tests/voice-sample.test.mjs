@@ -32,7 +32,7 @@ test("in a page the browser decodes the sample, without a program", async (t) =>
   const file = await sampleFile("data:audio/ogg;base64,T2dnUw==", HOW);
   Object.defineProperty(globalThis, "process", held);
   assert.match(file, /^data:audio\/wav;base64,UklGR/);
-  assert.deepEqual(calls, ["closed", [1, 48_000, 24_000], [0, 0, 30]]);
+  assert.deepEqual(calls, ["closed", [1, 48_000, 24_000], [0, 0, 2]]);
 });
 
 test("only an entry of its own names the key", () => {

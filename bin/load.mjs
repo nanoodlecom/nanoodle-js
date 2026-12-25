@@ -102,10 +102,12 @@ async function invoicePrinter() {
   };
 }
 
-export async function loadWorkflow(options) {
+/** `parts`: where what is paid for of a long text or recording is kept. */
+export async function loadWorkflow(options, { parts } = {}) {
   const { graph, baseUrl, catalog, pay, submitTimeoutMs, pollIntervalMs } = options;
   const key = await apiKey(options);
   return Workflow.load(graph, {
+    parts,
     quiet: true, // warnings go into the report, or to stderr in the CLI's own words
     // null, not undefined: that would let the library look in the environment again.
     apiKey: pay ? null : key ?? null,

@@ -155,8 +155,9 @@
     }
   },
   {
-    "name": "variations-ignored",
-    "note": "edit asks for one image whatever is stored",
+    "name": "variations",
+    "note": "variations is the number of images asked for, up to the most that the model makes",
+    "catalog": {"image": [{"id": "m", "supported_parameters": {"max_output_images": 2, "max_input_images": 2}}]},
     "assets": {"pic": {"png": [8, 6, "#ff0000"]}, "a": {"png": [60, 40, "#ff0000"]}, "b": {"png": [40, 60, "#0000ff"]}},
     "graph": {
       "nodes": [
@@ -171,7 +172,7 @@
       "requests": [
         {
           "path": "/v1/images/generations",
-          "bodyExact": {"model": "m", "prompt": "mix", "size": "1024x1024", "n": 1, "response_format": "b64_json", "imageDataUrl": "{{data:pic}}"}
+          "bodyExact": {"model": "m", "prompt": "mix", "size": "1024x1024", "n": 2, "response_format": "b64_json", "imageDataUrl": "{{data:pic}}"}
         }
       ]
     }

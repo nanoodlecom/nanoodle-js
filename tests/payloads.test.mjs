@@ -162,7 +162,7 @@ test("image variations: n rides the request; all urls returned; b64 mime sniffed
   }, mockOpts(srv));
   const result = await wf.run({});
 
-  assert.equal(srv.requests[0].json.n, 2);
+  assert.deepEqual(srv.requests.map(({ path, json }) => [path.split("?")[0], json?.n]), [["/api/v1/image-models", undefined], ["/v1/images/generations", 2]]);
   assert.equal(result.nodes.n1.out.images.length, 2);
   assert.ok(result.nodes.n1.out.images[0].startsWith("data:image/jpeg;base64,")); // JPEG magic sniffed
   assert.ok(result.nodes.n1.out.images[1].startsWith("data:image/png;base64,"));

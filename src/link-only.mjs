@@ -6,6 +6,7 @@ import { filledText, opensTrack, trackLink } from "./audio-params.mjs";
 import { CLEANVOICE_FILE } from "./cleanvoice.mjs";
 import { catItem, modelId } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { CLIP_FILE, SONG_FILE } from "./linked-sound.mjs";
 import { jsNumber } from "./values.mjs";
 import { videoPortWithFile } from "./video-reference.mjs";
 
@@ -13,7 +14,7 @@ import { videoPortWithFile } from "./video-reference.mjs";
 const HOLDS = { upload: "image", aupload: "audio", vupload: "video" };
 /** Steps that always make a new file here. What a model makes can be a link or a file, which shows only when it has run. */
 const MAKES_FILE = new Set(["trim", "extractaudio", "mixaudio", "soundtrack", "combine", "vlettering", "vframes", "resize", "mask", "composite", "lettering", "qr",
-  "draw2d", "build3d", "game", "render3d", "slice-3d", "sprite-stack-render", "depthshift"]);
+  "draw2d", "build3d", "game", "render3d", "slice-3d", "sprite-stack-render", "depthshift", "videosound"]);
 
 /** "https", "http" or "file" for what a wire brings, undefined when it says neither. */
 export function linkKind(value) {
@@ -54,6 +55,8 @@ const refusal = (message, code = "invalid-input") => new NanoodleError(message, 
  */
 export function checkLinks(type, node, { has, known, link, catalog }) {
   if (type === "cleanvoice" && link(has("audio") ? "audio" : "video") === "file") throw refusal(CLEANVOICE_FILE);
+  if (type === "splitsong" && link("audio") === "file") throw refusal(SONG_FILE);
+  if (type === "videosound" && link("video") === "file") throw refusal(CLIP_FILE);
   if (type === "remix" && known("model", "extraJson") && opensTrack(node, catItem(catalog, "audio", modelId(node))) && !filledText(trackLink(node)) && link("audio") === "file") {
     throw refusal("This model needs a hosted track. Wire one from a Music step, or pick another model.", "unsupported-model-input");
   }

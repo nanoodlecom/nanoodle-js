@@ -1,4 +1,5 @@
 import { NanoodleError } from "./errors.mjs";
+import { outputOf } from "./picture-sets.mjs";
 
 /** The input port that only says whether a step runs. Its wires bring no value and set no field. */
 export const RUN_IF = "runIf";
@@ -50,12 +51,12 @@ export function planBranches(graph, order) {
     byRunIf: id => skipped.get(id) === true,
     // Call after this node's upstreams have settled. A failed router is left
     // to the usual upstream-error handling, which must also prevent execution.
-    activeLinks(id, outFor) {
+    activeLinks(id, outFor, valueOf = ({ from }) => outputOf(byId.get(from.node).type, outFor(from.node), from.port)) {
       const closed = (link) => {
         if (skipped.has(link.from.node)) return true;
         const out = outFor(link.from.node);
         if (answers.has(link)) return branchPort(out?.decision?.branch) && out.decision.branch !== link.from.port;
-        return isRunIf(link) && !!out && isBlank(out[link.from.port]);
+        return isRunIf(link) && !!out && isBlank(valueOf(link));
       };
       const shut = selectors.get(id)?.find(set => set.every(closed));
       if (shut) {

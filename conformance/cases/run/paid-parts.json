@@ -1,0 +1,216 @@
+[
+  {
+    "name": "a-part-that-failed",
+    "note": "when a part fails, those before it are kept under --out. The same command then sends only the missing ones, joins them all, and leaves nothing behind",
+    "graph": {
+      "nodes": [{ "id": "s", "type": "tts", "name": "Voice", "fields": { "model": "m1", "prompt": "One two three four. Five six seven. Eight nine ten." } }],
+      "links": []
+    },
+    "catalog": { "audio": [{ "id": "m1", "supported_parameters": { "max_chars": 20 } }] },
+    "assets": {
+      "one": { "wav": { "seconds": 1, "level": [1000] } },
+      "two": { "wav": { "seconds": 0.5, "level": [2000] } },
+      "three": { "wav": { "seconds": 0.25, "level": [3000] } }
+    },
+    "routes": [
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "One two", "asset": "one", "headers": { "x-cost": "0.01" } },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Five six", "status": 500, "json": { "error": "broken" }, "times": 1 },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Five six", "asset": "two", "headers": { "x-cost": "0.01" } },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Eight nine", "asset": "three", "headers": { "x-cost": "0.01" } }
+    ],
+    "expect": {
+      "exit": 1,
+      "errors": [{ "nodeId": "s", "code": "http", "message": { "$re": "Part 2 of 3" } }],
+      "costUsd": 0.01,
+      "costExact": false,
+      "report": { "warnings": { "$contains": { "code": "parts-kept" } } },
+      "requests": [
+        { "method": "POST", "path": "/api/v1/audio/speech", "body": { "input": "One two three four." } },
+        { "method": "POST", "path": "/api/v1/audio/speech", "body": { "input": "Five six seven." } }
+      ]
+    },
+    "then": {
+      "outputs": { "Voice": { "$media": "audio/wav", "seconds": 1.75, "tol": 0.001, "samples": [[0.9, 0, 1000], [1.1, 0, 2000], [1.6, 0, 3000]] } },
+      "costUsd": 0.02,
+      "costExact": true,
+      "warnings": 0,
+      "requests": [
+        { "method": "POST", "path": "/api/v1/audio/speech", "body": { "input": "Five six seven." } },
+        { "method": "POST", "path": "/api/v1/audio/speech", "body": { "input": "Eight nine ten." } }
+      ],
+      "files": [{ "$media": "audio/wav", "seconds": 1.75, "tol": 0.001, "samples": [[0.9, 0, 1000], [1.1, 0, 2000], [1.6, 0, 3000]] }]
+    }
+  },
+  {
+    "name": "stopped-while-a-part-is-on-its-way",
+    "note": "a part that was on its way when the run was stopped may be paid for, so its answer is waited for and kept",
+    "graph": {
+      "nodes": [{ "id": "s", "type": "tts", "name": "Voice", "fields": { "model": "m1", "prompt": "One two three four. Five six seven. Eight nine ten." } }],
+      "links": []
+    },
+    "catalog": { "audio": [{ "id": "m1", "supported_parameters": { "max_chars": 20 } }] },
+    "assets": {
+      "one": { "wav": { "seconds": 1, "level": [1000] } },
+      "two": { "wav": { "seconds": 0.5, "level": [2000] } },
+      "three": { "wav": { "seconds": 0.25, "level": [3000] } }
+    },
+    "serial": true,
+    "routes": [
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "One two", "asset": "one", "headers": { "x-cost": "0.01" } },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Five six", "asset": "two", "delayMs": 2500, "headers": { "x-cost": "0.01" } },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Eight nine", "asset": "three", "headers": { "x-cost": "0.01" } }
+    ],
+    "interrupt": { "requests": 2, "delayMs": 300 },
+    "expect": {
+      "exit": 130,
+      "runError": "cancelled",
+      "costExact": false,
+      "report": { "warnings": { "$contains": { "code": "parts-kept" } } },
+      "stderr": { "$contains": "Waiting up to 2 minutes" },
+      "requests": [
+        { "method": "POST", "path": "/api/v1/audio/speech", "body": { "input": "One two three four." } },
+        { "method": "POST", "path": "/api/v1/audio/speech", "body": { "input": "Five six seven." } }
+      ]
+    },
+    "then": {
+      "outputs": { "Voice": { "$media": "audio/wav", "seconds": 1.75, "tol": 0.001, "samples": [[0.9, 0, 1000], [1.1, 0, 2000], [1.6, 0, 3000]] } },
+      "costUsd": 0.01,
+      "requests": [{ "method": "POST", "path": "/api/v1/audio/speech", "body": { "input": "Eight nine ten." } }]
+    }
+  },
+  {
+    "name": "stopped-twice",
+    "note": "a second signal ends that wait. What is not known to be paid for is then sent again",
+    "graph": {
+      "nodes": [{ "id": "s", "type": "tts", "name": "Voice", "fields": { "model": "m1", "prompt": "One two three four. Five six seven. Eight nine ten." } }],
+      "links": []
+    },
+    "catalog": { "audio": [{ "id": "m1", "supported_parameters": { "max_chars": 20 } }] },
+    "assets": {
+      "one": { "wav": { "seconds": 1, "level": [1000] } },
+      "two": { "wav": { "seconds": 0.5, "level": [2000] } },
+      "three": { "wav": { "seconds": 0.25, "level": [3000] } }
+    },
+    "serial": true,
+    "routes": [
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "One two", "asset": "one", "headers": { "x-cost": "0.01" } },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Five six", "hang": true, "times": 1 },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Five six", "asset": "two", "headers": { "x-cost": "0.01" } },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Eight nine", "asset": "three", "headers": { "x-cost": "0.01" } }
+    ],
+    "interrupt": [{ "requests": 2, "delayMs": 300 }, { "requests": 2, "delayMs": 1500 }],
+    "expect": { "exit": 130, "requestCount": 2, "elapsedMs": { "max": 15000 } },
+    "then": {
+      "outputs": { "Voice": { "$media": "audio/wav", "seconds": 1.75, "tol": 0.001, "samples": [[0.9, 0, 1000], [1.1, 0, 2000], [1.6, 0, 3000]] } },
+      "requests": [
+        { "method": "POST", "path": "/api/v1/audio/speech", "body": { "input": "Five six seven." } },
+        { "method": "POST", "path": "/api/v1/audio/speech", "body": { "input": "Eight nine ten." } }
+      ]
+    }
+  },
+  {
+    "name": "a-part-that-became-a-job",
+    "note": "a part whose job was still running when the run was stopped is asked for by its id. It is not sent again",
+    "graph": {
+      "nodes": [{ "id": "s", "type": "tts", "name": "Voice", "fields": { "model": "m1", "prompt": "One two three four. Five six seven. Eight nine ten." } }],
+      "links": []
+    },
+    "catalog": { "audio": [{ "id": "m1", "supported_parameters": { "max_chars": 20 } }] },
+    "assets": {
+      "one": { "wav": { "seconds": 1, "level": [1000] } },
+      "two": { "wav": { "seconds": 0.5, "level": [2000] } },
+      "three": { "wav": { "seconds": 0.25, "level": [3000] } }
+    },
+    "serial": true,
+    "routes": [
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "One two", "asset": "one", "headers": { "x-cost": "0.01" } },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Five six", "json": { "runId": "r2", "status": "pending", "cost": 0.01 }, "status": 202 },
+      { "method": "GET", "path": "^/api/tts/status\\?", "json": { "status": "pending" }, "times": 1 },
+      { "method": "GET", "path": "^/api/tts/status\\?", "hang": true, "times": 1 },
+      { "method": "GET", "path": "^/api/tts/status\\?runId=r2&", "json": { "status": "completed", "audioUrl": "{{other}}/two.wav" } },
+      { "origin": "other", "path": "^/two.wav$", "asset": "two", "record": false },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Eight nine", "asset": "three", "headers": { "x-cost": "0.01" } }
+    ],
+    "interrupt": { "requests": 4, "delayMs": 300 },
+    "expect": { "exit": 130, "runError": "cancelled", "nodes": { "s": { "runId": "r2" } }, "costUsd": 0.02, "costExact": true, "elapsedMs": { "max": 15000 } },
+    "then": {
+      "outputs": { "Voice": { "$media": "audio/wav", "seconds": 1.75, "tol": 0.001, "samples": [[0.9, 0, 1000], [1.1, 0, 2000], [1.6, 0, 3000]] } },
+      "costUsd": 0.01,
+      "ordered": true,
+      "requests": [
+        { "method": "GET", "path": { "$re": "^/api/tts/status\\?runId=r2&" } },
+        { "method": "POST", "path": "/api/v1/audio/speech", "body": { "input": "Eight nine ten." } }
+      ]
+    }
+  },
+  {
+    "name": "other-settings",
+    "note": "kept parts are only for the same request. Another command, here one with a wire that now brings something else, buys its own",
+    "graph": {
+      "nodes": [
+        { "id": "q", "type": "llm", "fields": { "model": "c1", "prompt": "a voice" } },
+        { "id": "s", "type": "tts", "name": "Voice", "fields": { "model": "m1", "prompt": "One two three four. Five six seven. Eight nine ten." } }
+      ],
+      "links": [{ "id": "1", "from": { "node": "q", "port": "text" }, "to": { "node": "s", "port": "voice" } }]
+    },
+    "catalog": { "audio": [{ "id": "m1", "supported_parameters": { "max_chars": 20, "voices": ["nova", "echo"] } }], "chat": [{ "id": "c1" }] },
+    "assets": {
+      "one": { "wav": { "seconds": 1, "level": [1000] } },
+      "two": { "wav": { "seconds": 0.5, "level": [2000] } },
+      "three": { "wav": { "seconds": 0.25, "level": [3000] } }
+    },
+    "routes": [
+      { "method": "POST", "path": "^/api/v1/chat/completions$", "turns": ["nova", "echo"] },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "One two", "asset": "one", "headers": { "x-cost": "0.01" } },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Five six", "status": 500, "json": { "error": "broken" }, "times": 1 },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Five six", "asset": "two", "headers": { "x-cost": "0.01" } },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Eight nine", "asset": "three", "headers": { "x-cost": "0.01" } }
+    ],
+    "expect": { "exit": 1, "requestCount": 3 },
+    "then": {
+      "outputs": { "Voice": { "$media": "audio/wav", "seconds": 1.75, "tol": 0.001, "samples": [[0.9, 0, 1000], [1.1, 0, 2000], [1.6, 0, 3000]] } },
+      "requests": [{ "path": "/api/v1/chat/completions" }, { "path": "/api/v1/audio/speech", "body": { "voice": "echo" }, "times": 3 }]
+    }
+  },
+  {
+    "name": "a-finished-sound",
+    "note": "a sound that is finished is not used again: the next run makes a new one",
+    "graph": {
+      "nodes": [{ "id": "s", "type": "tts", "name": "Voice", "fields": { "model": "m1", "prompt": "One two three four. Five six seven. Eight nine ten." } }],
+      "links": []
+    },
+    "catalog": { "audio": [{ "id": "m1", "supported_parameters": { "max_chars": 20 } }] },
+    "assets": {
+      "one": { "wav": { "seconds": 1, "level": [1000] } },
+      "two": { "wav": { "seconds": 0.5, "level": [2000] } },
+      "three": { "wav": { "seconds": 0.25, "level": [3000] } }
+    },
+    "routes": [
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "One two", "asset": "one", "headers": { "x-cost": "0.01" } },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Five six", "asset": "two", "headers": { "x-cost": "0.01" } },
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "match": "Eight nine", "asset": "three", "headers": { "x-cost": "0.01" } }
+    ],
+    "expect": { "requestCount": 3, "warnings": 0 },
+    "then": { "requestCount": 3, "warnings": 0 }
+  },
+  {
+    "name": "a-recording",
+    "note": "the same for the parts of a recording",
+    "graph": {
+      "nodes": [{ "id": "a", "type": "aupload", "fields": { "audio": "{{data:a}}" } }, { "id": "t", "type": "transcribe", "name": "Words", "fields": { "model": "m1" } }],
+      "links": [{ "id": "1", "from": { "node": "a", "port": "audio" }, "to": { "node": "t", "port": "audio" } }]
+    },
+    "catalog": { "audio": [{ "id": "m1" }] },
+    "assets": { "a": { "wav": { "seconds": 200, "rate": 16000 } } },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/api/v1/audio/transcriptions$",
+        "turns": [{ "json": { "text": "one" } }, { "json": { "error": "broken" }, "status": 500 }, { "json": { "text": "two" } }, { "json": { "text": "three" } }],
+        "headers": { "x-cost": "0.01" }
+      }
+    ],
+    "expect": { "exit": 1, "errors": [{ "nodeId": "t", "code": "http", "message": { "$re": "Part 2 of 3" } }], "requestCount": 2 },
+    "then": { "outputs": { "Words": "one two three" }, "costUsd": 0.02, "costExact": true, "requestCount": 2, "files": [] }
+  }
+]

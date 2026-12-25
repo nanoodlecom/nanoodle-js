@@ -30,6 +30,7 @@ export {
 export { NanoClient, httpError, costFromJson, costFromHeaders, costWithHeaders, sleep } from "./client.mjs";
 export { isChatStream, readChatStream } from "./chat-stream.mjs";
 export { runResumableMedia } from "./resumable-media.mjs";
+export { inParts, PaidParts } from "./paid-parts.mjs"; // for a host's own ctx.inParts
 export { NODE_TYPES, displayName, materialize, topoSort, wiredFramesFloor, MAX_FRAMES } from "./graph.mjs";
 export { RUNNERS, IMG_INPUT_ROLES } from "./nodes.mjs"; // per-node executors — the play delegation shim drives these directly
 export { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS } from "./model-rules.mjs"; // the model picker marks these

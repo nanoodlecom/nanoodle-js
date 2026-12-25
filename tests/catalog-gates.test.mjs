@@ -105,7 +105,8 @@ test("image variations clamp: catalog item present clamps to max_output_images (
   assert.equal(srv.requests[1].json.n, 1, "item present but silent → conservative 1");
 
   await one(srv, nodes, null).run({}); // absent catalog → unclamped
-  assert.equal(srv.requests[2].json.n, 4);
+  assert.equal(srv.requests[2].path, "/api/v1/image-models", "nothing says how many the model makes, so its list is asked for first");
+  assert.equal(srv.requests[3].json.n, 4);
 });
 
 test("edit: a picture wired past max_input_images is refused before paying", async (t) => {

@@ -130,6 +130,12 @@ export function fitPromptText(s, cap) {
   return (word >= floor ? head.slice(0, word) : head).trim();
 }
 
+/** The lowest limit of a listed Speech model. Nobody has to ask for the list because of a text that is not longer. */
+export const SHORTEST_SPEECH = 200;
+
+/** Does this step speak a text over the limit in parts (speech-parts.mjs)? A model that designs a voice makes another one for every request. */
+export const speaksInParts = (type, model) => type === "tts" && !/voice-design/i.test(model);
+
 /**
  * Fit the prompt rather than lose the run to a 400 the caller can't act on. Returns
  * { fields, trimmed } — `trimmed` is non-null exactly when the caller owes the user an explanation,
@@ -138,7 +144,7 @@ export function fitPromptText(s, cap) {
 export function withFittedPrompt(node, fields, opts = {}) {
   const cap = promptCap({ ...node, fields }, opts);
   const p = fields && fields.prompt;
-  if (!cap || typeof p !== "string" || p.length <= cap) return { fields, trimmed: null };
+  if (!cap || typeof p !== "string" || p.length <= cap || speaksInParts(node.type, modelId({ fields }))) return { fields, trimmed: null };
   const prompt = fitPromptText(p, cap);
   return { fields: { ...fields, prompt }, trimmed: { from: p.length, to: prompt.length, cap } };
 }

@@ -4,7 +4,7 @@
  * (model-settings.mjs). A model that the catalog does not list keeps everything.
  */
 import { catItem, MODEL_KINDS, modelId, modelOpts } from "./catalog.mjs";
-import { declaredOptions, fitOptions } from "./image-options.mjs";
+import { fitOptions, rowOptions } from "./image-options.mjs";
 import { TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
 import { chatSettings, choicesOf, fromList, shapeField } from "./model-settings.mjs";
 import { isAutomatic } from "./source-shape.mjs";
@@ -38,7 +38,7 @@ function forPictures(type, fields, row, { savedRow, wired }) {
   const fitted = { ...fields }, opts = modelOpts({ fields });
   // An older graph keeps its shape among the settings.
   if (isUnset(fields.aspect) && !isUnset(opts.aspect_ratio)) fitted.aspect = opts.aspect_ratio;
-  if (!wired.has("modelOpts")) fitted.modelOpts = fitOptions(opts, declaredOptions(row.supported_parameters), fields.size);
+  if (!wired.has("modelOpts")) fitted.modelOpts = fitOptions(opts, rowOptions(row), fields.size);
   // A shape that is left to the saved model is a wish: the next model may name it differently.
   const chosen = savedRow && shapeField({ fields }, savedRow);
   if (type !== "image" && fields.matchSource !== false && isAutomatic(fields[chosen])) fitted.matchSource = true;
