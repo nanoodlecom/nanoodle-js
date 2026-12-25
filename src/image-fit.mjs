@@ -102,6 +102,14 @@ async function plainPicture(bytes, url, io) {
   return { w, h, opaque: false, draw: (size) => resizeCropImage(url, "exact", size.w, size.h, io) };
 }
 
+/** The ways to read this picture here, best first. */
+function waysToOpen(bytes) {
+  const ways = hasCanvas() ? [canvasPicture] : isNode() ? [sharpPicture] : [];
+  // In a browser only the PNG code works. The rest would ask for Node modules, which a page may not even try to load.
+  if (isNode() || sniffMime(bytes) === PNG) ways.push(plainPicture);
+  return ways;
+}
+
 /** The largest version within the budget: { url, from, to }, or null when even the smallest is over it. */
 async function shrink(picture, budget, signal) {
   const from = { w: picture.w, h: picture.h };
@@ -129,11 +137,8 @@ async function shrink(picture, budget, signal) {
 export async function fitImageInline(url, { budget = INLINE_IMAGE_BUDGET, fetch, signal, onShrink } = {}) {
   if (!isDataUrl(url) || url.length <= budget) return url;
   const bytes = await mediaBytes(url);
-  const ways = hasCanvas() ? [canvasPicture] : isNode() ? [sharpPicture] : [];
-  // In a browser only the PNG code works. The rest would ask for Node modules, which a page may not even try to load.
-  if (isNode() || sniffMime(bytes) === PNG) ways.push(plainPicture);
   let failure = new NanoodleError("this browser cannot redraw pictures", { code: "media-failed" });
-  for (const open of ways) {
+  for (const open of waysToOpen(bytes)) {
     let made;
     try {
       made = await shrink(await open(bytes, url, { fetch, signal }), budget, signal);
@@ -149,4 +154,18 @@ export async function fitImageInline(url, { budget = INLINE_IMAGE_BUDGET, fetch,
   throw new NanoodleError(
     `image is too large to send inline (~4 MB max) and couldn't be resized down (${failure?.message ?? failure}) — use a smaller image`,
     { code: typeof failure?.code === "string" && isFinal(failure) ? failure.code : "body-too-large", cause: failure });
+}
+
+/** The length of the smallest data: URL that fitImageInline can make of a picture. One that it cannot redraw stays as long as it is. */
+export async function smallestInline(url, { fetch, signal } = {}) {
+  let bytes;
+  try { bytes = await mediaBytes(url); } catch { return url.length; }
+  for (const open of waysToOpen(bytes)) {
+    try {
+      const picture = await open(bytes, url, { fetch, signal });
+      const made = await picture.draw(sizesFor(picture).at(-1), picture.opaque ? QUALITIES.at(-1) : null);
+      if (made) return Math.min(made.length, url.length);
+    } catch { throwIfAborted(signal); }
+  }
+  return url.length;
 }

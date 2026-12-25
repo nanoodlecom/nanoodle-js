@@ -171,12 +171,14 @@ Spaces and line breaks around the key and the base URL are removed. A key with a
 
 ### Sent once
 
-A request that can bill is never sent again, whatever goes wrong. There is one exception. When a `lipsync` request is rejected because its audio is too long, and the answer names the longest length, the audio is cut to just under that and the request is sent once more. The warning `audio-trimmed` says how much was used. That needs all of these:
+A request that can bill is never sent again, whatever goes wrong. There is one exception. When a `lipsync` request is rejected because its audio is too long, and the answer names the longest length, the audio is cut and the request is sent once more. The warning `audio-trimmed` says how much was used. That needs all of these:
 
 - The answer was 400, 413, 415 or 422 without a redirect before it.
 - The answer names no job, and no price above zero in its headers or its body. A refusal with a price was billed.
 - Nothing was paid for it with x402.
 - The answer speaks of the duration of the audio and gives a number, as in "audio duration may be up to 30 seconds". An answer that only calls something too large is final, because it does not say what would fit.
+
+The audio is cut to its first part, 0.1 seconds shorter than the length in the answer, but at least 1 second and at most 60. It goes out as a mono WAV at 24 kHz. So after "up to 30 seconds" 29.9 are sent, and after "up to 120 seconds" 60, because 60 seconds in that form already fill most of a request. The picture goes out as before. Only when it does not fit beside the cut audio is the original made smaller for it, [as below](#size). If that is not enough, nothing is sent again and the answer of the provider is the error. A second rejection is final.
 
 These cost nothing and are repeated after status 408, 409, 425, 429 or 5xx or a lost connection:
 
@@ -220,18 +222,39 @@ A result can be paid for and finished, and its link can still lead nowhere. What
 
 A request body holds about 4.4 MiB, and an audio file to transcribe 3.5 MiB. A picture that is too large is made smaller. Anything else over the limit is refused with `body-too-large` before it is sent. Results have no size limit.
 
-How a picture is made smaller. This is for a picture whose data URL has more than 4,482,662 characters: the limit less 128 KiB for the rest of the request. Links are never touched.
+The pictures of a request go out as they are when each of their data URLs has at most 4,482,662 characters (the limit less 128 KiB for the rest of the request) and the whole request is within the limit. Otherwise they are made smaller. Links are never touched.
+
+**The room.** It is 4,482,662 characters, less what goes out inline beside the pictures: the clip and the references of `vedit`, the sound of `lipsync` and `llm`, a model for `model3d`. The texts of `llm` and `vision` count too, in bytes as they stand in the JSON. Those can be whole documents.
+
+**The share of each picture.** Several pictures get equal shares of the room: the pictures of `edit` and `llm`, the first and last one of `ivideo`, the character and the keyframe of `vedit`, the views of `model3d`. A picture that needs less than an equal share stays as it is, and leaves the rest to the others. For example, with room for 4,400,000 characters and pictures of 400,000, 5,000,000 and 6,000,000, the first stays and each of the others gets 2,000,000. Every picture is made from its original, never from a version that was already made smaller.
+
+**How one is made smaller.** The first result that is within its share is used.
 
 1. A picture in which no pixel is see-through becomes a JPEG at its own size, first with a quality of about 92 of 100, then about 80. Whether it is a PNG, a JPEG or something else, and whether the file has an unused alpha channel, makes no difference.
 2. When that is still too large, both qualities are tried with the longer side at 4096, 2896, 2048, 1448, 1024, 724 and 512 pixels. Sides that are not shorter than the picture's own are skipped. The shape stays.
 3. A picture with see-through pixels stays a PNG with them. It goes through the same sizes, starting with its own.
-4. A picture that is still too large is refused with `body-too-large`.
+4. When one does not even fit at 512 pixels, or when a share is under 16,384 characters, the step fails with `body-too-large` before anything is sent. The same goes for a request whose pictures all have room as they are, but whose other parts are too large.
 
 Encoders differ a little, so near a limit two executors may end up with different sizes.
 
-When the size in pixels changed, the warning `image-resized` gives both sizes. When only the file changed, a progress remark says so. The picture for `inpaint` is refused instead, because it must match its mask, and `decide` has limits of its own.
+When the size in pixels changed, the warning `image-resized` gives both sizes. When only the file changed, a progress remark says so. Some pictures are refused instead of made smaller: the one for `inpaint`, because it must match its mask, and references (`ref1…`). `decide` has limits of its own.
 
-`lipsync` sends a sound and a picture in one request. When both are inline and do not fit together, the picture is made smaller in the same way, down to the room that the sound leaves. The sound is never cut for this. When the smallest version does not fit either, when the sound leaves less than 16,384 characters, or when there is no inline picture, the step fails with `body-too-large` before anything is sent. The message says how many seconds would fit: 4,482,662 less the characters of the inline picture (at most 524,288), divided by the 42,667 characters of one second from a `trim` step, rounded down. That is 105 without an inline picture and 92 with a large one. A sound in the graph that is over the limit alone is refused like this before the run starts.
+### A sound that is too long for an avatar
+
+The sound of `lipsync` is never cut to make it fit. When it does not fit beside the smallest version of the picture, or not even without a picture, the step fails with `body-too-large` before anything is sent. The message says how many seconds would fit, and that many do. The picture is to blame only when it leaves no room for one second.
+
+The number is (4,482,562 − P) ÷ 42,666.67, rounded down. A second of sound from a `trim` step has 42,666.67 characters. P is what the picture needs:
+
+| Picture | P |
+| --- | --- |
+| None, or a link | 0 |
+| Inline, up to 524,288 characters | its characters |
+| Inline and longer | the characters of its smallest version, but at least 524,288. The smallest version is the JPEG with quality 80, or the PNG when it is see-through, with the longer side at 512 pixels or its own if that is shorter. A picture that cannot be read counts with all of its characters. |
+| Not known yet, because an earlier step makes it | 524,288 |
+
+That is 105 without an inline picture, 92 with most large ones, and fewer with a see-through one.
+
+A sound that is over the limit of a request by itself is refused like this before the run starts, so no earlier step is paid for. That holds for a sound in the graph when the step is sure to run and its failure would stop the run, and always for a sound that is given for the run, also behind a gate or with `onError` "skip".
 
 ### Empty lengths and sizes
 

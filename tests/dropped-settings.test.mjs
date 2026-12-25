@@ -4,6 +4,8 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import sharp from "sharp";
 import { Workflow, NanoodleError } from "../src/index.mjs";
 import { RUNNERS } from "../src/nodes.mjs";
 import { startMockServer, mockOpts, PNG_DATA_URL } from "./harness/mock-server.mjs";
@@ -86,6 +88,11 @@ async function avatar({ image, audio, answers = [], ctx = {} }) {
   return { sent, notes, trims, error };
 }
 const inline = (type, length) => `data:${type};base64,`.padEnd(length, "A");
+/** The length of what a Trim step makes of this many seconds: 16-bit mono WAV at 16 kHz. */
+const trimmed = (seconds) => 22 + 4 * Math.ceil((44 + 32000 * seconds) / 3);
+/** A PNG of random pixels, some of them see-through when there are four channels. */
+const noise = async (width, height, channels) => "data:image/png;base64,"
+  + (await sharp(randomBytes(width * height * channels), { raw: { width, height, channels } }).png({ compressionLevel: 1 }).toBuffer()).toString("base64");
 const same = (a, b, what) => { assert.equal(a?.length, b.length, what); assert.ok(a === b, what); };
 
 test("Avatar asks the host for a smaller portrait when it does not fit beside the sound", async () => {
@@ -109,12 +116,44 @@ test("Avatar asks the host for a smaller portrait when it does not fit beside th
 });
 
 test("Avatar refuses for free a sound that cannot go out, and says how many seconds would", async () => {
-  for (const [image, length, seconds] of [["https://cdn.example/i.png", 4_700_000, 105], [PNG_DATA_URL, 4_700_000, 105], [inline("image/png", 1_000_000), 4_475_000, 92]]) {
+  for (const [image, length, seconds] of [["https://cdn.example/i.png", 4_700_000, 105], [PNG_DATA_URL, 4_700_000, 105], [await noise(700, 500, 3), 4_475_000, 92],
+    // Not a picture that anything can make smaller: it keeps all of its characters.
+    [inline("image/png", 1_000_000), 4_475_000, 81]]) {
     const { sent, trims, error } = await avatar({ image, audio: inline("audio/wav", length) });
     assert.equal(error?.code, "body-too-large");
     assert.match(error.message, new RegExp(`About ${seconds} seconds fit: put a Trim audio step`));
     assert.deepEqual([sent.length, trims.length], [0, 0]);
   }
+});
+
+test("Avatar: as many seconds as it says do fit, also beside a see-through portrait", async () => {
+  // At its smallest the first is a small JPEG, and the second a PNG of more than the usual share.
+  for (const image of [await noise(1300, 1200, 3), await noise(1100, 1000, 4)]) {
+    const said = [];
+    for (const seconds of [110, 92]) {
+      const { sent, error } = await avatar({ image, audio: inline("audio/wav", trimmed(seconds)) });
+      if (!error) { said.push(seconds); continue; }
+      assert.equal(sent.length, 0);
+      assert.equal(error.code, "body-too-large");
+      said.push(+/About (\d+) seconds fit: put a Trim audio step/.exec(error.message)?.[1]);
+    }
+    assert.equal(said[0], said[1], "a longer and a shorter sound get the same advice");
+    const audio = inline("audio/wav", trimmed(said[0]));
+    const { sent, error, trims } = await avatar({ image, audio });
+    assert.equal(error, null);
+    assert.deepEqual([sent.length, trims.length], [1, 0]);
+    same(sent[0].audio, audio, "the sound goes out whole");
+  }
+});
+
+test("Avatar: a cut sound goes out with the same portrait, or not at all when that leaves too little room", async () => {
+  const audio = "https://cdn.example/a.mp3", image = await noise(700, 500, 4), answers = () => [refusal("INVALID_AUDIO_DURATION: audio up to 120 seconds")];
+  const short = await avatar({ image, audio, answers: answers() });
+  assert.equal(short.error, null);
+  same(short.sent[1].picture, image);
+  const { sent, error } = await avatar({ image, audio, answers: answers(), ctx: { trimAudio: async () => inline("audio/wav", 3_900_000) } });
+  assert.match(error?.message, /up to 120 seconds/, "the answer of the provider");
+  assert.equal(sent.length, 1);
 });
 
 test("Avatar cuts the sound only to a length the provider named, and leaves a warning", async () => {
@@ -138,16 +177,25 @@ test("Avatar cuts the sound only to a length the provider named, and leaves a wa
 test("a sound given for one run is refused for an avatar before an earlier step is paid for", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
-  const wf = Workflow.fromJSON({
-    nodes: [{ id: "w", type: "llm", fields: { model: "m", prompt: "hi" } }, { id: "a", type: "aupload", name: "Song", fields: {} },
-      { id: "i", type: "upload", fields: { image: "https://cdn.example/i.png" } }, { id: "v", type: "lipsync", fields: { model: "m" } }],
-    links: [["w.text", "v.prompt"], ["a.audio", "v.audio"], ["i.image", "v.image"]].map(([from, to], i) => ({ id: "l" + i,
-      from: { node: from.split(".")[0], port: from.split(".")[1] }, to: { node: to.split(".")[0], port: to.split(".")[1] } })),
-  }, mockOpts(srv));
-  await assert.rejects(wf.run({ Song: inline("audio/wav", 4_800_000) }), (e) => {
-    assert.equal(e.code, "body-too-large");
-    assert.match(e.message, /105 seconds/);
-    return true;
-  });
-  assert.equal(srv.requests.length, 0);
+  const seeThrough = await noise(1100, 1000, 4);
+  // An avatar that is sure to run, one whose failure would be skipped, and one behind a Decide step.
+  for (const [avatarFields, gate] of [[{}], [{ onError: "skip" }], [{}, { id: "g", type: "decide", fields: { model: "d", mode: "yesno", question: "ok?", gate: true } }]]) {
+    for (const [picture, seconds] of [["https://cdn.example/i.png", [105, 105]], [null, [92, 92]], [seeThrough, [60, 91]]]) {
+      const wires = [["a.audio", "v.audio"], ["i.image", "v.image"], ...(gate ? [["w.text", "g.text"], ["g.text", "v.prompt"]] : [["w.text", "v.prompt"]])];
+      const wf = Workflow.fromJSON({
+        nodes: [{ id: "w", type: "llm", fields: { model: "m", prompt: "hi" } }, { id: "a", type: "aupload", name: "Song", fields: {} },
+          picture ? { id: "i", type: "upload", fields: { image: picture } } : { id: "i", type: "image", fields: { model: "m", prompt: "a face" } },
+          { id: "v", type: "lipsync", fields: { model: "m", ...avatarFields } }, ...(gate ? [gate] : [])],
+        links: wires.map(([from, to], i) => ({ id: "l" + i,
+          from: { node: from.split(".")[0], port: from.split(".")[1] }, to: { node: to.split(".")[0], port: to.split(".")[1] } })),
+      }, mockOpts(srv));
+      await assert.rejects(wf.run({ Song: inline("audio/wav", 4_800_000) }), (e) => {
+        assert.deepEqual([e.code, e.nodeId], ["body-too-large", "v"], e.message);
+        const said = +/About (\d+) seconds/.exec(e.message)?.[1];
+        assert.ok(said >= seconds[0] && said <= seconds[1], e.message);
+        return true;
+      });
+      assert.equal(srv.requests.length, 0);
+    }
+  }
 });

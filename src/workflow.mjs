@@ -7,8 +7,8 @@ import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, resolveInputK
 import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
-import { MediaRef } from "./media.mjs";
-import { checkRequirements, REQUIRED_MEDIA_FIELD } from "./requirements.mjs";
+import { isDataUrl, MediaRef, MEDIA_INLINE_MAX } from "./media.mjs";
+import { checkRequirements, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { planBranches } from "./branches.mjs";
@@ -81,8 +81,8 @@ function isPlainObject(v) {
 }
 
 /**
- * Does this clip only feed Trim steps, whose output is what reaches a request, or avatars, which say
- * themselves how much of it would fit?
+ * Does this clip only feed Trim steps, whose output is what reaches a request, or avatars, for which
+ * soundOverLimit looks?
  */
 function isCheckedLater(entry, outbound, byId) {
   if (entry.kind !== "audio" || byId.get(entry.nodeId)?.type !== "aupload") return false;
@@ -95,6 +95,24 @@ function isCheckedLater(entry, outbound, byId) {
 function isEmptyUpload(node, fields, pending) {
   const [field] = REQUIRED_MEDIA_FIELD[node.type] ?? [];
   return !!field && !pending.get(node.id).has(field) && String(fields.get(node.id)[field] ?? "").trim() === "";
+}
+
+/**
+ * The first avatar whose sound is over the limit of a request by itself, where that is known now: { node, picture }.
+ * A sound that was given for this run counts even for a step that may not run or whose failure would be skipped.
+ */
+function soundOverLimit(nodes, certain, supplied, inbound, held) {
+  const tooLong = (wire) => { const url = held(wire); return isDataUrl(url) && url.length > MEDIA_INLINE_MAX; };
+  for (const node of nodes) {
+    if (node.type !== "lipsync") continue;
+    const wires = (port) => inbound.get(node.id).filter((l) => l.to.port === port);
+    const sounds = wires("audio");
+    const sure = certain.includes(node) && sounds.length > 0 && sounds.every(tooLong);
+    if (!sure && !sounds.some((wire) => supplied.has(wire.from.node) && tooLong(wire))) continue;
+    const [picture] = wires("image");
+    return { node, picture: picture ? held(picture) : null };
+  }
+  return null;
 }
 
 /** What a wire will deliver, when that is known now: the clip an upload step holds. */
@@ -254,6 +272,8 @@ export class Workflow {
   async run(inputs = {}, runOpts = {}) {
     const { settings = {}, defaults = true, timeoutMs, signal, maxConcurrency = DEFAULT_MAX_CONCURRENCY, onProgress } = runOpts;
     const plan = this._plan(inputs, settings, defaults);
+    // How much of the sound would fit depends on the picture, and reading that has to wait.
+    if (plan.tooLong) throw atNode(await soundTooLong(plan.tooLong.picture, { fetch: this.client.fetch }), plan.tooLong.node);
     const runTimeoutMs = normalizeTimeoutMs(timeoutMs, "run timeoutMs");
     assertConcurrency(maxConcurrency);
 
@@ -352,7 +372,9 @@ export class Workflow {
       }
       for (const tool of neededTools(n.type, fields.get(n.id), given)) tools.push({ node: n, tool });
     }
-    return { graph, byId, order, branches, inbound, outbound, fields, tools, hasNetwork, defaults };
+    const supplied = new Set(suppliedInputs.map(({ entry }) => entry.nodeId));
+    const tooLong = soundOverLimit(graph.nodes, certain, supplied, inbound, (wire) => heldMedia(wire, byId, fields, pending));
+    return { graph, byId, order, branches, inbound, outbound, fields, tools, tooLong, hasNetwork, defaults };
   }
 
   _resolveInputs(inputs) {

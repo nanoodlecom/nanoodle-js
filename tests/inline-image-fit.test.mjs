@@ -18,6 +18,7 @@ import sharp from "sharp";
 import { Workflow } from "../src/index.mjs";
 import { fitImageInline, INLINE_IMAGE_BUDGET } from "../src/local-media.mjs";
 import { RUNNERS } from "../src/nodes.mjs";
+import { NanoClient } from "../src/client.mjs";
 import { MEDIA_INLINE_MAX } from "../src/media.mjs";
 import { startMockServer, mockOpts, PNG_DATA_URL } from "./harness/mock-server.mjs";
 
@@ -163,6 +164,94 @@ test("a picture that lost pixels leaves a warning with both sizes, one that did 
   assert.equal(lost.notes.length, 1);
   assert.equal(lost.notes[0][0], "image-resized");
   assert.match(lost.notes[0][1], /\d+×\d+ instead of 1200×1100/);
+});
+
+/** Run one step against the real client with an offline provider: what it posted, and what the report would say. */
+async function send(type, fields, inp, ctx = {}) {
+  const bodies = [], notes = [];
+  const json = (value) => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
+  const client = new NanoClient({ apiKey: "test", baseUrl: "http://127.0.0.1:9", pollIntervals: { video: 1, model3d: 1 }, fetch: async (url, init) => {
+    if (init?.method !== "POST") return json({ data: { status: "COMPLETED", output: type === "model3d" ? { kind: "3d", format: "glb", model_url: "https://cdn.example/m.glb" } : { video: { url: "https://cdn.example/v.mp4" } } } });
+    bodies.push({ length: init.body.length, ...JSON.parse(init.body) });
+    return json({ runId: "r", data: [{ url: "https://cdn.example/x.png" }], choices: [{ message: { content: "ok" } }] });
+  } });
+  let error = null;
+  try {
+    await RUNNERS[type]({ id: "n", type, fields: { model: "m", prompt: "p", ...fields } }, inp, { note: (code) => notes.push(code), inputDropped: (message) => notes.push(message), progress: () => {},
+      image: (request) => client.image(request), chat: (...request) => client.chat(...request), video: (...request) => client.video(...request), ...ctx });
+  } catch (e) { error = e; }
+  return { bodies, notes, error };
+}
+const inline = (type, length) => `data:${type};base64,`.padEnd(length, "A");
+const same = (a, b, what) => { assert.equal(a?.length, b.length, what); assert.ok(a === b, what); };
+
+test("pictures that are each too large go out together, each in its share of the request", async () => {
+  const wide = await noise(2400, 1600, "jpeg"), tall = await noise(1600, 2400, "jpeg");
+  const views = { model3d: [{ id: "m", modalities: ["image"], supported_parameters: { parameters: { images: { type: "array", minItems: 2, maxItems: 4 } } } }] };
+  const clip = inline("video/mp4", 1_500_000), song = "data:audio/wav;base64," + "A".repeat(2_000_000);
+  for (const [name, type, inp, find, ctx] of [
+    ["edit", "edit", { image: wide, image2: tall }, (b) => b.imageDataUrl],
+    ["start and end", "ivideo", { image: wide, endframe: tall }, (b) => [b.imageDataUrl, b.last_image]],
+    ["chat", "llm", { img: wide, img2: tall }, (b) => b.messages.at(-1).content.slice(1).map((part) => part.image_url.url)],
+    ["chat and a sound", "llm", { img: wide, img2: tall, audio: song }, (b) => b.messages.at(-1).content.slice(1, 3).map((part) => part.image_url.url)],
+    ["character and keyframe", "vedit", { video: "https://cdn.example/v.mp4", image: wide, keyframe: tall }, (b) => [b.imageDataUrl, b.keyframes[0].image_url]],
+    ["beside a clip", "vedit", { video: clip, image: wide, keyframe: tall }, (b) => { same(b.videoDataUrl, clip); return [b.imageDataUrl, b.keyframes[0].image_url]; }],
+    ["views", "model3d", { image: wide, image2: tall }, (b) => b.images, { catalog: views }],
+  ]) {
+    const { bodies, notes, error } = await send(type, {}, inp, ctx);
+    assert.equal(error, null, name);
+    assert.equal(bodies.length, 1, name);
+    assert.ok(bodies[0].length <= MEDIA_INLINE_MAX, name);
+    const [first, second] = await Promise.all(find(bodies[0]).map(facts));
+    assert.deepEqual([first.format, second.format], ["jpeg", "jpeg"], name);
+    assert.ok(first.width > first.height && second.height > second.width, name + ": in their order");
+    assert.ok(Math.min(first.width, second.height) >= 1024, `${name}: ${first.width} and ${second.height}`);
+    assert.deepEqual(notes, ["image-resized", "image-resized"], name);
+  }
+});
+
+test("a small picture leaves its part of the room to a large one, and pictures that fit are not touched", async () => {
+  const large = await noise(2400, 1600, "jpeg"), small = inline("image/png", 300_000);
+  const mixed = await send("edit", {}, { image: small, image2: large, image3: "https://cdn.example/i.png" });
+  assert.equal(mixed.error, null);
+  same(mixed.bodies[0].imageDataUrl[0], small);
+  assert.ok(mixed.bodies[0].imageDataUrl[1].length > 2_300_000, "more than half of the room");
+  assert.equal(mixed.bodies[0].imageDataUrl[2], "https://cdn.example/i.png");
+
+  // Over what is planned for pictures, but not over what a request may have.
+  const pair = [inline("image/png", 2_290_000), inline("image/png", 2_290_000)];
+  const whole = await send("edit", {}, { image: pair[0], image2: pair[1] });
+  assert.equal(whole.error, null);
+  whole.bodies[0].imageDataUrl.forEach((url, i) => same(url, pair[i]));
+  assert.deepEqual(whole.notes, []);
+});
+
+test("a large picture leaves room for a long text to a chat model", async () => {
+  const image = await noise(2400, 1600, "jpeg");
+  for (const text of ["a \"line\"\n".repeat(60_000), "字".repeat(300_000)]) {
+    for (const [type, fields, inp] of [["llm", { prompt: text }, { img: image }], ["llm", { system: text }, { img: image }], ["vision", { q: text }, { image }]]) {
+      const { bodies, error } = await send(type, fields, inp);
+      assert.equal(error, null, type);
+      assert.equal(bodies.length, 1, type);
+    }
+  }
+  const alone = await send("llm", { prompt: "a".repeat(4_700_000) }, {});
+  assert.match(alone.error?.message, /^request body is too large/, "no picture is to blame");
+  assert.equal(alone.bodies.length, 0);
+});
+
+test("files that do not fit however small the pictures get are refused before anything is sent", async () => {
+  const image = await noise(2400, 1600, "jpeg");
+  const beside = await send("vedit", {}, { video: inline("video/mp4", 4_475_000), image });
+  assert.equal(beside.error?.code, "body-too-large");
+  assert.match(beside.error.message, /files of this step are too large to send in one request/);
+  const seeThrough = await noise(1200, 1100, "png", { alpha: true });
+  const many = await send("edit", {}, Object.fromEntries(Array.from({ length: 8 }, (_, i) => ["image" + (i + 1), seeThrough])));
+  assert.equal(many.error?.code, "body-too-large");
+  const unreadable = await send("edit", {}, { image1: inline("image/png", 3_000_000), image2: image });
+  assert.equal(unreadable.error?.code, "body-too-large");
+  assert.match(unreadable.error.message, /couldn't be resized down/);
+  assert.deepEqual([beside, many, unreadable].map((run) => [run.bodies.length, run.notes.length]), [[0, 0], [0, 0], [0, 0]]);
 });
 
 test("ivideo: a 4K-class upstream image is downscaled into the generate-video body", async (t) => {

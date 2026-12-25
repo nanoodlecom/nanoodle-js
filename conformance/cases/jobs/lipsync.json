@@ -990,5 +990,140 @@
       "errors": [{ "nodeId": "v", "code": "body-too-large", "message": { "$re": "\\b92 seconds" } }],
       "requests": []
     }
+  },
+  {
+    "name": "see-through-portrait-leaves-fewer-seconds",
+    "note": "a see-through portrait stays a PNG, which needs more room at its smallest. The sound is to blame all the same, because the portrait would fit without it, and the number of seconds follows the real size of the portrait",
+    "graph": {
+      "nodes": [
+        { "id": "i", "type": "text", "fields": { "text": "{{data:face}}" } },
+        { "id": "a", "type": "text", "fields": { "text": "{{data:track}}" } },
+        { "id": "v", "type": "lipsync", "name": "Clip", "fields": { "model": "m1", "prompt": "p" } }
+      ],
+      "links": [
+        { "id": "l1", "from": { "node": "i", "port": "text" }, "to": { "node": "v", "port": "image" } },
+        { "id": "l2", "from": { "node": "a", "port": "text" }, "to": { "node": "v", "port": "audio" } }
+      ]
+    },
+    "assets": {
+      "track": { "wav": { "seconds": 184, "rate": 8000 } },
+      "face": { "png": [700, 500, "noise"] },
+      "clip": { "base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4" }
+    },
+    "routes": [
+      { "method": "POST", "path": "^/api/generate-video$", "json": { "runId": "run-1", "cost": 0.5 } },
+      { "path": "^/api/video/status", "json": { "data": { "status": "COMPLETED", "output": { "video": { "url": "{{other}}/v.mp4" } } } } },
+      { "origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false }
+    ],
+    "expect": {
+      "exit": 1,
+      "statuses": { "v": "error" },
+      "costUsd": 0,
+      "costExact": true,
+      "warnings": 0,
+      "errors": [{ "nodeId": "v", "code": "body-too-large", "message": { "$re": "\\b(7\\d|8\\d|90|91) seconds" } }],
+      "requests": []
+    }
+  },
+  {
+    "name": "cut-to-a-minute-at-most",
+    "note": "a model that takes up to 120 seconds still gets only the first 60 after a refusal, because more would not fit into one request at 24 kHz. The sound was a link before and takes room now, so the portrait is made to fit beside it",
+    "graph": {
+      "nodes": [
+        { "id": "i", "type": "text", "fields": { "text": "{{data:face}}" } },
+        { "id": "a", "type": "text", "fields": { "text": "{{other}}/a.wav" } },
+        { "id": "v", "type": "lipsync", "name": "Clip", "fields": { "model": "m1", "prompt": "p" } }
+      ],
+      "links": [
+        { "id": "l1", "from": { "node": "i", "port": "text" }, "to": { "node": "v", "port": "image" } },
+        { "id": "l2", "from": { "node": "a", "port": "text" }, "to": { "node": "v", "port": "audio" } }
+      ]
+    },
+    "assets": {
+      "track": { "wav": { "seconds": 200, "rate": 8000 } },
+      "face": { "png": [1180, 790, "opaque-noise"] },
+      "clip": { "base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4" }
+    },
+    "routes": [
+      { "origin": "other", "path": "^/a.wav$", "asset": "track" },
+      {
+        "method": "POST",
+        "path": "^/api/generate-video$",
+        "times": 1,
+        "status": 400,
+        "json": { "error": "INVALID_AUDIO_DURATION: audio may be up to 120 seconds" }
+      },
+      { "method": "POST", "path": "^/api/generate-video$", "json": { "runId": "run-1", "cost": 0.5 } },
+      { "path": "^/api/video/status", "json": { "data": { "status": "COMPLETED", "output": { "video": { "url": "{{other}}/v.mp4" } } } } },
+      { "origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false }
+    ],
+    "expect": {
+      "statuses": { "v": "done" },
+      "warnings": ["image-resized", "audio-trimmed"],
+      "costUsd": 0.5,
+      "costExact": false,
+      "ordered": true,
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/generate-video",
+          "bodyExact": { "model": "m1", "prompt": "p", "imageDataUrl": "{{data:face}}", "audioUrl": "{{other}}/a.wav" }
+        },
+        { "origin": "other", "path": "/a.wav" },
+        {
+          "method": "POST",
+          "path": "/api/generate-video",
+          "bodyText": { "$len": { "max": 4613734 } },
+          "bodyExact": {
+            "model": "m1",
+            "prompt": "p",
+            "imageDataUrl": { "$media": "image/jpeg", "width": { "min": 512, "max": 1179 } },
+            "audioDataUrl": { "$media": "audio/wav", "seconds": 60, "rate": 24000, "channels": 1 }
+          }
+        },
+        { "method": "GET", "path": "/api/video/status?requestId=run-1" }
+      ]
+    }
+  },
+  {
+    "name": "cut-sound-and-portrait-do-not-fit",
+    "note": "when the portrait does not fit beside the cut sound either, nothing is sent again and the answer of the provider stands",
+    "graph": {
+      "nodes": [
+        { "id": "i", "type": "text", "fields": { "text": "{{data:face}}" } },
+        { "id": "a", "type": "text", "fields": { "text": "{{other}}/a.wav" } },
+        { "id": "v", "type": "lipsync", "name": "Clip", "fields": { "model": "m1", "prompt": "p" } }
+      ],
+      "links": [
+        { "id": "l1", "from": { "node": "i", "port": "text" }, "to": { "node": "v", "port": "image" } },
+        { "id": "l2", "from": { "node": "a", "port": "text" }, "to": { "node": "v", "port": "audio" } }
+      ]
+    },
+    "assets": {
+      "track": { "wav": { "seconds": 200, "rate": 8000 } },
+      "face": { "png": [900, 700, "noise"] },
+      "clip": { "base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4" }
+    },
+    "routes": [
+      { "origin": "other", "path": "^/a.wav$", "asset": "track" },
+      {
+        "method": "POST",
+        "path": "^/api/generate-video$",
+        "times": 1,
+        "status": 400,
+        "json": { "error": "INVALID_AUDIO_DURATION: audio may be up to 120 seconds" }
+      },
+      { "method": "POST", "path": "^/api/generate-video$", "json": { "runId": "run-1", "cost": 0.5 } },
+      { "path": "^/api/video/status", "json": { "data": { "status": "COMPLETED", "output": { "video": { "url": "{{other}}/v.mp4" } } } } },
+      { "origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false }
+    ],
+    "expect": {
+      "exit": 1,
+      "statuses": { "v": "error" },
+      "costUsd": 0,
+      "costExact": false,
+      "errors": [{ "nodeId": "v", "code": "http", "message": { "$re": "up to 120 seconds" } }],
+      "requests": [{ "method": "POST", "path": "/api/generate-video" }, { "origin": "other", "path": "/a.wav" }]
+    }
   }
 ]

@@ -11,7 +11,7 @@ import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
 import { loraParams } from "./lora.mjs";
-import { INLINE_IMAGE_BUDGET } from "./image-fit.mjs";
+import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
 import { isDataUrl, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { AUDIO_URL_MODELS, IMG_INPUT_ROLES, ruleFor } from "./model-rules.mjs";
 import { resizeTarget } from "./image-ops.mjs";
@@ -98,15 +98,24 @@ export function avatarRefusesPortrait(catalog, model) {
   return !avatarNeedsPortrait(catalog, model) && (!!m.capabilities || m.i2v === false);
 }
 
-/** Characters of a request that are kept free for an avatar's picture. */
-export const PORTRAIT_SHARE = 512 * 1024;
+/** Characters of a request that are kept free for an avatar's picture. Enough for any JPEG at its smallest. */
+const PORTRAIT_SHARE = 512 * 1024;
 /** Characters that a second of sound takes as a Trim step makes it: 16-bit mono WAV at 16 kHz, in base64. */
 const TRIMMED_SECOND = 16000 * 2 * 4 / 3;
+/** More than the characters before the first sample. */
+const WAV_HEAD = 100;
 
-/** The sound for an avatar cannot go out, not even with a small picture. Says how much of it would. */
-export function soundTooLong(picture, cause) {
-  const taken = isDataUrl(picture) ? Math.min(picture.length, PORTRAIT_SHARE) : 0;
-  const seconds = Math.floor((INLINE_IMAGE_BUDGET - taken) / TRIMMED_SECOND);
+/**
+ * The error for an avatar whose sound cannot go out, not even with the picture as small as it gets. It says how
+ * much of the sound would fit, and that much then does.
+ * @param {string|null|undefined} picture null when there is none, undefined when it is not known yet
+ */
+export async function soundTooLong(picture, media, cause) {
+  let taken = picture === undefined ? PORTRAIT_SHARE : isDataUrl(picture) ? picture.length : 0;
+  // A see-through picture stays a PNG, and may need more than that share.
+  if (taken > PORTRAIT_SHARE) taken = Math.max(PORTRAIT_SHARE, await smallestInline(picture, media));
+  const seconds = Math.floor((INLINE_IMAGE_BUDGET - WAV_HEAD - taken) / TRIMMED_SECOND);
+  if (seconds < 1) return cause ?? new NanoodleError("the picture leaves no room for sound (~4 MB limit of one request) — use a smaller picture", { code: "body-too-large" });
   return new NanoodleError(`the audio is too long to send${taken ? " together with the picture" : ""} (~4 MB limit of one request). `
     + `About ${seconds} seconds fit: put a Trim audio step with a length of ${seconds} or less before this one, or use a hosted link`,
     { code: "body-too-large", ...(cause ? { cause } : {}) });
@@ -211,7 +220,6 @@ function checkHeldMedia(type, f, { media, ports, known }) {
     throw tooLarge("source audio is too large to inline (~4 MB send limit) — use a shorter clip");
   }
   if (type === "llm" && held("audio").length > MEDIA_INLINE_MAX) throw tooLarge("audio clip is too large to inline (~4 MB send limit) — use a shorter clip");
-  if (type === "lipsync" && held("audio").length > MEDIA_INLINE_MAX) throw soundTooLong(held("image"));
   if (type === "transcribe" && /;base64,/i.test(held("audio")) && held("audio").length > TRANSCRIBE_MAX_BYTES / 3 * 4 + 200) {
     throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip");
   }
