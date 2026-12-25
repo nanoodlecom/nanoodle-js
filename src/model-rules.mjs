@@ -43,6 +43,9 @@ export const IMG_INPUT_ROLES = {
 /** The longest long and short side of a picture, for models that say so in their description only (picture-size.mjs). */
 export const PICTURE_SIDES = { "bytedance/dreamactor-v2": [1920, 1080] };
 
+/** Models whose listed price is for each started block of this many megapixels, which they say in their description only (area-pricing.mjs). */
+export const PICTURE_BLOCKS = { "topaz/restore/image": 4 };
+
 /* ---- LoRA (lora.mjs) ---- */
 
 /** Words that must all be in a model id → the way it takes LoRAs, null for none. The first row that fits decides. */

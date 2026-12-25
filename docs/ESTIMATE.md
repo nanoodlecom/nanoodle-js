@@ -30,7 +30,7 @@ Get the lists from the provider's public model pages, such as `https://nano-gpt.
 | `items` | One entry per paid step: `nodeId`, `type`, `kind`, `model`, `usd`, `exact`, `basis`, `guesses`. |
 
 - `basis` is `"catalog"` when the list gives a price for exactly what the run sends, `"guess"` when it does not, and `null` when there is no price. `guesses` has the reasons in words.
-- A guess takes the dearest price that the list allows, where the list sets a bound. Otherwise the run can cost more.
+- A guess takes the dearest price that the list allows, where the list sets a bound. Otherwise, as with a source picture of unknown size, the run can cost more.
 - A price with the basis `"catalog"` can rest on an assumed length, as the table shows. Then `exact` is `false`.
 - An `exact` price can still differ from the bill. What was really charged is `costUsd` in the result.
 - Local steps and custom endpoints have no entry.
@@ -44,7 +44,10 @@ The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#
 | Topic | What is priced | A guess when |
 | --- | --- | --- |
 | Text steps | 1000 tokens in, 500 or `maxTokens` out | never exact. `maxTokens` below 1 has no price |
-| Image size | the size on the step, else `1024x1024` | the list has no price for that size |
+| Image size | the size on the step, else `1024x1024`. With `matchSource` the size that goes with the picture | the list has no price for that size, or the sizes that `matchSource` can choose have different prices and the picture is not known |
+| Image settings | the prices of the chosen `rendering_speed`, and a web search on top | the list does not have that speed |
+| Price per block of megapixels (Topaz) | the rate of the algorithm for every started block, by the size of the picture and the factor, or by the target size | no algorithm is named and their prices differ, or the size of the picture is not known |
+| Price per megapixel of the source (MoGe) | every started megapixel, after the picture is made smaller for the model | the size of the picture is not known |
 | Number of pictures | `variations` on Image, one on Edit and Inpaint, or the fixed number of the model | — |
 | Reference pictures | the extra charge in the list | the model bills actual use |
 | Video length | the length on the step, else the default in the list, at least the minimum the model bills. Models that bill whole seconds are rounded up. | see below |
@@ -61,6 +64,8 @@ The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#
 | Per song or per sample | the number that is sent, else the default in the list, else the most it allows | the list has no default |
 | 3D model | the input that is sent (text, picture, several pictures or a mesh) and the chosen variant | what is wired differs from what the model takes |
 | Minimum charge | always applied | it is the only price in the list |
+
+The size of a source picture is known when the graph holds the picture itself, in the step or in the Image input before it. Nothing is fetched. Without it the price is that of the smallest picture, so the run can cost more.
 
 ### Lengths of video
 

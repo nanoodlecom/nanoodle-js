@@ -16,9 +16,11 @@ import {
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
   compositeImages, depthShiftVideo,
 } from "./local-media.mjs";
-import { modelImage } from "./image-fit.mjs";
+import { modelImage, pictureSize } from "./image-fit.mjs";
+import { throwIfAborted } from "./deadline.mjs";
+import { withinLimit } from "./http.mjs";
 import { pictureLimit } from "./picture-size.mjs";
-import { withSourceShape } from "./source-shape.mjs";
+import { sourceShape } from "./source-shape.mjs";
 import { dropsSeam } from "./video-ops.mjs";
 import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
@@ -102,6 +104,21 @@ function modelPictures(n, pictures, ctx) {
       noteChanged(ctx, "image-resized", `${what} made smaller for ${mdl(n)}, which takes no larger one: ${to.w}×${to.h} instead of ${from.w}×${from.h}`);
     return { what, url: await modelImage(url, { ...mediaOpts(ctx), limit, onShrink }) };
   }));
+}
+
+/** How long the link to a picture may take to show its shape. */
+const LOOK_MS = 10 * 1000;
+
+/** An edit with the shape that its first picture asks for (matchSource). As it is when that cannot be told. */
+async function withSourceShape(n, source, { catalog, fetch, signal }) {
+  let shape = sourceShape(catalog, n.fields);
+  if (shape?.open) {
+    const size = await withinLimit((limit) => pictureSize(source, { fetch, signal: limit.signal }),
+      { signal, ms: LOOK_MS, message: "the picture takes too long to load" }).catch(() => null);
+    throwIfAborted(signal);
+    shape = size && sourceShape(catalog, n.fields, size);
+  }
+  return shape ? { ...n, fields: { ...n.fields, [shape.field]: shape.value } } : n;
 }
 
 /** The characters that a file takes in a request. A link takes next to none. */

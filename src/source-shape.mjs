@@ -3,12 +3,7 @@
  * that one. Any other gets the listed shape nearest to the picture, which is known when the step runs.
  */
 import { aspectRatios, catItem, imageSizes, modelId } from "./catalog.mjs";
-import { throwIfAborted } from "./deadline.mjs";
-import { withinLimit } from "./http.mjs";
-import { pictureSize } from "./image-fit.mjs";
 
-/** How long a link may take before the step runs with the saved shape. */
-const LOOK_MS = 10 * 1000;
 /** Shapes this close to the nearest one count as equally near, as a difference of ln(width / height). */
 const NEAR = 0.03;
 
@@ -35,7 +30,7 @@ function shapeControl(catalog, model) {
 }
 
 /** The listed values that are shapes: 1k and 2k are sizes. [] when they all have the same one. */
-export function shapesOf(listed) {
+function shapesOf(listed) {
   const shapes = listed.filter((v) => !/^[\d.]+k$/i.test(v)).map((value) => ({ value, ...shapeOf(value) })).filter((s) => s.ratio);
   return new Set(shapes.map((s) => s.ratio.toFixed(2))).size > 1 ? shapes : [];
 }
@@ -56,18 +51,16 @@ export function leavesShapeToModel(catalog, fields) {
   return !!catItem(catalog, "image", model) && AUTOMATIC.test(fields[shapeControl(catalog, model).field]);
 }
 
-/** The step with the shape that its first picture asks for. As it is when that cannot be told. */
-export async function withSourceShape(n, source, { catalog, fetch, signal } = {}) {
-  if (n.fields.matchSource !== true) return n;
-  const { field, listed } = shapeControl(catalog, modelId(n));
+/**
+ * What an edit with matchSource sends: { field, value }. When the picture decides and its size { w, h } is
+ * not given: { field, open }, the values it can be. null when the saved values stay.
+ */
+export function sourceShape(catalog, fields, size) {
+  if (fields.matchSource !== true) return null;
+  const { field, listed } = shapeControl(catalog, modelId({ fields }));
   const automatic = listed.find((v) => AUTOMATIC.test(v));
-  const shapes = automatic ? [] : shapesOf(listed);
-  let value = automatic;
-  if (shapes.length && source) {
-    const size = await withinLimit((limit) => pictureSize(source, { fetch, signal: limit.signal }),
-      { signal, ms: LOOK_MS, message: "the picture takes too long to load" }).catch(() => null);
-    throwIfAborted(signal);
-    if (size) value = nearestShape(shapes, size, n.fields[field]);
-  }
-  return value ? { ...n, fields: { ...n.fields, [field]: value } } : n;
+  if (automatic) return { field, value: automatic };
+  const shapes = shapesOf(listed);
+  if (!shapes.length) return null;
+  return size ? { field, value: nearestShape(shapes, size, fields[field]) } : { field, open: shapes.map((s) => s.value) };
 }
