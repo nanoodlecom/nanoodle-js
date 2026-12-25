@@ -10,7 +10,7 @@ import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, ruleFor } from "./model-rules.mj
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
-import { isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
+import { audioFormat, isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
@@ -192,14 +192,7 @@ function audioInputPart(url) {
   if (url.length > MEDIA_INLINE_MAX) {
     throw new NanoodleError("audio clip is too large to inline (~4 MB send limit) — use a shorter clip", { code: "body-too-large" });
   }
-  const comma = url.indexOf(",");
-  const head = comma >= 0 ? url.slice(0, comma) : "";
-  const data = comma >= 0 ? url.slice(comma + 1) : url;
-  const mt = head.match(/data:([^;]+)/i);
-  let fmt = ((mt && mt[1] ? mt[1].split("/")[1] : "") || "wav").toLowerCase();
-  if (fmt === "mpeg" || fmt === "mp3") fmt = "mp3";
-  else if (fmt === "x-wav" || fmt === "wave") fmt = "wav";
-  return { type: "input_audio", input_audio: { data, format: fmt } };
+  return { type: "input_audio", input_audio: { data: url.slice(url.indexOf(",") + 1), format: audioFormat(url) } };
 }
 
 function llmOpts(n) {

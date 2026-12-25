@@ -6,9 +6,11 @@
 import { isBranchDecider } from "./branches.mjs";
 import { absoluteLink } from "./content-url.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
+import { isLocalLink } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
+import { readFileOfKind, redactUrl } from "./media.mjs";
 import { RUNNERS } from "./nodes.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
 import { withoutQuietWires } from "./quiet-wires.mjs";
@@ -345,7 +347,7 @@ class GraphRun {
       const media = typeof item !== "string" ? null
         : this.foreign.has(link.from.node) ? foreignLink(item)
         : await withSignal(() => this.client.resolveContentUrl(item, { signal: this.signal }), this.signal);
-      if (media != null && isMediaValue(media)) return media;
+      if (media != null && isMediaValue(media)) return this.openLink(n, link, media);
       throw new NanoodleError(`the ${link.to.port} port needs a link to a file or the file itself, but ${this.nameOf(link.from.node)} gave something else`, { code: "invalid-input" });
     };
     if (!Array.isArray(value)) return read(value);
@@ -355,6 +357,20 @@ class GraphRun {
     const media = [];
     for (const item of list) media.push(await read(item));
     return media;
+  }
+
+  /**
+   * NanoGPT cannot open a link to the user's own computer or network, so a paid step gets the file.
+   * One that runs on this network itself can. What a custom endpoint wrote is read all the same.
+   */
+  async openLink(n, { from, to }, media) {
+    if (!NODE_TYPES[n.type].network || !isLocalLink(media)) return media;
+    if (isLocalLink(this.client.baseUrl) && !this.foreign.has(from.node)) return media;
+    const kind = /^(?:audio|video|model)$/.exec(to.port)?.[0] ?? "image";
+    const file = await withSignal(() => readFileOfKind(media, kind, { fetch: this.client.fetch, signal: this.signal }), this.signal);
+    if (file) return file;
+    throw new NanoodleError(`NanoGPT can't open ${redactUrl(media)}, which is on your own computer or network, and the ${kind} could not be read there. `
+      + "Have your server return the file itself, or use a public link", { code: "download", url: media });
   }
 
   async work(step, supplied) {

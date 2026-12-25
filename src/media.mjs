@@ -180,6 +180,38 @@ export function dataUrlBytes(url) {
 }
 
 /**
+ * What a chat request calls the format of a sound given as a data: URL: the kind it says it is, or
+ * else what its first bytes say. A server that goes by this word cannot read an MP3 called wav.
+ */
+export function audioFormat(url) {
+  const [head, body = ""] = url.split(",", 2);
+  let type = head.slice("data:".length).split(";")[0].toLowerCase();
+  if (!/\/./.test(type) || type.endsWith("/octet-stream")) type = sniffMime(base64ToBytes(body.slice(0, 88)));
+  const format = type.split("/")[1].replace(/^x-/, "");
+  if (format === "mpeg") return "mp3";
+  return format === "wave" || format === "vnd.wave" || format === "octet-stream" ? "wav" : format;
+}
+
+const USUAL_TYPE = { image: "image/png", video: "video/mp4", audio: "audio/mpeg", model: "model/gltf-binary" };
+
+/**
+ * The file behind a link, as a data: URL of that kind (image, video, audio or model), or null when it
+ * cannot be read or is something else.
+ */
+export async function readFileOfKind(link, kind, { fetch, signal } = {}) {
+  let file;
+  try { file = await downloadMedia(link, { ...(fetch ? { fetch } : {}), signal, what: `the ${kind}`, noPage: true }); }
+  catch {
+    throwIfAborted(signal);
+    return null;
+  }
+  const fits = (type) => type.startsWith(kind + "/") || (kind === "audio" && type.startsWith("video/")); // a recording may be both
+  const declared = mediaTypeOf(file.response), found = sniffMime(file.bytes);
+  const type = [declared, found].find(fits) ?? (declared ? null : USUAL_TYPE[kind]);
+  return type && bytesToDataUrl(file.bytes, type);
+}
+
+/**
  * Internal hosted-media GET, without credentials. A busy host, a lost connection or a cut-off body
  * is tried again from scratch. Errors have code "download" and stay redacted even when fetch puts a
  * signed URL in its exception. More than `maxBytes` is refused as soon as it is known.

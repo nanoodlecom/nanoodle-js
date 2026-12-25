@@ -8,7 +8,7 @@
 import { NanoodleError } from "./errors.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { fetchAtHome, patientOptions, SUBMIT_TIMEOUT_MS, withinLimit } from "./http.mjs";
-import { b64ImageMime, bytesToBase64, bytesToDataUrl, downloadMedia, isPageType, sniffMime } from "./media.mjs";
+import { audioFormat, b64ImageMime, bytesToDataUrl, downloadMedia, isPageType, mediaTypeOf, readFileOfKind, sniffMime } from "./media.mjs";
 import { wiredText } from "./values.mjs";
 
 export const ENDPOINT_DEF_URL = "http://127.0.0.1:8787/v1/chat/completions";
@@ -180,7 +180,7 @@ export function endpointRequestBody(mode, n, inp) {
     if (sys) messages.push({ role: "system", content: sys });
     const imgs = inp.image ? (Array.isArray(inp.image) ? inp.image : [inp.image]) : [];
     const aud = inp.audio
-      ? { type: "input_audio", input_audio: { data: String(inp.audio).replace(/^data:[^,]*,/, ""), format: "wav" } }
+      ? { type: "input_audio", input_audio: { data: String(inp.audio).replace(/^data:[^,]*,/, ""), format: audioFormat(String(inp.audio)) } }
       : null;
     if (imgs.length || aud) {
       const parts = [{ type: "text", text: prompt || "" }];
@@ -394,12 +394,25 @@ async function endpointParseResponse(mode, r, base) {
   }
 }
 
-function endpointUrlIsLocal(url) {
+/** Does the link lead to this computer or its own network? Nobody outside can open it. */
+export function isLocalLink(url) {
   try {
     const u = new URL(String(url || "").trim());
+    if (!/^https?:$/.test(u.protocol)) return false;
     const host = u.hostname;
     return endpointIsLoopbackHost(host) || endpointIsPrivateIPv4(host) || /\.local$/i.test(host);
   } catch { return false; }
+}
+
+/** Results with a local link become the file itself, for the steps that follow. A link that cannot be read stays. */
+async function withLocalFiles(out, io) {
+  const read = async (kind, link) => (isLocalLink(link) && await readFileOfKind(link, kind, io)) || link;
+  if (out.images) {
+    const images = await Promise.all(out.images.map((link) => read("image", link)));
+    return { ...out, image: images[0], images };
+  }
+  const kind = ["video", "audio"].find((k) => out[k]);
+  return kind ? { ...out, [kind]: await read(kind, out[kind]) } : out;
 }
 
 /** A browser reports CORS and network failures alike, without a reason. Node keeps one in `cause`. */
@@ -412,15 +425,15 @@ function browserHidesReason(e) {
 
 function endpointFetchError(e, url) {
   if (!browserHidesReason(e)) return (e && e.message) || String(e);
-  if (!endpointUrlIsLocal(url)) return "blocked by CORS — your server needs Access-Control-Allow-Origin";
+  if (!isLocalLink(url)) return "blocked by CORS — your server needs Access-Control-Allow-Origin";
   return "blocked — CORS (Access-Control-Allow-Origin + OPTIONS) or Chrome local-network permission";
 }
 
 /** Chat messages carry a sound's bytes, so a hosted one is fetched first, without anyone's login. */
 async function inlineHostedAudio(inp, { fetch, signal }) {
   if (!/^https?:/i.test(String(inp.audio ?? ""))) return inp;
-  const { bytes } = await downloadMedia(inp.audio, { fetch, signal, what: "the audio for the endpoint", noPage: true });
-  return { ...inp, audio: "data:;base64," + bytesToBase64(bytes) };
+  const { bytes, response } = await downloadMedia(inp.audio, { fetch, signal, what: "the audio for the endpoint", noPage: true });
+  return { ...inp, audio: bytesToDataUrl(bytes, mediaTypeOf(response) || undefined) };
 }
 
 /**
@@ -439,7 +452,7 @@ export async function runEndpoint(n, inp, io = {}) {
   const headers = endpointHeaders(n.fields && n.fields.auth);
   const patience = await patientOptions(doFetch);
   const ms = io.submitTimeoutMs === undefined ? SUBMIT_TIMEOUT_MS : io.submitTimeoutMs;
-  return withinLimit(async ({ signal }) => {
+  const out = await withinLimit(async ({ signal }) => {
     try {
       const r = await fetchAtHome(doFetch, url, { method: "POST", headers, body: payload, signal, ...patience }, { keepMethod: true });
       if (!r.ok) {
@@ -454,4 +467,5 @@ export async function runEndpoint(n, inp, io = {}) {
       throw new NanoodleError(endpointFetchError(e.cause ?? e, url), { code: "network", cause: e });
     }
   }, { signal: io.signal, ms, message: `no answer from ${new URL(url).origin} within ${ms / 1000}s — the endpoint may have done the work` });
+  return withLocalFiles(out, { fetch: doFetch, signal: io.signal });
 }

@@ -284,6 +284,8 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 
 - A picture step can pass on all its pictures as a list, on the port `images`. `edit` sends all of them in order, a custom endpoint gets the list, and every other step uses the first.
 - A value on a media port that is no link and no file is refused with `invalid-input` before the request.
+- NanoGPT cannot open a link to this computer or its network: `localhost`, `127.0.0.1`, `::1`, a private IPv4 address or a `.local` name. A step at the provider gets the file behind such a link instead, read without a key. When it cannot be read, or is no picture, sound, clip or 3D file as the port needs, the step fails with `download` before it is paid for. A link that an earlier step at the provider or the graph itself supplied goes on as it is when the base URL is such an address too. One from a custom endpoint is always read.
+- The same holds for a hosted file that has to be read before the request, such as a sound for `llm` or `transcribe`: an error status or a page fails the step with `download`, and nothing is paid.
 
 ## What each kind of step sends
 
@@ -397,6 +399,10 @@ The `endpoint` step posts JSON to the `url` in the graph.
 | `json` | `text`, `image`, `video`, `audio` | text, or the whole answer as text |
 
 `mode` can also carry an address, as in `image · /v1/images`. A path is joined to the host in `url`.
+
+A picture, clip or sound that comes back as a link to this computer or its network is read right away, and the file goes on to the next steps. Its type is the one the server names, else what the bytes say. When it cannot be read, the link stays.
+
+In `chat` mode a sound goes out as `input_audio`, like the sound of an `llm` step. `format` is the second half of its type without a leading `x-`: `mpeg` is called `mp3`, and `wave` and `vnd.wave` are called `wav`. When the type is missing or only says binary, the bytes decide. It is `wav` when nothing says what it is.
 
 ## Local media
 
