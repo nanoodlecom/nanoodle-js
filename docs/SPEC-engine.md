@@ -86,7 +86,8 @@ A `decide` step in yes/no mode can control what follows.
 
 - A closed gate is a result, not a failure. The run succeeds. The output it held back is `null`.
 - On a route, the chosen port passes on the text that was judged. When there was none, it has only the answer, `yes` or `no`, which [leaves a filled-in field alone](#wires-that-leave-a-field-alone). Steps on the other route are `skipped` with the reason `branch`.
-- A step after both routes runs with the one that was taken.
+- A step after both routes runs with the one that was taken. Wires from both sides may lead into one input, because only one side runs.
+- When two wires bring a value into one input for every set of answers with which a step runs, the graph is refused with `competing-input-wires` before anything is paid. Every set is tried for up to 8 branching Decides. With more of them, or for a step that a gate can switch off, the step fails when the run gets there.
 - With `branch`, an answer that is not a probability between 0 and 1 fails the step with `decide-branch`. Neither route opens.
 - Only `true` and `"true"` switch `gate` on. `yes` and `no` ports need `branch: true`.
 - When both a real failure and a closed gate reach a step, it is an `error`.

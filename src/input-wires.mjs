@@ -1,4 +1,4 @@
-import { isBranchDecider } from "./branches.mjs";
+import { isBranchDecider, planBranches } from "./branches.mjs";
 
 export const COMPETING_INPUT_WIRES = "competing-input-wires";
 
@@ -56,13 +56,42 @@ export function linksBy(end, graph, nodes = graph.nodes) {
   return byNode;
 }
 
+/** With more Decides than this, a broken join is only found when the run gets there. */
+const MAX_ROUTERS = 8;
+
+/**
+ * Two wires may share an input when a Decide runs only one of them. Steps where both are active whatever is
+ * answered stop with "competing wires" once the steps before them are paid for. Each set of answers is tried the
+ * way a run reads it. Steps behind a gate are left alone, because they may not run at all.
+ */
+function brokenJoins(graph, order, links, fieldsFor) {
+  const routers = order.filter(isBranchDecider).map(node => node.id);
+  if (routers.length > MAX_ROUTERS || !competingInputIssues(links).length) return [];
+  const ids = order.map(node => node.id), sure = new Set(links);
+  const behindGate = conditionalNodes(graph, order, null, fieldsFor);
+  const stuck = new Map(), fine = new Set();
+  for (let set = 0; set < 1 << routers.length; set++) {
+    const branches = planBranches(graph, ids);
+    const answer = id => ({ decision: { branch: (set >> routers.indexOf(id)) & 1 ? "yes" : "no" } });
+    for (const id of ids) {
+      const active = branches.activeLinks(id, answer);
+      if (!active || !branches.isRouted(id) || behindGate.has(id)) continue;
+      const [issue] = competingInputIssues(active.filter(link => sure.has(link)));
+      if (issue) stuck.set(id, issue); else fine.add(id);
+    }
+  }
+  return [...stuck].filter(([id]) => !fine.has(id)).map(([, issue]) => issue);
+}
+
 /** Defer to the run when an upstream output or the consumer can be inactive. */
 export function staticCompetingInputIssues(graph, order, branches, fieldsFor = node => node.fields,
   conditional = conditionalNodes(graph, order, branches, fieldsFor)) {
   const byId = new Map(order.map(node => [node.id, node]));
-  return competingInputIssues(graph.links.filter(link => {
+  const sure = graph.links.filter(link => {
     const supplier = byId.get(link.from.node);
-    return byId.has(link.to.node) && !conditional.has(link.to.node) && supplier && !supplier.unknown
+    return byId.has(link.to.node) && supplier && !supplier.unknown
       && fieldsFor(supplier).onError !== "skip" && !canOmitOutput(supplier, link.from.port);
-  }));
+  });
+  const issues = competingInputIssues(sure.filter(link => !conditional.has(link.to.node)));
+  return branches ? [...issues, ...brokenJoins(graph, order, sure, fieldsFor)].sort() : issues;
 }
