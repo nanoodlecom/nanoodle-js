@@ -71,6 +71,7 @@
 - **The estimate of a video step follows its `num_samples`**, and the `fps` that goes out for a blank one.
 - Reference pictures of a video are made smaller when the request would be too large. The step was refused before.
 - **3D files whose link does not say what they are, such as NanoGPT's own links, reach the right output.** Before, a depth map or a mesh could be left out without a word.
+- **A 3D file from your computer works with the Meshy models.** They refused it, because the request named its type.
 - A file of a 3D model that cannot be downloaded no longer costs you the others. A step that needs it stops before it is paid for.
 - When a request is too large, the message names what takes the room: the 3D file, video, sound, pictures or text.
 - A web page behind the link to the report of a 3D job is a lost file. It used to become the text of the step, and the next step was paid to read it.
