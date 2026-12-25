@@ -12,26 +12,34 @@ const PAGE = { assets: new URL("./page-assets/", import.meta.url), page: "page.h
 const MAX_PICTURE_BYTES = 64 * 1024 * 1024;
 const CODES = { [NO_WORDS]: "missing-input", [TOO_MANY_LETTERS]: "invalid-input" };
 
-async function start(open, files = new Map()) {
-  const evaluate = await open({ ...PAGE, files });
+/** Open the page. Gives run(job, input). `files` and `post`: see withChromium. */
+export async function start(open, files = new Map(), post) {
+  const evaluate = await open({ ...PAGE, files, post });
   return async (job, input) => {
-    const { value, error } = await evaluate(`window.__nanoodle.run(${JSON.stringify(job)}, ${JSON.stringify(input)})`, { awaitPromise: true });
-    if (error) throw new NanoodleError(error, { code: CODES[error] ?? "media-failed" });
+    const { value, error, code } = await evaluate(`window.__nanoodle.run(${JSON.stringify(job)}, ${JSON.stringify(input)})`, { awaitPromise: true });
+    if (error) throw new NanoodleError(error, { code: code ?? CODES[error] ?? "media-failed" });
     return value;
   };
+}
+
+/** Put pictures among the `files` of the page. Gives the address of each that is there, by name. */
+export async function picturesFor(pictures, files, { fetch, signal }) {
+  const at = {};
+  for (const [name, url] of Object.entries(pictures)) {
+    if (!url) continue;
+    const bytes = await mediaBytes(url, { fetch, signal, what: `the ${name} picture`, maxBytes: MAX_PICTURE_BYTES });
+    // Chromium looks at the bytes of every picture but an SVG. From an address an SVG with HTML inside makes the drawing unreadable.
+    const type = b64ImageMime(bytesToBase64(bytes.subarray(0, 6144)));
+    at[name] = type === "image/svg+xml" ? bytesToDataUrl(bytes, type) : `/${name}`;
+    if (at[name] === `/${name}`) files.set(at[name], { type, bytes });
+  }
+  return at;
 }
 
 /** A JPEG data URL of the words in `fields`, cut from the picture `material` and sewn on `background` when they are given. */
 export function drawLettering(fields, pictures, { fetch, signal } = {}) {
   return withChromium("lettering", signal, async ({ signal, open }) => {
-    const input = { ...fields }, files = new Map();
-    for (const [name, url] of Object.entries(pictures)) {
-      if (!url) continue;
-      const bytes = await mediaBytes(url, { fetch, signal, what: `the ${name} picture`, maxBytes: MAX_PICTURE_BYTES });
-      input[name] = `/${name}`;
-      // Chromium looks at the bytes of every picture but an SVG.
-      files.set(input[name], { type: b64ImageMime(bytesToBase64(bytes.subarray(0, 6144))), bytes });
-    }
+    const files = new Map(), input = { ...fields, ...await picturesFor(pictures, files, { fetch, signal }) };
     return (await start(open, files))("lettering", input);
   });
 }

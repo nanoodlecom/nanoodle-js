@@ -16,6 +16,7 @@ export const INPUT_SPECS = {
   model3d: [{ f: "prompt", label: "3D prompt", kind: "textarea", optional: true }],
   endpoint:[{ f: "prompt", label: "Prompt", kind: "textarea" }],
   lettering: [{ f: "text", label: "Words", kind: "textarea" }],
+  vlettering: [{ f: "text", label: "Words", kind: "textarea" }],
 };
 
 // Option lists verbatim from play.html (SIZES line 897, DURATIONS line 3232).
@@ -209,6 +210,20 @@ export const SETTING_SPECS = {
     { f: "finish", label: "Finish", kind: "select", options: ["patch", "thread", "inlay"], def: "patch" },
     { f: "color", label: "Letter color (when no material is wired)", kind: "color", def: "#efe6d2" },
     { f: "backgroundColor", label: "Background color (when no background is wired)", kind: "color", def: "#27456b" },
+  ],
+  vlettering: [
+    // People may write a finish as they read it, such as "Candy cane". Others are refused before the run (lettering.mjs).
+    { f: "finish", label: "Finish", kind: "select", open: true, options: ["patch", "thread", "inlay", "neon", "marquee", "lightpen", "fireflies", "fire", "fireworks",
+      "stardust", "aurora", "cloud", "snow", "koi", "petals", "train", "candycane", "swings", "tiles", "chrome", "gold", "glitch"], def: "patch" },
+    { f: "font", label: "Font", kind: "select", options: ["rounded", "varsity", "slab", "serif", "script", "western", "blackletter", "retro"], def: "" },
+    { f: "place", label: "Place", kind: "select", options: ["top", "middle", "bottom"], def: "middle" },
+    { f: "ending", label: "At the end", kind: "select", options: ["leave", "stay", "loop"], def: "leave" },
+    { f: "size", label: "Letter size", kind: "select", options: ["large", "medium", "small"], def: "medium" },
+    { f: "start", label: "Start", kind: "select", options: ["arrive", "there"], def: "arrive" },
+    { f: "aspect", label: "Shape", kind: "select", options: ["16:9", "9:16", "1:1", "4:5"], def: "" },
+    { f: "duration", label: "Length (s, when no video is wired)", kind: "number" },
+    { f: "color", label: "Letter color (cloth finishes, when no material is wired)", kind: "color", def: "#efe6d2" },
+    { f: "backgroundColor", label: "Background color (when no video or background is wired)", kind: "color", def: "#101522" },
   ],
   soundtrack: [
     { f: "loop", label: "Loop audio to fill video", kind: "boolean", def: false },

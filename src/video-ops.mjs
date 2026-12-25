@@ -281,17 +281,17 @@ function copyJoin(clips) {
 
 /**
  * A clip as a join needs it: with how long its first and last picture stay. `first` is 0 when there is
- * no other. Only a clip that may be uneven, or does not state its length, is read for this.
+ * no other. `fps` is the mean. Only a clip that may be uneven, or does not state its length, is read for this.
  */
-async function measureClip(file, signal) {
+export async function measureClip(file, signal) {
   const clip = await probeClip(file, signal), { duration, frame } = clip;
   const { pictures } = clip.even ? { pictures: [] } : await readPictures(file, signal);
-  if (!pictures.length) return { ...clip, first: duration > frame ? frame : 0, last: frame };
+  if (!pictures.length) return { ...clip, fps: 1 / frame, first: duration > frame ? frame : 0, last: frame };
   const begin = pictures[0].at, last = pictures.at(-1).at - begin;
   // An uneven MP4 with B-frames can state a length that ends before its last picture.
   const length = Math.max(duration || 0, endOf(pictures) - begin || 0);
   return {
-    ...clip, duration: length,
+    ...clip, duration: length, fps: length > 0 ? pictures.length / length : 1 / frame,
     first: pictures.length > 1 ? pictures[1].at - begin : 0,
     last: Math.max(0, length - last) || frame,
     even: pictures.every((p, i) => Math.abs(p.at - begin - i * frame) < 3 * SLACK),
@@ -299,7 +299,7 @@ async function measureClip(file, signal) {
 }
 
 const EVEN = "pad=ceil(iw/2)*2:ceil(ih/2)*2";
-const AAC = ["-c:a", "aac", "-b:a", "128k"];
+export const AAC = ["-c:a", "aac", "-b:a", "128k"];
 const FAST_H264 = { crf: 18, preset: "ultrafast" };
 
 // The concat demuxer can succeed with truncated audio when sample rates differ.
@@ -365,7 +365,7 @@ async function encodeJoin(files, dedup, dir, signal) {
 // ignoring attached covers, and read them unless they are even: other files can
 // state a length that ends before the last one, or none. A null pass is the last
 // resort: before ffmpeg 7 its clock stops where the last picture begins.
-async function pictureDuration(file, signal) {
+export async function pictureDuration(file, signal) {
   try {
     const { even, duration } = await probeClip(file, signal);
     if (even) return duration;

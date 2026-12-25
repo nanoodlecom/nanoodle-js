@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { findChromium, withChromium } from "../src/chromium.mjs";
+import { SETTING_SPECS } from "../src/io-specs.mjs";
+import { checkFilmWords, checkFinish, hasTimes } from "../src/lettering.mjs";
+import { start } from "../src/page-drawing.mjs";
+import { finishKey, LIVING } from "../src/page-assets/lettering/card.mjs";
+import { pagesFrom } from "../src/page-assets/lettering/film.mjs";
+import { QUICKER } from "../src/page-assets/vlettering.mjs";
+
+// What the conformance cases can't see: that the checks made before a run agree with the website's modules, and that
+// drawing without a graphics chip was made quicker without changing a picture.
+
+const ASSETS = new URL("../src/page-assets/", import.meta.url);
+const refusal = (check) => { try { check(); return null; } catch (error) { return error.code; } };
+
+test("the finishes are the website's, and are read as it reads them", () => {
+  const known = ["patch", "thread", "inlay", ...LIVING];
+  assert.deepEqual(SETTING_SPECS.vlettering.find(({ f }) => f === "finish").options, known);
+  for (const name of [...known, "", null, undefined, "  ", "42", "Candy cane", "NORTHERN-LIGHTS", " light pen!", "velvet", "patchwork", "gold leaf", "né on"]) {
+    assert.equal(refusal(() => checkFinish(name)), known.includes(finishKey(name)) ? null : "invalid-setting", String(name));
+  }
+});
+
+test("words are refused early only when the film would refuse them, and every time is noticed", () => {
+  const texts = ["", null, " \n\t\u00a0\ufeff\u2028", "\u0007", "Hi", "[0:12] Hi", "0:12 a\n0:14 b", "1:02:03,5 --> 1:02:04\nHi", "7:30 pm", "a\n\nb"];
+  for (const text of texts) {
+    const pages = pagesFrom(text);
+    if (!hasTimes(text)) assert.equal(refusal(() => checkFilmWords(text)), pages.length ? null : "missing-input", JSON.stringify(text));
+    if (pages.some((page) => page.from != null)) assert.ok(hasTimes(text), JSON.stringify(text));
+  }
+});
+
+test("the quicker sums give the same pictures", async (t) => {
+  const film = readFileSync(new URL("lettering/film.mjs", ASSETS), "utf8"), own = readFileSync(new URL("vlettering.mjs", ASSETS), "utf8");
+  for (const [slow] of QUICKER) assert.equal(film.split(slow).length, 2, "the website changed a line that is replaced: " + slow.trim().slice(0, 60));
+  if (!(await findChromium())) return t.skip("no chromium discoverable");
+  const usual = own.replace("\n  drawQuicker();\n", "\n");
+  assert.notEqual(usual, own);
+  const pictures = (script) => withChromium("vlettering", undefined, async ({ open }) => {
+    const hash = createHash("sha256");
+    const run = await start(open, new Map([["/vlettering.mjs", { type: "text/javascript", bytes: script }]]), {
+      "/alive"() {},
+      async "/film"({ req }) { for await (const part of req) hash.update(part); },
+    });
+    // On a light ground a glowing finish goes through every part of its drawing.
+    await run("vlettering", { fields: { text: "Go 🎉\nhey", finish: "neon", duration: "0.1", aspect: "1:1", start: "there", ending: "stay", backgroundColor: "#dfe8f0" } });
+    return hash.digest("hex");
+  });
+  const [quick, slow] = await Promise.all([pictures(own), pictures(usual)]);
+  assert.equal(quick, slow);
+});

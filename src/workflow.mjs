@@ -6,6 +6,8 @@ import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, res
 import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
+import { headless } from "./ffmpeg.mjs";
+import { hasTimes } from "./lettering.mjs";
 import { isSvgUrl, MediaRef } from "./media.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
 import { checkRequirements, REQUIRED_MEDIA_FIELD } from "./requirements.mjs";
@@ -13,7 +15,7 @@ import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { planBranches } from "./branches.mjs";
 import { savedFields } from "./texture-recipe.mjs";
-import { coerceInput, coerceSetting, normalizeFields, settingValueProblem } from "./values.mjs";
+import { chosenOption, coerceInput, coerceSetting, normalizeFields, settingValueProblem } from "./values.mjs";
 
 export { RunResult };
 
@@ -109,6 +111,17 @@ function bringsSvg(link, byId, fields, pending) {
     !pending.get(node).has("model") && SVG_MODELS.has(String(fields.get(node).model ?? "").trim());
 }
 
+/** What Text and Choice steps without a wire of their own will bring to the settings of this step. */
+function broughtFields(node, inbound, byId, fields, pending) {
+  const brought = {};
+  for (const { from, to } of inbound.get(node.id)) {
+    const { type } = byId.get(from.node);
+    if (!pending.get(node.id).has(to.port) || inbound.get(from.node).length || !["text", "choice"].includes(type)) continue;
+    brought[to.port] = type === "text" ? fields.get(from.node).text : chosenOption(fields.get(from.node));
+  }
+  return brought;
+}
+
 /** The same failure, saying which step it belongs to. */
 function atNode(e, node) {
   const named = [`(node ${node.id})`, `node ${node.id} `, `"${node.id}.`].some((words) => e.message.includes(words));
@@ -147,6 +160,18 @@ async function checkTools(tools, signal) {
     }
     const error = answers.get(tool);
     if (error) throw atNode(error, node);
+  }
+}
+
+/** Refuse the run when a film that is sure to be drawn has all its words after its end. */
+async function checkFilms(films, signal) {
+  const { checkFilm } = await headless(() => import("./vlettering.mjs"));
+  for (const { node, fields, wired } of films) {
+    try { await checkFilm(fields, wired, { signal }); }
+    catch (e) {
+      if (signal.aborted) return;
+      throw atNode(e, node);
+    }
   }
 }
 
@@ -272,6 +297,7 @@ export class Workflow {
     try {
       // Looking for programs is the one check that has to wait, so only wait when needed.
       if (plan.tools.length) await checkTools(plan.tools, controller.signal);
+      if (plan.films.length && !controller.signal.aborted) await checkFilms(plan.films, controller.signal);
       // API key (or an x402 payment callback) required only when the graph actually calls NanoGPT
       if (!this.client.apiKey && !this.client.payment && plan.hasNetwork) {
         throw new NanoodleError("no API key — pass { apiKey } to Workflow.load/fromJSON, set NANOGPT_API_KEY, or pass { payment } for accountless x402 runs (this workflow calls the NanoGPT API)", { code: "no-key" });
@@ -345,21 +371,28 @@ export class Workflow {
 
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
-    const tools = [];
+    const tools = [], films = [];
     for (const n of certain) {
       const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l));
       const ports = new Map(wires.map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
       const media = new Map(wires.map((l) => [l.to.port, heldMedia(l, byId, fields, pending)]));
       const svg = new Set(wires.filter((l) => bringsSvg(l, byId, fields, pending)).map((l) => l.to.port));
-      const given = { ports, media, svg, pending: pending.get(n.id), catalog: this.catalog };
+      // The editor looks this far ahead for a film, which may stand behind steps that cost money.
+      const brought = n.type === "vlettering" ? broughtFields(n, inbound, byId, fields, pending) : {};
+      const later = new Set([...pending.get(n.id)].filter((port) => !Object.hasOwn(brought, port)));
+      const own = { ...fields.get(n.id), ...brought };
+      const given = { ports, media, svg, pending: later, catalog: this.catalog };
       try {
-        checkRequirements(n.type, { ...n, fields: fields.get(n.id) }, given);
+        checkRequirements(n.type, { ...n, fields: own }, given);
       } catch (e) {
         throw atNode(e, n);
       }
+      if (n.type === "vlettering" && !later.has("text") && hasTimes(own.text)) {
+        films.push({ node: n, fields: Object.fromEntries(Object.entries(own).filter(([f]) => !later.has(f))), wired: [...ports.keys(), ...later] });
+      }
       for (const tool of neededTools(n.type, fields.get(n.id), given)) tools.push({ node: n, tool });
     }
-    return { graph, byId, order, branches, inbound, outbound, fields, tools, hasNetwork, defaults };
+    return { graph, byId, order, branches, inbound, outbound, fields, tools, films, hasNetwork, defaults };
   }
 
   _resolveInputs(inputs) {

@@ -78,24 +78,28 @@ const TEMP_PATH = new RegExp(`[^\\s'"\\[]*${TEMP_PREFIX}[^/\\\\\\s'"]+[/\\\\]`, 
 /**
  * Run a program to its end and return what it printed. When the signal aborts or the time is up it
  * is killed, and the promise settles once it is gone, so its folder can be removed.
+ * `connect` gets { stdin, stdout } of a program that works on a stream. Then nothing is returned, and only the signal ends it early.
  */
-export async function runProgram(name, args, { signal, timeoutMs = PROGRAM_TIMEOUT_MS, cwd } = {}) {
+export async function runProgram(name, args, { signal, timeoutMs = PROGRAM_TIMEOUT_MS, cwd, connect } = {}) {
   await builtins();
   throwIfAborted(signal);
   return new Promise((resolve, reject) => {
-    const child = cp.spawn(name, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = cp.spawn(name, args, { cwd, stdio: [connect ? "pipe" : "ignore", "pipe", "pipe"] });
     const out = [];
     let outBytes = 0, err = Buffer.alloc(0), stopped = null;
     const stop = (reason) => { stopped ??= reason; child.kill("SIGKILL"); };
     const onAbort = () => stop(abortReason(signal));
-    const timer = setTimeout(() => stop(new NanoodleError(`${name} timed out after ${timeoutMs}ms`, { code: "timeout" })), timeoutMs);
+    const timer = connect ? null : setTimeout(() => stop(new NanoodleError(`${name} timed out after ${timeoutMs}ms`, { code: "timeout" })), timeoutMs);
     signal?.addEventListener("abort", onAbort, { once: true });
     const settle = (finish) => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       finish();
     };
-    child.stdout.on("data", (part) => {
+    if (connect) {
+      child.stdin.on("error", () => {}); // it is gone, and its exit says why
+      connect(child);
+    } else child.stdout.on("data", (part) => {
       if (outBytes < STDOUT_MAX) out.push(part.subarray(0, STDOUT_MAX - outBytes));
       outBytes += part.length;
     });

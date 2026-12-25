@@ -168,6 +168,12 @@ export function yesNo(value) {
   return word === "true" ? true : word === "false" ? false : null;
 }
 
+/** The option a Choice step passes on. */
+export function chosenOption(fields) {
+  const options = choiceOptions(fields), selected = String(fields.selected ?? "");
+  return options.includes(selected) ? selected : options[0];
+}
+
 /* ---- values supplied by the caller ---- */
 
 /**
