@@ -51,6 +51,8 @@ export function resizeCropImage(url: string, mode: string, width: number | strin
 export function maskToSource(maskUrl: string, sourceUrl: string, options?: { fetch?: typeof fetch; signal?: AbortSignal }): Promise<string>;
 /** 16-bit mono WAV. */
 export function encodeWavMono(samples: ArrayLike<number>, sampleRate: number): Uint8Array;
+/** The `sound` of the context of a Trim or Extract audio step, from the types of the steps its result is wired to. */
+export function soundFor(consumers: string[]): number | "fit" | "full";
 
 export function mediaArrayBuffer(url: string, signal?: AbortSignal): Promise<ArrayBuffer>;
 export function watchLocalVideo(video: HTMLVideoElement): void;

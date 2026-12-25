@@ -1041,8 +1041,8 @@ function model3dInputPrice(model, node, graph) {
 // What the 3D runner does with the wired inputs (nodes.mjs model3d): a wired
 // mesh goes out only to a model that takes one, and replaces modelOpts'
 // model_url. The wired views go out as one list only to a model that takes
-// images and declares a view list, and beside a mesh only under a key made for
-// that; the list replaces every image key in modelOpts. Else one image goes
+// images and declares a view list, and beside a wired mesh only under a key made
+// for that; the list replaces every image key in modelOpts. Else one image goes
 // out and those modelOpts keys stay.
 function model3dInputs(model, node, graph) {
   const views = new Set();
@@ -1055,7 +1055,7 @@ function model3dInputs(model, node, graph) {
   if (String((node.fields || {}).image || "").trim()) views.add("image"); // a wire replaces the stored one
   const list = model3dViews(model);
   const meshGoes = mods.mesh && meshWired;
-  const viewsGo = mods.image && views.size > 1 && !!list && views.size >= list.min && views.size <= list.max && (!meshGoes || list.key === "multiview_image_urls");
+  const viewsGo = mods.image && views.size > 1 && !!list && views.size >= list.min && views.size <= list.max && (!meshWired || list.key === "multiview_image_urls");
   return { views, mods, viewsGo, meshGoes, viewKey: list && list.key };
 }
 function model3dInputTable(model, f, input) {

@@ -381,7 +381,7 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 ### Sound
 
 - `music`, `remix` and `tts` send the settings that are filled in. `extraJson` is added last and can replace any of them, `model` too. Keys that order several songs are removed, because the step keeps one.
-- `remix` sends its source track as `audio`, a link or the file itself. When the catalog entry lists `audio_url`, only a link will do, and it goes out under that name. A file is refused with `unsupported-model-input` before it is sent. `minimax/music-cover` takes a link as `audio_url` and a file as `audio`. An `audio_url` in `extraJson` wins over the wire for both.
+- `remix` sends its source track as `audio`, a link or the file itself. When the catalog entry lists `audio_url`, only a link will do, and it goes out under that name. A file is refused with `unsupported-model-input` before it is sent, and before the run when that is known by then. The result of a `trim` or `extractaudio` is always a file. `minimax/music-cover` takes a link as `audio_url` and a file as `audio`. An `audio_url` in `extraJson` wins over the wire for both.
 - `music_mode` of a `remix` goes to a model whose entry has a list `music_mode` with it. Without one, or with one that is not listed (`setting-dropped`), the first listed mode except `text` is sent, usually `cover`. `strength`, `repainting_start` and `repainting_end` go to a model that lists them, moved into the listed `min` and `max`. A `cover` gets no repainting range.
 - `language` of `tts` goes out as given to a model whose catalog entry lists languages (`supported_parameters.language.values`). [More below](#the-language-of-speech).
 - `cleanvoice` needs a public `http(s)` link. The provider cannot read an inline file.
@@ -439,7 +439,8 @@ These are refused before anything is paid, because the result would lack a pictu
 | A side is missing in a fixed order | `missing-input` |
 | Fewer pictures than `minItems` | `missing-input` |
 | More pictures than the model takes: `maxItems`, or 4 without it, or the number of named sides, or one | `unsupported-model-input` |
-| A 3D file and several pictures, unless the key is `multiview_image_urls` | `unsupported-model-input` |
+| Any picture at `image2` or later, for a model that takes only a 3D file. One at `image` alone is left out with the warning `input-dropped`, because it is often left from another model. | `unsupported-model-input` |
+| A 3D file and several pictures, unless the key is `multiview_image_urls`. This also holds for a model that takes no 3D file, which would run without it beside a single picture. | `unsupported-model-input` |
 
 Without a catalog entry the key is not known, and it is not guessed: only the first picture is sent, and `input-dropped` tells about the others. `image` must be there.
 
@@ -472,8 +473,8 @@ Some picture, video and sound models limit the length of a prompt. The executors
 
 | Wired media | What happens |
 | --- | --- |
-| The catalog says that the model cannot take this kind: a picture or sound for `llm`, `vision` or `decide`, a portrait for `lipsync`, a character image for `vedit`, a picture for `model3d`, a file for a `remix` model that takes only links | Refused with `unsupported-model-input` before anything is paid |
-| Extras: references or a keyframe that the model does not list, pictures over its limit, a mesh for a model that builds from scratch | Left out, with the warning `input-dropped` |
+| The catalog says that the model cannot take this kind: a picture or sound for `llm`, `vision` or `decide`, a portrait for `lipsync`, a character image for `vedit`, a picture for a `model3d` model that takes only text, a file for a `remix` model that takes only links | Refused with `unsupported-model-input` before anything is paid |
+| Extras: references or a keyframe that the model does not list, pictures over its limit, a mesh for a model that builds from scratch, the picture at `image` for a `model3d` model that takes only a 3D file | Left out, with the warning `input-dropped` |
 | Pictures for `model3d` that the model cannot take [as they are wired](#what-a-3d-model-is-given) | Refused before anything is paid |
 | The model is not in the catalog, or there is no catalog | Sent. References go out in the way that is known for the model family. |
 
@@ -557,7 +558,7 @@ PNG pictures, PCM WAV sound and matching MP4 clips (`combine` with `dedup` off) 
 | else, any step that is not `trim` or `soundtrack` | its own rate with one or two channels. When its samples in base64 would pass 4,482,662 characters, 16 kHz mono. |
 | only `trim` and `soundtrack`, or nothing | its own rate with one or two channels. Above 256 MiB (23 minutes at 48 kHz in stereo), 16 kHz mono, because the result must fit in one text. |
 
-More than two channels become two.
+More than two channels become two. Without ffmpeg, a WAV file that has more becomes 16 kHz mono.
 
 The rotation that a camera stored in a picture or clip is applied, as in a browser. A file that cannot be read, a video without sound and a start past the end have the code `media-failed`.
 

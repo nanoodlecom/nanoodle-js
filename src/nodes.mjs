@@ -710,9 +710,10 @@ const STEPS = {
     if (prompt && !mods.text && ctx && ctx.progress) {
       ctx.progress("This model takes an image only — the prompt stays, but this run ignores it.");
     }
+    if (inp.image && !mods.image) noteDropped(ctx, "This model takes a 3D file only — the image wire stays, but this run ignores it.");
     const wired = { image: n.fields.image, ...inp };
     const ports = Object.keys(wired).filter((port) => EDIT_IMG_RE.test(port) && wired[port]).map(portIdx).sort((a, b) => a - b);
-    const plan = planPictures({ catalog, model, wired: ports, mesh: !!mesh, reference: !!inp.reference });
+    const plan = planPictures({ catalog, model, wired: ports, mesh: !!inp.model, reference: !!inp.reference });
     if (plan.left) noteDropped(ctx, `${plan.left} view image(s) left out — without a model catalog nanoodle cannot tell how this model takes them`);
     const settings = { ...modelOpts(n) };
     if (mesh) {

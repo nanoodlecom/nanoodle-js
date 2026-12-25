@@ -290,7 +290,7 @@ function checkModel3d(f, { known, has, ports, count, hasPortOrField, catalog }) 
   }
   const wired = [...ports.keys()].filter((port) => EDIT_IMG_RE.test(port) && has(port)).map((port) => +port.slice(5) || 1);
   if (!ports.has("image") && filled(f.image)) wired.push(1);
-  const plan = planPictures({ catalog, model, wired: wired.sort((a, b) => a - b), mesh, reference: has("reference") });
+  const plan = planPictures({ catalog, model, wired: wired.sort((a, b) => a - b), mesh: has("model"), reference: has("reference") });
   if (known("modelOpts")) checkJsonSettings(placePictures(modelOpts({ fields: f }), plan, () => null, null), catalog, model);
   if (mesh) return;
   // One of them also makes a mesh from a prompt or pictures.

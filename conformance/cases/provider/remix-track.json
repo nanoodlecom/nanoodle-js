@@ -499,7 +499,7 @@
   },
   {
     "name": "trimmed-track-for-a-link",
-    "note": "the same for a track that a local step made a file of",
+    "note": "the same for a track that a local step will make a file of",
     "assets": { "clip": { "wav": { "seconds": 0.1 } } },
     "catalog": {
       "audio": [
@@ -518,21 +518,17 @@
     },
     "graph": {
       "nodes": [
+        { "id": "p", "type": "llm", "fields": { "model": "c1", "prompt": "a style" } },
         { "id": "a", "type": "aupload", "fields": { "audio": "{{data:clip}}" } },
         { "id": "t", "type": "trim", "fields": { "length": 1 } },
-        { "id": "n", "type": "remix", "name": "Out", "fields": { "model": "m1", "prompt": "sing" } }
+        { "id": "n", "type": "remix", "name": "Out", "fields": { "model": "m1" } }
       ],
       "links": [
         { "id": "1", "from": { "node": "a", "port": "audio" }, "to": { "node": "t", "port": "audio" } },
-        { "id": "2", "from": { "node": "t", "port": "audio" }, "to": { "node": "n", "port": "audio" } }
+        { "id": "2", "from": { "node": "t", "port": "audio" }, "to": { "node": "n", "port": "audio" } },
+        { "id": "3", "from": { "node": "p", "port": "text" }, "to": { "node": "n", "port": "prompt" } }
       ]
     },
-    "expect": {
-      "exit": 1,
-      "errors": [{ "nodeId": "n", "code": "unsupported-model-input" }],
-      "costUsd": 0,
-      "costExact": true,
-      "requests": []
-    }
+    "expect": { "exit": 1, "runError": "unsupported-model-input", "refused": "n" }
   }
 ]

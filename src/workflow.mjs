@@ -116,9 +116,11 @@ function soundOverLimit(nodes, certain, supplied, inbound, held) {
   return null;
 }
 
-/** What a wire will deliver, when that is known now: the clip an upload step holds. */
+/** What a wire will deliver, when that is known now: the clip an upload step holds, or that a cut sound is a file and no link. */
 function heldMedia({ from }, byId, fields, pending) {
-  const [field] = REQUIRED_MEDIA_FIELD[byId.get(from.node).type] ?? [];
+  const { type } = byId.get(from.node);
+  if (type === "trim" || type === "extractaudio") return "data:audio/wav,";
+  const [field] = REQUIRED_MEDIA_FIELD[type] ?? [];
   return field && !pending.get(from.node).has(field) ? fields.get(from.node)[field] : undefined;
 }
 

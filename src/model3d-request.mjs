@@ -39,14 +39,17 @@ const view = (side) => `${side.replaceAll("_", " ")} view`;
  * Which picture goes where. Throws when the model cannot take the pictures as they are wired: it would be paid for a
  * result that lacks one.
  * @param {{ catalog, model: string, wired: number[], mesh: boolean, reference: boolean }} given `wired`: the numbers of
- *   the image ports that bring a picture, in order; `mesh` and `reference`: whether those are wired
+ *   the image ports that bring a picture, in order; `mesh` and `reference`: whether those are wired, also when the
+ *   model takes none
  * @returns {{ image: number | null, key: string | null, views: { port: number, side?: string }[], reference: string | null, left: number }}
  *   `image` is the port of the single picture, `views` go into the list `key`, `reference` is the key for the reference
  *   picture, and `left` counts the pictures that stay here because nothing is known about the model
  */
 export function planPictures({ catalog, model, wired, mesh, reference }) {
-  const row = catItem(catalog, "model3d", model), params = paramsOf(row);
-  const ports = model3dInputMods(catalog, model).image ? wired : [];
+  const row = catItem(catalog, "model3d", model), params = paramsOf(row), takes = model3dInputMods(catalog, model);
+  // The website leaves out the picture at `image` for such a model and says so. It refuses the others, and so do we.
+  if (!takes.image && wired.some((port) => port > 1)) throw unsupported("this 3D model takes no pictures — remove the image wires, or pick a model that does");
+  const ports = takes.image ? wired : [];
   const plan = { image: ports[0] ?? null, key: null, views: [], reference: null, left: 0 };
   const spec = model3dViews(row);
   if (reference) {
@@ -62,7 +65,10 @@ export function planPictures({ catalog, model, wired, mesh, reference }) {
   }
   if (ports.length < 2) return plan;
   if (!row) return { ...plan, left: ports.length - 1 };
-  if (mesh && spec?.key !== "multiview_image_urls") throw unsupported("this model takes a 3D file or several pictures, not both — remove one of them");
+  if (mesh && spec?.key !== "multiview_image_urls") {
+    throw unsupported(takes.mesh ? "this model takes a 3D file or several pictures, not both — remove one of them"
+      : "this model takes no 3D file — remove the model wire, or pick a model that takes one");
+  }
   if (!spec) throw unsupported(`this 3D model takes one picture, and ${ports.length} are wired — remove the others, or pick a model that takes several`);
   const tooMany = () => unsupported(`this 3D model takes at most ${spec.max} pictures — remove the others, or pick a model that takes more`);
   if (plan.reference === "texture_image_url" && params.texture_image_urls) plan.reference = "texture_image_urls";

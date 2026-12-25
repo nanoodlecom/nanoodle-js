@@ -98,6 +98,25 @@
     }
   },
   {
+    "name": "six-channels-without-ffmpeg",
+    "note": "mixing them needs ffmpeg. Without it a WAV file is still cut, as 16 kHz mono",
+    "apiKey": null,
+    "hide": ["ffmpeg"],
+    "assets": { "a": { "wav": { "seconds": 1, "rate": 22050, "channels": 6 } } },
+    "graph": {
+      "nodes": [
+        { "id": "a", "type": "aupload", "fields": { "audio": "{{data:a}}" } },
+        { "id": "t", "type": "trim", "name": "Out", "fields": { "length": 0.5 } }
+      ],
+      "links": [{ "id": "1", "from": { "node": "a", "port": "audio" }, "to": { "node": "t", "port": "audio" } }]
+    },
+    "expect": {
+      "outputs": { "Out": { "$media": "audio/wav", "rate": 16000, "channels": 1, "seconds": 0.5 } },
+      "costUsd": 0,
+      "requests": []
+    }
+  },
+  {
     "name": "for-speech",
     "note": "a step that listens to speech gets 16 kHz mono, which is small to send",
     "assets": { "a": { "wav": { "seconds": 1, "rate": 48000, "channels": 2 } } },

@@ -408,7 +408,8 @@ export class NanoClient {
    */
   transcription(model: string, source: string, fields?: Record<string, any>, hooks?: CallHooks & { link?: boolean }): Promise<Record<string, any>>;
   fetchMediaDataUrl(url: string, options?: { signal?: AbortSignal }): Promise<string>;
-  resolveContentUrl(url: string, options?: { signal?: AbortSignal; runId?: string }): Promise<string>;
+  /** `json`: the file may be JSON. Otherwise that counts as no file. */
+  resolveContentUrl(url: string, options?: { signal?: AbortSignal; runId?: string; json?: boolean }): Promise<string>;
   /** Free. */
   checkBalance(signal?: AbortSignal): Promise<any>;
 }

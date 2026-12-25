@@ -184,8 +184,13 @@ async function cut(url, start, length, sound, fallback, { fetch, signal }) {
   const bytes = await mediaBytes(url, { fetch, signal });
   throwIfAborted(signal);
   const wav = sniffMime(bytes) === "audio/wav" ? parseWav(bytes) : null;
-  const piece = wav && (wav.channels <= 2 || !OWN_SOUND_BYTES[sound]) ? cutWav(wav, start, length, sound, fallback)
-    : await cutWithFfmpeg(bytes, String(url?.url ?? url), start, length, sound, fallback, signal);
+  const byFfmpeg = () => cutWithFfmpeg(bytes, String(url?.url ?? url), start, length, sound, fallback, signal);
+  if (!wav) return bytesToDataUrl(await byFfmpeg(), "audio/wav");
+  // ffmpeg knows how to mix more channels down to two. Without it they become one.
+  const piece = wav.channels > 2 && OWN_SOUND_BYTES[sound] ? await byFfmpeg().catch((e) => {
+    if (e?.code !== "missing-tool") throw e;
+    return cutWav(wav, start, length, SPEECH_RATE, fallback);
+  }) : cutWav(wav, start, length, sound, fallback);
   return bytesToDataUrl(piece, "audio/wav");
 }
 
