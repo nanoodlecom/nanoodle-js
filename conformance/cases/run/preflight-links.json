@@ -231,5 +231,118 @@
       "runError": {"code": "invalid-input", "message": {"$contains": "Clean voice needs a hosted file"}},
       "refused": "n"
     }
+  },
+  {
+    "name": "link-to-the-own-network-for-a-voice",
+    "note": "the step would get the file behind such a link, and this model takes no file",
+    "baseUrl": "https://provider.invalid",
+    "graph": {
+      "nodes": [
+        {"id": "l", "type": "llm", "fields": {"model": "m", "prompt": "x"}},
+        {"id": "a", "type": "aupload", "fields": {"audio": "https://nas.local/x.wav"}},
+        {"id": "s", "type": "tts", "fields": {"model": "f5-tts", "prompt": "p"}}
+      ],
+      "links": [{"from": {"node": "a", "port": "audio"}, "to": {"node": "s", "port": "audio"}}]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "unsupported-model-input", "message": {"$contains": "only takes a voice sample by public link"}},
+      "refused": "s"
+    }
+  },
+  {
+    "name": "link-to-the-own-network-for-a-remix",
+    "note": "the same for a remix model that opens the track itself",
+    "catalog": {"audio": [{"id": "ACE-Step-v1.5-XL-Turbo", "supported_parameters": {"audio_url": {"type": "string"}}}]},
+    "baseUrl": "https://provider.invalid",
+    "graph": {
+      "nodes": [
+        {"id": "l", "type": "llm", "fields": {"model": "m", "prompt": "x"}},
+        {"id": "a", "type": "aupload", "fields": {"audio": "https://nas.local/x.wav"}},
+        {"id": "s", "type": "remix", "fields": {"model": "ACE-Step-v1.5-XL-Turbo", "prompt": "p"}}
+      ],
+      "links": [{"from": {"node": "a", "port": "audio"}, "to": {"node": "s", "port": "audio"}}]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "unsupported-model-input", "message": {"$contains": "This model needs a hosted track."}},
+      "refused": "s"
+    }
+  },
+  {
+    "name": "link-to-the-own-network-for-split-song",
+    "note": "and for a step that takes nothing but a link, also when the clip may go on uncut",
+    "baseUrl": "https://provider.invalid",
+    "graph": {
+      "nodes": [
+        {"id": "l", "type": "llm", "fields": {"model": "m", "prompt": "x"}},
+        {"id": "a", "type": "vupload", "fields": {"video": "https://nas.local/x.mp4"}},
+        {"id": "c", "type": "trimvideo", "fields": {}},
+        {"id": "s", "type": "videosound", "fields": {"prompt": "rain"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "video"}, "to": {"node": "c", "port": "video"}},
+        {"from": {"node": "c", "port": "video"}, "to": {"node": "s", "port": "video"}}
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "invalid-input", "message": {"$contains": "Sound for video needs a public link to the video."}},
+      "refused": "s"
+    }
+  },
+  {
+    "name": "link-to-the-own-network-saved-in-clean-voice",
+    "note": "and for the link that is saved in the step",
+    "baseUrl": "https://provider.invalid",
+    "graph": {
+      "nodes": [{"id": "l", "type": "llm", "fields": {"model": "m", "prompt": "x"}}, {"id": "s", "type": "cleanvoice", "fields": {"url": "https://nas.local/x.mp3"}}],
+      "links": []
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "invalid-input", "message": {"$contains": "Clean voice needs a hosted file"}},
+      "refused": "s"
+    }
+  },
+  {
+    "name": "text-with-a-link-to-the-own-network",
+    "note": "only an input step may hold such a link. One that a text brings to it would stop the paid step",
+    "baseUrl": "https://provider.invalid",
+    "graph": {
+      "nodes": [
+        {"id": "l", "type": "llm", "fields": {"model": "m", "prompt": "x"}},
+        {"id": "t", "type": "text", "fields": {"text": "https://nas.local/x.png"}},
+        {"id": "u", "type": "upload", "fields": {}},
+        {"id": "s", "type": "edit", "fields": {"model": "m", "prompt": "p"}}
+      ],
+      "links": [
+        {"from": {"node": "t", "port": "text"}, "to": {"node": "u", "port": "image"}},
+        {"from": {"node": "u", "port": "image"}, "to": {"node": "s", "port": "image"}}
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "download", "message": {"$contains": "NanoGPT can't open https://nas.local/x.png, which is on your own computer or network"}},
+      "refused": "s"
+    }
+  },
+  {
+    "name": "choice-with-a-link-to-the-own-network",
+    "note": "the same for a link that goes straight into a step",
+    "baseUrl": "https://provider.invalid",
+    "graph": {
+      "nodes": [
+        {"id": "l", "type": "llm", "fields": {"model": "m", "prompt": "x"}},
+        {"id": "t", "type": "choice", "fields": {"options": "https://nas.local/x.mp3\nhttps://nas.local/y.mp3", "selected": "https://nas.local/y.mp3"}},
+        {"id": "s", "type": "transcribe", "fields": {"model": "m"}}
+      ],
+      "links": [{"from": {"node": "t", "port": "text"}, "to": {"node": "s", "port": "url"}}]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "download", "message": {"$contains": "NanoGPT can't open https://nas.local/y.mp3, which is on your own computer or network"}},
+      "refused": "s"
+    }
   }
 ]

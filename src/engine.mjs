@@ -18,6 +18,7 @@ import { isMeshLink, meshReaders, moveViews } from "./model3d-request.mjs";
 import { withModelLists } from "./model-lists.mjs";
 import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
+import { closedLink, isUsersLink, LINKED_SOUND_STEPS, writtenLink } from "./own-links.mjs";
 import { inParts, withPart } from "./paid-parts.mjs";
 import { outputOf } from "./picture-sets.mjs";
 import { storedSettings } from "./planned-settings.mjs";
@@ -34,13 +35,11 @@ import { fillWiredSettings } from "./wired-settings.mjs";
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
 /** The data inputs that take text, with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
-const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list)$/;
+export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list)$/;
 /** What a file has to be for a port that takes one: the first part of its type. */
 const kindOfPort = (port) => (/audio/.test(port) ? "audio" : /vid/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
 /** The ports that take a whole list of pictures. */
 const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
-/** The steps that take the link to a sound as a setting too, and the links that they take. */
-const LINKED_SOUND_STEPS = { transcribe: /^https:/i, cleanvoice: /^https?:/i };
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d", "game"]);
 
 export function mediaOutputKeys(node, out) {
@@ -455,20 +454,13 @@ class GraphRun {
     if (!paid && !(home && endpoint)) return media;
     if (!home && isLocalLink(this.client.baseUrl)) return media;
     const kind = kindOfPort(to.port), key = `${kind} ${media}`;
-    const refuse = (why, instead) => { throw new NanoodleError(`NanoGPT can't open ${redactUrl(media)}, which is on your own computer or network, and ${why}. ${instead}, or use a public link`, { code: "download", url: media }); };
-    if (!home && !this.isUsersLink(media)) refuse("only an input step or a custom endpoint may bring such a link", "Put the file into an input step");
+    if (!home && !isUsersLink(media, [...this.byId.values()].map(({ id, type }) => ({ type, fields: this.fields.get(id) })))) throw writtenLink(media);
     const { signal } = this.reading, read = () => withSignal(() => readFileOfKind(media, kind, { fetch: this.client.fetch, signal }), signal);
     if (!this.localFiles.has(key)) this.localFiles.set(key, read());
     // The server may still be writing it, and without it the step cannot be paid for.
     const file = await this.localFiles.get(key) ?? (paid && home ? await read() : null);
     if (file || !paid) return file ?? media;
-    refuse(`the ${kind} could not be read there`, home ? "Have your server return the file itself" : "Put the file itself into the input step");
-  }
-
-  /** Did the user put this link into an input step of the graph, or into the setting of a step that takes one? */
-  isUsersLink(media) {
-    const held = ({ type }, f) => (/upload$/.test(type) ? Object.values(f) : type in LINKED_SOUND_STEPS ? [f.url] : []);
-    return [...this.byId.values()].some((n) => held(n, this.fields.get(n.id) ?? {}).some((v) => typeof v === "string" && v.trim() === media.trim()));
+    throw closedLink(media, `the ${kind} could not be read there`, home ? "Have your server return the file itself" : "Put the file itself into the input step");
   }
 
   /**

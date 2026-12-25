@@ -5,10 +5,11 @@ import { COMPETING_INPUT_WIRES, conditionalNodes, linksBy, staticCompetingInputI
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
 import { MODEL_KINDS } from "./catalog.mjs";
 import { NanoClient } from "./client.mjs";
-import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
+import { DEFAULT_MAX_CONCURRENCY, executeGraph, TEXT_PORT } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { hasTimes } from "./lettering.mjs";
+import { isLocalLink } from "./local-link.mjs";
 import { sureLinks } from "./link-only.mjs";
 import { isDataUrl, isSvgUrl, MediaRef, MEDIA_INLINE_MAX } from "./media.mjs";
 import { checkHeld, heldTooLarge } from "./fitted-sound.mjs";
@@ -17,6 +18,7 @@ import { checkStillRender, isStillRender } from "./missing-outputs.mjs";
 import { withModelLists } from "./model-lists.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
 import { isMeshLink, moveViews } from "./model3d-request.mjs";
+import { checkWrittenLink, LINKED_SOUND_STEPS } from "./own-links.mjs";
 import { PaidParts } from "./paid-parts.mjs";
 import { SHORTEST_SPEECH } from "./prompt-caps.mjs";
 import { checkPicturesPlanned, countsPictures, pictureNumber, plannedList } from "./picture-sets.mjs";
@@ -468,7 +470,7 @@ export class Workflow {
     for (const n of graph.nodes) if (!pending.get(n.id).has("timeoutMs")) forNode(n.id, () => normalizeTimeoutMs(fields.get(n.id).timeoutMs, `node ${n.id} timeoutMs`));
 
     // Steps the run is sure to reach, and whose failure is sure to fail it.
-    const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
+    const isCertain = (n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip", certain = graph.nodes.filter(isCertain);
     const settled = new Map(graph.nodes.map((n) => [n.id, { node: { ...n, fields: fields.get(n.id) }, pending: pending.get(n.id) }]));
     const pictures = { wiresTo: (id) => inbound.get(id), settled, held: (wire) => heldMedia(wire, byId, fields, pending) };
     const textOf = ({ from }) => sureText(byId.get(from.node), from.port, fields.get(from.node), inbound.get(from.node).length > 0);
@@ -480,7 +482,14 @@ export class Workflow {
     const modelOf = (n) => plannedModel(fields.get(n.id), fieldWires(n), textOf);
     const brings = (wire) => !isEmptyUpload(byId.get(wire.from.node), fields, pending) && textOf(wire) !== null;
     const planned = { stepOf: (id) => byId.get(id), fieldsOf: (id) => fields.get(id), isPending: (id, field) => pending.get(id).has(field), wiresTo: (id) => inbound.get(id).filter(brings) };
-    const linkAt = sureLinks(order, planned);
+    const opensAll = isLocalLink(this.client.baseUrl); // then the provider can open the links of the user's network
+    const linkAt = sureLinks(order, { ...planned, isOpened: (link) => !opensAll && isLocalLink(link) });
+    const steps = graph.nodes.map(({ id, type }) => ({ type, fields: fields.get(id) }));
+    // What a text is sure to bring to this port, by itself or through an input step.
+    const writtenTo = (port, wires) => broughtTo(port, wires, (wire) => {
+      const source = byId.get(wire.from.node), [field] = REQUIRED_MEDIA_FIELD[source.type] ?? [];
+      return field && pending.get(source.id).has(field) ? broughtTo(field, fieldWires(source), textOf) : textOf(wire);
+    });
     // A long text or recording goes out in parts, and the list says how long they are.
     const spokenBy = (n) => (n.type === "tts" ? broughtTo("prompt", fieldWires(n), textOf) : undefined);
     const isLong = (n) => {
@@ -500,18 +509,8 @@ export class Workflow {
       const answers = inbound.get(n.id).filter((l) => isAnswer(l, byId.get(l.from.node))), model = modelOf(n);
       if (answers.length && model !== undefined) forNode(n.id, () => refuseAnswers(n.type, fields.get(n.id), model, answers, catalog));
     }
-    const tools = [], films = [], sounds = [];
-    const stillOf = (id) => (isStillRender(id, planned) ? byId.get(id).type : undefined);
+    // The settings of all steps first: what one step needs can depend on what another one makes.
     for (const n of certain) {
-      const wires = inbound.get(n.id).filter((l) => !isField(n, l));
-      const ports = new Map(wires.map((l) => [l.to.port, brings(l)]));
-      const media = new Map(wires.map((l) => [l.to.port, ["split", "compare"].includes(n.type) ? textOf(l) : heldMedia(l, byId, fields, pending)]));
-      const svg = new Map(wires.map((l) => [l.to.port, svgFrom(l, byId, fields, pending)]).filter(([, from]) => from));
-      const lists = new Map();
-      for (const { from, to } of wires) {
-        // Two sides of a Decide can share the port: then one that nobody knows leaves it open.
-        if (from.port === "images" && lists.get(to.port) !== 0) lists.set(to.port, plannedList(settled.get(from.node), catalog));
-      }
       // The editor looks this far ahead for a film, which may stand behind steps that cost money. The others are free,
       // and what they cannot do is certain.
       const looksAhead = ["vlettering", "dupload", "split", "compare"].includes(n.type);
@@ -522,14 +521,32 @@ export class Workflow {
       if (model !== undefined && !isWaiting) set = forNode(n.id, () => plannedSettings(n, stored, model, fieldWires(n), textOf, catalog));
       const later = new Set([...pending.get(n.id)].filter((port) => !Object.hasOwn(brought, port) && !set.known.has(port) && broughtTo(port, fieldWires(n), textOf) !== null));
       if (isWaiting) later.add("model"); // its list is asked for next, and then all this is checked again
-      const own = { ...set.fields, ...brought };
-      settled.set(n.id, { node: { ...n, fields: own }, pending: later });
+      settled.set(n.id, { node: { ...n, fields: { ...set.fields, ...brought } }, pending: later });
+    }
+    const tools = [], films = [], sounds = [];
+    const stillOf = (id) => (isStillRender(id, planned) ? byId.get(id).type : undefined);
+    for (const n of certain) {
+      const { node, pending: later } = settled.get(n.id), own = node.fields;
+      const wires = inbound.get(n.id).filter((l) => !isField(n, l));
+      const ports = new Map(wires.map((l) => [l.to.port, brings(l)]));
+      const media = new Map(wires.map((l) => [l.to.port, ["split", "compare"].includes(n.type) ? textOf(l) : heldMedia(l, byId, fields, pending)]));
+      const svg = new Map(wires.map((l) => [l.to.port, svgFrom(l, byId, fields, pending)]).filter(([, from]) => from));
+      const lists = new Map();
+      for (const { from, to } of wires) {
+        // Two sides of a Decide can share the port: then one that nobody knows leaves it open.
+        if (from.port === "images" && lists.get(to.port) !== 0) lists.set(to.port, plannedList(settled.get(from.node), catalog));
+      }
       // The ports of a 3D step show the sides of the saved model.
-      const sides = n.type === "model3d" && forNode(n.id, () => moveViews(Object.fromEntries(ports), stored.model, own.model, catalog));
+      const sides = n.type === "model3d" && forNode(n.id, () => moveViews(Object.fromEntries(ports), fields.get(n.id).model, own.model, catalog));
       const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, link: (port) => linkAt(n.id, port), picture: () => knownPicture(n.id, pictures), pending: later, catalog,
         spoken: spokenBy(n), taken: new Set(outbound.get(n.id).map((l) => l.from.port)), textWired: outbound.get(n.id).some((l) => l.from.port === "text") };
       try {
-        checkRequirements(n.type, { ...n, fields: own }, given);
+        if (NODE_TYPES[n.type].network && !opensAll) {
+          for (const port of ports.keys()) if (!TEXT_PORT.test(port)) checkWrittenLink(writtenTo(port, wires), steps);
+          const sound = LINKED_SOUND_STEPS[n.type] && ![...ports.values()].includes(true) ? writtenTo("url", fieldWires(n)) : null;
+          if (sound && LINKED_SOUND_STEPS[n.type].test(sound)) checkWrittenLink(sound, steps);
+        }
+        checkRequirements(n.type, node, given);
         checkStillRender(inbound.get(n.id), stillOf, () => true);
       } catch (e) {
         throw atNode(e, n);
@@ -541,7 +558,11 @@ export class Workflow {
       if (held) sounds.push({ node: n, step, held, catalog });
       for (const tool of neededTools(n.type, own, { ...given, shrinks: !!held })) tools.push({ node: n, tool, byLook: n.type === "qr" && !ownSides(own, (port) => ports.get(port)) });
     }
-    for (const n of certain) forNode(n.id, () => checkPicturesPlanned(inbound.get(n.id), { settled, nameOf: (id) => displayName(byId.get(id)), catalog }));
+    // A "run only if" that waits for a picture nobody makes would never let its step run.
+    for (const n of graph.nodes) {
+      const wires = arriving.get(n.id).filter((l) => isRunIf(l) || isCertain(n));
+      forNode(n.id, () => checkPicturesPlanned(wires, { settled, nameOf: (id) => displayName(byId.get(id)), catalog }));
+    }
     const supplied = new Set(suppliedInputs.map(({ entry }) => entry.nodeId));
     const tooLong = soundOverLimit(graph.nodes, certain, supplied, inbound, (wire) => heldMedia(wire, byId, fields, pending));
     return { graph, byId, order, branches, arriving, inbound, outbound, fields, tools, films, sounds, tooLong, missingLists, hasNetwork, defaults };

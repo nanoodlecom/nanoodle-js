@@ -37,8 +37,8 @@ test("a file on the user's own network is read as what its port takes", async (t
     const asked = [];
     const wf = Workflow.fromJSON({ nodes: [{ id: "f", type: input, fields: { [out]: link } }, { id: "g", type, fields: { model: "m", prompt: "p" } }], links: [{ id: "1", from: { node: "f", port: out }, to: { node: "g", port } }] },
       { apiKey: "k", fetch: async (url, { method = "GET" } = {}) => { asked.push(`${method} ${url}`); return new Response(START[mime], { headers: { "content-type": mime } }); } });
-    const { code } = (await wf.run().then(() => null, (e) => e)).result.errors[0];
-    // A link in a text may have come from a model, so it is not opened.
+    const error = await wf.run().then(() => null, (e) => e), { code } = error.result?.errors[0] ?? error;
+    // Only an input step may hold such a link, so one in a text is not opened.
     if (input === "text") assert.deepEqual([asked, code], [[], "download"]);
     else assert.ok(asked[0] === "GET " + link && code !== "download", `${type}.${port}: ${asked} ${code}`);
   }
@@ -79,16 +79,16 @@ test("a local link that cannot be read stops the step before it is paid for", as
   assert.ok(!error.message.includes("secret"));
 });
 
-test("a local link that another step wrote is never opened, and stops the step before it is paid for", async () => {
+test("a local link that another step wrote is never opened, and stops the run or the step before it is paid for", async () => {
   for (const link of ["http://127.0.0.1:8080/admin.png", "http://169.254.169.254/x.png", "http://nas.local/pic.png"]) {
     const { asked, read, error } = await look(link, { from: { type: "text", port: "text", fields: { text: link } } });
     assert.deepEqual({ asked, read, code: error?.code }, { asked: undefined, read: [], code: "download" }, link);
   }
   const both = [];
   const wf = Workflow.fromJSON({
-    nodes: [{ id: "t", type: "text", fields: { text: "http://127.0.0.1/a.png" } }, { id: "p", type: "upload", fields: { image: "http://127.0.0.1/b.png" } },
+    nodes: [{ id: "a", type: "text", fields: { text: "http://127.0.0.1/a.png" } }, { id: "t", type: "join", fields: {} }, { id: "p", type: "upload", fields: { image: "http://127.0.0.1/b.png" } },
       { id: "v", type: "vision", fields: { model: "m" } }, { id: "w", type: "vision", fields: { model: "m" } }],
-    links: [["t", "text", "v"], ["p", "image", "w"]].map(([node, port, to], i) => ({ id: String(i), from: { node, port }, to: { node: to, port: "image" } })),
+    links: [["a", "text", "t", "a"], ["t", "text", "v"], ["p", "image", "w"]].map(([node, port, to, into = "image"], i) => ({ id: String(i), from: { node, port }, to: { node: to, port: into } })),
   }, { apiKey: "k", fetch: async (url, { method = "GET" } = {}) => {
     both.push(`${method} ${String(url).replace(/^https:.*/, "provider")}`);
     return method === "GET" ? new Response(PNG, { headers: { "content-type": "image/png" } }) : Response.json({ choices: [{ message: { content: "ok" } }], cost: 0 });

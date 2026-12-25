@@ -818,5 +818,88 @@
       "warnings": [{"code": "download", "nodeId": "i"}],
       "costUsd": 0.06
     }
+  },
+  {
+    "name": "a-later-picture-opens-a-step",
+    "note": "“run only if” takes a picture by its number as every other input does",
+    "assets": {"red": {"png": [8, 6, "#ff0000"]}},
+    "catalog": {"image": [{"id": "four", "supported_parameters": {"max_output_images": 4}}]},
+    "graph": {
+      "nodes": [
+        {"id": "i", "type": "image", "fields": {"model": "four", "prompt": "p", "variations": 3}},
+        {"id": "a", "type": "llm", "name": "Out", "fields": {"model": "m", "prompt": "go"}}
+      ],
+      "links": [{"from": {"node": "i", "port": "picture2"}, "to": {"node": "a", "port": "runIf"}}]
+    },
+    "routes": [
+      {
+        "path": "^/v1/images/generations$",
+        "json": {"data": [{"b64_json": "{{b64:red}}"}, {"b64_json": "{{b64:red}}"}, {"b64_json": "{{b64:red}}"}], "cost": 0.02}
+      },
+      {"path": "/chat/completions$", "say": "done"}
+    ],
+    "expect": {"outputs": {"Out": "done"}, "statuses": {"i": "done", "a": "done"}}
+  },
+  {
+    "name": "a-picture-that-was-not-made-opens-nothing",
+    "note": "the model makes one picture fewer than it was asked for. The step that waits for that one is skipped, and the run succeeds",
+    "assets": {"red": {"png": [8, 6, "#ff0000"]}},
+    "catalog": {"image": [{"id": "four", "supported_parameters": {"max_output_images": 4}}]},
+    "graph": {
+      "nodes": [
+        {"id": "i", "type": "image", "fields": {"model": "four", "prompt": "p", "variations": 3}},
+        {"id": "a", "type": "llm", "fields": {"model": "m", "prompt": "go"}},
+        {"id": "b", "type": "llm", "fields": {"model": "m", "prompt": "go on"}}
+      ],
+      "links": [
+        {"from": {"node": "i", "port": "picture2"}, "to": {"node": "a", "port": "runIf"}},
+        {"from": {"node": "i", "port": "picture3"}, "to": {"node": "b", "port": "runIf"}}
+      ]
+    },
+    "routes": [
+      {"path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:red}}"}, {"b64_json": "{{b64:red}}"}], "cost": 0.02}},
+      {"path": "/chat/completions$", "say": "done"}
+    ],
+    "expect": {
+      "exit": 0,
+      "statuses": {"i": "done", "a": "done", "b": "skipped"},
+      "nodes": {"b": {"skipReason": "branch"}},
+      "errors": []
+    }
+  },
+  {
+    "name": "a-picture-nobody-makes-opens-nothing",
+    "note": "a step that would wait for a picture that is never made stops the run before anything is paid, although it may not run",
+    "catalog": {"image": [{"id": "four", "supported_parameters": {"max_output_images": 4}}]},
+    "graph": {
+      "nodes": [
+        {"id": "i", "type": "image", "name": "Cats", "fields": {"model": "four", "prompt": "p", "variations": 2}},
+        {"id": "a", "type": "llm", "fields": {"model": "m", "prompt": "go"}}
+      ],
+      "links": [{"from": {"node": "i", "port": "picture3"}, "to": {"node": "a", "port": "runIf"}}]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "missing-input", "message": {"$contains": "There will be no picture 3: Cats is set to make 2. Change that or remove the wire."}},
+      "refused": "a"
+    }
+  },
+  {
+    "name": "order-in-the-file-is-nothing",
+    "note": "a step is checked with the settings that a wire brings to the step before it, also when that one comes later in the file",
+    "catalog": {"image": [{"id": "four", "supported_parameters": {"max_output_images": 4}}]},
+    "graph": {
+      "nodes": [
+        {"id": "paid", "type": "llm", "fields": {"model": "chat", "prompt": "hi"}},
+        {"id": "d", "type": "decide", "fields": {"model": "m", "mode": "pick", "question": "best?"}},
+        {"id": "i", "type": "image", "fields": {"model": "four", "prompt": "p", "variations": 4}},
+        {"id": "t", "type": "text", "fields": {"text": "1"}}
+      ],
+      "links": [
+        {"from": {"node": "i", "port": "images"}, "to": {"node": "d", "port": "img1"}},
+        {"from": {"node": "t", "port": "text"}, "to": {"node": "i", "port": "variations"}}
+      ]
+    },
+    "expect": {"exit": 1, "runError": {"code": "missing-input", "message": {"$contains": "two images"}}, "refused": "d"}
   }
 ]

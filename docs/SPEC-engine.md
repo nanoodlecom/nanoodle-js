@@ -49,6 +49,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A picture, sound, clip or document wired to a model that the [catalog](#catalogs) says cannot take it, or [more of them](#how-many-pictures-an-edit-takes) than it takes | `unsupported-model-input` |
 | A picture or video model that [needs an input](#what-a-model-needs) which the step has no port for | `unsupported-model-input` |
 | A file for an input that [takes only a link](#inputs-that-take-only-a-link) | `invalid-input`, `unsupported-model-input` |
+| A [link to the user's own network](#links-to-this-computer-or-its-network) that a known text brings to a step at the provider | `download` |
 | A wire from the video of a render that is [set to make a picture](#files-in-3d) | `missing-input` |
 | Media in the graph that is [too large](#size) for `llm` or `inpaint`, or a sound for `remix` or a video step that is too large [in its smallest copy](#sounds-that-share-a-request) too | `body-too-large` |
 | A text for `tts` or a sound in the graph for `transcribe` that would need more than 40 [parts](#paid-parts) | `unsupported-model-input` |
@@ -71,7 +72,9 @@ Not checked in advance, because the step may never run or the value is not known
 - a step behind a gate or on a route, or with [`runIf`](#run-only-if) unless one of these wires is sure to open it
 - a field that any other wire supplies
 
-Such a step is checked when its turn comes. Three things are looked for in it all the same: a missing key, a `yes` or `no` wired into a switch, and two wires that compete for one input whatever is answered.
+Such a step is checked when its turn comes. Four things are looked for in it all the same: a missing key, a `yes` or `no` wired into a switch, a wire into `runIf` from a [picture](#picture-sets) that will not be made, and two wires that compete for one input whatever is answered.
+
+The known texts are put into the settings of all steps before the needs of the first one are checked. So the order of the steps in the file does not matter.
 
 ## Step statuses
 
@@ -124,7 +127,7 @@ A [`compare`](#compare) step always works like a Decide with `branch: true`: it 
 A wire into the port `runIf` says whether the step runs, and nothing else. It brings no value, changes no field and does not count as an input.
 
 - **Two sets of wires.** The first are the wires into `runIf`. The second are, of the others, those from the `yes` or `no` of a step that answers, or, when there are none, those from steps that have a set of their own. The step runs when each of its sets has an open wire. A set without wires asks nothing.
-- **Closed** is a wire from the port that was not chosen, one from a step that was passed over because of these sets, and one into `runIf` that brings nothing or a blank text. A list is blank when all its items are. Every other wire is open. So any text opens `runIf`, also `no` or `false`: only a `yes` or `no` port carries an answer.
+- **Closed** is a wire from the port that was not chosen, one from a step that was passed over because of these sets, and one into `runIf` that brings nothing or a blank text. A list is blank when all its items are. A [picture](#picture-sets) that was not made, or could not be collected, is nothing. Every other wire is open. So any text opens `runIf`, also `no` or `false`: only a `yes` or `no` port carries an answer.
 - A step that is not run has the status `skipped` and the reason `branch`. When its `runIf` wires were closed, the progress event has `byRunIf: true`. It costs nothing, and steps that need it do not run either.
 - The step waits for these wires as for any other. When the step before one of them failed, this one fails with `upstream-failed`, unless one of its sets is closed. When it failed with `onError: "skip"`, the wire is closed. A closed gate before it closes the step as `gated`.
 - An `optional` input that was left empty closes the wire. That is known before the run. So a graph in which such a wire would let two wires compete for one input is not refused.
@@ -483,6 +486,7 @@ Only the text of the host counts. No name is looked up. NanoGPT cannot open such
 - When an answer of the provider names such a link for a file of a 3D job, the file is not opened to see what it is, and a report behind one is left out with the warning `download`.
 - [No download](#redirects-and-keys) follows a redirect from any other address to one of these. A file that a step only looks into, which is the picture for `matchSource` and a file or report of a 3D job, then counts as one that cannot be read.
 - Where the table says that a step fails, nothing is opened, and the step at the provider is not paid for.
+- Such a link in a [known text](#checks-before-a-run) is refused before the run, with the same code and message, when it is sure to reach a step at the provider that is sure to run: at a port for a file, as the `url` of `transcribe` or `cleanvoice`, or by way of the file of an input step.
 - Saving an output opens its link, whoever returned it. That file stays on this computer.
 - An endpoint in `chat` mode gets the bytes of a sound and not its link. So with a link from the third row it fails with `download` before it is asked.
 - A file is read without a key, and once for all steps. Its type is the one that the server names, else what the bytes say. When it cannot be read, or is no picture, sound, clip or 3D file as the port needs, a step at the provider fails with `download` before it is paid for. When the link came from an endpoint, it tries once more before that. Another endpoint gets the link then.
@@ -750,11 +754,11 @@ The message is `This model needs {a picture, a brushed area, a sound or a video}
 
 ### Inputs that take only a link
 
-The provider opens some files itself, so these inputs take a public link and no file:
+The provider opens some files itself, so these inputs take a public link and no file. A link to [the user's own computer or network](#links-to-this-computer-or-its-network) that is saved in an input step counts as a file here, because the step at the provider would get the file behind it:
 
 | Input | When | Refused with |
 | --- | --- | --- |
-| `audio` or `video` of `cleanvoice` | always | `invalid-input` |
+| `audio`, `video` or `url` of `cleanvoice` | always | `invalid-input` |
 | `audio` of `remix` | the row lists `audio_url`, or the model is `minimax/music-cover` in any letter case. Not when `extraJson` has an `audio_url` | `unsupported-model-input`, `This model needs a hosted track. Wire one from a Music step, or pick another model.` |
 | `audio` of `splitsong` | always | `invalid-input`, `Split song needs a public link to the song. A file from your device has none, and neither has a sound that was cut or mixed here. Paste a link into the Audio input, or connect a Music step.` |
 | `video` of `videosound` | always | `invalid-input`, `Sound for video needs a public link to the video. A file from your device has none, and neither has a video that was cut or joined here. Paste a link into the Video input, or connect a step that makes a video.` |
@@ -764,7 +768,7 @@ The provider opens some files itself, so these inputs take a public link and no 
 
 Which wires are sure to bring a file is known before the run. Such a run is refused before it starts:
 
-- An `upload`, `aupload` or `vupload` that holds a file or a texture recipe. One that holds a link in the place of the file, or no file and a [`url`](SPEC-format.md#public-links), brings a link.
+- An `upload`, `aupload` or `vupload` that holds a file, a texture recipe or a link to the user's own network. One that holds another link in the place of the file, or no file and a [`url`](SPEC-format.md#public-links), brings a link.
 - These steps always make a file: `trim`, `extractaudio`, `mixaudio`, `soundtrack`, `combine`, `vlettering`, `vframes`, `resize`, `mask`, `composite`, `lettering`, `qr`, `draw2d`, `build3d`, `game`, `render3d`, `slice-3d`, `sprite-stack-render`, `depthshift` and `videosound`.
 - `trimvideo` hands on a link as it came when nothing has to be cut. It is sure to make a file when its saved `start` is 0.01 or more and no wire decides it, or when its own clip is sure to be a file.
 
@@ -789,9 +793,9 @@ When several wires reach the port and not all of them are sure to bring a file, 
 - The model takes a picture apart: its id has `layer` in it, in any case, or `modelOpts.nano_banana_3_mode` is `layer-decomposition`.
 - One picture is asked for without a `fixed_image_count` above 1, and the id has `sequential` in it, in any case.
 
-A step that is sure to run and has a wire from a higher number is then refused with `missing-input`, before anything is paid: `There will be no picture 3: Cats is set to make 2. Change that or remove the wire.` The wire is never left out, not even into an optional input.
+A step that is sure to run and has a wire from a higher number is then refused with `missing-input`, before anything is paid: `There will be no picture 3: Cats is set to make 2. Change that or remove the wire.` The wire is never left out, not even into an optional input. A wire into `runIf` is refused like this too, whether its step is sure to run or not: it would never open.
 
-**After the run** a step that waits for a picture that was not made fails with `missing-input` and sends nothing: `There is no picture 3: Cats made 2. Wire another picture or remove the wire.` That holds also when another wire fills the same input. For a picture that was made and lost the code is `download`.
+**After the run** a step that waits for a picture that was not made fails with `missing-input` and sends nothing: `There is no picture 3: Cats made 2. Wire another picture or remove the wire.` That holds also when another wire fills the same input, but not for `runIf`, which [stays closed](#run-only-if) then. For a picture that was made and lost the code is `download`.
 
 **Without a row** a run asks NanoGPT for the list of image models before its first other request, as for [a wire into a setting](#text-wires-into-settings), when `variations` is above 1 or `picture2` or a later one is wired. When the list does not come or does not have the model, the run goes on by rule 1.
 

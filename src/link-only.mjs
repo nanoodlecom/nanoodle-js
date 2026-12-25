@@ -26,12 +26,14 @@ export function linkKind(value) {
  * What the wires of a graph are sure to bring, as a function of a step and one of its ports: "file", "http" or "https",
  * and undefined when only the run can tell or its wires differ.
  * @param {object[]} order the steps, each after those it takes something from
- * @param {{ fieldsOf: (id: string) => object, isPending: (id: string, field: string) => boolean, wiresTo: (id: string) => object[] }} graph
- *   isPending: whether a wire decides the field. wiresTo: the wires into a step that bring something
+ * @param {{ fieldsOf: (id: string) => object, isPending: (id: string, field: string) => boolean, wiresTo: (id: string) => object[], isOpened: (link: string) => boolean }} graph
+ *   isPending: whether a wire decides the field. wiresTo: the wires into a step that bring something. isOpened: whether a paid
+ *   step gets the file behind this link, because it leads to the user's own network
  */
-export function sureLinks(order, { fieldsOf, isPending, wiresTo }) {
-  const made = new Map();
+export function sureLinks(order, { fieldsOf, isPending, wiresTo, isOpened }) {
+  const made = new Map(), kindOf = (held) => ((held && typeof held === "object") || isOpened(held) ? "file" : linkKind(held)); // an object is a texture recipe
   const at = (id, port) => {
+    if (port === "url") return isPending(id, port) ? undefined : kindOf(fieldsOf(id).url);
     const kinds = new Set(wiresTo(id).filter(({ to }) => to.port === port).map(({ from }) => made.get(from.node)));
     return kinds.size === 1 ? [...kinds][0] : undefined;
   };
@@ -42,7 +44,7 @@ export function sureLinks(order, { fieldsOf, isPending, wiresTo }) {
     else if (type === "trimvideo") {
       const isCut = !isPending(id, "start") && jsNumber(fields.start) >= 0.01;
       made.set(id, isCut || at(id, "video") === "file" ? "file" : undefined);
-    } else if (field && !isPending(id, field)) made.set(id, fields[field] && typeof fields[field] === "object" ? "file" : linkKind(fields[field])); // an object is a texture recipe
+    } else if (field && !isPending(id, field)) made.set(id, kindOf(fields[field]));
   }
   return at;
 }
@@ -54,7 +56,7 @@ const refusal = (message, code = "invalid-input") => new NanoodleError(message, 
  * @param {{ has: (port: string) => boolean, known: (...fields: string[]) => boolean, link: (port: string) => string|undefined, catalog?: object }} given
  */
 export function checkLinks(type, node, { has, known, link, catalog }) {
-  if (type === "cleanvoice" && link(has("audio") ? "audio" : "video") === "file") throw refusal(CLEANVOICE_FILE);
+  if (type === "cleanvoice" && link(has("audio") ? "audio" : has("video") ? "video" : "url") === "file") throw refusal(CLEANVOICE_FILE);
   if (type === "splitsong" && link("audio") === "file") throw refusal(SONG_FILE);
   if (type === "videosound" && link("video") === "file") throw refusal(CLIP_FILE);
   if (type === "remix" && known("model", "extraJson") && opensTrack(node, catItem(catalog, "audio", modelId(node))) && !filledText(trackLink(node)) && link("audio") === "file") {
