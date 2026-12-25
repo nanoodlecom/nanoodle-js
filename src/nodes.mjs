@@ -3,17 +3,17 @@ import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { airParams } from "./air.mjs";
-import { audioParams, filledText } from "./audio-params.mjs";
-import { catItem, chatModelCan, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
+import { audioParams, extraParams, filledText, speechLanguage } from "./audio-params.mjs";
+import { catItem, chatModelCan, frameRateKey, listsAspectRatio, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, ruleFor } from "./model-rules.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
-import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts } from "./requirements.mjs";
+import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
 import { isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
-  extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg,
+  extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
   compositeImages, depthShiftVideo,
 } from "./local-media.mjs";
 import { dropsSeam } from "./video-ops.mjs";
@@ -33,19 +33,24 @@ export { vEditTakesImage } from "./catalog.mjs";
  */
 function submitRefused(e) {
   if (!e || e.runId != null || e.paymentId != null || e.redirected || e.costUsd > 0) return false;
-  return e.code === "body-too-large" || [400, 413, 415, 422].includes(e.status);
+  return [400, 413, 415, 422].includes(e.status);
 }
 
 /** Match a refusal's words whole: "enlarge" is not "large". The words of an ERROR_CODE count too. */
 const words = (source) => new RegExp(`(?<![a-z0-9])(?:${source})(?![a-z0-9])`, "i");
 const AUDIO_CAP_RE = words("up to\\s+(\\d+(?:\\.\\d+)?)\\s*seconds?");
 const AUDIO_DURATION_RE = words("audio.{0,15}duration");
-const TOO_LARGE_RE = words("large|inline|4 MB");
 const TWO_VOICES_RE = words("left.{0,6}audio|right.{0,6}audio|left and right");
 
 /** Say that a wired extra was left out. A run also reports it as a warning; other hosts may only show progress. */
 function noteDropped(ctx, message) {
   if (ctx?.inputDropped) ctx.inputDropped(message);
+  else ctx?.progress?.(message);
+}
+
+/** Say what was sent instead of what was wired or set. A run keeps it as a warning; other hosts may only show progress. */
+function noteChanged(ctx, code, message) {
+  if (ctx?.note) ctx.note(code, message);
   else ctx?.progress?.(message);
 }
 
@@ -68,16 +73,81 @@ function portIdx(name) {
  * over it, NanoGPT 413s (FUNCTION_PAYLOAD_TOO_LARGE, verified live; there is no upload
  * endpoint), so a downscaled image beats a dead node. Modern image models routinely
  * return 4K PNGs (~13 MB as base64), which killed every generate→animate/edit chain.
- * Browser hosts may inject ctx.fitImage (canvas path); default is local-media's
- * (pure-JS for PNG, ffmpeg otherwise). http(s) URLs and already-fitting images pass
- * through untouched.
+ * Hosts may inject ctx.fitImage(url, { budget, onShrink, fetch, signal }); the default is
+ * fitImageInline. http(s) URLs and already-fitting images pass through untouched.
  */
-async function fitImage(url, ctx, what) {
+async function fitImage(url, ctx, what, budget = INLINE_IMAGE_BUDGET) {
   if (url == null) return url;
-  const fit = (ctx && ctx.fitImage) || fitImageInline;
-  const out = await fit(url, mediaOpts(ctx));
-  if (out !== url && ctx && ctx.progress) ctx.progress(what + " resized to fit the ~4 MB send limit");
+  let sizes = null;
+  const options = { ...mediaOpts(ctx), budget, onShrink: ({ from, to }) => { sizes = { from: sizes?.from ?? from, to }; } };
+  let out = await (ctx?.fitImage || fitImageInline)(url, options);
+  // A host that only knows the usual budget may leave more than there is room for here.
+  if (budget < INLINE_IMAGE_BUDGET) out = await fitImageInline(out, options);
+  if (out === url) return out;
+  const { from, to } = sizes ?? {};
+  if (!sizes) ctx?.progress?.(what + " resized to fit the ~4 MB send limit");
+  else if (from.w === to.w && from.h === to.h) ctx?.progress?.(`${what} compressed to fit the ~4 MB send limit, still ${to.w}×${to.h}`);
+  else noteChanged(ctx, "image-resized", `${what} made smaller to fit the ~4 MB send limit: ${to.w}×${to.h} instead of ${from.w}×${from.h}`);
   return out;
+}
+
+/** The characters that a file takes in a request. A link takes next to none. */
+const inlineLength = (url) => (isDataUrl(url) ? url.length : 0);
+/** The bytes that a text takes in a request. */
+const textLength = (text) => new TextEncoder().encode(JSON.stringify(String(text ?? ""))).length;
+/** A picture is not worth sending in fewer characters than this. */
+const MIN_PICTURE = 16 * 1024;
+
+/**
+ * The most characters that each picture may have when they have to share the room. One that needs less than an
+ * equal part leaves the rest to the others. Infinity when all fit as they are.
+ */
+function equalShare(lengths, room) {
+  const sorted = lengths.filter(Boolean).sort((a, b) => a - b);
+  for (const [i, length] of sorted.entries()) {
+    const share = Math.floor(room / (sorted.length - i));
+    if (length > share) return share;
+    room -= length;
+  }
+  return room < 0 ? room : Infinity;
+}
+
+const filesTooLarge = (cause) => new NanoodleError("the files of this step are too large to send in one request (~4 MB limit) — "
+  + "use fewer, smaller or shorter ones, or hosted links", { code: "body-too-large", ...(cause ? { cause } : {}) });
+
+/**
+ * Send a request with pictures in it. They go out as they are when everything fits. Otherwise the originals are
+ * made to fit into the room that the rest of the request leaves, each into the same share of it.
+ * @param {{ url: string|null, what: string }[]} pictures
+ * @param {number} other characters of the sound, clips and long texts beside them, which are never made smaller
+ * @param {(urls: string[]) => Promise} send posts the request
+ * @param {(cause?: Error) => Promise<Error>} [refused] the error when it cannot be made to fit
+ */
+async function sendPictures(pictures, other, ctx, send, refused) {
+  const inline = pictures.some((p) => inlineLength(p.url) > 0);
+  const share = equalShare(pictures.map((p) => inlineLength(p.url)), INLINE_IMAGE_BUDGET - other);
+  const fit = (budget) => Promise.all(pictures.map((p) => fitImage(p.url, ctx, p.what, budget)));
+  let cause;
+  if (pictures.every((p) => inlineLength(p.url) <= INLINE_IMAGE_BUDGET)) {
+    const urls = await fit(INLINE_IMAGE_BUDGET);
+    if (!inline || urls.reduce((sum, url) => sum + inlineLength(url), other) <= MEDIA_INLINE_MAX) {
+      try { return await send(urls); }
+      catch (e) {
+        // Only our own check of the size came before anything was sent. Files that fit are not what it is about.
+        if (e?.code !== "body-too-large" || e.status != null || share === Infinity) throw e;
+        cause = e;
+      }
+    }
+  }
+  if (share < MIN_PICTURE) throw (await refused?.(cause)) ?? (inline ? filesTooLarge(cause) : cause);
+  let urls;
+  try { urls = await fit(Math.min(share, INLINE_IMAGE_BUDGET)); }
+  catch (e) {
+    if (e?.code !== "body-too-large" || share >= INLINE_IMAGE_BUDGET) throw e;
+    // One that could not be redrawn at all has a cause, and says so itself.
+    throw (await refused?.(e)) ?? (e.cause ? e : filesTooLarge(e));
+  }
+  return send(urls);
 }
 
 function collectPorts(inp, re) {
@@ -156,22 +226,26 @@ function modelOpts(n) {
 /** The size an image request sends: the node's, else 1024x1024 when it is blank or zero (isUnset), as the estimate prices it. */
 function imageSize(n) { return isUnset(n.fields.size) ? "1024x1024" : n.fields.size; }
 
-/** Per-call image extras: model knobs, LoRA, seed, AIR and shape. */
-function imgExtra(n) {
+/** Per-call image extras: model knobs, LoRA, seed, AIR and shape. A shape in the knobs wins over the step's. */
+function imgExtra(n, ctx) {
   const e = { ...imageModelOpts(n.fields.modelOpts), ...loraParams(n) };
   const seed = jsNumber(n.fields.seed);
   if (seed != null) e.seed = seed;
   Object.assign(e, airParams(n));
-  const shape = ruleFor(ASPECT_RATIO_MODELS, mdl(n));
-  if (shape) e.aspect_ratio = filledText(n.fields.aspect) ? String(n.fields.aspect) : shape;
+  const standard = ruleFor(ASPECT_RATIO_MODELS, mdl(n));
+  if (!filledText(e.aspect_ratio) && (standard || listsAspectRatio(ctx?.catalog, mdl(n)))) {
+    const shape = isUnset(n.fields.aspect) ? standard : String(n.fields.aspect);
+    if (shape) e.aspect_ratio = shape;
+  }
   return e;
 }
 
 /**
  * Video dims. Standard wire names by default; with a catalog, the chosen model's
  * declared param names win (aspect → aspect_ratio | orientation | resolution_ratio,
- * duration → duration | seconds) and blank fields backfill from the catalog default —
- * mirrors play's videoDimParams so Sora/WAN-style models honour the chosen dims.
+ * duration → duration | seconds, fps → fps | frames_per_second) and a blank aspect or
+ * duration backfills from the catalog default — mirrors play's videoDimParams so
+ * Sora/WAN-style models honour the chosen dims.
  */
 function videoDims(n, ctx) {
   const out = {};
@@ -183,7 +257,7 @@ function videoDims(n, ctx) {
   const dP = p.duration || p.seconds;
   const dWire = p.duration ? "duration" : p.seconds ? "seconds" : "duration";
   // tvideo/ivideo soft-send aspect+duration (those nodes always show the knobs).
-  // vedit/lipsync and resolution never forward a leftover the model did not list.
+  // vedit/lipsync, resolution and fps never forward a leftover the model did not list.
   // Gallery: Omni v1 has duration+aspect only; leftover 720p/4k from v1.1 must not POST.
   // Matches play videoDimParams (pack.resolution / dimDefs) — including catalog-miss omit.
   const soft = n.type !== "vedit" && n.type !== "lipsync";
@@ -195,6 +269,8 @@ function videoDims(n, ctx) {
   if (p.resolution && !isUnset(f.resolution)) out.resolution = f.resolution;
   if ((aP || soft) && !isUnset(asp)) out[aWire] = asp;
   if ((dP || soft) && !isUnset(dur)) out[dWire] = dur;
+  const fWire = frameRateKey(p);
+  if (fWire && !isUnset(f.fps)) out[fWire] = f.fps;
   return out;
 }
 
@@ -293,10 +369,27 @@ function chatMessages(n, prompt, imgs, audioPart) {
   return messages;
 }
 
-function guardRefsSize(imgs) {
-  if (imgs.reduce((s, u) => s + (u ? u.length : 0), 0) > MEDIA_INLINE_MAX) {
-    throw new NanoodleError("reference images too large (~4 MB combined limit) — use fewer or smaller images", { code: "body-too-large" });
+/** Most seconds of mono sound at 24 kHz that ride in one request beside a picture. */
+const MAX_TRIM_SECONDS = 60;
+
+/** The first part of a sound, just under the longest that the provider said this model takes. */
+async function trimSound(url, cap, trim, ctx) {
+  const seconds = Math.min(MAX_TRIM_SECONDS, Math.max(1, cap - 0.1));
+  const shown = Math.round(seconds * 10) / 10;
+  ctx.progress?.("trimming audio to " + Math.round(seconds) + "s…");
+  let out;
+  try { out = await trim(url, 0, seconds, 24000); }
+  catch (e) {
+    // a hosted song's CDN may refuse byte downloads (browser CORS) — surface the model's
+    // cap and the way out instead of a bare "Failed to fetch"
+    if (/^https?:/i.test(url)) {
+      throw new NanoodleError("This avatar model accepts about " + Math.round(seconds) + "s of audio, but the source track can't be downloaded to trim (the provider's audio CDN blocks it). Shorten it at the source — e.g. set the Music node's length to " + Math.round(seconds) + "s or less — or use a Speech node (its audio can be trimmed).", { code: "download", url, cause: e });
+    }
+    throw e;
   }
+  noteChanged(ctx, "audio-trimmed", `only the first ${shown} s of the audio were used: the provider takes at most ${cap} s for this model`
+    + (seconds < cap - 0.1 ? `, and about ${MAX_TRIM_SECONDS} s fit into a request` : ""));
+  return out;
 }
 
 /**
@@ -416,25 +509,27 @@ const STEPS = {
 
   async llm(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    const imgs = await Promise.all(collectPorts(inp, IMG_PORT_RE).map((u) => fitImage(u, ctx, "wired image")));
+    const pictures = collectPorts(inp, IMG_PORT_RE).map((url) => ({ url, what: "wired image" }));
     // The chat input_audio part carries bytes, never a URL, so a hosted track is downloaded first.
     const audioPart = inp.audio
       ? audioInputPart(/^https?:/i.test(inp.audio) ? await ctx.fetchMedia(inp.audio) : inp.audio) : null;
-    const messages = chatMessages(n, prompt, imgs, audioPart);
     // JSON response_format on a non-structured_output model bills but returns empty — strip it
     const opts = llmOpts(n);
     if (opts.response_format && !chatModelCan(ctx.catalog, mdl(n), "structured_output")) delete opts.response_format;
-    return { text: await ctx.chat(messages, mdl(n), opts) };
+    // A chat model reads whole documents, so here the text needs room of its own.
+    const other = (audioPart?.input_audio.data.length ?? 0) + textLength(prompt) + textLength(n.fields.system);
+    const text = await sendPictures(pictures, other, ctx,
+      (imgs) => ctx.chat(chatMessages(n, prompt, imgs, audioPart), mdl(n), opts));
+    return { text };
   },
 
   async vision(n, inp, ctx) {
     const q = String(n.fields.q ?? "").trim() || "Describe this image.";
-    const img = await fitImage(inp.image, ctx, "image");
-    const messages = [{
+    const text = await sendPictures([{ url: inp.image, what: "image" }], textLength(q), ctx, ([url]) => ctx.chat([{
       role: "user",
-      content: [{ type: "text", text: q }, { type: "image_url", image_url: { url: img } }],
-    }];
-    return { text: await ctx.chat(messages, mdl(n), {}) };
+      content: [{ type: "text", text: q }, { type: "image_url", image_url: { url } }],
+    }], mdl(n), {}));
+    return { text };
   },
 
   // ⚖️ Decide: one typed question to a NanoGPT decision model (twin of the editor/play node).
@@ -454,7 +549,7 @@ const STEPS = {
     // conservative default; absent → unclamped) so we never bill for surplus images
     const catIt = catItem(ctx.catalog, "image", mdl(n));
     if (catIt) want = Math.min(want, (catIt.supported_parameters && catIt.supported_parameters.max_output_images) || 1);
-    const urls = await ctx.image({ prompt, model: mdl(n), size: imageSize(n), extra: imgExtra(n), n: want, multi: true });
+    const urls = await ctx.image({ prompt, model: mdl(n), size: imageSize(n), extra: imgExtra(n, ctx), n: want, multi: true });
     const sel = Math.min(Math.max(0, wholeNumber(n.fields.sel, 0)), urls.length - 1);
     return { image: urls[sel], images: urls };
   },
@@ -473,10 +568,10 @@ const STEPS = {
       }
     }
     const prompt = promptOf(n, inp);
-    imgs = await Promise.all(imgs.map((u) => fitImage(u, ctx, "source image")));
-    guardRefsSize(imgs);
-    const src = imgs.length > 1 ? imgs : imgs[0]; // array → multi-image composite; string → single edit
-    return multiOut(await ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: src, extra: imgExtra(n), multi: true, items: true }));
+    return multiOut(await sendPictures(imgs.map((url) => ({ url, what: "source image" })), 0, ctx, (urls) => {
+      const src = urls.length > 1 ? urls : urls[0]; // array → multi-image composite; string → single edit
+      return ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: src, extra: imgExtra(n, ctx), multi: true, items: true });
+    }));
   },
 
   async inpaint(n, inp, ctx) {
@@ -487,7 +582,7 @@ const STEPS = {
     // ctx.maskToSource lets a browser host inject its canvas compositor (handles JPEG/WebP
     // sources the pure-PNG path can't, where ffmpeg isn't an option).
     const mask = await (ctx.maskToSource || maskToSource)(rawMask, source, mediaOpts(ctx));
-    return multiOut(await ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: source, maskDataUrl: mask, extra: imgExtra(n), multi: true, items: true }));
+    return multiOut(await ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: source, maskDataUrl: mask, extra: imgExtra(n, ctx), multi: true, items: true }));
   },
 
   async tvideo(n, inp, ctx) {
@@ -500,8 +595,9 @@ const STEPS = {
   async ivideo(n, inp, ctx) {
     const prompt = promptOf(n, inp);
     const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: modelOpts(n), wantAssets: true };
-    if (inp.endframe) opts.last_image = await fitImage(inp.endframe, ctx, "end frame");
-    return videoOut(await ctx.video(mdl(n), prompt, opts, await fitImage(inp.image, ctx, "source image")));
+    const pictures = [{ url: inp.image, what: "source image" }, { url: inp.endframe || null, what: "end frame" }];
+    return videoOut(await sendPictures(pictures, 0, ctx, ([image, end]) =>
+      ctx.video(mdl(n), prompt, end ? { ...opts, last_image: end } : opts, image)));
   },
 
   async vedit(n, inp, ctx) {
@@ -526,9 +622,9 @@ const STEPS = {
     // Character image (image+video->video motion-control / replace models, e.g. Wan 2.2 Animate):
     // the wired still rides as imageDataUrl next to the driver video. A model the catalog says
     // takes no image was refused by checkRequirements; catalog miss → send.
-    let image = null;
+    const character = { url: null, what: "character image" }, still = { url: null, what: "keyframe image" };
     if (inp.image) {
-      if (vEditTakesImage(ctx && ctx.catalog, n.fields.model)) image = await fitImage(inp.image, ctx, "character image");
+      if (vEditTakesImage(ctx && ctx.catalog, n.fields.model)) character.url = inp.image;
       else noteDropped(ctx, "character image ignored — this model would make a new video from it instead of editing the clip");
     }
     // Keyframe still (models whose catalog declares a `keyframes` array param — LTX-2.5
@@ -538,12 +634,13 @@ const STEPS = {
     // wire left after a swap to a model without the param is never sent; catalog miss →
     // send (the wire was authored deliberately, same stance as the character still).
     if (inp.keyframe) {
-      if (vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) {
-        opts.keyframes = [{ time: keyframeTimeOf(n), image_url: await fitImage(inp.keyframe, ctx, "keyframe image") }];
-      } else noteDropped(ctx, "keyframe image ignored — this model doesn't take keyframes");
+      if (vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) still.url = inp.keyframe;
+      else noteDropped(ctx, "keyframe image ignored — this model doesn't take keyframes");
     }
     opts.wantAssets = true;
-    return videoOut(await ctx.video(mdl(n), prompt, opts, image));
+    const other = [inp.video, ...(opts.refImages ?? [])].reduce((sum, url) => sum + inlineLength(url), 0);
+    return videoOut(await sendPictures([character, still], other, ctx, ([image, keyframe]) =>
+      ctx.video(mdl(n), prompt, keyframe ? { ...opts, keyframes: [{ time: keyframeTimeOf(n), image_url: keyframe }] } : opts, image)));
   },
 
   async lipsync(n, inp, ctx) {
@@ -555,51 +652,39 @@ const STEPS = {
     const prompt = promptOf(n, inp);
     // Avatar models cap audio length (LongCat = 30s) and the cap isn't reliably in the catalog,
     // so submit the audio as-is first (a remote song rides full-length as a url). If the model
-    // REJECTS the submit (HTTP error — not yet charged), read its real cap from the error, trim
-    // to fit (mono WAV) and retry ONCE; an oversize local clip that can't inline trims to 15s.
-    // NEVER auto-retry after a post-submit job failure ("video failed: …"): that path already
-    // reserved credits, and a second submit would double-charge. (Twin of the app runtimes.)
+    // REJECTS the submit (HTTP error — not yet charged) and names its real cap, trim to fit
+    // (mono WAV) and retry ONCE. NEVER auto-retry after a post-submit job failure ("video failed:
+    // …"): that path already reserved credits, and a second submit would double-charge.
     // ctx.trimAudio lets a browser host inject its Web Audio trimmer so the retry bytes match
     // its built-in runner exactly; default is the local-media trimmer (pure-JS WAV, ffmpeg).
     const trim = ctx.trimAudio || ((url, start, len, rate) => trimAudioToWav(url, start, len, rate, mediaOpts(ctx)));
-    const img = needsPortrait ? await fitImage(inp.image, ctx, "portrait image") : null;
     if (inp.image && !needsPortrait) noteDropped(ctx, "portrait image ignored — the catalog doesn't say this model animates one");
-    let trimSec = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      let opts;
-      if (trimSec != null) {
-        if (ctx.progress) ctx.progress("trimming audio to " + Math.round(trimSec) + "s…");
-        let trimmed;
-        try { trimmed = await trim(inp.audio, 0, trimSec, 24000); }
-        catch (e) {
-          // a hosted song's CDN may refuse byte downloads (browser CORS) — surface the model's
-          // cap and the way out instead of a bare "Failed to fetch"
-          if (/^https?:/i.test(inp.audio)) {
-            throw new NanoodleError("This avatar model accepts about " + Math.round(trimSec) + "s of audio, but the source track can't be downloaded to trim (the provider's audio CDN blocks it). Shorten it at the source — e.g. set the Music node's length to " + Math.round(trimSec) + "s or less — or use a Speech node (its audio can be trimmed).", { code: "download", url: inp.audio, cause: e });
-          }
-          throw e;
-        }
-        opts = { audioDataUrl: trimmed };
-      } else {
-        opts = audioSourceOpts(inp.audio);
+
+    // Inline sound and picture share one request. The picture gives way; the sound is never cut to
+    // make it fit, because the video would end in the middle of a sentence and be paid for.
+    const picture = needsPortrait ? inp.image : null;
+    let portrait; // as it went out last
+    const post = (sound) => ctx.video(mdl(n), prompt, { ...audioSourceOpts(sound), ...videoDims(n, ctx), extra: modelOpts(n) }, portrait);
+    const submit = (sound, refused) => sendPictures([{ url: picture, what: "portrait image" }], inlineLength(sound), ctx, ([image]) => {
+      portrait = image;
+      return post(sound);
+    }, refused);
+    try {
+      return { video: await submit(inp.audio, (cause) => soundTooLong(picture, mediaOpts(ctx), cause)) };
+    } catch (e) {
+      if (!submitRefused(e)) throw e; // it may have been accepted, or paid for: no second job
+      const msg = e.message || "";
+      const cap = AUDIO_CAP_RE.exec(msg);
+      if (cap && AUDIO_DURATION_RE.test(msg)) {
+        const sound = await trimSound(inp.audio, parseFloat(cap[1]), trim, ctx); // the model told us its real cap
+        // The same picture again, unless this sound leaves less room for it than the first did.
+        if (inlineLength(portrait) + inlineLength(sound) <= INLINE_IMAGE_BUDGET) return { video: await post(sound) };
+        return { video: await submit(sound, () => e) };
       }
-      Object.assign(opts, videoDims(n, ctx));
-      opts.extra = modelOpts(n);
-      try {
-        return { video: await ctx.video(mdl(n), prompt, opts, img) };
-      } catch (e) {
-        if (attempt > 0) throw e;
-        if (!submitRefused(e)) throw e; // it may have been accepted, or paid for: no second job
-        const msg = e.message || "";
-        const cap = AUDIO_CAP_RE.exec(msg);
-        if (cap && AUDIO_DURATION_RE.test(msg)) {
-          trimSec = Math.min(60, Math.max(1, parseFloat(cap[1]) - 0.1)); // the model told us its real cap
-        } else if (TOO_LARGE_RE.test(msg)) {
-          trimSec = 15; // oversize local clip → safe default (a 30s guess can re-trip a 30s-cap avatar)
-        } else if (TWO_VOICES_RE.test(msg)) {
-          throw new NanoodleError("This avatar model needs two separate audio tracks (multi-speaker). Pick a single-speaker avatar model.", { code: "unsupported-model-input" });
-        } else throw e;
+      if (TWO_VOICES_RE.test(msg)) {
+        throw new NanoodleError("This avatar model needs two separate audio tracks (multi-speaker). Pick a single-speaker avatar model.", { code: "unsupported-model-input" });
       }
+      throw e;
     }
   },
 
@@ -610,6 +695,8 @@ const STEPS = {
 
   async tts(n, inp, ctx) {
     const text = promptOf(n, inp);
+    const { ignored } = speechLanguage(n.fields, ctx?.catalog);
+    if (ignored && !Object.hasOwn(extraParams(n.fields), "language")) noteChanged(ctx, "setting-dropped", ignored);
     return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx?.catalog)) };
   },
 
@@ -665,18 +752,15 @@ const STEPS = {
     // REPLACES the single image (the catalog's own "use instead of"
     // wording; verified live on tripo3d/v2.5). Below the declared minimum
     // or on a single-image model the extra wires are ignored, with a note.
-    let singleImage = image || null;
+    let pictures = [{ url: image || null, what: "source image" }], viewKey = null;
     const views = collectPorts(inp, EDIT_IMG_RE);
     if (!mesh && mods.image && views.length > 1) {
       const spec = model3dViewSpec(model, ctx);
       if (spec && views.length >= spec.min) {
-        const fitted = [];
-        for (const v of views.slice(0, spec.cap)) fitted.push(await fitImage(v, ctx, "view image"));
-        guardRefsSize(fitted);
         // Do not mix wired views with a stale input saved under another model.
         for (const key of ["images", "image_urls", "imageDataUrl", "image_url"]) delete extra[key];
-        extra[spec.key] = fitted;
-        singleImage = null;
+        viewKey = spec.key;
+        pictures = views.slice(0, spec.cap).map((url) => ({ url, what: "view image" }));
         if (views.length > spec.cap) {
           noteDropped(ctx, "dropped " + (views.length - spec.cap) + " view image(s) over this model's limit of " + spec.cap);
         }
@@ -686,12 +770,11 @@ const STEPS = {
           : "extra view image(s) ignored — this model takes a single image");
       }
     }
-    if (singleImage) singleImage = await fitImage(singleImage, ctx, "source image");
-    const result = await ctx.video(model, mods.text ? prompt : "", {
-      extra,
+    const result = await sendPictures(pictures, inlineLength(mesh), ctx, (urls) => ctx.video(model, mods.text ? prompt : "", {
+      extra: viewKey ? { ...extra, [viewKey]: urls } : extra,
       mediaKind: "model3d",
       wantAssets: true,
-    }, singleImage);
+    }, viewKey ? null : urls[0]));
     if (typeof result === "string") return { model: result };
     return { model: result.url, ...assetOutputs(result.assets, result.url, "model3d") };
   },

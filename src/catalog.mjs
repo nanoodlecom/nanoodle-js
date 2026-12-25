@@ -42,6 +42,22 @@ export function pricingAdvertisesRefs(pricing) {
   return !!(mm && mm.reference_to_video != null);
 }
 
+/**
+ * Does this image model take a shape as aspect_ratio beside its size? True when its row lists two or
+ * more ratios and they are not just its sizes over again: then `size` carries the shape already
+ * (FIBO Edit 1.5). A blank entry stands for "not set".
+ */
+export function listsAspectRatio(catalog, model) {
+  const { aspect_ratio: listed, resolutions } = catItem(catalog, "image", model)?.supported_parameters || {};
+  const ratios = Array.isArray(listed) ? listed.filter((r) => typeof r === "string" && r !== "") : [];
+  return ratios.length > 1 && !(Array.isArray(resolutions) && ratios.every((r) => resolutions.includes(r)));
+}
+
+/** The key under which a video model lists its frame rate, or null. `params`: supported_parameters.parameters. */
+export function frameRateKey(params) {
+  return params?.fps ? "fps" : params?.frames_per_second ? "frames_per_second" : null;
+}
+
 /** Permissive capability probe: false only when the catalog lists the model's capabilities without the flag. */
 export function chatModelCan(catalog, model, flag) {
   const capabilities = catItem(catalog, "chat", model)?.capabilities;
