@@ -25,6 +25,7 @@ import { runEndpoint } from "./endpoint.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { maskImage } from "./mask.mjs";
 import { inputMedia } from "./public-link.mjs";
+import { plainQr } from "./qr-code.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
@@ -393,6 +394,9 @@ function articleMedia(value) {
     ? "https://nanoodle.com/" + value : value;
 }
 
+/** An option as the drawing modules spell it. */
+const word = (value) => String(value ?? "").trim().toLowerCase();
+
 const STEPS = {
   "slice-3d": slice3d,
   "sprite-stack-render": renderSpriteStack,
@@ -472,10 +476,16 @@ const STEPS = {
   async lettering(n, inp, ctx) {
     const { drawLettering } = await headless(() => import("./page-drawing.mjs"));
     const { text, font, finish, color, backgroundColor } = n.fields, { material, background } = inp;
-    const option = (value) => String(value ?? "").trim().toLowerCase();
     return {
-      image: await drawLettering({ text, font: option(font), finish: option(finish), color, backgroundColor }, { material, background }, mediaOpts(ctx)),
+      image: await drawLettering({ text, font: word(font), finish: word(finish), color, backgroundColor }, { material, background }, mediaOpts(ctx)),
     };
+  },
+
+  async qr(n, inp, ctx) {
+    const { text, look, place, seed } = n.fields, media = mediaOpts(ctx);
+    if (word(look) === "plain") return { image: await plainQr(text, inp.image, word(place), media) };
+    const { drawQr } = await headless(() => import("./page-drawing.mjs"));
+    return { image: await drawQr({ text, look: word(look), place: word(place), seed }, inp.image, media) };
   },
 
   async combine(n, inp, ctx) {

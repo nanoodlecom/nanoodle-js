@@ -17,13 +17,14 @@ const NEEDS = {
   combine: (f, { known }) => (known("dedup") && dropsSeam(f.dedup) ? ["ffmpeg", "ffprobe", H264] : []),
   render3d: (f, { known }) => [CHROMIUM, ...(known("mode") && f.mode === "video" ? ["ffmpeg", H264] : [])],
   lettering: () => [CHROMIUM],
+  qr: (f, { known }) => (known("look") && f.look !== "plain" ? [CHROMIUM] : []),
   upload: (f, { known }) => (known("image") && textureRecipe(f.image) ? [CHROMIUM] : []),
   // Pictures are made smaller for the decision model.
   decide: (f, { ports }) => ([...ports].some(([port, ok]) => ok && IMG_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : []),
 };
 
 /** Step type → the ports whose pictures it draws. For an SVG that takes Chromium. */
-const DRAWS = { resize: /^image$/, mask: /^image$/, inpaint: /^(?:image|mask)$/, composite: EDIT_IMG_RE, depthshift: /^(?:image|depth)$/, decide: IMG_PORT_RE };
+const DRAWS = { resize: /^image$/, mask: /^image$/, qr: /^image$/, inpaint: /^(?:image|mask)$/, composite: EDIT_IMG_RE, depthshift: /^(?:image|depth)$/, decide: IMG_PORT_RE };
 
 /**
  * @param {string} type node type

@@ -16,6 +16,7 @@ export const INPUT_SPECS = {
   model3d: [{ f: "prompt", label: "3D prompt", kind: "textarea", optional: true }],
   endpoint:[{ f: "prompt", label: "Prompt", kind: "textarea" }],
   lettering: [{ f: "text", label: "Words", kind: "textarea" }],
+  qr: [{ f: "text", label: "Link or text", kind: "textarea" }],
 };
 
 // Option lists verbatim from play.html (SIZES line 897, DURATIONS line 3232).
@@ -213,6 +214,10 @@ export const SETTING_SPECS = {
     { f: "level", label: "Cut-off (%)", kind: "number", def: "50" },
     { f: "grow", label: "Grow the white (px)", kind: "number", def: "0" },
     { f: "invert", label: "Swap black and white", kind: "boolean", def: false },
+  ],
+  qr: [
+    { f: "look", label: "Look", kind: "select", options: ["snow", "lawn", "marble", "walnut", "velvet", "cotton", "plain"], def: "snow" },
+    { f: "place", label: "Place on the picture", kind: "select", options: ["bottom right", "bottom left", "top right", "top left", "center"], def: "bottom right" },
   ],
   lettering: [
     { f: "font", label: "Font", kind: "select", options: ["rounded", "varsity", "slab", "serif", "script", "western", "blackletter", "retro"], def: "rounded" },

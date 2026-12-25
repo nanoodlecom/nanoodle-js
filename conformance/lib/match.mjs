@@ -2,11 +2,13 @@
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { EXT, mediaInfo, pixelReader, sniff } from "./media.mjs";
+import { readQr } from "./qr.mjs";
 
 const OPERATORS = new Set(["$re", "$not", "$any", "$absent", "$none", "$type", "$near", "$tol", "$len", "$min", "$max",
   "$contains", "$unordered", "$oneOf", "$json", "$exact", "$media"]);
 const MEDIA_KEYS = new Set(["$media", "width", "height", "seconds", "tol", "frames", "codec", "audio", "rate", "channels",
-  "bytes", "same", "pixels", "filename", "pixfmt", "peak", "lag"]);
+  "bytes", "same", "pixels", "filename", "pixfmt", "peak", "lag", "qr"]);
+const QR_KEYS = new Set(["text", "at", "cell", "size", "version", "level", "mask", "flaws"]);
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 export const typeOf = (v) => v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
@@ -28,6 +30,7 @@ export function checkMatcher(want, at) {
     if (k === "$re") try { new RegExp(v, "s"); } catch (e) { bad.push(`${at}: ${e.message}`); }
     if (op && ["$any", "$absent", "$none"].includes(k) && v !== true) bad.push(`${at}: ${k} takes only true`);
     if (op && ["$type", "$media", "$re", "$near", "pixels"].includes(k)) continue;
+    if (op && k === "qr") for (const key of Object.keys(v)) if (!QR_KEYS.has(key)) bad.push(`${at}.qr: unknown key "${key}"`);
     bad.push(...checkMatcher(v, `${at}.${k}`));
   }
   return bad;
@@ -168,6 +171,12 @@ async function media(actual, want, at, ctx) {
         if (exp.some((c, i) => !(Math.abs(c - got[i]) <= tol))) {
           out.push({ at: `${at}.pixels(${x},${y}${picture ? ` in picture ${picture}` : ""})`, expected: color, actual: "#" + Buffer.from(got.map((n) => n ?? 0)).toString("hex") });
         }
+      }
+    }
+    if (want.qr) {
+      const { at: corner, cell, size, ...said } = want.qr, read = readQr(await pixelReader(m.bytes), { at: corner, cell, size });
+      for (const [k, v] of Object.entries({ flaws: 0, ...said })) {
+        if (!(typeof v === "number" || isObject(v) ? inRange(read[k], v) : read[k] === v)) out.push({ at: `${at}.qr.${k}`, expected: v, actual: read[k] });
       }
     }
   } catch (e) { out.push({ at, expected: want, actual: `unreadable media: ${e.message}` }); }

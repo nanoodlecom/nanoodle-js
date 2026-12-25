@@ -37,7 +37,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A song model that needs [lyrics](#sound), and there are none | `missing-input` |
 | A [`url`](SPEC-format.md#public-links) of an Image, Audio or Video input that is no full `https` link, or that only your own computer or network can open | `invalid-input` |
 | A JPEG in the graph for a `mask` that goes by transparency | `media-failed` |
-| Words for `lettering` that are [too many](#lettering-and-texture-maker-recipes) | `invalid-input` |
+| Words for `lettering` that are [too many](#lettering-and-texture-maker-recipes), or a text that is too long for a [`qr`](#qr-codes) | `invalid-input` |
 | A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
 | A picture, sound or clip wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
 | Media in the graph that is [too large](#size) for `llm`, `remix`, `transcribe` or `inpaint` | `body-too-large` |
@@ -510,9 +510,9 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `combine` with `dedup` on, which is the default | `ffmpeg`, `ffprobe`, an H.264 encoder |
 | `depthshift` | `ffmpeg`, an H.264 encoder |
 | `render3d` | Chromium or Chrome. For a video also `ffmpeg` and an H.264 encoder. |
-| `lettering` | Chromium or Chrome |
+| `lettering`, and `qr` unless its `look` is `plain` | Chromium or Chrome |
 | `upload` whose picture is a Texture maker recipe | Chromium or Chrome |
-| `resize`, `mask`, `inpaint`, `composite`, `depthshift`, `decide` with an [SVG](#svg) | Chromium or Chrome |
+| `resize`, `mask`, `qr`, `inpaint`, `composite`, `depthshift`, `decide` with an [SVG](#svg) | Chromium or Chrome |
 
 - Other formats need `ffmpeg` and `ffprobe` on `PATH`, version 4.4 or later. A step that finds them missing fails with `missing-tool`.
 - Chromium is found on `PATH`, in Playwright's folder, or at the path in `NANOODLE_CHROME` or `CHROME_PATH`.
@@ -533,6 +533,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `sprite-stack-render` | Draws the strip as a turned stack. An animated strip or `turntable` also gives a video. |
 | `render3d` | A picture or a turntable video of a GLB or a self-contained glTF. For a video a `transparent` background is drawn as `#000000`, so that soft edges blend into it. |
 | `mask` | A [black and white picture](#masks) of what is solid or bright in another one, for `inpaint`. A PNG of the same size. |
+| `qr` | A [QR code](#qr-codes) in black and white or grown out of two materials, alone or on a picture. Black and white is a PNG, the other looks are a JPEG. Alone it is 1024 × 1024 pixels. |
 | `lettering` | Words cut from one material and sewn on another. A JPEG of 1024 × 1024 pixels. |
 | `upload` | Hands on its picture. A Texture maker recipe is drawn first: a JPEG of 1024 × 1024 pixels for `size` 1024, otherwise of 512 × 512. |
 
@@ -656,3 +657,67 @@ The drawing decides how many letters there are. Before the run, and before Chrom
 **Fonts and finishes.** `font` and `finish` are read in any case. An unknown one that is saved or wired counts as the default. Letters that the font lacks, such as Greek or Japanese ones and emoji, come from the fonts of the computer and can look different on another one.
 
 **Recipes.** The picture of a [recipe](SPEC-format.md#texture-maker-recipes) is used wherever a saved picture would be: a saved picture, `--input` and a wire win over it, a wired blank does not bring it back, and a blank `--input` keeps it unless the step is `optional`. Chromium is looked for before the run only when the recipe is sure to be drawn. Equal recipes in several steps of one run are drawn once.
+
+### QR codes
+
+**What it holds.** The text without white space at both ends. White space is what JavaScript's `\s` matches, U+FEFF included. A bare link gets `https://` in front, and everything else stays as it is. In a bare link only ASCII letters and digits count, and it has these parts in this order:
+
+1. Names of letters, digits and inner hyphens, each followed by a dot, and then an ending of two or more letters. Together they are the host.
+2. Possibly a colon and digits.
+3. Possibly `/`, `?` or `#` and any characters without white space, up to the end of the text.
+
+It also has no small letter, dot, capital and small letter in a row in its host, because `end.Then` is a missing space. And one of these is true:
+
+- Its ending, in any case, is one of `com org net edu gov info biz io ai app dev co me tv gg xyz shop store site online cafe page link bio art studio agency cloud tech club uk us ca au nz ie de fr es pt it nl be ch at dk se no fi pl cz gr eu jp kr cn in br mx ar cl za`.
+- The text starts with `www.`, in any case.
+- It has the third part, and its host has no capitals.
+
+| Text | Code | Message |
+| --- | --- | --- |
+| Nothing left | `missing-input` | `Type a link or some text for the QR code.` |
+| More than 666 bytes in UTF-8, with `https://` when it is added | `invalid-input` | `That’s too long for a QR code. Use a shorter link.` |
+
+Both stop the run before it starts when the text is known by then.
+
+**The code** follows ISO/IEC 18004: one segment of bytes, in UTF-8 and without a mark for that. Its version is the smallest from 3 to 20 that holds the text with level M. Its level is the highest of H, Q and M that this version still has room for. Of the eight masks the one with the lowest penalty is used, and the first of several with the same. The penalty is counted on the finished code, with the format squares of that mask:
+
+- 3 for five squares of one color in a row or a column, and 1 for each more.
+- 3 for every 2 × 2 squares of one color. They may overlap.
+- 40 for every `10111010000` and every `00001011101` in a row or a column, where 1 is dark. For this, four light squares are added at both ends of the line. They may overlap.
+- 10 for every full 5 % that the share of dark squares is away from 50 %.
+
+Four light squares are left free on every side. A code with this border has n squares a side: 4 × version + 25.
+
+**Looks.** `look` is `snow` unless it is set, also when an unknown one was saved or wired. `plain` is black and white, and every executor draws it by itself. The others are drawn by the editor's own module in a local headless Chromium, like [Lettering](#lettering-and-texture-maker-recipes). One takes half a minute or so on a computer without a graphics card. A `seed` in the fields, a whole number from 0, changes their details. It is 1 otherwise. The module reads its drawing back, and a code that would not scan is `media-failed`.
+
+**Alone.** `plain` is 1024 × 1024 pixels, pure white. A square has c = ⌊1024 ÷ n⌋ pixels a side and the border starts at ⌊(1024 − n × c) ÷ 2⌋ from the left and the top. Dark squares are pure black.
+
+**On a picture.** The code lies on a white tile on the picture, which keeps its size. `place` says where. An unknown one is `bottom right`. With the picture W × H, the sums are:
+
+```text
+short = min(W, H)
+c     = round(short × 0.3 ÷ n), at least 6
+side  = c × n
+gap   = round(short × 0.045)
+left  = gap, or W − side − gap at the right, or ⌊(W − side) ÷ 2⌋ in the center
+top   = gap, or H − side − gap at the bottom, or ⌊(H − side) ÷ 2⌋ in the center
+```
+
+`round` gives the nearest whole number, and the higher one of two that are as near. When side is more than short × 0.6, the step fails with `media-failed` and `The picture is too small for this QR code. Use a larger picture or a shorter link.`
+
+For `plain`, each pixel of the result is worked out in one go, in floating point, and then rounded. P is the picture's color from 0 to 255, A its opacity from 0 to 1, and px and py are the middle of the pixel, half a pixel more than its number:
+
+```text
+result = P × A × (1 − 0.45 × across × down) × (1 − tile) + ink × tile
+across = S((px − left) ÷ b) − S((px − left − side) ÷ b)
+down   = S((py − top − 0.6 × c) ÷ b) − S((py − top − 0.6 × c − side) ÷ b)
+S(t)   = 1 ÷ (1 + e^(−1.7 × t))
+b      = 1.25 × c
+```
+
+- `ink` is 0 in a dark square and 255 elsewhere.
+- `tile` is 0 outside the tile and 1 on it, except in its round corners. In the square of 1.5 × c pixels at each corner it is 1.5 × c + 0.5 − d, moved into 0 to 1. d is the distance from the middle of the pixel to the corner of that square that points to the middle of the tile.
+- The shadow is too weak to change a pixel that is more than 6 × c away from the tile, so those need no sums.
+- The result is opaque. Where the picture is clear it becomes black, as in a JPEG.
+
+The other looks use the same place for the tile, and the browser's own shadow and scaling.

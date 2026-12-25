@@ -271,9 +271,9 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | NanoGPT | llm (incl. picture, sound and video input), image, edit, inpaint*, vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts, transcribe, cleanvoice§ |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
-**composite** (several pictures into one), **depthshift** (a picture with a depth map
-into a moving video), **mask** (black and white, for inpaint) and **lettering** (words cut
-from cloth or any picture) are local too. They need no key.
+**composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
+code, also on a picture), **lettering** (words cut from cloth or any picture) and **depthshift**
+(a picture with a depth map into a moving video) are local too. They need no key.
 
 [Every step with its ports, fields and needs](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-format.md#node-types-and-ports).
 
@@ -295,6 +295,10 @@ Install Chromium, or set `NANOODLE_CHROME` to the path of Chrome or Chromium. Fo
 video, install FFmpeg too.
 
 ### Draw words and textures locally
+
+`qr` makes a code out of a link or a text. With `"look": "plain"` it is black and white and
+needs no other program. The other looks, such as `snow` and `marble`, need Chromium and about
+half a minute.
 
 `lettering` sews words onto cloth. Wire a picture to `material` or `background` to make the
 letters or the ground from it. An image input can hold a recipe of the editor's Texture maker

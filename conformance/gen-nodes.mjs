@@ -55,6 +55,7 @@ const REQUIRED = {
   depthshift: [{ ports: ["image"] }, { ports: ["depth"] }],
   render3d: [{ ports: ["model"] }],
   lettering: [{ ports: ["text"], fields: ["text"] }],
+  qr: [{ ports: ["text"], fields: ["text"] }],
   "slice-3d": [{ ports: ["model"] }],
   "sprite-stack-render": [{ ports: ["sheet"] }],
   endpoint: [{ ports: ["text", "image", "audio", "video"], fields: ["prompt"] }],
@@ -68,6 +69,7 @@ const SVG = [{ program: "chrome", when: "a picture is an SVG" }];
 const NEEDS_WHEN = {
   combine: [{ program: "ffmpeg", when: "dedup is on, which is the default" }],
   upload: [{ program: "chrome", when: "its picture is drawn from a Texture maker recipe, the texture field" }],
+  qr: [{ program: "chrome", when: "look is not plain, or the picture is an SVG. The default look is not plain" }],
   resize: SVG, mask: SVG, composite: SVG, inpaint: SVG, depthshift: SVG, decide: SVG,
 };
 

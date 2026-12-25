@@ -202,6 +202,7 @@ These run on your computer and cost nothing. Some need [another program](SPEC-en
 | `render3d` | Render 3D | model | image, video | mode, width, height, background, azimuth, elevation, distance, turntable, duration, fps, clipAxis, clipPos, clipSweep, explode, isolate, animClip, animTime | model |
 | `composite` | Composite images | image, image2… | image | layout, scale, x, y, gap, background | two pictures |
 | `mask` | Mask | image | image | from, level, grow, invert | image |
+| `qr` | QR code | image | image | text, look, place | text |
 | `lettering` | Lettering | material, background | image | text, font, finish, color, backgroundColor | text |
 | `depthshift` | Depth Shift | image, depth | video | shiftX, shiftY, frames, fps | image, depth |
 | `comment` | Comment | — | — | — | — |

@@ -17,6 +17,7 @@ import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } fr
 import { AUDIO_LYRICS_MODEL_RE, AUDIO_URL_MODELS, IMG_INPUT_ROLES, MESH_MODE_MODELS, ruleFor } from "./model-rules.mjs";
 import { checkMaskSource } from "./mask.mjs";
 import { inputMedia } from "./public-link.mjs";
+import { qrContents } from "./qr-code.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
@@ -71,6 +72,7 @@ const SETTINGS_CHECK = {
   depthshift: [["shiftX", "shiftY"], depthShiftPlan],
   render3d: [RENDER3D_CHECKED, render3dPlan],
   lettering: [["text"], (f) => checkWords(f.text)],
+  qr: [["text"], (f) => qrContents(f.text)],
   "slice-3d": [["preset", "resolution", "slices", "palette", "frames"], slicePlan],
   "sprite-stack-render": [["yaw", "pitch", "scale", "spacing", "turntable", "fps", "duration", "yawStart", "yawEnd"], (f) => {
     startYaw(f);

@@ -23,7 +23,7 @@ A field is an input when callers are meant to fill it and no wire feeds it. Step
 
 | Step | Inputs |
 | --- | --- |
-| `text`, `lettering` | `text` |
+| `text`, `lettering`, `qr` | `text` |
 | `choice` | `selected`: one of the lines in `options` |
 | `upload`, `aupload`, `vupload`, `mupload` | `image`, `audio`, `video`, `model` |
 | `llm` | `prompt`, and `system`, which is optional |
@@ -206,6 +206,8 @@ The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion
 | `music` | num_samples | number | — | — |
 | `music` | negative_prompt | textarea | — | — |
 | `music` | seed | number | — | — |
+| `qr` | look | select | `snow` | snow, lawn, marble, walnut, velvet, cotton, plain |
+| `qr` | place | select | `bottom right` | bottom right, bottom left, top right, top left, center |
 | `remix` | lyrics | textarea | — | — |
 | `remix` | duration | number | — | — |
 | `render3d` | mode | select | `image` | image, video |

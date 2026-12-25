@@ -41,7 +41,7 @@ node conformance/run.mjs --cmd "node -- ../nanoodle-js/bin/nanoodle.mjs" --name 
 
 Exit code: 0 all passed or skipped, 1 something failed or no case matched, 2 wrong options.
 
-The cases that draw in a browser (`media/render3d`, `media/lettering`, `media/texture` and most of `media/svg`) need Chromium on PATH or in `NANOODLE_CHROME`; without it they are skipped. To check ffmpeg builds that have no libx264, run `--filter media/` once with such a build first on PATH.
+The cases that draw in a browser (`media/render3d`, `media/lettering`, `media/texture`, two of `media/qr` and most of `media/svg`) need Chromium on PATH or in `NANOODLE_CHROME`; without it they are skipped. To check ffmpeg builds that have no libx264, run `--filter media/` once with such a build first on PATH.
 
 No provider is called. Each case gets its own mock on 127.0.0.1, an empty home and working folder, and an environment without your keys. Proxy variables point at a trap that reports requests to real addresses. A program that ignores proxy variables gets past the trap, but it only ever has the key `test-key`.
 
@@ -222,9 +222,15 @@ A plain value must be equal. Numbers compare by value, and `1` is not `"1"`. An 
 | `{ "$exact": x }` | No keys beyond those in x, at any depth. |
 | `{ "$media": "image/png", ... }` | A media file: a data URL, a saved path, `{ "file" }` or an uploaded form file. |
 
-Rules in one object must all hold. `$media` takes a type, `"image/*"`, `"*"` or a list, plus any of `width`, `height`, `seconds` (with `tol`, default 0.1), `frames`, `codec`, `audio` (true or false), `rate`, `channels`, `bytes` (size), `same` (`"{{data:pic}}"`, identical bytes), `filename` and `pixels` (`[[x, y, "#rrggbbaa", tolerance, picture]]`, tolerance 2 and picture 0 by default), `pixfmt` (of a PNG `rgba` when it has alpha), `peak` (loudest sample in dB, give or take 1) and `lag` (seconds the picture starts after the sound). Sizes accept `{ "min", "max" }`. Video, and audio other than WAV, need ffprobe, so add `"requires": ["ffmpeg"]`.
+Rules in one object must all hold. `$media` takes a type, `"image/*"`, `"*"` or a list, plus any of `width`, `height`, `seconds` (with `tol`, default 0.1), `frames`, `codec`, `audio` (true or false), `rate`, `channels`, `bytes` (size), `same` (`"{{data:pic}}"`, identical bytes), `filename` and `pixels` (`[[x, y, "#rrggbbaa", tolerance, picture]]`, tolerance 2 and picture 0 by default), `pixfmt` (of a PNG `rgba` when it has alpha), `peak` (loudest sample in dB, give or take 1), `lag` (seconds the picture starts after the sound) and `qr` (a [QR code](#qr-codes) in it). Sizes accept `{ "min", "max" }`. Video, and audio other than WAV, need ffprobe, so add `"requires": ["ffmpeg"]`.
 
 An output that does not exist is null in one executor and missing in another. Use `{ "$none": true }`.
+
+#### QR codes
+
+`"qr": { "text": "https://nanoodle.com", "at": [121, 121], "cell": 27, "size": 29 }` reads the code back, by the standard and not by how the step draws it. `at` is the corner of its first square, `cell` the pixels of a square and `size` the squares of a side, all without the empty border. It reads bytes in sizes of up to 97 squares.
+
+`version`, `level` (`"H"`), and `mask` (0 to 7) are compared when they are given. `flaws` counts the wrong squares in the fixed parts and the wrong bytes that the code could repair. It has to be 0 unless the case says otherwise, such as `{ "max": 20 }` for a code that is drawn in a material.
 
 ## Add a case
 

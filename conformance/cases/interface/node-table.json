@@ -25,6 +25,7 @@
         { "id": "x-mask", "type": "mask", "fields": {} },
         { "id": "x-mupload", "type": "mupload", "fields": {} },
         { "id": "x-music", "type": "music", "fields": {} },
+        { "id": "x-qr", "type": "qr", "fields": {} },
         { "id": "x-remix", "type": "remix", "fields": {} },
         { "id": "x-render3d", "type": "render3d", "fields": {} },
         { "id": "x-resize", "type": "resize", "fields": {} },
@@ -102,6 +103,7 @@
             "optional": false,
             "def": { "$none": true }
           },
+          { "nodeId": "x-qr", "field": "text", "label": "Link or text", "kind": "textarea", "optional": false, "def": {"$none": true} },
           {
             "nodeId": "x-remix",
             "field": "prompt",
@@ -153,6 +155,7 @@
         { "id": "x-model3d", "type": "model3d", "fields": {} },
         { "id": "x-mupload", "type": "mupload", "fields": {} },
         { "id": "x-music", "type": "music", "fields": {} },
+        { "id": "x-qr", "type": "qr", "fields": {} },
         { "id": "x-remix", "type": "remix", "fields": {} },
         { "id": "x-render3d", "type": "render3d", "fields": {} },
         { "id": "x-resize", "type": "resize", "fields": {} },
@@ -216,6 +219,7 @@
           },
           { "nodeId": "x-mupload", "type": "mupload", "ports": [{"name": "model", "type": "model3d"}] },
           { "nodeId": "x-music", "type": "music", "ports": [{"name": "audio", "type": "audio"}] },
+          { "nodeId": "x-qr", "type": "qr", "ports": [{"name": "image", "type": "image"}] },
           { "nodeId": "x-remix", "type": "remix", "ports": [{"name": "audio", "type": "audio"}] },
           { "nodeId": "x-render3d", "type": "render3d", "ports": [{"name": "image", "type": "image"}, {"name": "video", "type": "video"}] },
           { "nodeId": "x-resize", "type": "resize", "ports": [{"name": "image", "type": "image"}] },
@@ -275,6 +279,7 @@
         { "id": "x-join", "type": "join", "fields": {} },
         { "id": "x-lettering", "type": "lettering", "fields": {} },
         { "id": "x-mask", "type": "mask", "fields": {} },
+        { "id": "x-qr", "type": "qr", "fields": {} },
         { "id": "x-render3d", "type": "render3d", "fields": {} },
         { "id": "x-resize", "type": "resize", "fields": {} },
         { "id": "x-slice-3d", "type": "slice-3d", "fields": {} },
@@ -371,6 +376,22 @@
           { "key": "x-mask.level", "field": "level", "label": "Cut-off (%)", "kind": "number", "def": "50" },
           { "key": "x-mask.grow", "field": "grow", "label": "Grow the white (px)", "kind": "number", "def": "0" },
           { "key": "x-mask.invert", "field": "invert", "label": "Swap black and white", "kind": "boolean", "def": false },
+          {
+            "key": "x-qr.look",
+            "field": "look",
+            "label": "Look",
+            "kind": "select",
+            "options": ["snow", "lawn", "marble", "walnut", "velvet", "cotton", "plain"],
+            "def": "snow"
+          },
+          {
+            "key": "x-qr.place",
+            "field": "place",
+            "label": "Place on the picture",
+            "kind": "select",
+            "options": ["bottom right", "bottom left", "top right", "top left", "center"],
+            "def": "bottom right"
+          },
           { "key": "x-render3d.mode", "field": "mode", "label": "Output", "kind": "select", "options": ["image", "video"], "def": "image" },
           { "key": "x-render3d.azimuth", "field": "azimuth", "label": "Azimuth (deg)", "kind": "number", "def": "35" },
           { "key": "x-render3d.elevation", "field": "elevation", "label": "Elevation (deg)", "kind": "number", "def": "18" },

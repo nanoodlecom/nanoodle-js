@@ -135,7 +135,8 @@ Source, by task:
 | `render3d*`, `gltf-*`, `sprite-*` | Local 3D |
 | `chromium` | Opens one of our pages in a local Chromium, for `render3d` and `page-drawing` |
 | `public-link` | The `url` of an Image, Audio or Video input, and which hosts are not public |
-| `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
+| `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering, QR codes in a material and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
+| `qr-code` | What the code of a `qr` step holds, and its black and white look |
 | `browser-media`, `browser-mp4` | Media in the browser |
 
 `bin/nanoodle.mjs` is the command. `args` reads flags, `load` the key and the graph, `run` and `inspect` do the work, `save` writes files, `report` builds the JSON.

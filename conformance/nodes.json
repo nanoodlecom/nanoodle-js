@@ -1618,6 +1618,85 @@
     }
    ]
   },
+  "qr": {
+   "title": "QR code",
+   "runs": "local",
+   "aliases": [],
+   "portAliases": {},
+   "inputPorts": [
+    "image"
+   ],
+   "inputPortFamilies": [],
+   "unsupportedInputPorts": [],
+   "wireableFields": [
+    "look",
+    "place",
+    "text",
+    "timeoutMs"
+   ],
+   "outputs": [
+    {
+     "name": "image",
+     "type": "image"
+    }
+   ],
+   "extraOutputPorts": [],
+   "outputPortFamilies": [],
+   "required": [
+    {
+     "ports": [
+      "text"
+     ],
+     "fields": [
+      "text"
+     ]
+    }
+   ],
+   "needs": [],
+   "needsWhen": [
+    {
+     "program": "chrome",
+     "when": "look is not plain, or the picture is an SVG. The default look is not plain"
+    }
+   ],
+   "inputs": [
+    {
+     "field": "text",
+     "label": "Link or text",
+     "kind": "textarea"
+    }
+   ],
+   "settings": [
+    {
+     "field": "look",
+     "label": "Look",
+     "kind": "select",
+     "options": [
+      "snow",
+      "lawn",
+      "marble",
+      "walnut",
+      "velvet",
+      "cotton",
+      "plain"
+     ],
+     "default": "snow"
+    },
+    {
+     "field": "place",
+     "label": "Place on the picture",
+     "kind": "select",
+     "options": [
+      "bottom right",
+      "bottom left",
+      "top right",
+      "top left",
+      "center"
+     ],
+     "default": "bottom right"
+    }
+   ]
+  },
   "remix": {
    "title": "Remix audio",
    "runs": "network",
