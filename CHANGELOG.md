@@ -18,6 +18,18 @@
 - See-through parts of a WebP, GIF or AVIF come out of `resize` black, as in the editor. They used to show the colors stored under them.
 - An animated WebP works in `resize`, `inpaint`, `composite`, `depthshift` and `decide`. Its first picture is used.
 - An SVG that starts with a document type (`<!DOCTYPE svg …>`) is recognised as an SVG and saved as `.svg`.
+- **A video can be wired into an LLM step.** Such a graph used to be refused with `unsupported-target-port`. An `https` link goes out as it is, any other clip inline, up to about 4 MB. With `--catalog`, a model that cannot watch video is refused before anything is paid.
+- `--catalog` takes a sixth list, `decision`. A Decide step reads its picture limits there first, then under `chat`. A text-only decision model in that list is refused before anything is paid.
+
+### Changed
+- An LLM step with a wired sound or clip is a guess in the estimate, because it is billed by its length. With `strict` it is `unpriced`.
+- A custom endpoint in chat mode is told the real format of a sound, such as `mp3`. It used to be `wav` for every sound.
+- A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
+
+### Fixed
+- A sound whose type is missing or `application/octet-stream` goes to an LLM with the format that its first bytes show. If they show none, the run is refused before anything is paid.
+- A custom endpoint needs no prompt when a picture, sound or clip is wired into it.
+- The retired Decide model `perplexity/pplx-decider-v1.1-27b` is replaced by its successor `perplexity/pplx-decider-v1.2`, as in the editor.
 - `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
 - `vframes` and `combine` show clips with wide or narrow pixels, such as DV and HDV, in their real shape. They used to come out squeezed or stretched.
 - `vframes` finds the last picture of screen recordings, browser recordings and clips that do not state their length. It used to take an earlier one or fail. Counting back from the end now takes the picture that is on screen at that time, as the editor does.

@@ -160,7 +160,7 @@ export class Workflow {
    * @param {object} graphData parsed noodle-graph.json
    * @param {{ apiKey?, payment?, baseUrl?, fetch?, pollIntervals?, timeouts?, maxPollFailures?, quiet?, catalog? }} [opts]
    *   quiet: do not print warnings; read them from loadWarnings and the run's result
-   *   catalog: opt-in raw model-catalog arrays ({ chat, image, video, audio, model3d }) enabling
+   *   catalog: opt-in raw model-catalog arrays ({ chat, image, video, audio, model3d, decision }) enabling
    *   the same payload gates play RUNTIME_JS applies (see src/catalog.mjs) — data only,
    *   never fetched by the library
    */

@@ -159,7 +159,7 @@ npx nanoodle run film.json --catalog video-models.json --out ./film
 ```
 
 In code, pass `catalog: { video: list.data }` to `Workflow.load`. Lists for chat, image,
-audio and 3D models [work too](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#catalogs).
+audio, 3D and decision models [work too](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#catalogs).
 
 ### Load an editor link
 
@@ -262,7 +262,7 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | local | text, upload (image/audio/video), mupload (3D asset), choice, join, comment |
 | local 3D rendering | slice-3d, sprite-stack-render, render3d |
 | local media† | resize, vframes, combine, soundtrack, trim, extractaudio |
-| NanoGPT | llm (incl. vision + audio input), image, edit, inpaint*, vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts, transcribe, cleanvoice§ |
+| NanoGPT | llm (incl. picture, sound and video input), image, edit, inpaint*, vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts, transcribe, cleanvoice§ |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **depthshift** (a picture with a depth map

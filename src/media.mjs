@@ -189,6 +189,40 @@ export function isDataUrl(value) {
   return typeof value === "string" && /^data:/i.test(value);
 }
 
+const CLIP_TYPE_RE = /^(?:audio|video)\/./;
+
+/**
+ * The media type of a data: URL that holds sound or a clip. A type that says neither (none at all,
+ * or application/octet-stream) gives way to what the first bytes are. "" when those are unknown too.
+ */
+export function clipType(url) {
+  const comma = url.indexOf(",");
+  const named = url.slice(5, comma).split(";")[0].trim().toLowerCase();
+  if (CLIP_TYPE_RE.test(named)) return named;
+  const type = sniffMime(base64ToBytes(url.slice(comma + 1, comma + 89)));
+  return CLIP_TYPE_RE.test(type) ? type : "";
+}
+
+/** The word an input_audio part has for a sound's format, "" when it is unknown. */
+export function soundFormat(url) {
+  const format = clipType(url).split("/")[1] || "";
+  if (format === "mpeg") return "mp3";
+  return format === "x-wav" || format === "wave" ? "wav" : format;
+}
+
+/** Refuse a clip (what: "audio" or "video") that no chat request can carry. */
+export function checkInlineClip(url, what) {
+  if (!isDataUrl(url) || !url.includes(",")) {
+    throw new NanoodleError(`${what} input must be a data: URL or a link to a clip`, { code: "invalid-input" });
+  }
+  if (url.length > MEDIA_INLINE_MAX) {
+    throw new NanoodleError(`${what} clip is too large to inline (~4 MB send limit) — use a shorter clip`, { code: "body-too-large" });
+  }
+  if (!clipType(url)) {
+    throw new NanoodleError(`cannot tell what kind of ${what} clip this is — use a file with a known type, such as ${what === "audio" ? "MP3 or WAV" : "MP4 or WebM"}`, { code: "invalid-input" });
+  }
+}
+
 /** The media type an answer declares, "" when it names none or only says "binary". */
 export function mediaTypeOf(response) {
   const type = (response?.headers?.get?.("content-type") || "").split(";")[0].trim().toLowerCase();

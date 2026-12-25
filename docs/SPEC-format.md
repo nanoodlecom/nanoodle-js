@@ -119,7 +119,7 @@ These problems are warnings on load, so that you can inspect and repair the file
 | A wire to or from a step that does not exist | `missing-wire-node` |
 | A wire from a port that the type does not have | `invalid-source-port` |
 | A wire to a port that the type does not have | `invalid-target-port` |
-| A wire that only the editor can use (`llm.video`), or into `onError` or `branch` | `unsupported-target-port` |
+| A wire into `onError` or into `branch` of a Decide | `unsupported-target-port` |
 | Two wires that are sure to compete for one input | `competing-input-wires` |
 
 ## Older files
@@ -128,6 +128,7 @@ These problems are warnings on load, so that you can inspect and repair the file
 | --- | --- |
 | type `audio` | `tts` |
 | type `decide-branch` | `decide` with `branch: true` |
+| model `perplexity/pplx-decider-v1.1-27b` on `decide` | `perplexity/pplx-decider-v1.2`, its successor. Also when it comes from a wire or a setting. |
 | port `text` on `music` and `tts` | `prompt` |
 | `vid1…` on `combine` | the same as `clip1…` |
 | type `draw` | unknown. Use `image` or `edit`. |
@@ -194,7 +195,7 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 
 | Type | Title | Input ports | Output ports | Fields | Needs |
 | --- | --- | --- | --- | --- | --- |
-| `llm` | LLM | img1…, audio | text | model, prompt, system, temperature, maxTokens, format, reasoningEffort, showThinking | prompt |
+| `llm` | LLM | img1…, audio, video | text | model, prompt, system, temperature, maxTokens, format, reasoningEffort, showThinking | prompt |
 | `vision` | Vision | image | text | model, q | image |
 | `decide` | Decide | text, img1… | text, image, yes, no, decision | model, mode, question, options, levels, gate, branch | see [Decide](SPEC-engine.md#decide) |
 | `image` | Image | — | image, images | model, prompt, size, variations, seed, sel, aspect, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | prompt |
@@ -211,7 +212,6 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | `transcribe` | Transcribe | audio | text | model, language | audio |
 | `cleanvoice` | Clean voice | audio, video | audio | model, url | audio, video or url |
 
-- `llm` also has an input port `video`. Only the editor can use it. The executors warn on load and refuse to run it.
 - On `model3d`, a text wire into `model` picks the model. A 3D wire into `model` supplies a mesh to work on.
 - `assets` is JSON text that lists every companion file with its label, link and kind.
 
@@ -221,6 +221,6 @@ This step posts to the URL in the graph. The provider key is never sent there. S
 
 | Type | Title | Input ports | Output ports | Fields | Needs |
 | --- | --- | --- | --- | --- | --- |
-| `endpoint` | Custom endpoint | text, image, audio, video | text, image, images, video, audio | url, mode, model, prompt, system, auth, size | prompt or text |
+| `endpoint` | Custom endpoint | text, image, audio, video | text, image, images, video, audio | url, mode, model, prompt, system, auth, size | prompt, or a wire into any input port |
 
 `mode` decides which output port is filled.

@@ -56,6 +56,7 @@ const REQUIRED = {
   lettering: [{ ports: ["text"], fields: ["text"] }],
   "slice-3d": [{ ports: ["model"] }],
   "sprite-stack-render": [{ ports: ["sheet"] }],
+  endpoint: [{ ports: ["text", "image", "audio", "video"], fields: ["prompt"] }],
 };
 
 // Programs a step cannot do without, whatever its input. Other local steps need ffmpeg only for some formats.

@@ -17,6 +17,11 @@ export function ruleFor(table, word) {
 /** Chat models without sampling or thinking controls: temperature and reasoning_effort are left out. */
 export const FIXED_SAMPLING_MODELS = new Set(["google/gemini-4-carbon"]);
 
+/* ---- Decide (catalog.mjs) ---- */
+
+/** Decision models NanoGPT took away → the one that took over. */
+export const RETIRED_DECIDE_MODELS = { "perplexity/pplx-decider-v1.1-27b": "perplexity/pplx-decider-v1.2" };
+
 /* ---- images (nodes.mjs, requirements.mjs) ---- */
 
 /**

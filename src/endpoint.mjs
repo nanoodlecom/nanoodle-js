@@ -8,7 +8,7 @@
 import { NanoodleError } from "./errors.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { fetchAtHome, patientOptions, SUBMIT_TIMEOUT_MS, withinLimit } from "./http.mjs";
-import { b64ImageMime, bytesToBase64, bytesToDataUrl, downloadMedia, isPageType, sniffMime } from "./media.mjs";
+import { b64ImageMime, bytesToDataUrl, downloadMedia, isPageType, mediaTypeOf, sniffMime, soundFormat } from "./media.mjs";
 import { wiredText } from "./values.mjs";
 
 export const ENDPOINT_DEF_URL = "http://127.0.0.1:8787/v1/chat/completions";
@@ -180,7 +180,7 @@ export function endpointRequestBody(mode, n, inp) {
     if (sys) messages.push({ role: "system", content: sys });
     const imgs = inp.image ? (Array.isArray(inp.image) ? inp.image : [inp.image]) : [];
     const aud = inp.audio
-      ? { type: "input_audio", input_audio: { data: String(inp.audio).replace(/^data:[^,]*,/, ""), format: "wav" } }
+      ? { type: "input_audio", input_audio: { data: String(inp.audio).replace(/^data:[^,]*,/, ""), format: soundFormat(String(inp.audio)) || "wav" } }
       : null;
     if (imgs.length || aud) {
       const parts = [{ type: "text", text: prompt || "" }];
@@ -418,9 +418,9 @@ function endpointFetchError(e, url) {
 
 /** Chat messages carry a sound's bytes, so a hosted one is fetched first, without anyone's login. */
 async function inlineHostedAudio(inp, { fetch, signal }) {
-  if (!/^https?:/i.test(String(inp.audio ?? ""))) return inp;
-  const { bytes } = await downloadMedia(inp.audio, { fetch, signal, what: "the audio for the endpoint", noPage: true });
-  return { ...inp, audio: "data:;base64," + bytesToBase64(bytes) };
+  if (!/^(?:https?|blob):/i.test(String(inp.audio ?? ""))) return inp;
+  const { bytes, response } = await downloadMedia(inp.audio, { fetch, signal, what: "the audio for the endpoint", noPage: true });
+  return { ...inp, audio: bytesToDataUrl(bytes, mediaTypeOf(response) || undefined) };
 }
 
 /**

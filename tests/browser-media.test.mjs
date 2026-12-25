@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { getEventListeners } from "node:events";
 import { resolveObjectURL } from "node:buffer";
 import {
-  mediaArrayBuffer, watchLocalVideo, extractBrowserFrames, combineBrowserVideos, tryTimedSoundtrack, recordCombinedVideo, MP4CAT,
+  mediaArrayBuffer, watchLocalVideo, extractBrowserFrames, combineBrowserVideos, tryTimedSoundtrack, recordCombinedVideo, MP4CAT, NanoClient, RUNNERS,
 } from "../src/browser.mjs";
 import { editMp4Timeline, waitForMedia } from "../src/browser-mp4.mjs";
 
@@ -618,4 +618,18 @@ test("a linked MP4 uses one local handle for indexed or native decoding, release
   const indexedFrames = async url => ({ frame1:url });
   assert.deepEqual(await sample({ stride:1 }, { ...exact, indexedFrames }), { frame1:"blob:movie" });
   await assert.rejects(sample({ stride:1 }, exact), /reader could not load/);
+});
+
+test("an LLM gets a clip or a sound that a browser step made (blob:) inline", async () => {
+  const blob = (bytes, type) => URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type }));
+  const client = new NanoClient({ apiKey: "k", baseUrl: "http://127.0.0.1:9" });
+  let content;
+  await RUNNERS.llm({ type: "llm", fields: { model: "m", prompt: "see" } },
+    { video: blob([1, 2, 3], "video/webm"), audio: blob([4, 5, 6], "audio/wav") },
+    { fetchMedia: (url) => client.fetchMediaDataUrl(url), chat: async (messages) => { content = messages.at(-1).content; return "ok"; } });
+  assert.deepEqual(content, [
+    { type: "text", text: "see" },
+    { type: "input_audio", input_audio: { data: "BAUG", format: "wav" } },
+    { type: "video_url", video_url: { url: "data:video/webm;base64,AQID" } },
+  ]);
 });

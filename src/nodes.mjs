@@ -10,7 +10,7 @@ import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, MESH_MODE_MODELS, ruleFor } from
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
-import { isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
+import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, soundFormat } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg,
@@ -111,27 +111,27 @@ function promptOf(n, inp) {
   return String(inp.prompt ?? n.fields.prompt ?? "").trim();
 }
 
-/**
- * Wired audio data: URL → OpenAI-style inline input_audio part (base64 body, no data: prefix).
- * Callers must inline https URLs first (ctx.fetchMedia) — the spec mandates base64 bytes, and
- * shipping a raw URL string as "base64 data" makes a paid call with garbage audio.
- */
-function audioInputPart(url) {
-  if (typeof url !== "string" || !url) return null;
-  if (!isDataUrl(url)) {
-    throw new NanoodleError("audio input must be a data: URL — download the clip and inline it before building the chat part", { code: "invalid-input" });
+/** A wired sound or clip as a data: URL that a chat request can carry. */
+async function inlineClip(url, what, ctx) {
+  const data = /^(?:https?|blob):/i.test(url) ? await ctx.fetchMedia(url) : url;
+  checkInlineClip(data, what);
+  return data;
+}
+
+/** An input_audio part carries bytes and never a link, which would be paid for as garbage audio. */
+async function audioInputPart(url, ctx) {
+  const sound = await inlineClip(url, "audio", ctx);
+  return { type: "input_audio", input_audio: { data: sound.slice(sound.indexOf(",") + 1), format: soundFormat(sound) } };
+}
+
+/** A video_url part. The provider opens an https link itself. */
+async function videoInputPart(url, ctx) {
+  if (!/^https:/i.test(url)) {
+    url = await inlineClip(url, "video", ctx);
+    const type = clipType(url);
+    if (!url.slice(0, 99).toLowerCase().startsWith(`data:${type}`)) url = `data:${type};base64,${url.slice(url.indexOf(",") + 1)}`;
   }
-  if (url.length > MEDIA_INLINE_MAX) {
-    throw new NanoodleError("audio clip is too large to inline (~4 MB send limit) — use a shorter clip", { code: "body-too-large" });
-  }
-  const comma = url.indexOf(",");
-  const head = comma >= 0 ? url.slice(0, comma) : "";
-  const data = comma >= 0 ? url.slice(comma + 1) : url;
-  const mt = head.match(/data:([^;]+)/i);
-  let fmt = ((mt && mt[1] ? mt[1].split("/")[1] : "") || "wav").toLowerCase();
-  if (fmt === "mpeg" || fmt === "mp3") fmt = "mp3";
-  else if (fmt === "x-wav" || fmt === "wave") fmt = "wav";
-  return { type: "input_audio", input_audio: { data, format: fmt } };
+  return { type: "video_url", video_url: { url } };
 }
 
 function llmOpts(n) {
@@ -279,16 +279,16 @@ function audioSourceOpts(url) {
   return /^https?:/i.test(url) ? { audioUrl: url } : { audioDataUrl: url };
 }
 
-function chatMessages(n, prompt, imgs, audioPart) {
+function chatMessages(n, prompt, imgs, clips) {
   const messages = [];
   if ((n.fields.system || "").trim()) messages.push({ role: "system", content: n.fields.system.trim() });
-  messages.push(imgs.length || audioPart
+  messages.push(imgs.length || clips.length
     ? {
         role: "user",
         content: [
           { type: "text", text: prompt },
           ...imgs.map((url) => ({ type: "image_url", image_url: { url } })),
-          ...(audioPart ? [audioPart] : []),
+          ...clips,
         ],
       }
     : { role: "user", content: prompt });
@@ -431,10 +431,10 @@ const STEPS = {
   async llm(n, inp, ctx) {
     const prompt = promptOf(n, inp);
     const imgs = await Promise.all(collectPorts(inp, IMG_PORT_RE).map((u) => fitImage(u, ctx, "wired image")));
-    // The chat input_audio part carries bytes, never a URL, so a hosted track is downloaded first.
-    const audioPart = inp.audio
-      ? audioInputPart(/^https?:/i.test(inp.audio) ? await ctx.fetchMedia(inp.audio) : inp.audio) : null;
-    const messages = chatMessages(n, prompt, imgs, audioPart);
+    const clips = [];
+    if (inp.audio) clips.push(await audioInputPart(inp.audio, ctx));
+    if (inp.video) clips.push(await videoInputPart(inp.video, ctx));
+    const messages = chatMessages(n, prompt, imgs, clips);
     // JSON response_format on a non-structured_output model bills but returns empty — strip it
     const opts = llmOpts(n);
     if (opts.response_format && !chatModelCan(ctx.catalog, mdl(n), "structured_output")) delete opts.response_format;

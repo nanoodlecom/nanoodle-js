@@ -43,7 +43,7 @@ The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#
 
 | Topic | What is priced | A guess when |
 | --- | --- | --- |
-| Text steps | 1000 tokens in, 500 or `maxTokens` out | never exact. `maxTokens` below 1 has no price |
+| Text steps | 1000 tokens in, 500 or `maxTokens` out. Never exact. `maxTokens` below 1 has no price. | a sound or a clip is wired. It is billed by a length that is not known |
 | Image size | the size on the step, else `1024x1024` | the list has no price for that size |
 | Number of pictures | `variations` on Image, one on Edit and Inpaint, or the fixed number of the model | — |
 | Reference pictures | the extra charge in the list | the model bills actual use |
