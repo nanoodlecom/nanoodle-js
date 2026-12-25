@@ -133,8 +133,9 @@ Source, by task:
 | `estimate` | [Price forecast](ESTIMATE.md) |
 | `media`, `local-media`, `image-ops`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*` | Local 3D |
-| `chromium` | Opens one of our pages in a local Chromium, for `render3d` and `page-drawing` |
+| `chromium` | Opens one of our pages in a local Chromium, for `render3d`, `page-drawing` and `vlettering` |
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
+| `vlettering` | Video lettering: passes pictures between the page and ffmpeg |
 | `browser-media`, `browser-mp4` | Media in the browser |
 
 `bin/nanoodle.mjs` is the command. `args` reads flags, `load` the key and the graph, `run` and `inspect` do the work, `save` writes files, `report` builds the JSON.

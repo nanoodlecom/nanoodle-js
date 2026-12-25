@@ -266,7 +266,8 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **depthshift** (a picture with a depth map
-into a moving video) and **lettering** (words cut from cloth or any picture) are local too.
+into a moving video), **lettering** (words cut from cloth or any picture) and **vlettering**
+(words that move, alone or over a clip) are local too.
 They need no key.
 
 [Every step with its ports, fields and needs](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-format.md#node-types-and-ports).
@@ -305,6 +306,17 @@ Save this as `sign.json`:
 ```sh
 npx nanoodle run sign.json --input Words="Open late" --set sign.finish=thread --out ./sign
 ```
+
+`vlettering` makes a film in which the words arrive, move and leave: titles over a clip that you wire
+to `video`, a lyric video for a song wired to `audio`, or a film of the words alone. It needs FFmpeg too.
+Change `lettering` to `vlettering` in `sign.json` and try
+
+```sh
+npx nanoodle run sign.json --set sign.finish=neon --set sign.duration=3 --out ./sign
+```
+
+An empty line starts a new page, and `[0:12]` before a line shows it at that moment.
+[All settings](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#video-lettering).
 
 ### Make a sprite animation
 
