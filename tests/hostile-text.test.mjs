@@ -9,17 +9,19 @@ import { endpointResolveTarget } from "../src/endpoint.mjs";
 import { h264Args } from "../src/ffmpeg.mjs";
 import { Workflow, promptCap } from "../src/index.mjs";
 import { fitImageJpeg } from "../src/image-ops.mjs";
-import { b64ImageMime } from "../src/media.mjs";
+import { b64ImageMime, sniffMime } from "../src/media.mjs";
 import { depthShiftVideo, extractVideoFrames } from "../src/video-ops.mjs";
 import { PNG_DATA_URL } from "./harness/mock-server.mjs";
 
 const b64 = (text) => Buffer.from(text, "latin1").toString("base64");
 
 test("an SVG is recognised behind comments, and comments alone take no time", () => {
-  for (const text of ["<svg>", "\n<svg width='1'/>", "\xef\xbb\xbf<?xml version='1.0'?>\n<!-- a --> <!-- b -->\n<SVG >", "<!-- a --><svg/>"]) {
+  for (const text of ["<svg>", "\n<svg width='1'/>", "\xef\xbb\xbf<?xml version='1.0'?>\n<!-- a --> <!-- b -->\n<SVG >", "<!-- a --><svg/>",
+    "<!DOCTYPE svg PUBLIC '-//W3C//DTD SVG 1.1//EN' 'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'>\n<!-- b --><svg/>", "<!doctype svg [<!ENTITY a '>'>]><svg/>"]) {
     assert.equal(b64ImageMime(b64(text)), "image/svg+xml", text);
+    assert.equal(sniffMime(Buffer.from(text, "latin1")), "image/svg+xml", text);
   }
-  for (const text of ["<svgx>", "<!-- <svg> ", "<?xml", "<p><svg>", ""]) assert.equal(b64ImageMime(b64(text)), "image/png", text);
+  for (const text of ["<svgx>", "<!-- <svg> ", "<!DOCTYPE html><html><svg>", "<!DOCTYPE svg", "<?xml", "<p><svg>", ""]) assert.equal(b64ImageMime(b64(text)), "image/png", text);
   const since = performance.now();
   assert.equal(b64ImageMime(b64("<!---->".repeat(800))), "image/png");
   assert.ok(performance.now() - since < 2000);

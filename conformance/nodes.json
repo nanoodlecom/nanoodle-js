@@ -239,6 +239,12 @@
     }
    ],
    "needs": [],
+   "needsWhen": [
+    {
+     "program": "chrome",
+     "when": "a picture is an SVG"
+    }
+   ],
    "inputs": [],
    "settings": [
     {
@@ -325,6 +331,12 @@
     }
    ],
    "needs": [],
+   "needsWhen": [
+    {
+     "program": "chrome",
+     "when": "a picture is an SVG"
+    }
+   ],
    "inputs": [],
    "settings": [
     {
@@ -407,6 +419,12 @@
    ],
    "needs": [
     "ffmpeg"
+   ],
+   "needsWhen": [
+    {
+     "program": "chrome",
+     "when": "a picture is an SVG"
+    }
    ],
    "inputs": [],
    "settings": [
@@ -778,6 +796,12 @@
     }
    ],
    "needs": [],
+   "needsWhen": [
+    {
+     "program": "chrome",
+     "when": "a picture is an SVG"
+    }
+   ],
    "inputs": [
     {
      "field": "prompt",
@@ -1667,6 +1691,12 @@
     }
    ],
    "needs": [],
+   "needsWhen": [
+    {
+     "program": "chrome",
+     "when": "a picture is an SVG"
+    }
+   ],
    "inputs": [],
    "settings": [
     {

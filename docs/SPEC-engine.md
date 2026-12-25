@@ -38,7 +38,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
 | A picture or sound wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
 | No API key, and a step calls the provider | `no-key` |
-| A program that a step always needs is not installed | `missing-tool` |
+| A program that a step always needs is not installed, or Chromium when an [SVG](#svg) is sure to come | `missing-tool` |
 | `--out` cannot be written | `output-save-failed` |
 
 Not checked in advance, because the step may never run or the value is not known yet:
@@ -260,14 +260,14 @@ Without a catalog, `resolution` is never sent.
 
 - An answer that is not an object, or lacks what the mode reads, is `empty-result`. It was paid for.
 - `pick` asks twice, the second time in reverse order, and averages the answers. That is two prices.
-- Pictures are made smaller to fit the model's limits.
+- Pictures are made smaller to fit the model's limits, as JPEG on white. Colours count by their opacity, as in [the rule for drawing](#how-pictures-are-drawn), so a cut-out gets no dark line.
 - The port `decision` has the details as compact JSON: `mode`, `model`, `cost`, `rows`, and, depending on the mode, `yes`, `pick`, `score`, `levels` and `confidence`. `branch` is there only when the step branches.
 
 ### Pictures
 
 - `image` sends model, prompt, size and the number of pictures (`variations`). `sel` picks the one on the port `image`, counted from 0. All of them are on `images`.
 - `edit` sends its pictures in port order. The order can carry meaning: for a try-on model, `image` is the person and `image2` the garment.
-- `inpaint` puts the mask on black at the size of the picture. White is repainted.
+- `inpaint` [draws](#how-pictures-are-drawn) the mask on black at the size of the picture. White is repainted. The picture itself is sent as it is.
 - `modelOpts` adds the model's own keys. It cannot replace the model, prompt, size, count, picture or mask.
 
 ### Video and 3D
@@ -342,6 +342,7 @@ PNG pictures, PCM WAV sound and matching MP4 clips (`combine` with `dedup` off) 
 | `render3d` | Chromium or Chrome. For a video also `ffmpeg` and an H.264 encoder. |
 | `lettering` | Chromium or Chrome |
 | `upload` whose picture is a Texture maker recipe | Chromium or Chrome |
+| `resize`, `inpaint`, `composite`, `depthshift`, `decide` with an [SVG](#svg) | Chromium or Chrome |
 
 - Other formats need `ffmpeg` and `ffprobe` on `PATH`. A step that finds them missing fails with `missing-tool`.
 - Chromium is found on `PATH`, in Playwright's folder, or at the path in `NANOODLE_CHROME` or `CHROME_PATH`.
@@ -351,12 +352,12 @@ PNG pictures, PCM WAV sound and matching MP4 clips (`combine` with `dedup` off) 
 
 | Step | Behaviour |
 | --- | --- |
-| `resize` | `fit` keeps the shape and never enlarges. `fill` covers the box and cuts both sides equally. `exact` ignores the shape. A PNG stays a PNG. Other pictures become JPEG. At most 8192 pixels a side. |
+| `resize` | `fit` keeps the shape and never enlarges. `fill` covers the box and cuts both sides equally. `exact` ignores the shape. A PNG stays a PNG. Other pictures become JPEG, black where they were see-through. At most 8192 pixels a side. |
 | `vframes` | 1 to 48 pictures. From the end, `frame1` is the last picture and each next one is earlier. `gap` is seconds between pictures. `stride` counts pictures instead and wins over `gap`. `startSec` and `endSec` are inclusive. A wire from `frame5` raises the count to 5. |
 | `combine` | Clips play in port order. The first clip sets the size. Others are fitted with black bars. `dedup` leaves out the first picture of each later clip. One clip with sound gives the whole video sound. |
 | `soundtrack` | Replaces the sound. The picture keeps its length. `loop` repeats a short sound. |
 | `trim`, `extractaudio` | 16 kHz mono WAV from `start`. A `trim` without a length takes 30 seconds, an `extractaudio` everything. |
-| `composite` | Two or more pictures, stacked (`over`), side by side (`row`) or in a grid (`grid`). |
+| `composite` | Two or more pictures, stacked (`over`), side by side (`row`) or in a grid (`grid`), as a PNG. |
 | `depthshift` | A seamless loop from a picture and its depth map. |
 | `slice-3d` | Layers of a GLB, a self-contained glTF or a Gaussian PLY as one strip, with a layout and a preview. With `frames` above 1, one strip per pose of the animation `clip`. |
 | `sprite-stack-render` | Draws the strip as a turned stack. An animated strip or `turntable` also gives a video. |
@@ -364,9 +365,31 @@ PNG pictures, PCM WAV sound and matching MP4 clips (`combine` with `dedup` off) 
 | `lettering` | Words cut from one material and sewn on another. A JPEG of 1024 × 1024 pixels. |
 | `upload` | Hands on its picture. A Texture maker recipe is drawn first: a JPEG of 1024 × 1024 pixels for `size` 1024, otherwise of 512 × 512. |
 
-The rotation that a camera stored in a picture or clip is applied, as in a browser. A file that cannot be read, a video without sound and a start past the end have the code `media-failed`.
+The rotation that a camera stored in a picture or clip is applied, as in a browser. The one in a WebP is not, because browsers ignore it. Of an animation, the first picture is used. A file that cannot be read, a video without sound and a start past the end have the code `media-failed`.
 
 A step's time limit, the run's limit and Ctrl-C stop the programs that a step started. However a step ends, no program of it keeps running and its temporary files are removed, also the folder that Chrome leaves in the temporary folder when it is killed. A step that draws in Chromium also ends after two minutes, with `timeout`.
+
+### How pictures are drawn
+
+`resize`, `composite` and the mask of `inpaint` draw a picture onto a canvas by one rule:
+
+1. **Average.** `nx` is the width of the picture divided by the width it is drawn at, rounded down, and at least 1. `ny` is the same for the heights. Every block of `nx` × `ny` pixels becomes one pixel, its average. The blocks start at the top left. Those at the right and bottom edge hold what is left.
+2. **Blend.** Canvas pixel `x` lies at `(x + 0.5 − left) ÷ drawn width × picture width ÷ nx − 0.5` in the averaged picture, and is a linear blend of the two pixels there. Downwards it is the same, so four pixels count. A position before the first pixel or after the last one takes that pixel.
+3. **Opacity.** In both steps a colour counts by its opacity: multiplied by it before, divided by the resulting opacity after. A clear pixel has no say in the colour beside it. Results are rounded to the nearest whole number after each step.
+
+A sample of 16 bits keeps its high byte, also in a mask.
+
+A PNG has to follow this rule in every executor, to within 2 levels of 255 for the opacity and for the colour of an opaque pixel. The colour of a pixel that is partly clear may be further off, the more the clearer it is, because some libraries store it multiplied by the opacity: 4 levels at half opacity. Pillow does all this with `RGBa`, `reduce` and a bilinear affine `transform`. For another format the program that reads it may do the scaling. The pixels can then be a few levels apart, but colours still count by their opacity. Laying the picture on black before it is scaled does that.
+
+#### SVG
+
+- **What is one:** a file whose first element is `<svg`, after a byte order mark, white space, an XML declaration, comments and a document type. Only the first 6144 bytes are looked at. The name and the declared type do not count.
+- **Its size** is what a browser gives it: `width` and `height`. When one is missing, the other and the shape of the `viewBox` decide. When both are, that shape is fitted into 300 × 150. Without a `viewBox` a missing side is 300 or 150. A size of 0 is `media-failed`, like an SVG that is not valid XML.
+- **`resize`** works out the new size from this one and draws the SVG at the new size, so that edges stay sharp. `fit` does not make it larger. The result is a JPEG on black, and no other program is needed.
+- **`inpaint`** needs an SVG source only for its size, and sends it as it is. An SVG mask is drawn at the size of the source.
+- **Other local steps and `decide`** draw it at its own size, at most 8192 pixels a side, and go on as with a PNG.
+- **Chromium** draws it, on `page.html` in the package's `page-assets` or `page_assets` folder. The `README.md` there describes its jobs `svgSize` and `svgPicture`. No script in it runs. Nothing is fetched for it and no file is read: links to pictures, styles and fonts stay empty. HTML inside it is drawn, as in the editor. Letters come from the fonts of the computer.
+- **Without Chromium** the run is refused with `missing-tool` when the step is sure to get an SVG: a `data:` URL in the step itself or in an `upload` that is wired to it, given with `--input` or saved, or the port `image` or `images` of an `image`, `edit` or `inpaint` step whose model makes nothing else. Those models are `ideogram/vector` and `recraft-ai/recraft-vectorize/image-to-vector`. In any other case, also for a link, the step fails with `missing-tool` when the SVG arrives.
 
 ### Lettering and Texture maker recipes
 

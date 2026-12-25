@@ -35,8 +35,7 @@ export function base64ToBytes(b64) {
   return out;
 }
 
-/** Sniff an image's format from its base64 magic bytes (mirrors the nanoodle app runtime). */
-/** What follows a BOM, the XML declaration and comments. One pass: one pattern for it all can take forever. */
+/** What follows a BOM, the XML declaration, comments and a document type. One pass: one pattern for it all can take forever. */
 function afterProlog(text) {
   let at = text.startsWith("\xef\xbb\xbf") ? 3 : 0;
   const skipBlank = () => { while (/\s/.test(text[at] ?? "")) at++; };
@@ -47,25 +46,30 @@ function afterProlog(text) {
     at = end + 1;
     skipBlank();
   }
-  while (text.startsWith("<!--", at)) {
-    const end = text.indexOf("-->", at + 4);
+  for (;;) {
+    let close;
+    if (text.startsWith("<!--", at)) close = "-->";
+    else if (/^<!doctype/i.test(text.slice(at, at + 9))) close = /^[^>[]*\[/.test(text.slice(at)) ? "]>" : ">"; // [ opens declarations
+    else return text.slice(at);
+    const end = text.indexOf(close, at + 4);
     if (end < 0) return "";
-    at = end + 3;
+    at = end + close.length;
     skipBlank();
   }
-  return text.slice(at);
 }
 
+/** Does this start of a file, one character per byte, begin an SVG? It is read as text only: nothing parses or runs it. */
+const startsSvg = (head) => /^<svg(?:\s|\/?>)/i.test(afterProlog(head));
+const SVG_HEAD = 6144;
+
+/** Sniff an image's format from its base64 magic bytes (mirrors the nanoodle app runtime). */
 export function b64ImageMime(b64) {
   if (b64.startsWith("/9j/")) return "image/jpeg";
   if (b64.startsWith("iVBOR")) return "image/png";
   if (b64.startsWith("R0lG")) return "image/gif";
   if (b64.startsWith("UklG")) return "image/webp";
-  // SVG may start with a BOM, XML declaration, or comments. Inspect a bounded
-  // prefix as text only; no XML parsing or execution.
   try {
-    const head = atob(b64.slice(0, 8192));
-    if (/^<svg(?:\s|\/?>)/i.test(afterProlog(head))) return "image/svg+xml";
+    if (startsSvg(atob(b64.slice(0, SVG_HEAD / 3 * 4)))) return "image/svg+xml";
   } catch { /* malformed/unknown base64 keeps the raster fallback */ }
   return "image/png";
 }
@@ -134,6 +138,7 @@ export function sniffMime(bytes) {
   if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return "video/webm";
   if (b.length >= 4 && ascii(0, "glTF")) return "model/gltf-binary";
   if (/^ply\r?\nformat (?:ascii|binary_little_endian|binary_big_endian) 1\.0\r?\n/.test(new TextDecoder().decode(b.subarray(0, 64)))) return "model/ply";
+  if (startsSvg(String.fromCharCode(...b.subarray(0, SVG_HEAD)))) return "image/svg+xml";
   return "application/octet-stream";
 }
 
@@ -177,6 +182,14 @@ export function dataUrlBytes(url) {
   } catch (e) {
     throw new NanoodleError("a data: URL has a broken percent escape", { code: "invalid-input", cause: e });
   }
+}
+
+/** Does this data: URL hold an SVG? Only its start is decoded. A link says no: nobody knows yet what it leads to. */
+export function isSvgUrl(value) {
+  if (!isDataUrl(value)) return false;
+  const start = value.indexOf(",") + 1, base64 = /;base64[;,]/i.test(value.slice(0, start));
+  try { return sniffMime(dataUrlBytes(base64 ? value.slice(0, start + SVG_HEAD / 3 * 4) : value).bytes) === "image/svg+xml"; }
+  catch { return false; }
 }
 
 /**

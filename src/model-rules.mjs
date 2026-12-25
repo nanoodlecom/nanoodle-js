@@ -36,6 +36,9 @@ export const IMG_INPUT_ROLES = {
   "flux-pro/v1/vto": ["person", "garment"],
 };
 
+/** Models whose pictures are always SVG. */
+export const SVG_MODELS = new Set(["ideogram/vector", "recraft-ai/recraft-vectorize/image-to-vector"]);
+
 /* ---- LoRA (lora.mjs) ---- */
 
 /** Words that must all be in a model id → the way it takes LoRAs, null for none. The first row that fits decides. */

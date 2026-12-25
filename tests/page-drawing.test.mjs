@@ -125,15 +125,18 @@ test("when the step that draws a shared recipe is stopped, a waiting step draws 
   assert.equal(browser.pids().length, 2);
 });
 
-test("a browser build has no Chromium to start: both features fail with missing-tool", async () => {
+test("a browser build has no Chromium to start: what needs it fails with missing-tool", async () => {
   const { process: real } = globalThis;
-  const run = async (node) => {
-    const workflow = Workflow.fromJSON({ nodes: [{ id: "x", ...node }], links: [] });
+  const run = async (node, ...rest) => {
+    const links = rest.map(({ id }) => ({ id, from: { node: id, port: "image" }, to: { node: "x", port: "image" } }));
+    const workflow = Workflow.fromJSON({ nodes: [{ id: "x", ...node }, ...rest], links });
     globalThis.process = undefined;
     try { return await workflow.run(); } finally { globalThis.process = real; }
   };
   await assert.rejects(run({ type: "lettering", fields: { text: "Hi" } }), { code: "missing-tool" });
   await assert.rejects(run({ type: "upload", fields: { texture: recipe } }), { code: "missing-tool" });
+  const drawing = { id: "u", type: "upload", fields: { image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" } };
+  await assert.rejects(run({ type: "resize", fields: { width: 8 } }, drawing), { code: "missing-tool" });
 });
 
 test("the browser build does not load the Chromium driver, and the npm package holds the pages", () => {
