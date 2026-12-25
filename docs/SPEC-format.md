@@ -67,7 +67,7 @@ A wire goes from an output port to an input port:
 ```
 
 - `id` is optional and ignored.
-- The target can be an input port or a field. A wire into a field replaces the saved value for the run. A blank value that arrives by wire counts as blank. The saved value does not come back. When the wire brings nothing at all, because its step was skipped, the saved value is read as if there were no wire. One that cannot be read then counts as unset.
+- The target can be an input port or a field. A wire into a field replaces the saved value for the run. A blank value that arrives by wire counts as blank. The saved value does not come back. [Two kinds of wire](SPEC-engine.md#wires-that-leave-a-field-alone) leave the field alone. When the wire brings nothing at all, because its step was skipped, the saved value is read as if there were no wire. One that cannot be read then counts as unset.
 - One input takes one wire. Two wires into one input are refused when both are sure to deliver. They are allowed when a [route or gate](SPEC-engine.md#gates-and-routes) can switch one of them off, or when a source port can stay empty.
 - `onError` and `branch` cannot be wired.
 

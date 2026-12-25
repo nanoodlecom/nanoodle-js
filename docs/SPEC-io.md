@@ -94,7 +94,7 @@ What happens to a value that cannot be used:
 
 - A blank setting means "not set". The default applies.
 - A blank value for a required input keeps the saved one. A blank value for an optional input clears it.
-- A saved `system` message that is missing or `""` becomes `You are a helpful, concise assistant.` A message of spaces, or a blank value from a caller or a wire, means no system message.
+- A saved `system` message that is missing or `""` becomes `You are a helpful, concise assistant.` A message of spaces, or a blank value from a caller or a wire, means no system message, unless the wire comes from an [optional Text step](SPEC-engine.md#wires-that-leave-a-field-alone).
 - For lengths, sizes and token limits, zero also means "not set": the empty text, `false`, `0`, `"0"`, and anything that is not text or a number. The step then uses its default or sends nothing. See [requests](SPEC-engine.md#empty-lengths-and-sizes).
 
 ### Files and the `@` sign

@@ -89,7 +89,7 @@ test("mutually exclusive branch paths can converge on the same input", async () 
     return chat();
   });
   assert.deepEqual(wf.warnings, []);
-  for (const [pick, value] of [[1, "yes"], [0, "no"]]) {
+  for (const [pick, value] of [[1, "yesPath"], [0, "noPath"]]) { // the answer alone leaves the text of a Text step
     answer = pick;
     sent = [];
     assert.equal((await wf.run()).get("LLM"), "done");

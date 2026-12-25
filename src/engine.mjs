@@ -11,6 +11,7 @@ import { EDIT_IMG_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFra
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
 import { RUNNERS } from "./nodes.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
+import { withoutQuietWires } from "./quiet-wires.mjs";
 import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
 
 /** Steps in flight at once unless the caller says otherwise. The same in every executor. */
@@ -295,7 +296,7 @@ class GraphRun {
     }
     const conflict = competingInputIssues(supplied.map(({ link }) => link))[0];
     if (conflict) throw new NanoodleError(conflict, { code: COMPETING_INPUT_WIRES });
-    return supplied;
+    return withoutQuietWires(n, this.fields.get(n.id), supplied, (id) => ({ node: this.byId.get(id), out: this.nodes[id].out }));
   }
 
   /** Sort wired values into port inputs and field overrides. */
