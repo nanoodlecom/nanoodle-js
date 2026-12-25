@@ -1357,8 +1357,8 @@ function withFrameRate(node, m) {
   return key && !isUnset(f.fps) && !Object.hasOwn(opts, key) ? { ...f, modelOpts: { ...opts, [key]: f.fps } } : f;
 }
 
-// One image step's USD/run with these fields. `source`: the size of its picture, null when it is not known.
-function imageNodeUsd(node, m, graph, f, source) {
+// One image step's USD/run with these fields.
+function imageNodeUsd(node, m, graph, f) {
   const { pricing } = m;
   const sp = m.supported_parameters || {}, maxOut = sp.max_output_images || 1, fixed = sp.fixed_image_count || 0;
   // Only the Image step asks for variations (n). Edit and Inpaint request one image: the runner sends n=1.
@@ -1379,7 +1379,7 @@ function imageNodeUsd(node, m, graph, f, source) {
     consumed: (k, v) => (typeof v === "string" && Object.keys(all).some((t) => t !== "by_rendering_speed" && imageVariantSelected(all[t], { [k]: v }) === true))
       || (rows && k === "upscale_factor") || (IMAGE_SHAPE_KEY_RE.test(snakeKey(k)) && !sizeMatters()),
   });
-  const usd = rows ? blockPrice(m, rows, f, source, guess) : null;
+  const usd = rows ? blockPrice(m, rows, f, sourceSize(node, graph), guess) : null;
   return usd != null ? usd * count : imageUsd(pricing, size, count, refs, opts);
 }
 
@@ -1392,10 +1392,10 @@ function nodeUnitUsd(node, catItem, graph) {
   const m = catItem; if (!m) return null;
   const pricing = m.pricing, f = kind === "video" ? withFrameRate(node, m) : node.fields || {};
   if (kind === "image") {
-    const source = node.type === "image" ? null : sourceSize(node, graph);
     // An edit that follows its picture sends the size that this gives, not the saved one.
-    const shape = node.type === "image" ? null : sourceShape({ image: [m] }, f, source);
-    const at = (size) => imageNodeUsd(node, m, graph, { ...f, size }, source);
+    let shape = node.type === "image" ? null : sourceShape({ image: [m] }, f);
+    if (shape?.open) shape = sourceShape({ image: [m] }, f, sourceSize(node, graph));
+    const at = (size) => imageNodeUsd(node, m, graph, { ...f, size });
     if (shape?.field !== "size") return at(f.size);
     if (shape.value) return at(shape.value);
     const all = shape.open.map((size) => at(size)).filter((v) => v != null);
@@ -1558,7 +1558,7 @@ function nodeUnitUsd(node, catItem, graph) {
     return (u != null && isFinite(u)) ? u : null;
   }
   if (kind === "model3d") {
-    const byArea = megapixelPrice(m, f, sourceSize(node, graph), guess);
+    const byArea = megapixelPrice(m, f, () => sourceSize(node, graph), guess);
     if (byArea != null) return byArea;
     const variant = model3dVariantPrice(m, f) ?? model3dInputPrice(m, node, graph) ?? model3dOptionsPrice(m, f);
     const perRun = model3dRunPrice(pricing, variant == null);   // the price of the default variant

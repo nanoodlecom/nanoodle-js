@@ -70,11 +70,11 @@ export function blockPrice(model, rows, fields, size, guess) {
 }
 
 /** The price of a 3D model by the started megapixels of its picture, or null when it has another kind of price. */
-export function megapixelPrice(model, fields, size, guess) {
+export function megapixelPrice(model, fields, sizeOf, guess) {
   // per_run_by_variant says per_run once more. It is read here, so the estimate knows that nothing is left out.
   const { per_started_input_megapixel: rate, minimum_megapixels: least, pixels_per_megapixel: unit, per_run: run, per_run_by_variant: runs } = model.pricing || {};
   if (above(rate) == null) return null;
-  const pixels = sentPixels(model, fields, size);
+  const pixels = sentPixels(model, fields, sizeOf());
   if (pixels != null) return rate * Math.max(above(least) ?? 1, started(pixels, above(unit) ?? 1e6));
   guess("the price follows the size of the picture, which is not known: this is the least");
   return above(run) ?? above(runs?.default) ?? rate * (above(least) ?? 1);
