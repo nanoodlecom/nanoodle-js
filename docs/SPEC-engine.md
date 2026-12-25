@@ -22,7 +22,7 @@ Lists in the report follow the graph, not the clock. The order is topological: a
 
 ## Checks before a run
 
-These stop the run with exit code 1, no request and a cost of 0. When one step is to blame, the error has its id.
+These stop the run with exit code 1, no request and a cost of 0. When one step is to blame, the error has its id. A run with several of these problems tells one of them. Which one is up to the executor.
 
 | Problem | Code |
 | --- | --- |
@@ -1215,7 +1215,7 @@ The drawing decides how many letters there are. Before the run, and before Chrom
 
 ### Video lettering
 
-The editor's own modules draw this film too, in the same Chromium. They need no video codec there: ffmpeg reads the clip and writes the film. `vlettering.mjs` in `page-assets` connects the two, and is the same file in every executor. The `README.md` there describes the addresses between them. So the same graph gives the same pictures with the same Chromium.
+The editor's own modules draw this film too, in the same Chromium. They need no video codec there: ffmpeg reads the clip and writes the film. `vlettering.mjs` in `page-assets` connects the two, and is the same file in every executor. The `README.md` there describes the addresses between them. So the same graph gives the same pictures with the same Chromium. Over a clip a few pixels can differ by one step of 255 from run to run, also in one executor.
 
 **Words.** An empty line starts a new page. A page that has more than 5 lines or 100 letters goes on in the next one. A line that starts with a time, such as `[0:12]` or `0:12-0:15`, starts a page at that moment. Lyrics (LRC) and subtitles (SRT) work as they are.
 
