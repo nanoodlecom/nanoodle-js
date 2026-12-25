@@ -11,8 +11,8 @@ import { NanoodleError } from "./errors.mjs";
 import { Cdp, findChromium, lockIn, missingChromium, waitForDevTools } from "./chromium.mjs";
 
 const ADDRESS = "http://game.invalid/", PLAY_TIMEOUT_MS = 120_000;
-/** Characters of the files in one page. Chromium drops the connection at a message of 100 MB, and the page goes out in base64. */
-const FILES_MAX = 70 * 1024 * 1024;
+/** Characters of the files in one page. Chromium drops the connection at a message of 100 MB, and the page goes out in base64: 78.6 million characters, with the game itself. */
+const FILES_MAX = 78_000_000;
 /** Nothing else stops WebRTC, which does not ask for its packets. Full Chrome knows the first name, the headless shell the second. */
 const WEBRTC_OFF = ["--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"];
 
@@ -24,7 +24,7 @@ const withoutKeys = (env) => Object.fromEntries(Object.entries(env).filter(([nam
  * size: the characters of the files in a page.
  */
 export async function openGameHost({ signal = new AbortController().signal, step = "game", three = false, size = 0 } = {}) {
-  if (size > FILES_MAX) throw new NanoodleError(`${step}: the wired files are too large to be tried out in a page (${Math.ceil(size * 0.75 / 1048576)} MB, 52 MB fit). Use a shorter sound, as MP3, or smaller files`, { code: "body-too-large" });
+  if (size > FILES_MAX) throw new NanoodleError(`${step}: the wired files are too large to be tried out in a page (${Math.ceil(size * 0.75 / 1048576)} MB, 55 MB fit). Use a shorter sound, as MP3, or smaller files`, { code: "body-too-large" });
   const missing = await missingChromium();
   if (missing) throw new NanoodleError(missing.message.replace(/^this step needs/, step + " needs"), { code: "missing-tool" });
   const profile = await mkdtemp(join(tmpdir(), "nanoodle-game-"));

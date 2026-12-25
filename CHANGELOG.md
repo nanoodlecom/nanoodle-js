@@ -112,11 +112,15 @@
 - A turn that is noted in a WebP is no longer applied when the picture is made smaller, as in browsers.
 - The estimate no longer gives a price of 0 for `false` in a price table, or when a rule of the catalog names seconds without a rate for them.
 - **A page that a model wrote could send UDP packets through WebRTC when the browser was full Chrome.** The setting that stops this has another name there than in the headless shell. Both are given now.
-- Chromium no longer gets environment variables whose name holds "key", "token", "secret", "password" or "credential" when it runs what a model wrote. Full Chrome no longer leaves a folder `org.chromium.Chromium.*` in the temporary folder.
+- Chromium no longer gets environment variables whose name holds "key", "token", "secret", "password" or "credential" when it runs what a model wrote. Full Chrome no longer leaves a folder `org.chromium.Chromium.*` in the temporary folder, unless the path of that folder is very long.
 - `draw2d` and `build3d` take pictures and models from the page of a script only as files. Before, a script could put an address in their place.
-- A `game` with more than 52 MB of sound and other files besides its videos is refused before anything is paid for. Chromium cannot take such a page, so every playtest failed after the build was paid.
+- A `game` with more than 55 MB of sound and other files besides its videos is refused before anything is paid for. Chromium cannot take such a page, so every playtest failed after the build was paid.
 - A video, a sound or a 3D file that is too large for a request can be given to an input that only feeds a `game` or `build3d`. The run was refused before, although these steps never send the file.
 - `game`, `draw2d` and `build3d` turn an SVG, GIF or AVIF into a PNG for the model, make a linked picture smaller too, and keep to the size that the model takes, like every other step.
+- **A playlist in place of a video, picture or sound is refused with `media-failed`.** ffmpeg opened every address and file that a DASH or HLS list named, also on the local network. A file from an address that ends in `.avs` no longer runs as a script where ffmpeg supports AviSynth.
+- **The rules of a game's page now come before all that a model wrote.** A page that began with certain comments or characters could run a script first, or turn off the rule that keeps a finished game away from the network.
+- A finished `game` or `draw2d` picture that is wired in brings only files. Before, it could name an address, which the step then loaded, or a name that kept the step busy without end.
+- A model's page or a wired game with many comments or script tags no longer stops nanoodle for minutes, where not even Ctrl-C worked.
 
 ## 0.18.1 (2026-12-25)
 

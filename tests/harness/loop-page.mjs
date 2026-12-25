@@ -20,7 +20,7 @@ const PIECE = 16 * 1024 * 1024, MOST_TEXT = 512 * 1024 * 1024;
 const MOST_MESSAGES = 100_000, HEAR_EVERY_MS = 200;
 
 const OUTPUTS = { game: ["game", "image", "map", "cast", "report"], draw2d: ["image", "sheet", "layout", "report"], build3d: ["model", "image", "sheet", "report"] };
-const FILE_OUTPUT = { game: /^data:text\/html;base64,/, model: /^data:model\/gltf-binary;base64,/, image: /^data:image\/(png|jpeg);base64,/ };
+const FILE_OUTPUT = { game: /^data:text\/html;base64,[A-Za-z0-9+/]+=*$/, model: /^data:model\/gltf-binary;base64,[A-Za-z0-9+/]+=*$/, image: /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/ };
 const METHODS = { game: ["info", "basics", "view", "play", "replay", "sheet", "survey"], draw2d: ["drawing"], build3d: ["sculpture", "survey"] };
 const LIVE = { stage: "string", usual: "object", round: "number", rounds: "number", passed: "number", checks: "number", thinking: "number", lines: "number", code: "string", picture: "string", label: "string" };
 
@@ -68,7 +68,8 @@ export async function openLoop(html, signal) {
       if (exceptionDetails) throw new LoopError("the loop page failed: " + (exceptionDetails.exception?.description || exceptionDetails.text).slice(0, 400));
       return result.value;
     };
-    while (!await evaluate(`location.href === ${JSON.stringify(ADDRESS)} && !!window.__makers`)) await new Promise((resolve) => setTimeout(resolve, 20));
+    while (!await evaluate(`location.href === ${JSON.stringify(ADDRESS)} && !!window.__makers`)) { signal.throwIfAborted(); await new Promise((resolve) => setTimeout(resolve, 20)); }
+    signal.throwIfAborted();
     return { evaluate, close };
   } catch (error) {
     await close();
@@ -76,10 +77,10 @@ export async function openLoop(html, signal) {
   }
 }
 
-/** The messages of a chat request, or a reason to refuse them. Pictures are data, never an address. */
-function chatFault({ model, effort, stream, messages }) {
+/** The messages of a chat request, or a reason to refuse them. Pictures are data, never an address. own: the effort that the step asks for */
+function chatFault({ model, effort, stream, messages }, own) {
   if (model !== "step" && model !== "repair") return "a chat with another model";
-  if (effort !== null && !/^[\w-]{1,20}$/.test(effort)) return "an effort that is no word";
+  if (effort !== null && effort !== own && !/^[\w-]{1,20}$/.test(effort)) return "an effort that is no word";
   if (typeof stream !== "boolean" || !Array.isArray(messages) || !messages.length) return "a chat without messages";
   const part = (p) => (p?.type === "text" ? only(p, ["type", "text"]) && typeof p.text === "string"
     : p?.type === "image_url" && only(p, ["type", "image_url"]) && only(p.image_url, ["url"]) && /^data:/i.test(p.image_url.url));
@@ -161,7 +162,7 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
       return value === undefined ? null : JSON.stringify(value);
     },
     async chat(message) {
-      const fault = chatFault(message) || (chatting ? "two chats at once" : !plays ? "a chat before a browser" : ++chats > limit ? `more than ${limit} chats` : "");
+      const fault = chatFault(message, pickedEffort(job.effort)) || (chatting ? "two chats at once" : !plays ? "a chat before a browser" : ++chats > limit ? `more than ${limit} chats` : "");
       if (fault) refuse(fault);
       chatting = true;
       const { id, model, effort, stream } = message;
@@ -171,7 +172,7 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
         last = Date.now();
         telling = evaluate(`__makers.hear(${id}, ${JSON.stringify(text)}, ${JSON.stringify(reasoning)})`).catch(fail).finally(() => { telling = null; });
       };
-      try { return await host.chat(message.messages, { repair: model === "repair", effort: pickedEffort(job.effort) || effort }, stream ? hear : undefined); }
+      try { return await host.chat(message.messages, { repair: model === "repair", effort }, stream ? hear : undefined); }
       finally { over = true; chatting = false; await telling; }
     },
   };
@@ -190,20 +191,20 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
     } finally { working--; }
     await answer(id, value);
   };
-  /** The page does not know what an error said. It leaves a mark in its place. */
-  const withWords = (text, most) => text.replace(/\[\[error (\d+)\]\]/g, (mark, id) => (failures.has(+id) ? String(failures.get(+id).message).slice(0, most) : mark));
+  /** The page does not know what an error said. It leaves a mark at the end of the text. Anywhere else, a model wrote it. */
+  const withWords = (text, before, most) => text.replace(new RegExp(`(${before})\\[\\[error (\\d+)\\]\\]$`), (all, start, id) => (failures.has(+id) ? start + String(failures.get(+id).message).slice(0, most) : all));
   const finish = async ({ outputs, error }) => {
     if (error) {
       if (!only(error, ["message", "code", "from"]) || typeof error.message !== "string") refuse("an error of another shape");
       // The executor's own error knows more: a status, an address, a price. What it says is what the page says of it.
       const own = failures.get(error.from) ?? new NanoodleError("", typeof error.code === "string" ? { code: error.code } : {});
-      own.message = withWords(error.message);
+      own.message = withWords(error.message, "^");
       throw own;
     }
     const out = {};
     if (!only(outputs, OUTPUTS[type])) refuse("other outputs");
     for (const [port, value] of Object.entries(outputs)) {
-      if (port === "report" || port === "layout") { if (typeof value !== "string") refuse("an output of another kind"); out[port] = withWords(value, 240); continue; }
+      if (port === "report" || port === "layout") { if (typeof value !== "string") refuse("an output of another kind"); out[port] = withWords(value, "\nstopped early: ", 240); continue; }
       if (value === null) continue; // a picture that did not come out
       out[port] = await take(value);
       if (!(FILE_OUTPUT[port] ?? FILE_OUTPUT.image).test(out[port])) refuse("an output that is no file");
@@ -218,7 +219,7 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
       if ((messages += list.length) > MOST_MESSAGES) refuse("too much");
       for (const message of list) {
         if (message.type === "progress") { if (typeof message.message !== "string") refuse("a remark of another shape"); host.progress(message.message); }
-        else if (message.type === "live") host.live(Object.fromEntries(Object.entries(message.info).filter(([key, value]) => typeof value === LIVE[key])));
+        else if (message.type === "live") host.live(Object.fromEntries(Object.entries(message.info).filter(([key, value]) => typeof value === LIVE[key] && (key !== "picture" || /^data:image\//.test(value)))));
         else if (message.type === "end") return await finish(message);
         else handle(message).catch(fail);
       }

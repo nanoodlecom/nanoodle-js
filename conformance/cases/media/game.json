@@ -1345,8 +1345,77 @@
   }
  },
  {
+  "name": "playlist-as-video",
+  "note": "a playlist that names another address, in place of a video: ffmpeg never opens it, and nothing is paid for",
+  "requires": [
+   "chrome",
+   "ffmpeg"
+  ],
+  "killAfterMs": 180000,
+  "serial": true,
+  "env": {
+   "NANOODLE_CHROME_NO_SANDBOX": "1"
+  },
+  "assets": {
+   "list": {
+    "text": "<?xml version=\"1.0\"?><MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" type=\"static\" mediaPresentationDuration=\"PT2S\" minBufferTime=\"PT1S\" profiles=\"urn:mpeg:dash:profile:isoff-on-demand:2011\"><Period><AdaptationSet mimeType=\"video/mp4\"><Representation id=\"1\" bandwidth=\"1\" width=\"64\" height=\"48\"><BaseURL>{{other}}/clip.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>",
+    "mime": "video/mp4"
+   }
+  },
+  "graph": {
+   "nodes": [
+    {
+     "id": "v",
+     "type": "vupload",
+     "name": "Clip",
+     "fields": {
+      "video": "{{data:list}}"
+     }
+    },
+    {
+     "id": "g",
+     "type": "game",
+     "name": "Walk",
+     "fields": {
+      "model": "m",
+      "prompt": "walk to the flag"
+     }
+    }
+   ],
+   "links": [
+    {
+     "id": "1",
+     "from": {
+      "node": "v",
+      "port": "video"
+     },
+     "to": {
+      "node": "g",
+      "port": "vid1"
+     }
+    }
+   ]
+  },
+  "routes": [],
+  "expect": {
+   "exit": 1,
+   "statuses": {
+    "g": "error"
+   },
+   "errors": [
+    {
+     "nodeId": "g",
+     "code": "media-failed"
+    }
+   ],
+   "costUsd": 0,
+   "costExact": true,
+   "requests": []
+  }
+ },
+ {
   "name": "sound-too-large",
-  "note": "a page with more than 52 MB of files besides its videos cannot be tried out. That is said before anything is paid for",
+  "note": "a page with more than 55 MB of files besides its videos cannot be tried out. That is said before anything is paid for",
   "requires": [
    "chrome"
   ],
@@ -1357,7 +1426,7 @@
   },
   "assets": {
    "song": {
-    "bytes": 56000000,
+    "bytes": 60000000,
     "mime": "audio/wav"
    }
   },

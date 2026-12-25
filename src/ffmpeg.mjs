@@ -30,12 +30,22 @@ export async function withTemp(work) {
   finally { await fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); }
 }
 
-/** Write one input and return its path. The bytes decide the extension; `url` only helps with unknown ones. */
+/**
+ * Is this a list of other files: HLS, DASH or ffmpeg's own? ffmpeg would open each one, whatever path or address it names.
+ * It looks for DASH in the first megabyte, up to a zero byte.
+ */
+function isPlaylist(bytes) {
+  const start = bytes.subarray(0, 1 << 20), zero = start.indexOf(0);
+  return /^\s*(?:#EXTM3U|ffconcat)|<MPD/i.test(new TextDecoder().decode(zero < 0 ? start : start.subarray(0, zero)));
+}
+
+/** Write one input and return its path. The bytes decide the extension; `url` only helps with unknown ones. ffmpeg runs an .avs file as a script. */
 export async function writeInput(dir, name, bytes, url = "") {
   await builtins();
+  if (isPlaylist(bytes)) throw new NanoodleError("this is a playlist, a list of other files, and not the picture, sound or video itself", { code: "media-failed" });
   const known = extForMime(sniffMime(bytes));
   const named = known === "bin" && /^https?:/i.test(url) && /\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(url)?.[1].toLowerCase();
-  const file = path.join(dir, `${name}.${named || known}`);
+  const file = path.join(dir, `${name}.${(named !== "avs" && named) || known}`);
   await fsp.writeFile(file, bytes);
   return file;
 }

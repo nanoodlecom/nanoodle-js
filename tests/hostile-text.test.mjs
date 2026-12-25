@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { saveResults } from "../bin/save.mjs";
 import { endpointResolveTarget } from "../src/endpoint.mjs";
 import { h264Args } from "../src/ffmpeg.mjs";
+import { gamePage, unpackGame } from "../src/game-kit.mjs";
 import { Workflow, promptCap } from "../src/index.mjs";
 import { fitImageJpeg } from "../src/image-ops.mjs";
 import { b64ImageMime, sniffMime } from "../src/media.mjs";
@@ -24,6 +25,14 @@ test("an SVG is recognised behind comments, and comments alone take no time", ()
   for (const text of ["<svgx>", "<!-- <svg> ", "<!DOCTYPE html><html><svg>", "<!DOCTYPE svg", "<?xml", "<p><svg>", ""]) assert.equal(b64ImageMime(b64(text)), "image/png", text);
   const since = performance.now();
   assert.equal(b64ImageMime(b64("<!---->".repeat(800))), "image/png");
+  assert.ok(performance.now() - since < 2000);
+});
+
+test("a game with many comments, or many open kits, holds nothing up", () => {
+  const since = performance.now(), html = "<!---->".repeat(5000) + "<canvas>";
+  assert.ok(gamePage(html).endsWith(html));
+  const page = gamePage("", { art: { model: "data:,a", video: "data:,b" } }).split("(function")[0];
+  for (const more of [page.slice(page.indexOf("<meta")).split("data:")[0], '<script id="nanoodle-3d">', '<script id="nanoodle-video">']) unpackGame(gamePage(more.repeat(30_000), { art: { model: "data:,a" } }).replaceAll("</script>", ""));
   assert.ok(performance.now() - since < 2000);
 });
 
