@@ -238,14 +238,15 @@ async function videoInputPart(url, ctx) {
 }
 
 /** What every request to the step's chat model carries. Its reasoning effort is added where it is known what the model takes. */
-function chatOpts(n) {
+function chatOpts(n, ctx) {
   const f = n.fields, o = { temperature: jsNumber(f.temperature) };
   // maxTokens is opt-in (D1 ruling, 2026-11-18): absent by default, honored
   // exactly when the node sets it — twin of nanoodle-py _run_llm (truthy +
   // numeric → int(float(v)); non-numeric degrades gracefully, sends nothing).
   // A blank or zero cap (" ", "0") is no cap, as the estimate prices it (isUnset).
   if (!isUnset(f.maxTokens) && Number.isFinite(+f.maxTokens)) o.max_tokens = Math.trunc(+f.maxTokens);
-  if (f.format === "JSON") o.response_format = { type: "json_object" };
+  // JSON response_format on a non-structured_output model bills but returns empty
+  if (f.format === "JSON" && chatModelCan(ctx.catalog, mdl(n), "structured_output")) o.response_format = { type: "json_object" };
   if (f.showThinking === true || f.showThinking === "true") o.showThinking = true;
   return o;
 }
@@ -261,7 +262,7 @@ const MAKER_PORTS = /^(?:image|mesh|vid)\d*$|^(?:audio|game|drawing)$/;
 
 /** One step of makers.mjs: what it has to make, and the host that answers its questions. */
 export function makerJob(type, n, inp, ctx) {
-  const model = mdl(n), opts = chatOpts(n), files = { ...inp };
+  const model = mdl(n), opts = chatOpts(n, ctx), files = { ...inp };
   const inline = async (url) => (isDataUrl(url) ? url : ctx.fetchMedia(url));
   // The game to change is wired in, or kept in the step: as a data URL, or as the text of a saved page.
   if (type === "game" && !files.game && filledText(n.fields.game)) files.game = String(n.fields.game);
@@ -582,9 +583,7 @@ const STEPS = {
     const clips = [];
     if (inp.audio) clips.push(await audioInputPart(inp.audio, ctx));
     if (inp.video) clips.push(await videoInputPart(inp.video, ctx));
-    // JSON response_format on a non-structured_output model bills but returns empty — strip it
-    const opts = { ...chatOpts(n), ...ownSettings(n, ctx, chatSettings(n, catItem(ctx.catalog, "chat", mdl(n)))) };
-    if (opts.response_format && !chatModelCan(ctx.catalog, mdl(n), "structured_output")) delete opts.response_format;
+    const opts = { ...chatOpts(n, ctx), ...ownSettings(n, ctx, chatSettings(n, catItem(ctx.catalog, "chat", mdl(n)))) };
     const beside = { text: textLength(prompt) + textLength(n.fields.system), audio: 0, video: 0, file: file ? file.file.file_data.length : 0 };
     for (const { input_audio: sound, video_url: clip } of clips) {
       if (sound) beside.audio += sound.data.length;

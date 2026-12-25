@@ -119,7 +119,7 @@ test("the examples in SPEC-report.md fit the schema, one for each outcome", () =
 test("every error and warning code in the source is in SPEC-report.md", () => {
   const spec = read("docs/SPEC-report.md");
   // Words on the same lines that are no codes, and one code that never leaves the library.
-  const other = new Set(["payment", "failed", "nothing", "string", "function", "mp4", "decide-gate"]);
+  const other = new Set(["payment", "failed", "nothing", "string", "function", "mp4", "exit", "close", "decide-gate"]);
   const missing = new Set();
   let found = 0;
   const look = (file, lines) => {

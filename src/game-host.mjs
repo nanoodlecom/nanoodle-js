@@ -50,7 +50,7 @@ export async function openGameHost({ signal = new AbortController().signal, step
     ws = new WebSocket(await waitForDevTools(child, signal, step));
     await new Promise((resolve, reject) => {
       ws.addEventListener("open", resolve, { once: true });
-      for (const end of ["error", "close"]) ws.addEventListener(end, () => reject(new NanoodleError(step + ": could not connect to Chromium")), { once: true });
+      for (const end of ["error", "close"]) ws.addEventListener(end, () => reject(new NanoodleError(step + ": could not connect to Chromium", { code: "media-failed" })), { once: true });
     });
     cdp = new Cdp(ws, step, ({ method, params, sessionId }) => {
       if (method !== "Fetch.requestPaused") return;

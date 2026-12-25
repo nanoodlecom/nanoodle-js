@@ -74,7 +74,7 @@ const said = (error) => JSON.parse(error.message);
 
 test("a loop page gets an answer to what it may ask, and nothing else about the run", { timeout: 60_000 }, async () => {
   const fail = () => { throw new NanoodleError("could not reach http://10.0.0.7:81/v1 with /home/me/key", { code: "network", url: "http://10.0.0.7:81" }); };
-  const { error, asked } = await loop(asking(OPEN, CHAT, { type: "picture", port: "image", id: 3 }, { type: "live", info: { stage: "write", type: "node-done", nodeId: "other", lines: "x", code: "a", picture: "https://example.com/a.png" } }),
+  const { error, asked } = await loop(asking(OPEN, CHAT, { type: "picture", port: "image", id: 3 }, { type: "live", info: { stage: "write", type: "node-done", nodeId: "other", lines: "x", usual: { secret: "s" }, code: "a", picture: "https://example.com/a.png" } }),
     { chat: fail, inp: { image: "https://example.com/private.png?sig=1" }, fields: { rounds: "2", modelOpts: { secret: "s" }, reasoningEffort: "high" } });
   const [job, ...answers] = said(error);
   assert.deepEqual(job, { type: "game", model: "some/model", prompt: "walk", rounds: 2, effort: "high", sees: true, ports: ["image"] });
@@ -111,6 +111,9 @@ test("what a loop page may not ask for ends the step, without another request", 
     "the same file again": [[{ type: "file", port: "image", id: 1 }, { type: "picture", port: "image", id: 2 }], 0],
     "a sound as a picture": [[{ type: "picture", port: "audio", id: 1 }], 0],
     "stills of an address": [[{ type: "stills", video: { text: 2, length: 20 }, id: 1 }], 0],
+    "a chat after a browser that did not start": [[{ ...OPEN, size: 90_000_000 }, CHAT], 0],
+    "a live report of nothing": [[{ type: "live" }], 0],
+    "no message at all": [[[]], 0],
     "a second browser": [[OPEN, { ...OPEN, id: 2 }], 0],
     "a play before a browser": [[play()], 0],
     "another method": [[OPEN, play({ method: "constructor" })], 0],
@@ -156,6 +159,9 @@ test("a loop page that hangs or floods is stopped", { timeout: 120_000 }, async 
   assert.match(busy.error.message, /stopped answering/);
   const floods = await loop(`<!doctype html><script>window.__makers = { start() {}, next: async () => JSON.stringify(Array(30000).fill({ type: "progress", message: "a" })) };</script>`);
   assert.match(floods.error.message, /too much/);
+  // Messages first, so that a few pieces are too many.
+  const drips = await loop(asking(Array(99_990).fill({ type: "progress", message: "a" }), { type: "end", outputs: { report: "", game: { text: 0, length: 200 } } }).replace(/take: .*?slice\(from\),/, 'take: () => "A",'));
+  assert.match(drips.error.message, /too much/);
 });
 
 /** The programs that still run with a profile in `dir`, by what their command line says. */

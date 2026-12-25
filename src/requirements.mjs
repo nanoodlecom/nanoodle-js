@@ -208,6 +208,9 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   }
 
   if (type === "split") checkSplit(f, { ports, media, known });
+  if (type === "game" && known("game") && filled(f.game) && !/^\s*(?:<|data:|https?:)/i.test(f.game)) {
+    throw new NanoodleError("the saved game is neither a page nor a link to one — choose the .html file again", { code: "invalid-input" });
+  }
 
   if (type === "lipsync" && known("model") && has("image") && avatarRefusesPortrait(catalog, f.model)) {
     throw unsupported(`${modelId({ fields: f })} takes no portrait — remove the image wire, or pick a model that animates one`);

@@ -143,6 +143,9 @@
 - **A page that a model wrote could send UDP packets through WebRTC when the browser was full Chrome.** The setting that stops this has another name there than in the headless shell. Both are given now.
 - Chromium no longer gets environment variables whose name holds "key", "token", "secret", "password" or "credential" when it runs what a model wrote. Full Chrome no longer leaves a folder `org.chromium.Chromium.*` in the temporary folder, unless the path of that folder is very long.
 - `draw2d` and `build3d` take pictures and models from the page of a script only as files. Before, a script could put an address in their place.
+- **When Chromium ends in the middle of a `game`, `draw2d` or `build3d`, no more repairs are paid for.** Each later playtest failed, and the model was asked to repair a page that nothing was wrong with. You get what is there so far, and the report says why it stopped.
+- A `game`, `draw2d` or `build3d` saved with `format: JSON` asks for it only when the catalog says that the model can give it, like an LLM step.
+- A saved `game` that is neither a page nor a link is refused before the run.
 - A `game` with more than 55 MB of sound and other files besides its videos is refused before anything is paid for. Chromium cannot take such a page, so every playtest failed after the build was paid.
 - A video, a sound or a 3D file that is too large for a request can be given to an input that only feeds a `game` or `build3d`. The run was refused before, although these steps never send the file.
 - `game`, `draw2d` and `build3d` turn an SVG, GIF or AVIF into a PNG for the model, make a linked picture smaller too, and keep to the size that the model takes, like every other step.
