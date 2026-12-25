@@ -13,7 +13,6 @@ import { RUNNERS } from "../src/nodes.mjs";
 import { avatarRefusesPortrait } from "../src/requirements.mjs";
 import { NanoClient } from "../src/client.mjs";
 import { isUnset } from "../src/unset.mjs";
-import { cleanVoiceEstSeconds } from "../src/cleanvoice.mjs";
 import { PNG_DATA_URL, WAV_DATA_URL } from "./harness/mock-server.mjs";
 
 // Public catalog snapshot, not a payment receipt.
@@ -351,8 +350,13 @@ test("pricing-3: a source length its own runner does not send is no hint for the
   assert.notEqual(line(avatar("30")), line(avatar(undefined)));
   assert.notEqual(editLine(edit("10")), editLine(edit(undefined)));
   // Clean voice quotes its source's length knob, else 30 s.
-  for (const v of [["20"], [20], true, { value: 20 }, 0, "0"]) assert.equal(cleanVoiceEstSeconds({ duration: v }), 30, label(v));
-  assert.equal(cleanVoiceEstSeconds({ duration: "20" }), 20);
+  const cat3 = { audio: [{ id: "test/clean", pricing: { per_second: 0.002 } }] };
+  const cleaned = (v) => estimateGraphCost({
+    nodes: [{ id: "s", type: "music", fields: { model: "x/gen", prompt: "x", duration: v } }, { id: "n", type: "cleanvoice", fields: { model: "test/clean" } }],
+    links: [{ id: "k", from: { node: "s", port: "audio" }, to: { node: "n", port: "audio" } }],
+  }, cat3).items.find((x) => x.nodeId === "n").usd;
+  for (const v of [["20"], [20], true, { value: 20 }, 0, "0"]) assert.equal(cleaned(v), 0.06, `recording ${label(v)}`);
+  assert.equal(cleaned("20"), 0.04);
 });
 
 test("pricing-3: an empty image size or variation count is sent and priced as an empty field", async () => {

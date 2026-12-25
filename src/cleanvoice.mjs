@@ -8,7 +8,6 @@
  * any request. duration is only a quote; the server re-measures and bills that.
  */
 import { NanoodleError } from "./errors.mjs";
-import { isUnset } from "./unset.mjs";
 
 export const CLEANVOICE_DEFAULT_MODEL = "elevenlabs/audio-isolation"; // $0.121/min
 export const CLEANVOICE_FALLBACK_SECS = 60; // length unknown → quote a minute
@@ -38,14 +37,6 @@ export function cleanVoiceSeconds(secs) {
 
 export function cleanVoiceExtra(url, secs) {
   return { audio: url, duration: cleanVoiceSeconds(secs) };
-}
-
-/** Seconds the cost forecast assumes: the wired source node's duration knob, else 30 s.
- * A knob the source's runner does not send (isUnset: a list, true, 0) counts as none. */
-export function cleanVoiceEstSeconds(srcFields) {
-  const knob = srcFields && srcFields.duration;
-  const d = isUnset(knob) ? NaN : parseFloat(knob);
-  return (isFinite(d) && d > 0) ? d : 30;
 }
 
 /** NanoGPT's 400s, reworded into the fix. Unrelated errors (and aborts) pass through. */

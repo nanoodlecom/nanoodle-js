@@ -651,10 +651,10 @@ test("a per-minute Music, Speech or Remix price bills the whole minutes of the l
   const short = priced(replaced, cats({ min_duration: 5, max_duration: 300 }));
   assert.equal(short.strict.usd, null);
   near(short.loose.usd, 0.5);
-  // A transcript's input is measured by the provider: one minute, as before.
+  // A transcript's input is measured by the provider: one minute, as a guess.
   const stt = priced({ id: "t", type: "transcribe", fields: { model: "x/min" } }, cats(undefined));
-  assert.equal(stt.strict.basis, "catalog");
-  near(stt.strict.usd, 0.1);
+  assert.equal(stt.strict.usd, null);
+  near(stt.loose.usd, 0.1);
 });
 
 test("a Remix step's length check does not count the model's per-second rate as priced", async () => {
@@ -705,7 +705,7 @@ const EVERY = {
     decision: [{ id: "c/chat", pricing: { prompt: 1, completion: 2 } }],
     image: [{ id: "i/one", supported_parameters: { max_output_images: 1, max_input_images: 1 }, pricing: { per_image: { "1024x1024": 0.04 } } }],
     video: [{ id: "v/clip", supported_parameters: { parameters: {} }, pricing: { per_video: 0.5 } }],
-    audio: [{ id: "x/gen", pricing: { per_generation: 0.07 } }, { id: "x/stt", pricing: { per_minute: 0.1 } }],
+    audio: [{ id: "x/gen", pricing: { per_generation: 0.07 } }, { id: "x/stt", pricing: { per_generation: 0.1 } }],
     model3d: [{ id: "m/one", pricing: { per_run: 0.2 } }],
   },
   models: { llm: "c/chat", vision: "c/chat", decide: "c/chat", "decide-branch": "c/chat", image: "i/one", edit: "i/one", inpaint: "i/one",

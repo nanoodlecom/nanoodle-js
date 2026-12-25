@@ -57,8 +57,7 @@ Give the run the same lists, with `catalog` or `--catalog`. Without them it [lea
 | Video as source | the length that is sent, else `duration` of the step before. The rate is the one for an edit, else the one for a reference video | neither is known, the list bills the clip as well, or it lists no clip among the inputs of the model. Models that bill by the second of source video are `unpriced` when the length is not known |
 | Music, Remix | the length on the step, held to the range in the list as the run does, else the default in the list, else 30 seconds | the price depends on a length that nobody states |
 | Speech | the text, else 600 characters | — |
-| Transcribe | one minute, whatever the real length | — |
-| Clean voice | one minute, whatever the real length | — |
+| Transcribe, Clean voice | the length of the recording: `duration` of the step before, else 30 seconds | the step before has no `duration` and the price depends on it |
 | Price per minute | every started minute | — |
 | Per song or per sample | the number that is sent, else the default in the list, else the most it allows | the list has no default |
 | 3D model | the input that is sent (text, picture, several pictures or a mesh) and the chosen variant | what is wired differs from what the model takes |
