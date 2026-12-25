@@ -50,7 +50,7 @@ import { catItem, frameRateKey, pricingAdvertisesRefs, model3dInputMods } from "
 import { cleanVoiceEstSeconds, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
-import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE } from "./model-rules.mjs";
+import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CRAFT_EFFORT } from "./model-rules.mjs";
 import { extraParams } from "./audio-params.mjs";
 
 const MODEL3D_DEFAULT_MODEL = "tripo3d/v2.5";
@@ -76,7 +76,7 @@ function pricedModelId(node) {
 // that cannot happen. It contributes $0 and is not counted as `unpriced`,
 // because "we could not price it" is the wrong report — it is not billable.
 const PRICE_KIND = {
-  llm: "chat", vision: "chat", game: "chat", decide: "decision", "decide-branch": "decision",
+  llm: "chat", vision: "chat", game: "chat", draw2d: "chat", build3d: "chat", decide: "decision", "decide-branch": "decision",
   image: "image", edit: "image", inpaint: "image",
   tvideo: "video", ivideo: "video", vedit: "video", lipsync: "video",
   music: "audio", remix: "audio", tts: "audio", transcribe: "audio", cleanvoice: "audio",
@@ -84,7 +84,7 @@ const PRICE_KIND = {
 };
 
 // Fallback assumptions when a run's real quantity isn't knowable up front.
-const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, videoFps: 30 };
+const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, videoFps: 30 };
 
 const _num = (x) => (x != null && isFinite(+x)) ? +x : null;
 
@@ -1575,6 +1575,14 @@ function nodeUnitUsd(node, catItem, graph) {
     const changing = !!String(f.game ?? "").trim() || !!(graph && Array.isArray(graph.links) && graph.links.some((l) => l.to && l.to.node === node.id && l.to.port === "game"));
     const none = String(f.rounds ?? "").trim() !== "" && Number(f.rounds) === 0;
     return chatUnitUsd(pricing, (changing ? 0 : EST.gameIn) + (none ? 0 : EST.gameRepairIn), (changing ? 0 : EST.gameOut) + (none ? 0 : EST.gameRepairOut));
+  }
+  if (node.type === "draw2d" || node.type === "build3d") {
+    guess("a drawing or a 3D model takes as many tokens as its model needs");
+    const port = node.type === "draw2d" ? "drawing" : "mesh", changing = !!(graph && Array.isArray(graph.links) && graph.links.some((l) => l.to && l.to.node === node.id && l.to.port === port));
+    const asked = String(f.rounds ?? "").trim() === "" ? NaN : Number(f.rounds), looks = asked === 0 && !changing ? 0 : 1;
+    // Measured with Gemini 4 Helium: at its own effort it writes about six times as much as at a low one.
+    const more = isUnset(f.reasoningEffort) || f.reasoningEffort === CRAFT_EFFORT ? 1 : 6;
+    return chatUnitUsd(pricing, (changing ? 0 : EST.craftIn) + looks * EST.craftLookIn, more * ((changing ? 0 : EST.craftOut) + looks * EST.craftLookOut));
   }
   if (kind === "chat") {
     const inTok = Math.max(200, Math.round(((f.system || "").length + (f.prompt || "").length) / 4) + 200);

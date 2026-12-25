@@ -21,6 +21,11 @@ export const FIXED_SAMPLING_MODELS = new Set(["google/gemini-4-carbon"]);
 
 /** Repairs a Game step asks for at most, when the step sets none. It stops as soon as every check holds. */
 export const GAME_ROUNDS = 3;
+
+/** Draw 2D and Build 3D look at their own work and improve it at most this often, when the step sets no number. */
+export const CRAFT_ROUNDS = 2;
+/** Their reasoning effort when the step sets none. More made our four test pieces six times as expensive and only a little richer. */
+export const CRAFT_EFFORT = "low";
 /**
  * Models that build a whole game on their own: they plan the map, draw and animate the characters,
  * write the rules, and prove by playing that the game can be won. No catalog says so. A model gets

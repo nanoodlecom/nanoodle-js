@@ -1,3 +1,5 @@
+import { stageKit } from "./stage-kit.mjs";
+
 /**
  * The play kit: runs inside a game's page, before the game's own code. It collects errors, and for a
  * playtest it replaces the clock, the timers and Math.random, so that a minute of play takes about a
@@ -28,13 +30,13 @@ export function playKit(playtest) {
   const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
   const DT = 1000 / 60, MAX = 300000; let ticks = 0;
   // Nobody sees most frames of a long play. Skip painting the visible canvas until just before a picture.
-  let quiet = false; const seen = canvasOf => quiet && canvasOf === canvas();
+  let quiet = false, driving = false; const seen = canvasOf => quiet && canvasOf === canvas(); window.__nanoodleQuiet = () => quiet;
   for (const m of ["fillRect", "strokeRect", "clearRect", "fill", "stroke", "drawImage", "fillText", "strokeText", "putImageData"]) { const f = CanvasRenderingContext2D.prototype[m]; CanvasRenderingContext2D.prototype[m] = function (...a) { if (!seen(this.canvas)) return f.apply(this, a); }; }
   // Long waits and autopilots use longer frames, never above the 50 ms that a game has to accept.
   async function step(ms, dt = ms > 3000 ? 50 : DT) {
     const end = now + ms;
     while (now < end - .01) {
-      if (ms > 1000) quiet = end - now > 250;
+      if (ms > 1000) quiet = end - now > 250; else if (window.kit3d && !driving) quiet = end - now > 60; // 3D is slow to paint without a graphics card
       now += Math.min(dt, end - now);
       for (const [i, t] of [...timers]) if (timers.has(i) && t.at <= now) { if (t.every) t.at += t.every; else timers.delete(i); guard(t.f, ...t.a); }
       const due = [...frames.values()]; frames.clear(); for (const f of due) guard(f, now);
@@ -64,13 +66,14 @@ export function playKit(playtest) {
   }
   // An autopilot: called every 100 ms of game time with the state, returns the keys to hold, null to stop.
   async function drive(next, seconds, film) {
-    quiet = !film; const held = new Set(), log = [], n = Math.min(MAX / 100, Math.round((+seconds || 120) * 10));
+    quiet = !film; driving = true; const held = new Set(), log = [], n = Math.min(MAX / 100, Math.round((+seconds || 120) * 10));
     for (let i = 0; i < n; i++) {
       let want = next(i); if (want === null || want === undefined) break; want = [].concat(want).flatMap(k => String(k).split("+")).filter(Boolean); log.push(want.join("+"));
       for (const k of [...held]) if (!want.includes(k)) { held.delete(k); key("keyup", k); } for (const k of want) if (!held.has(k)) { held.add(k); key("keydown", k); }
+      quiet = !film || film > 2 && (i + 1) % film > 0 && (i + 1) % film < film - 1; // of a film, only what leads up to a picture is painted
       await step(100, 100 / 3);
     }
-    for (const k of held) key("keyup", k); quiet = false; await step(200); return log;
+    for (const k of held) key("keyup", k); quiet = driving = false; await step(200); return log;
   }
   function shot(w = 640) { const c = canvas(); if (!c || !c.width) return null; const o = document.createElement("canvas"); o.width = w; o.height = Math.round(w * c.height / c.width); const x = o.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, o.width, o.height); x.imageSmoothingEnabled = c.width > w; try { x.drawImage(c, 0, 0, o.width, o.height); } catch (e) { note(e); } return o; }
   function look(o) { if (!o) return { colors: 0 }; const s = document.createElement("canvas"); s.width = 96; s.height = 54; const x = s.getContext("2d", { willReadFrequently: true }); x.drawImage(o, 0, 0, 96, 54); const d = x.getImageData(0, 0, 96, 54).data, set = new Set(); for (let i = 0; i < d.length; i += 4) set.add(d[i] >> 4 << 8 | d[i + 1] >> 4 << 4 | d[i + 2] >> 4); return { colors: set.size, d }; }
@@ -82,6 +85,8 @@ export function playKit(playtest) {
     for (let i = 0; i < 100 && [...images].some(m => !m.complete); i++) await new Promise(r => real.st(r, 20));
     await breathe(); await step(400);
   }
+  // The 3D files that the game has shown so far, by their names in window.art.
+  const shown = () => Object.keys(window.art || {}).filter(name => window.kit3d?.drawn.has(window.art[name]));
   window.__kit = {
     async info() { await ready(); const g = window.game || {}; return { canvas: canvas() ? [canvas().width, canvas().height] : null, state: state(), plays: (Array.isArray(g.plays) ? g.plays : []).map(p => String(p?.name || "play")), views: ["map", "cast"].filter(() => typeof g.show === "function"), errors }; },
     // The page's own checks, which the game cannot influence: painted, moves by itself, answers the keys.
@@ -91,13 +96,13 @@ export function playKit(playtest) {
       await act([["tap", "Enter"], ["wait", 300], ["tap", "Space"], ["wait", 900]]); const b = shot(), l0 = look(b), s1 = state(); out.start = b?.toDataURL("image/jpeg", .85); out.colors = Math.max(out.colors, l0.colors);
       const px = s => { const p = s?.player; return p && Number.isFinite(p.x) ? [p.x, p.y] : null; }; let moved = 0, seen = 0;
       for (const k of ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"]) { const p = px(state()), l = look(shot()); await act([[k, 500]]); const q = px(state()); if (p && q && Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-3) moved++; if (differ(l, look(shot())) > .01) seen++; }
-      return { ...out, moved, seen, sound, end: shot()?.toDataURL("image/jpeg", .85), s0, s1, s2: state(), errors };
+      return { ...out, moved, seen, sound, shown: shown(), end: shot()?.toDataURL("image/jpeg", .85), s0, s1, s2: state(), errors };
     },
     async play(i) {
       await ready(); const p = window.game?.plays?.[i]; const before = state(), t = real.now(); let ok = false, why = "";
       let log = null; if (typeof p?.steps === "function") log = await drive(i => { try { return p.steps(state(), i); } catch (e) { note("autopilot threw " + e); return null; } }, p.seconds); else await act(p?.steps); const after = state();
       try { const r = p.check(before, after); ok = r === true; why = ok ? "" : String(r).slice(0, 300); } catch (e) { why = "check threw " + e; }
-      return { name: String(p?.name), log, ok, why, sound, before, after, picture: shot()?.toDataURL("image/jpeg", .85), seconds: now / 1000, realMs: Math.round(real.now() - t), errors };
+      return { name: String(p?.name), log, ok, why, sound, shown: shown(), before, after, picture: shot()?.toDataURL("image/jpeg", .85), seconds: now / 1000, realMs: Math.round(real.now() - t), errors };
     },
     // The recorded keys again on a fresh page, without the autopilot: a win that was not played does not repeat.
     async replay(log, every = 0) { await ready(); const film = []; await drive(i => { if (every && i % every === 0) film.push(shot().toDataURL("image/jpeg", .8)); return i < log.length ? log[i] : null; }, log.length / 10 + 1, every); return { state: state(), picture: shot()?.toDataURL("image/jpeg", .85), film, errors }; },
@@ -127,10 +132,14 @@ export function playKit(playtest) {
 /** Nothing in a game's page may load or send anything. */
 export const GAME_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:";
 
+/** The names in window.art that hold 3D files. A page that has any also gets the 3D kit. */
+export const modelNames = (art) => Object.keys(art).filter((name) => /^model\d*$/.test(name));
+const KIT_3D = /<script id="nanoodle-3d">[\s\S]*?<\/script>/;
+
 /** The page with the kit, or only its wired files under window.art, in front of everything else. */
 export function gamePage(html, { art = {}, playtest = false } = {}) {
   const files = JSON.stringify(art).replace(/</g, "\\u003c");
-  const head = `<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true)` : ""}</script>`;
+  const head = `<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true)` : ""}</script>${modelNames(art).length ? `<script id="nanoodle-3d">(${stageKit})()</script>` : ""}`;
   const doctype = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(html);
   const cut = doctype ? doctype[0].length : 0;
   return (cut ? html.slice(0, cut) : "<!doctype html>") + head + html.slice(cut);
@@ -142,5 +151,5 @@ export function unpackGame(page) {
   if (!head) return { html: page, art: {} };
   let art = {};
   try { art = JSON.parse(head[1]); } catch { /* not ours after all */ }
-  return { html: page.replace(head[0], () => ""), art };
+  return { html: page.replace(head[0], () => "").replace(modelNames(art).length ? KIT_3D : "", ""), art };
 }

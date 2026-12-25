@@ -42,22 +42,24 @@ const RENDER_TIMEOUT_MS = 120_000;
 
 export async function findChromium() {
   await builtins();
-  const { existsSync, readdirSync } = await import("node:fs");
+  const { accessSync, constants, readdirSync, statSync } = await import("node:fs");
+  // A folder or a file that cannot be started would fail only after the steps before it were paid for.
+  const isProgram = (file) => { try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; } };
   const env = process.env.NANOODLE_CHROME || process.env.CHROME_PATH;
-  if (env && existsSync(env)) return env;
+  if (env && isProgram(env)) return env;
   const cache = path.join(os.homedir(), ".cache", "ms-playwright");
   try {
     for (const d of readdirSync(cache).sort().reverse()) {
       for (const sub of ["chrome-headless-shell-linux64/chrome-headless-shell", "chrome-linux64/chrome", "chrome-mac/Chromium.app/Contents/MacOS/Chromium"]) {
         const p = path.join(cache, d, sub);
-        if (existsSync(p)) return p;
+        if (isProgram(p)) return p;
       }
     }
   } catch { /* no cache */ }
   for (const name of ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]) {
     for (const dir of (process.env.PATH || "").split(path.delimiter)) {
       const p = path.join(dir, name);
-      if (existsSync(p)) return p;
+      if (isProgram(p)) return p;
     }
   }
   return null;

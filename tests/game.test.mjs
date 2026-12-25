@@ -63,6 +63,21 @@ test("a finished game passes every check, and each broken one fails the check me
   });
 });
 
+/** The small game with its world in 3D, the hero from a wired file. */
+const IN_3D = [["function draw() { world();", "function draw() { world3(p.x);"], ["let scene = ", `const { group, box, tube } = kit3d.build, view = kit3d.view(960, 540), fox = kit3d.model(window.art.model);
+const land = kit3d.make(group({}, box([20, .2, 6], { color: "#5a9a48" }, { at: [8, -.1, 0] }), Array.from({ length: 12 }, (_, i) => group({ at: [i * 1.6 - 1, 0, -2] }, tube(.1, .1, .6, { color: "#765032" }, { at: [0, .3, 0] }), tube(0, .5, 1.2, { color: "#2f7d4a" }, { at: [0, 1.1, 0] })))));
+function world3(px) { world(); x.drawImage(view.draw({ eye: [px / 60, 3, 7], look: [px / 60, .5, 0], fog: { color: "#99bbdd", near: 8, far: 30 }, things: [{ model: land }, { model: fox, at: [px / 60, 0, 0], turn: 90, scale: .012, clip: "Run", time: t, from: { clip: "Survey", time: t }, blend: held.ArrowRight ? 1 : 0 }] }), 0, 0); }
+let scene = `]].reduce((page, [a, b]) => { assert.ok(page.includes(a), a); return page.replace(a, () => b); }, GOOD);
+const FOX = "data:model/gltf-binary;base64," + readFileSync(new URL("./fixtures/fox/Fox.glb", import.meta.url)).toString("base64");
+
+test("a game draws a wired 3D model with its clips, and is told when it leaves one out", { timeout: 60000 }, async (t) => {
+  const h = await openGameHost({ three: true }); t.after(() => h.close());
+  const good = await playtestGame(h.play, IN_3D, { art: { model: FOX } });
+  assert.ok(gameFinished(good), JSON.stringify([good.checks, good.errors]));
+  const left = await playtestGame(h.play, IN_3D, { art: { model: FOX, model2: FOX.replace("base64,", "base64, ") } });
+  assert.match(left.errors.join(), /art\.model2 is there and no playtest saw it/);
+});
+
 test("a wired sound counts as played however the game plays it, and is missed when it is not", { timeout: 60000 }, async (t) => {
   const { play } = await host(t), art = { audio: WAV_DATA_URL };
   const cases = [
@@ -186,10 +201,10 @@ test("a change or a repair that gets an empty answer also says what to do", { ti
   const empty = { json: { choices: [{ message: { content: null } }] } };
   const change = await run(t, graph({ game: GOOD, prompt: "add an area" }), [empty]);
   assert.equal(change.wrap.error?.code ?? change.wrap.error?.cause?.code, "empty-result");
-  assert.match(String(change.wrap.error?.message), /another Game step/);
+  assert.match(String(change.wrap.error?.message), /another step/);
   const repair = await run(t, graph(), [page(STUCK), empty]);
   assert.ifError(repair.wrap.error);
-  assert.match(repair.out.report, /stopped early: .*another Game step.*marked for games$/m);
+  assert.match(repair.out.report, /stopped early: .*another step.*marked for games$/m);
 });
 
 test("a marked model gets the effort that worked, unless the step has its own", { timeout: 60000 }, async (t) => {

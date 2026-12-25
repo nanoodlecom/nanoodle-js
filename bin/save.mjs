@@ -3,7 +3,7 @@ import { access, constants, mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { throwIfAborted } from "../src/deadline.mjs";
 import { MediaRef, NanoodleError, extForMime, sniffMime } from "../src/index.mjs";
-import { morePorts, stepValues } from "./steps.mjs";
+import { isTextPort, morePorts, stepValues } from "./steps.mjs";
 
 /** Refuse an output folder that cannot be used while the run is still free. Creates nothing. */
 export async function assertWritable(dir) {
@@ -97,7 +97,7 @@ export async function saveResults(wf, result, steps, { dir, signal, say }) {
     const out = result.nodes[o.nodeId]?.out || {};
     // An animated sheet produces a movie even with the turntable off.
     // A single pose without a turntable produces only the existing PNG.
-    for (const port of morePorts(o.type, out)) pending.push({ o, value: port === "report" ? out[port] : new MediaRef(out[port]), port });
+    for (const port of morePorts(o.type, out)) pending.push({ o, value: isTextPort(o.type, port) ? out[port] : new MediaRef(out[port]), port });
     if (o.type !== "vframes") continue;
     for (let frame = 2; out["frame" + frame]; frame++) {
       frameFiles[o.key] ??= [];

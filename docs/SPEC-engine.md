@@ -158,14 +158,14 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 
 | Steps | Request |
 | --- | --- |
-| `llm`, `vision`, `game` | `POST /api/v1/chat/completions` |
+| `llm`, `vision`, `game`, `draw2d`, `build3d` | `POST /api/v1/chat/completions` |
 | `decide` | `POST /api/v1/decisions` |
 | `image`, `edit`, `inpaint` | `POST /v1/images/generations` |
 | `tvideo`, `ivideo`, `vedit`, `lipsync`, `model3d` | `POST /api/generate-video`, then `GET /api/video/status` |
 | `music`, `remix`, `tts`, `cleanvoice` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
 | `transcribe` | `POST /api/v1/audio/transcriptions` as a form with a file |
 
-Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.17.2`, `nanoodle-py/0.10.1` or `nanoodle-rs/0.4.1`. The download of a finished result carries `Authorization` without `x-api-key`.
+Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.18.0`, `nanoodle-py/0.10.1` or `nanoodle-rs/0.4.1`. The download of a finished result carries `Authorization` without `x-api-key`.
 
 Spaces and line breaks around the key and the base URL are removed. A key with a control character or a character outside ASCII is refused with `auth`, and a base URL that is not `http` or `https` with `invalid-setting`. Both happen before the run, and the value is not printed. Half of a surrogate pair in a text goes out as an escape such as `\ud83d`.
 
@@ -306,9 +306,30 @@ It ends when every check holds, or after `rounds` repairs. The default is 3, the
 | `winnable` | The play named `win` reaches the win, and its recorded keys reach it again on a fresh page |
 
 - With a `game` wired in, or a saved one in the field `game`, the prompt is a change to that game. The wire wins. The field holds a data URL or the text of the page. A change that cannot be made is `empty-result`.
-- Wired pictures and sound are put into the page. It loads nothing from the web.
+- Wired pictures, sound and 3D models are put into the page. It loads nothing from the web.
+- A 3D model comes in through `mesh`, `mesh2` and so on, as a GLB file with its skins and animations. All of them together may have 30 MB. The model learns their size, their parts and the names of their clips, and sees a picture of them when it can. A page with a 3D model gets a small 3D renderer. A wired model that no play shows is an error in the report.
 - A model wrote the page, so the step keeps Chromium's sandbox on and refuses every request the page makes. Where the sandbox cannot start, the step fails with `missing-tool`. `NANOODLE_CHROME_NO_SANDBOX=1` turns the sandbox off, for a container that isolates the run itself.
 - `reasoningEffort: default` sends the effort that the model was tested with, when it has one.
+- `report` starts with `finished` or `not finished`.
+
+### A drawing or a 3D model as code
+
+`draw2d` and `build3d` ask a chat model for a short script instead of a file. The step runs the script in Chromium, as it runs a game, and turns it into files:
+
+| Step | `image` | `sheet` | Other outputs |
+| --- | --- | --- | --- |
+| `draw2d` | The first frame, a PNG with a see-through background | Every frame of every clip, one row for each clip, a PNG | `layout`: JSON with `cell` (width and height) and `clips`, each with `row`, `frames`, `seconds` and `loop` |
+| `build3d` | A picture of the model, a PNG | The model in the poses of its clips, a JPEG | `model`: a GLB file with named parts and its animations |
+
+1. The build: the prompt and the wired pictures. The answer is the script.
+2. The step runs it and checks it: no error, something is visible, nothing is cut off, every clip moves, a clip that repeats ends as it starts.
+3. An improvement: the script, the report and, for a model that sees, a picture of the result. The answer is a diff, or `DONE`. The step runs the script again. A result with a lower score is undone.
+
+It ends when the model answers `DONE` and every check holds, or after `rounds` improvements. The default is 2, the most is 6, and 0 only builds. A failed request ends the step with the best result so far.
+
+- `image` of `draw2d` and `model` of `build3d` carry their script inside the file. Wire them into `drawing` or `mesh` of the same kind of step, and the prompt is a change to them, with at least one round. A picture without a script on `drawing` is `invalid-input` before anything is paid for.
+- `mesh` also takes any other GLB file. The step keeps it, with its skins and clips, and adds parts and clips to it.
+- `reasoningEffort` is `low` when it is not set, and `default` sends none.
 - `report` starts with `finished` or `not finished`.
 
 ### Decide
@@ -419,7 +440,7 @@ PNG pictures, PCM WAV sound and matching MP4 clips (`combine` with `dedup` off) 
 | `combine` with `dedup` on, which is the default | `ffmpeg`, `ffprobe`, an H.264 encoder |
 | `depthshift` | `ffmpeg`, an H.264 encoder |
 | `render3d` | Chromium or Chrome. For a video also `ffmpeg` and an H.264 encoder. |
-| `game` | Chromium or Chrome, with its sandbox |
+| `game`, `draw2d`, `build3d` | Chromium or Chrome, with its sandbox |
 
 - Other formats need `ffmpeg` and `ffprobe` on `PATH`. A step that finds them missing fails with `missing-tool`.
 - Chromium is found on `PATH`, in Playwright's folder, or at the path in `NANOODLE_CHROME` or `CHROME_PATH`.

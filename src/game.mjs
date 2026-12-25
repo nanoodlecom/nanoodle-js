@@ -7,8 +7,9 @@
  * fresh, with the play kit in front, and returns what `window.__kit[method](...args)` answers.
  */
 import { NanoodleError } from "./errors.mjs";
-import { gamePage } from "./game-kit.mjs";
+import { gamePage, modelNames } from "./game-kit.mjs";
 import { GAME_ROUNDS } from "./model-rules.mjs";
+import { CLIPS, SOLIDS } from "./stage-kit.mjs";
 
 export const GAME_ROUNDS_MAX = 8;
 /** Mends a hunk that no longer fits its place. It gets a few lines, never the whole job. */
@@ -43,7 +44,7 @@ ${CONTRACT}
 
 Reply with the complete page in one \`\`\`html block and nothing after it.`;
 
-const EMPTY = "the model sent an empty answer. It may have thought for too long. Ask for less and add the rest with another Game step, lower the reasoning effort, or choose a model that is marked for games";
+export const EMPTY = "the model sent an empty answer. It may have thought for too long. Ask for less and add the rest with another step, lower the reasoning effort, or choose a model that is marked for games";
 
 const CHECKS = {
   runs: "the page loads and answers",
@@ -57,12 +58,28 @@ const CHECKS = {
   winnable: "the recorded keys of the win play win again on a fresh page",
 };
 
-/** The files a game can use, as the model reads about them. */
-function artNote(art) {
-  const names = Object.keys(art);
-  if (!names.length) return "";
+const KIT_3D = `3D KIT
+The page already has window.kit3d. Draw the world in 3D with it and copy its picture onto the canvas. Text, bars and buttons go on top in 2D.
+  const hero = kit3d.model(art.model);      // { size: [w, h, d], min, max, clips: [{ name, seconds }] }. Read each file once
+  const view = kit3d.view(960, 540);      // one for the whole game
+  ctx.drawImage(view.draw({ eye: [x, y, z], look: [x, y, z], fov: 45, sky: ["#top", "#bottom"], sun: { from: [4, 7, 5], color: "#fff1dc", power: 2.2 }, light: ["#from above", "#from below"],
+    fog: { color: "#hex", near, far }, shadowSize: 20,      // how far around look shadows reach
+    things: [{ model: hero, at: [x, y, z], turn: degrees, scale: 1, clip: "walk", time: seconds, from: { clip: "idle", time }, blend: 0..1, tint: "#hex", alpha: 1, hide: false }] }), 0, 0);
+  view.project([x, y, z])      // [x, y, in front of the camera] on the canvas after the last draw, for labels and bars
+  kit3d.make(root, clips)      // a new model out of solids: ground, trees, walls, coins, enemies
+y is up. turn: 0 faces +z and turn: 90 faces +x, so a thing that moves by (dx, dz) has turn = Math.atan2(dx, dz) * 180 / Math.PI. from and blend fade from one clip into the next: raise blend from 0 to 1 in about 0.2 s.
+Give things the size they need with scale, from model.size. Build everything that stands still as one model, and use one model for all things that look the same. At most 60 things and 150000 triangles in a picture.
+const { group, box, ball, tube, lathe, extrude, pipe, ring, mesh } = kit3d.build. ${SOLIDS}
+${CLIPS}
+show("map") draws the world with this kit from high above (flat: metres makes a view without perspective), and show("cast") places the characters in rows.`;
+
+/** The files a game can use, as the model reads about them. three: what surveying the 3D ones found. */
+function artNote(art, three) {
+  const names = Object.keys(art).filter((name) => !/^model\d*$/.test(name));
+  const models = three ? `\n\n3D MODELS\nwindow.art also holds finished 3D models as data: URLs. Use every one of them, with its clips:\n${three.words}${three.look ? "\nThe last attached picture shows them." : ""}\n\n${KIT_3D}` : "";
+  if (!names.length) return models;
   return `\n\nFILES\nThe page already has window.art, an object of data: URLs. Use every one of these:\n${names.map((name) =>
-    `- art.${name}: ${name === "audio" ? "a sound file. Loop it quietly as music after the first key press." : "a picture, attached in this order. Draw it in the game (as a sprite, a background or a texture), or cut parts out of it. If its background is one flat color, make that color transparent."}`).join("\n")}\nWait until pictures are decoded before the first frame. Never copy the data into the page.`;
+    `- art.${name}: ${name === "audio" ? "a sound file. Loop it quietly as music after the first key press." : "a picture, attached in this order. Draw it in the game (as a sprite, a background or a texture), or cut parts out of it. If its background is one flat color, make that color transparent."}`).join("\n")}\nWait until pictures are decoded before the first frame. Never copy the data into the page.${models}`;
 }
 
 /** The page inside a reply: the longest fenced block that looks like one, or a bare document. */
@@ -102,6 +119,7 @@ export async function playtestGame(play, html, { art = {}, signal } = {}) {
   const winnable = again?.state?.scene === "won";
   const errors = [...new Set([info, basics, map, cast, ...plays].flatMap((r) => r.errors || []))].slice(0, 12);
   if (art.audio && !basics.failed && ![basics, ...plays].some((r) => r.sound)) errors.push("art.audio is there and no playtest heard it: play it in a loop after the first key press");
+  for (const name of modelNames(art)) if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes(name))) errors.push(`art.${name} is there and no playtest saw it: draw it with kit3d`);
   const checks = {
     runs: !basics.failed, clean: !errors.length, painted: (basics.colors || 0) >= 12, alive: (basics.idle || 0) > 0.002,
     answers: (basics.moved || 0) > 0 || (basics.seen || 0) > 0,
@@ -147,9 +165,9 @@ ${sees ? "The picture shows what the playtest saw. Look at it as a player would.
  * model gets the page and the parts that are left, to quote their lines again as they stand there.
  * It never writes the page itself. → the page, and the parts that fit nowhere.
  */
-export async function applyParts(diff, html, smartapply, ask) {
+export async function applyParts(diff, html, smartapply, ask, file = "index.html") {
   const refuse = async () => { throw new Error("does not fit"); };
-  const apply = async (patch, page) => (await smartapply(patch, { "index.html": page }, { model: GAME_REPAIR_MODEL, apiKey: "host", callLlmForApply: refuse }))["index.html"] || page;
+  const apply = async (patch, page) => (await smartapply(patch, { [file]: page }, { model: GAME_REPAIR_MODEL, apiKey: "host", callLlmForApply: refuse }))[file] || page;
   try {
     const whole = await apply(diff, html);
     if (whole !== html) return { html: whole, missed: [] };
@@ -158,15 +176,15 @@ export async function applyParts(diff, html, smartapply, ask) {
   const each = async (parts) => {
     const missed = [];
     for (const part of parts) {
-      try { html = await apply("--- a/index.html\n+++ b/index.html\n" + part.trimEnd() + "\n", html); } catch { missed.push(part.trimEnd()); }
+      try { html = await apply(`--- a/${file}\n+++ b/${file}\n${part.trimEnd()}\n`, html); } catch { missed.push(part.trimEnd()); }
     }
     return missed;
   };
   let missed = await each(partsOf(diff));
   if (!missed.length) return { html, missed };
-  const content = `The parts of a diff below do not fit the file, because their context lines or removed lines are not quoted exactly. Write them again as a unified diff of index.html. Copy every context line and removed line from the file character by character, and keep each change as it was meant. Leave out a part whose change is already in the file. Reply with the diff only.
+  const content = `The parts of a diff below do not fit the file, because their context lines or removed lines are not quoted exactly. Write them again as a unified diff of ${file}. Copy every context line and removed line from the file character by character, and keep each change as it was meant. Leave out a part whose change is already in the file. Reply with the diff only.
 
-FILE index.html
+FILE ${file}
 ${html}
 
 PARTS THAT DO NOT FIT
@@ -186,14 +204,15 @@ ${missed.join("\n")}`;
  * @param {string} [job.start] a finished page to change instead of building one
  * @param {Record<string, string>} [job.art] name → data: URL, for the page
  * @param {string[]} [job.images] what the model sees of them
+ * @param {{ words: string, look: string | null }} [job.three] what the 3D models in art hold. The page then has the 3D kit
  * @param {boolean} [job.sees] the model can look at pictures
  * @param {number} [job.rounds] how many repairs at most. It stops as soon as every check holds.
  * @param {(messages: object[], model?: string) => Promise<string>} job.chat
  * @param {(html: string, method: string, args: any[]) => Promise<any>} job.play
  * @param {() => Promise<object>} job.patchling
  */
-export async function buildGame({ brief, start, art = {}, images = [], rounds = GAME_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, signal }) {
-  const files = artNote(art), changing = !!start;
+export async function buildGame({ brief, start, art = {}, images = [], three = null, rounds = GAME_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, signal }) {
+  const files = artNote(art, three), changing = !!start, look = [...images, three?.look].filter(Boolean);
   const chat = (...request) => send(...request).catch((error) => {
     if (error?.code === "empty-result") error.message = EMPTY; // it keeps what the error knows about the bill
     throw error;
@@ -202,8 +221,8 @@ export async function buildGame({ brief, start, art = {}, images = [], rounds = 
   if (!html) {
     progress("building the game…");
     const text = "BRIEF\n" + brief + files;
-    const reply = await chat([{ role: "system", content: BUILD }, { role: "user", content: images.length
-      ? [{ type: "text", text }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] : text }]);
+    const reply = await chat([{ role: "system", content: BUILD }, { role: "user", content: look.length
+      ? [{ type: "text", text }, ...look.map((url) => ({ type: "image_url", image_url: { url } }))] : text }]);
     html = gamePageOf(reply);
     if (!html) throw new NanoodleError(reply.trim() ? "the model answered without a page. Choose a model that builds games on its own" : EMPTY, { code: "empty-result" });
   }
@@ -225,11 +244,11 @@ export async function buildGame({ brief, start, art = {}, images = [], rounds = 
       answers.push(text);
       return { choices: [{ message: { content: text } }] };
     };
-    const sheet = best.result.sheet;
+    const seen = sees ? [best.result.sheet, wish && three?.look].filter(Boolean).map((url) => ({ media_type: "image/jpeg", data: url.split(",")[1] })) : [];
     let diff;
     try {
       diff = await generateDiff(buildEnvironment({ "index.html": best.html }), fixGoal(changing ? "Keep the game as it is, except for the requested change." : brief, files, best.result, trouble, wish, sees),
-      { model: "game", apiKey: "host", callLlm: ask(), signal, images: sheet && sees ? [{ media_type: "image/jpeg", data: sheet.split(",")[1] }] : null });
+      { model: "game", apiKey: "host", callLlm: ask(), signal, images: seen.length ? seen : null });
     } catch (error) {
       signal?.throwIfAborted();
       // The game so far is paid for. A repair that cannot be asked for does not lose it.

@@ -58,7 +58,7 @@ const REQUIRED = {
 };
 
 // Programs a step cannot do without, whatever its input. Other local steps need ffmpeg only for some formats.
-const NEEDS = { vframes: ["ffmpeg"], extractaudio: ["ffmpeg"], soundtrack: ["ffmpeg"], depthshift: ["ffmpeg"], render3d: ["chrome"], game: ["chrome"] };
+const NEEDS = { vframes: ["ffmpeg"], extractaudio: ["ffmpeg"], soundtrack: ["ffmpeg"], depthshift: ["ffmpeg"], render3d: ["chrome"], game: ["chrome"], draw2d: ["chrome"], build3d: ["chrome"] };
 
 // The same, but only in one case.
 const NEEDS_WHEN = { combine: [{ program: "ffmpeg", when: "dedup is on, which is the default" }] };

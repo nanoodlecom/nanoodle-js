@@ -1,4 +1,4 @@
-import { GAME_ROUNDS } from "./model-rules.mjs";
+import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_ROUNDS } from "./model-rules.mjs";
 
 /** Which node types contribute user inputs, and with what fields (mirrors play.html INPUT_SPECS). */
 export const INPUT_SPECS = {
@@ -11,6 +11,8 @@ export const INPUT_SPECS = {
             { f: "system", label: "System prompt", kind: "textarea", optional: true, def: "You are a helpful, concise assistant." }],
   game:    [{ f: "prompt", label: "Game idea", kind: "textarea" },
             { f: "game", label: "Game to change", kind: "textarea", optional: true }],
+  draw2d:  [{ f: "prompt", label: "Drawing", kind: "textarea" }],
+  build3d: [{ f: "prompt", label: "3D model", kind: "textarea" }],
   image:   [{ f: "prompt", label: "Image prompt", kind: "textarea" }],
   tvideo:  [{ f: "prompt", label: "Video prompt", kind: "textarea" }],
   music:   [{ f: "prompt", label: "Style / prompt", kind: "textarea" }],
@@ -28,6 +30,12 @@ export const INPUT_SPECS = {
 const SIZES = ["1024x1024", "1024x1536", "1536x1024", "auto"];
 const DURATIONS = ["5", "10"];
 
+const CRAFT_SETTINGS = [
+  { f: "model", label: "Model", kind: "model" },
+  { f: "rounds", label: "Improvements at most", kind: "number", def: String(CRAFT_ROUNDS) },
+  { f: "reasoningEffort", label: "Reasoning effort", kind: "select", options: ["default", "low", "medium", "high"], open: true, def: CRAFT_EFFORT },
+];
+
 /** Per-node knobs that are not part of the IO shape (mirrors play.html SETTING_SPECS). */
 export const SETTING_SPECS = {
   llm: [
@@ -43,6 +51,8 @@ export const SETTING_SPECS = {
     { f: "rounds", label: "Repairs at most", kind: "number", def: String(GAME_ROUNDS) },
     { f: "reasoningEffort", label: "Reasoning effort", kind: "select", options: ["default", "low", "medium", "high"], open: true, def: "default" },
   ],
+  draw2d: CRAFT_SETTINGS,
+  build3d: CRAFT_SETTINGS,
   vision: [
     { f: "model", label: "Model", kind: "model" },
     { f: "q", label: "Question", kind: "textarea", def: "Describe this image." },

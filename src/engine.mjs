@@ -17,7 +17,7 @@ import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./val
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
 /** Ports whose value is media a later node will fetch or inline. */
-const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|background|model|sheet|paletteImage|game)$|^(?:img|image|vid|clip|ref|frame)\d*$/;
+const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|background|model|sheet|paletteImage|game|drawing)$|^(?:img|image|vid|clip|ref|frame|mesh)\d*$/;
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d", "game"]);
 
 function mediaOutputKeys(node, out) {

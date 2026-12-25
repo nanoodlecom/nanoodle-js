@@ -12,13 +12,14 @@ import { Cdp, findChromium, missingChromium, waitForDevTools } from "./render3d.
 
 const ADDRESS = "http://game.invalid/", PLAY_TIMEOUT_MS = 120_000;
 
-export async function openGameHost({ signal = new AbortController().signal } = {}) {
+/** three: the pages draw in 3D. Chromium then does that on the processor, which it does not offer by itself. */
+export async function openGameHost({ signal = new AbortController().signal, step = "game", three = false } = {}) {
   const missing = await missingChromium();
-  if (missing) throw new NanoodleError(missing.message.replace(/^render3d needs/, "game needs"), { code: "missing-tool" });
+  if (missing) throw new NanoodleError(missing.message.replace(/^render3d needs/, step + " needs"), { code: "missing-tool" });
   const profile = await mkdtemp(join(tmpdir(), "nanoodle-game-"));
   const unsandboxed = process.env.NANOODLE_CHROME_NO_SANDBOX === "1";
   const child = spawn(await findChromium(), ["--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`,
-    ...(unsandboxed ? ["--no-sandbox"] : []), "--no-first-run", "--disable-background-networking", "--disable-gpu", "--mute-audio",
+    ...(unsandboxed ? ["--no-sandbox"] : []), "--no-first-run", "--disable-background-networking", ...(three ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : ["--disable-gpu"]), "--mute-audio",
     "--host-resolver-rules=MAP * ~NOTFOUND", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   const exited = new Promise((resolve) => child.once("close", resolve));
   let ws, closing, said = "";
@@ -37,7 +38,7 @@ export async function openGameHost({ signal = new AbortController().signal } = {
     ws = new WebSocket(await waitForDevTools(child, signal));
     await new Promise((resolve, reject) => {
       ws.addEventListener("open", resolve, { once: true });
-      for (const end of ["error", "close"]) ws.addEventListener(end, () => reject(new NanoodleError("game: could not connect to Chromium")), { once: true });
+      for (const end of ["error", "close"]) ws.addEventListener(end, () => reject(new NanoodleError(step + ": could not connect to Chromium")), { once: true });
     });
     cdp = new Cdp(ws, ({ method, params, sessionId }) => {
       if (method !== "Fetch.requestPaused") return;
@@ -50,7 +51,7 @@ export async function openGameHost({ signal = new AbortController().signal } = {
     await close();
     if (signal.aborted) throw abortReason(signal);
     if (/sandbox/i.test(said)) {
-      throw new NanoodleError("game: Chromium could not start its sandbox on this computer. A game is code that a model wrote, so it is not run without one. " +
+      throw new NanoodleError(step + ": Chromium could not start its sandbox on this computer. The page is code that a model wrote, so it is not run without one. " +
         "Allow unprivileged user namespaces, or set NANOODLE_CHROME_NO_SANDBOX=1 if this already runs in a container of its own.", { code: "missing-tool" });
     }
     throw error;
