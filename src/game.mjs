@@ -69,6 +69,7 @@ The page already has window.kit3d. Draw the world in 3D with it and copy its pic
   kit3d.make(root, clips)      // a new model out of solids: ground, trees, walls, coins, enemies
 y is up. turn: 0 faces +z and turn: 90 faces +x, so a thing that moves by (dx, dz) has turn = Math.atan2(dx, dz) * 180 / Math.PI. from and blend fade from one clip into the next: raise blend from 0 to 1 in about 0.2 s.
 Give things the size they need with scale, from model.size. Build everything that stands still as one model, and use one model for all things that look the same. At most 60 things and 150000 triangles in a picture.
+Never lose the hero behind something: when a tall thing stands between the camera and the hero, raise or turn the camera, or draw that thing with alpha 0.3.
 const { group, box, ball, tube, lathe, extrude, pipe, ring, mesh } = kit3d.build. ${SOLIDS}
 ${CLIPS}
 show("map") draws the world with this kit from high above (flat: metres makes a view without perspective), and show("cast") places the characters in rows.`;
