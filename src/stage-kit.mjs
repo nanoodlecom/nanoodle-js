@@ -458,6 +458,7 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
 
 /** What kit3d.build offers. The Game step shows it as well. */
 export const SOLIDS = `Sizes are in metres. y is up, the ground is y = 0, and a figure faces +z. Turns are degrees [x, y, z]; one number turns about y.
+  Two surfaces at the same height flicker: let water, a path or a carpet end at least 0.02 above what it lies on.
   group({ name, at: [x, y, z], turn, scale }, ...parts)      parts that move together, turning about \`at\`: put a leg's group at the hip
   box([w, h, d], look, how)      how = { name, at, turn, scale }, and round: how far the edges are rounded
   ball(radius or [rx, ry, rz], look, how)
