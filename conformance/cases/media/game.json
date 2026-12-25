@@ -619,7 +619,7 @@
  },
  {
   "name": "wired-game",
-  "note": "a wired game is changed, with one diff and no new build, also with rounds 0. A new picture takes the next free name",
+  "note": "a wired game is changed, with one diff and no new build, also with rounds 0. A new picture takes the next free name. What the step has saved is not used",
   "requires": [
    "chrome"
   ],
@@ -680,6 +680,7 @@
      "fields": {
       "model": "m",
       "prompt": "walk faster",
+      "game": "a saved one that is no page",
       "rounds": "0"
      }
     }

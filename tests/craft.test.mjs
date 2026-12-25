@@ -206,7 +206,7 @@ test("no repair is paid for once the browser has ended", async (t) => {
   const answers = (...list) => { const asked = []; return { asked, chat: async (messages) => { asked.push(messages); return list[asked.length - 1]; } }; };
   await t.test("a drawing that was never seen", async () => {
     const { asked, chat } = answers("```js\n" + SMALL + "\n```");
-    await assert.rejects(craft({ kind: "draw2d", brief: "a dot", chat, play: gone, patchling }), /Chromium disconnected/);
+    await assert.rejects(craft({ kind: "draw2d", brief: "a dot", chat, play: gone, patchling }), { code: "media-failed", message: /Chromium disconnected/ });
     assert.equal(asked.length, 1);
   });
   await t.test("a drawing whose repair was not seen", async () => {
@@ -219,7 +219,7 @@ test("no repair is paid for once the browser has ended", async (t) => {
   });
   await t.test("a change", async () => {
     const { asked, chat } = answers();
-    await assert.rejects(craft({ kind: "draw2d", brief: "bigger", start: SMALL, chat, play: gone, patchling }), /the change could not be made: .*Chromium disconnected/);
+    await assert.rejects(craft({ kind: "draw2d", brief: "bigger", start: SMALL, chat, play: gone, patchling }), { code: "media-failed", message: /the change could not be made: .*Chromium disconnected/ });
     assert.equal(asked.length, 0);
   });
   await t.test("a game", async () => {

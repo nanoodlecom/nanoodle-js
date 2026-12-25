@@ -199,7 +199,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     if (/^\s*data:[^,]*,?\s*$/i.test(f[field[0]] ?? "")) throw new NanoodleError("the saved file is cut off — choose it again", { code: "invalid-input" });
   }
 
-  if (type === "game" && known("game") && filled(f.game) && !/^\s*(?:<|data:|https?:)/i.test(f.game)) {
+  if (type === "game" && known("game") && !has("game") && filled(f.game) && !/^\s*(?:<|data:|https?:)/i.test(f.game)) {
     throw new NanoodleError("the saved game is neither a page nor a link to one — choose the .html file again", { code: "invalid-input" });
   }
 
