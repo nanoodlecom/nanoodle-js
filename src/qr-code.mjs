@@ -58,7 +58,7 @@ export function checkSides(fields, has) {
 /** The error of a look that lacks its browser, with the way out that needs none. */
 export function orPlain(error) {
   if (!isNode()) return error; // plain is not drawn in a page either
-  return new NanoodleError(`${error.message} Or set look to plain: that QR code needs no other program, unless it lies on an SVG.`, { code: error.code });
+  return new NanoodleError(`${error.message.replace(/[^.]$/, "$&.")} Or set look to plain: that QR code needs no other program, unless it lies on an SVG.`, { code: error.code });
 }
 
 /** About the share of a soft edge that lies before `t`, which is counted in widths of its blur. */

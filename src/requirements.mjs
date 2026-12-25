@@ -209,7 +209,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
 
   if (type === "split") checkSplit(f, { ports, media, known });
   if (type === "compare") checkCompare(f, { ports, media, known });
-  if (type === "game" && known("game") && filled(f.game) && !/^\s*(?:<|data:|https?:)/i.test(f.game)) {
+  if (type === "game" && known("game") && !has("game") && filled(f.game) && !/^\s*(?:<|data:|https?:)/i.test(f.game)) {
     throw new NanoodleError("the saved game is neither a page nor a link to one — choose the .html file again", { code: "invalid-input" });
   }
 

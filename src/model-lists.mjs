@@ -9,12 +9,12 @@ const PATHS = { image: "/api/v1/image-models", video: "/api/v1/video-models", au
 const LIST_TIMEOUT_MS = 30_000;
 
 /** The models of one kind. The list is public, so the key stays at home. */
-const loadList = ({ fetch, baseUrl }, kind, signal) => retryGet(() => withinLimit(async (limit) => {
+const loadList = ({ fetch, baseUrl }, kind, signal) => withinLimit((limit) => retryGet(async () => {
   const response = await fetchAtHome(fetch, baseUrl + PATHS[kind], { signal: limit.signal });
   if (!response.ok) throw await answerError(response);
   const answer = await response.json(), rows = Array.isArray(answer) ? answer : answer?.data;
   return Array.isArray(rows) ? rows : [];
-}, { signal, ms: LIST_TIMEOUT_MS, message: "the list of models did not come in time", code: "network" }), signal);
+}, limit.signal), { signal, ms: LIST_TIMEOUT_MS, message: "the list of models did not come in time", code: "network" });
 
 /** The catalog with these lists behind the rows that were given. One that does not come adds nothing. */
 export async function withModelLists(client, catalog, kinds, signal) {

@@ -855,9 +855,10 @@ export class NanoClient {
   /**
    * Download hosted media (CDN — no auth headers) and inline it as a data: URL.
    * Used when a chat audio part needs base64 bytes but the upstream node produced an https URL.
+   * `page`: a web page is what is wanted, and no sign of a missing file.
    */
-  async fetchMediaDataUrl(url, { signal } = {}) {
-    const { bytes, response: r } = await downloadMedia(url, { fetch: this.fetch, signal, what: "media to inline", noPage: true });
+  async fetchMediaDataUrl(url, { signal, page = false } = {}) {
+    const { bytes, response: r } = await downloadMedia(url, { fetch: this.fetch, signal, what: "media to inline", noPage: !page });
     return bytesToDataUrl(bytes, mediaTypeOf(r) || undefined); // sniffs magic bytes when the CDN's content-type is generic
   }
 

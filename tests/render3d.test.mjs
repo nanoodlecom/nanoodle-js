@@ -261,3 +261,15 @@ test("render3d video rounds to one frame and renders the start of each sweep", a
   assert.equal(track.samples[0].dur / track.timescale, 0.25);
   assert.deepEqual(poses.map(({ azimuth, animTime, clipPos }) => [azimuth, animTime, clipPos]), [[17, 0, 1.05]]);
 });
+
+test("a Chromium that cannot be reached is as good as missing", { skip: process.platform === "win32" }, async (t) => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises"), { join } = await import("node:path"), { tmpdir } = await import("node:os");
+  const dir = await mkdtemp(join(tmpdir(), "nanoodle-test-")), chrome = process.env.NANOODLE_CHROME;
+  t.after(async () => {
+    if (chrome === undefined) delete process.env.NANOODLE_CHROME; else process.env.NANOODLE_CHROME = chrome;
+    await rm(dir, { recursive: true, force: true });
+  });
+  // It says where it listens, and nothing listens there.
+  await writeFile(process.env.NANOODLE_CHROME = join(dir, "chrome"), '#!/bin/sh\necho "DevTools listening on ws://127.0.0.1:9/devtools/browser/abc" >&2\nexec sleep 20\n', { mode: 0o755 });
+  await assert.rejects(render3dMedia("data:model/gltf-binary;base64," + twoCubeGlb().toString("base64")), { code: "missing-tool", message: /could not connect to Chromium/ });
+});

@@ -65,6 +65,17 @@ test("the list of models is asked for without the key, and again by the next run
   assert.deepEqual(asked.filter(([origin]) => origin === "https://provider.example"), [list, paid, list, paid]);
 });
 
+test("a list of models that never comes holds the run for 30 seconds, not longer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let asked = 0;
+  const graph = { nodes: [{ id: "t", type: "text", fields: { text: "high" } }, { id: "n", type: "image", fields: { model: "pixels", prompt: "p" } }], links: [wire("t", "modelOpts.quality")] };
+  const wf = Workflow.fromJSON(graph, { apiKey: "k", fetch: () => { asked++; return new Promise(() => {}); }, quiet: true });
+  const ended = wf.run().then(() => null, (e) => e.code);
+  while (!asked) await new Promise(setImmediate);
+  t.mock.timers.tick(30_000);
+  assert.deepEqual([await ended, asked], ["invalid-setting", 1]);
+});
+
 test("a run that is stopped while it waits for the list sends nothing more", async () => {
   const controller = new AbortController(), asked = [];
   const fetch = (url, { signal }) => {

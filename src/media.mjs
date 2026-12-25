@@ -237,15 +237,15 @@ export function isNoFile(bytes, type, json = false) {
   return !bytes.length || (isPageType(type) && !(json && isJsonType(type)));
 }
 
-const USUAL_TYPE = { image: "image/png", video: "video/mp4", audio: "audio/mpeg", model: "model/gltf-binary" };
+const USUAL_TYPE = { image: "image/png", video: "video/mp4", audio: "audio/mpeg", model: "model/gltf-binary", text: "text/html" };
 
 /**
- * The file behind a link, as a data: URL of that kind (image, video, audio or model), or null when it
+ * The file behind a link, as a data: URL of that kind (image, video, audio, model, or text for a page), or null when it
  * cannot be read or is something else.
  */
 export async function readFileOfKind(link, kind, { fetch, signal } = {}) {
   let file;
-  try { file = await downloadMedia(link, { ...(fetch ? { fetch } : {}), signal, what: `the ${kind}`, noPage: true }); }
+  try { file = await downloadMedia(link, { ...(fetch ? { fetch } : {}), signal, what: `the ${kind}`, noPage: kind !== "text" }); }
   catch {
     throwIfAborted(signal);
     return null;

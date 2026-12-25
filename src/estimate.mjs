@@ -1013,7 +1013,7 @@ function model3dInputs(model, node, graph) {
   let meshWired = false;
   for (const l of (graph && graph.links) || []) if (l.to && l.to.node === node.id) {
     if (EDIT_IMG_RE.test(l.to.port)) views.add(l.to.port);
-    if (l.to.port === "model") meshWired = true;
+    if (l.to.port === "model" && !isFieldWire(node, { from: {}, ...l }, graph.nodes.find((n) => n.id === l.from?.node))) meshWired = true; // a text names the model
   }
   const mods = model3dInputMods({ model3d: [model] }, model.id);
   if (String((node.fields || {}).image || "").trim()) views.add("image"); // a wire replaces the stored one

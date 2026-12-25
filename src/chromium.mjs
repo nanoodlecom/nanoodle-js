@@ -132,9 +132,9 @@ export function waitForDevTools(child, signal, step) {
 
 /**
  * Chrome makes a folder for its lock in the temporary folder, and leaves it there when it is killed. In the
- * profile it goes too. With a longer path Chrome does not start, because a socket's path has 107 characters at most.
+ * profile it goes too. With a longer path Chrome does not start, because a socket's path has 107 characters at most, on a Mac 103.
  */
-export const lockIn = (profile) => (profile.length + "/org.chromium.Chromium.XXXXXX/SingletonSocket".length <= 107 ? { TMPDIR: profile } : {});
+export const lockIn = (profile) => (profile.length + "/org.chromium.Chromium.XXXXXX/SingletonSocket".length <= (process.platform === "darwin" ? 103 : 107) ? { TMPDIR: profile } : {});
 
 async function openPage(step, site, signal) {
   const exe = await findChromium();
@@ -171,7 +171,7 @@ async function openPage(step, site, signal) {
     ws = new WebSocket(wsUrl);
     await new Promise((res, rej) => {
       ws.addEventListener("open", res, { once: true });
-      const fail = () => rej(new NanoodleError(`${step}: could not connect to Chromium`));
+      const fail = () => rej(new NanoodleError(`${step}: could not connect to Chromium`, { code: "missing-tool" }));
       ws.addEventListener("error", fail, { once: true });
       ws.addEventListener("close", fail, { once: true });
     });
