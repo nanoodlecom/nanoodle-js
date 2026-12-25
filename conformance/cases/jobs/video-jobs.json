@@ -92,6 +92,42 @@
     }
   },
   {
+    "name": "reference-the-model-does-not-take",
+    "note": "a reference the model does not take is not sent, so it does not change the job either. The report warns about it",
+    "graph": {
+      "nodes": [
+        {"id": "s-refvideo", "type": "text", "fields": {"text": "https://cdn.example/refvideo.mp4"}},
+        {"id": "a", "type": "tvideo", "fields": {"model": "m1", "prompt": "p"}}
+      ],
+      "links": [
+        {"id": "l1", "from": {"node": "s-refvideo", "port": "text"}, "to": {"node": "a", "port": "refvideo"}}
+      ]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}},
+    "catalog": {
+      "video": [
+        {
+          "id": "m1",
+          "supported_parameters": {
+            "parameters": {"mode": {"options": [{"value": "text-to-video"}, {"value": "reference-to-video"}], "default": "text-to-video"}, "reference_images": {}}
+          }
+        }
+      ]
+    },
+    "routes": [
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false}
+    ],
+    "expect": {
+      "statuses": {"a": "done"},
+      "requests": [
+        {"method": "POST", "path": "/api/generate-video", "bodyExact": {"model": "m1", "prompt": "p"}}
+      ],
+      "warnings": ["input-dropped"]
+    }
+  },
+  {
     "name": "references-of-a-video-edit",
     "note": "on Video edit references do not change the job: the clip decides it",
     "graph": {

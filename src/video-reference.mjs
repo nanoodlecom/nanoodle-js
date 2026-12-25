@@ -245,14 +245,19 @@ export const videoFilled = (inp) => Object.keys(inp).filter((port) => isSet(inp[
  * @param {string[]} wired the ports that bring something
  */
 export function videoJobOpts(type, it, opts, wired) {
-  const job = videoMode(type, it, opts, wired.some(isListPort));
-  return !job || job.value === String(opts?.[job.key] ?? job.def) ? opts : { ...opts, [job.key]: job.value };
+  const jobOpts = (refs) => {
+    const job = videoMode(type, it, opts, refs);
+    return !job || job.value === String(opts?.[job.key] ?? job.def) ? opts : { ...opts, [job.key]: job.value };
+  };
+  // A reference that the model does not take even for that job is not sent, so it asks for none.
+  const withRefs = jobOpts(true), takes = videoPorts(type, it, withRefs);
+  return wired.some((port) => isListPort(port) && takes[portWord(port)]) ? withRefs : jobOpts(false);
 }
 
 /** The names under which the wired extra inputs replace a saved setting. */
 export function videoSentKeys(type, it, opts, wired) {
   const takes = videoPorts(type, it, opts);
-  return [...new Set(wired.map((port) => takes[portWord(port)]?.key).filter((key) => key && key !== "last_image"))];
+  return [...new Set(wired.map((port) => takes[portWord(port)]?.key).filter(Boolean))];
 }
 
 /**

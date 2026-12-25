@@ -75,10 +75,14 @@ function fromList(value, options, def) {
 /** More steps than this in a range are too many for a list of choices: the value is a number then. */
 const LIST_STEPS = 120;
 
+/** The values that a video parameter lists, in options or else in enum. Some are only there for some sizes. */
+const listOf = (param, size) => [param?.options, param?.enum].find((list) => Array.isArray(list) && list.length > 0)
+  ?.filter((o) => !Array.isArray(o?.showWhen?.size) || o.showWhen.size.includes(size))
+  .map((o) => (o && typeof o === "object" ? o.value : o)).filter((v) => v != null && v !== "").map(String) ?? [];
+
 /** How a video parameter of the catalog is chosen: { def, fit }, fit(value) being what goes out for a chosen value. */
-function choiceOf(param) {
-  const listed = (Array.isArray(param.options) ? param.options : [])
-    .map((o) => (o && typeof o === "object" ? o.value : o)).filter((v) => v != null && v !== "").map(String);
+function choiceOf(param, size) {
+  const listed = listOf(param, size);
   const range = rangeOf(param), step = jsNumber(param.step) > 0 ? jsNumber(param.step) : 1;
   if (!listed.length && !range) return { def: param.default, fit: (value) => value };
   if (!listed.length && (range.max - range.min) / step > LIST_STEPS) {
@@ -190,21 +194,45 @@ const VIDEO_KEYS = [
   ["fps", ["fps", "frames_per_second"]],
 ];
 
+const VIDEO_SHAPES = { landscape: "16:9", portrait: "9:16", square: "1:1" };
+/** "1080p_9:16", "720*1280" or "portrait" as { tier, shape, area }. The area is 0 where no pixels are named. */
+function sizeParts(text) {
+  const [, tier, rest] = /^(\d+p|)_?(.*)$/s.exec(text.trim()), [, w, h] = /^(\d+)\s*[x×*]\s*(\d+)$/i.exec(rest) ?? [0, 0, 0];
+  return { tier, area: w * h, shape: shapeOf(ruleFor(VIDEO_SHAPES, rest.toLowerCase()) ?? rest) };
+}
+
+/** The listed size with the shape of `value`, a size or an aspect, that is otherwise as large as the default. */
+function sizeInShape(value, sizes, def) {
+  const { shape } = sizeParts(value), { tier, area } = sizeParts(def);
+  return shape && sizes.find((size) => { const own = sizeParts(size); return own.shape === shape && own.tier === tier && own.area === area; });
+}
+
 /** For a video step: tvideo, ivideo, vedit or lipsync. `copies` are its modelOpts, with the job that its wires ask for (video-reference.mjs). */
 export function videoSettings(node, row, copies = modelOpts(node)) {
   const f = node.fields, sp = row?.supported_parameters, send = {}, notSent = [];
   const params = sp?.parameters ?? {};
-  // Text→Video and Image→Video always show an aspect and a length, so those go out unlisted too.
+  // Text→Video and Image→Video always have a length, and an aspect when no row says anything. Those go out unlisted too.
   const makesClip = node.type === "tvideo" || node.type === "ivideo";
+  // One list of sizes can hold the shape, and the resolution too: "720*1280", "720p_9:16". It takes the place of an aspect.
+  const sizes = listOf(params.size);
+  if (sizes.length) {
+    const field = isUnset(f.size) ? "aspect" : "size", value = f[field], def = String(params.size.default ?? sizes[0]);
+    if (!isUnset(value)) {
+      const same = sizes.find((size) => isSame(value, size)) ?? sizeInShape(String(value), sizes, def);
+      send.size = same ?? def;
+      if (field === "size" ? !isSame(value, send.size) : !same) notSent.push({ field, value, used: send.size });
+    } else if (isUnset(copies.size)) send.size = def;
+  } else if (!sp && !isUnset(f.size) && !("size" in copies)) notSent.push({ field: "size", value: f.size });
   for (const [field, keys] of VIDEO_KEYS) {
     const value = f[field], key = keys.find((k) => params[k]), always = field === "aspect" || field === "duration";
+    const choice = key && choiceOf(params[key], send.size ?? copies.size);
     if (isUnset(value)) {
-      const def = key && choiceOf(params[key]).def;
+      const def = choice?.def;
       if (!isUnset(def) && (always || isUnset(copies[key]))) send[key] = def;
     } else if (key) {
-      const used = send[key] = choiceOf(params[key]).fit(value);
+      const used = send[key] = choice.fit(value);
       if (!isSame(value, used)) notSent.push({ field, value, used });
-    } else if (always && makesClip) send[keys[0]] = value;
+    } else if (makesClip && (field === "duration" || (field === "aspect" && !sp))) send[keys[0]] = value;
     else if (!sp && !keys.some((k) => k in copies)) notSent.push({ field, value });
   }
   const { key, count, def, warn } = samplesOf(node, row);

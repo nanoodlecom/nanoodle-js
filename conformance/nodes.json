@@ -929,6 +929,7 @@
     "num_samples",
     "prompt",
     "resolution",
+    "size",
     "timeoutMs"
    ],
    "outputs": [
@@ -970,6 +971,12 @@
      "field": "prompt",
      "label": "Motion prompt",
      "kind": "textarea"
+    },
+    {
+     "field": "size",
+     "label": "Size",
+     "kind": "select",
+     "default": ""
     },
     {
      "field": "resolution",
@@ -1160,6 +1167,7 @@
     "num_samples",
     "prompt",
     "resolution",
+    "size",
     "timeoutMs"
    ],
    "outputs": [
@@ -2381,6 +2389,7 @@
     "num_samples",
     "prompt",
     "resolution",
+    "size",
     "timeoutMs"
    ],
    "outputs": [
@@ -2417,6 +2426,12 @@
      "field": "model",
      "label": "Model",
      "kind": "model"
+    },
+    {
+     "field": "size",
+     "label": "Size",
+     "kind": "select",
+     "default": ""
     },
     {
      "field": "resolution",
@@ -2546,6 +2561,7 @@
     "num_samples",
     "prompt",
     "resolution",
+    "size",
     "timeoutMs"
    ],
    "outputs": [
