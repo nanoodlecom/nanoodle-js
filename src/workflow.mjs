@@ -366,7 +366,8 @@ export class Workflow {
       const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l));
       const ports = new Map(wires.map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
       const media = new Map(wires.map((l) => [l.to.port, heldMedia(l, byId, fields, pending)]));
-      const given = { ports, media, pending: pending.get(n.id), catalog: this.catalog };
+      const lists = new Map(wires.filter((l) => l.from.port === "images").map((l) => [l.to.port, 0]));
+      const given = { ports, lists, media, pending: pending.get(n.id), catalog: this.catalog };
       try {
         checkRequirements(n.type, { ...n, fields: fields.get(n.id) }, given);
       } catch (e) {

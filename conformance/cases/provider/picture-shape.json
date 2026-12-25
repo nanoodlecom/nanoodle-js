@@ -430,5 +430,28 @@
     ],
     "expect": {"exit": 130, "runError": "cancelled", "costUsd": 0, "costExact": true, "elapsedMs": {"$max": 8000}, "forbidden": [{"path": "/v1/images/generations"}]},
     "interrupt": {"requests": 1, "delayMs": 200}
+  },
+  {
+    "name": "result-is-not-looked-at",
+    "note": "a paid picture goes on as its link. Nothing waits for it to load",
+    "assets": {"wide": {"png": [64, 36, "#ff0000"]}, "tall": {"png": [36, 64, "#0000ff"]}, "photo": {"png": [40, 30, "#00ff00"]}},
+    "catalog": {"image": [{"id": "m", "supported_parameters": {"max_input_images": 4, "resolutions": ["1024x1024", "1280x720", "720x1280"]}}]},
+    "graph": {
+      "nodes": [
+        {"id": "p", "type": "upload", "fields": {"image": "{{data:tall}}"}},
+        {"id": "n", "type": "edit", "fields": {"model": "m", "prompt": "a hat", "size": "1024x1024", "matchSource": true}},
+        {"id": "v", "type": "vision", "name": "Out", "fields": {"model": "v", "q": "what?"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "p", "port": "image"}, "to": {"node": "n", "port": "image"}},
+        {"id": "2", "from": {"node": "n", "port": "image"}, "to": {"node": "v", "port": "image"}}
+      ]
+    },
+    "routes": [
+      {"path": "^/v1/images/generations$", "json": {"data": [{"url": "{{other}}/made.png"}], "cost": 0.02}},
+      {"origin": "other", "path": "^/made\\.png$", "hang": true},
+      {"path": "/chat/completions$", "json": {"choices": [{"message": {"content": "a hat"}}], "cost": 0.01}}
+    ],
+    "expect": {"statuses": {"n": "done", "v": "done"}, "outputs": {"Out": "a hat"}, "costUsd": 0.03, "costExact": true, "forbidden": [{"path": "/made.png"}]}
   }
 ]

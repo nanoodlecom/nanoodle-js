@@ -8,7 +8,7 @@ import { absoluteLink } from "./content-url.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { isLocalLink } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { EDIT_IMG_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
+import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
 import { readFileOfKind, redactUrl } from "./media.mjs";
 import { RUNNERS } from "./nodes.mjs";
@@ -22,6 +22,8 @@ export const DEFAULT_MAX_CONCURRENCY = 32;
 
 /** Ports whose value is media a later node will fetch or inline. */
 const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|background|model|sheet|paletteImage)$|^(?:img|image|vid|clip|ref|frame)\d*$/;
+/** The ports that take a whole list of pictures. */
+const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
 
 function mediaOutputKeys(node, out) {
@@ -360,7 +362,7 @@ class GraphRun {
 
   /**
    * The media a wire brings. A list of pictures (`images`) goes on whole to the steps that take
-   * several on one port; the others get the first.
+   * several pictures; the others get the first.
    */
   async wiredMedia(n, link, value) {
     const read = async (item) => {
@@ -374,7 +376,7 @@ class GraphRun {
     };
     if (!Array.isArray(value)) return read(value);
     const list = value.filter((item) => !isBlank(item));
-    const takesList = n.type === "endpoint" || (n.type === "edit" && EDIT_IMG_RE.test(link.to.port));
+    const takesList = n.type === "endpoint" || LIST_PORTS[n.type]?.test(link.to.port);
     if (!takesList || list.length < 2) return read(list[0]);
     const media = [];
     for (const item of list) media.push(await read(item));

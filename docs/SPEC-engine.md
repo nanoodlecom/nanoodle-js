@@ -300,7 +300,7 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 
 ### Media on a wire
 
-- A picture step can pass on all its pictures as a list, on the port `images`. `edit` sends all of them in order, a custom endpoint gets the list, and every other step uses the first.
+- A picture step can pass on all its pictures as a list, on the port `images`. `edit`, `llm` and `decide` send all of them in order, before the picture of the next port. A custom endpoint gets the list. Every other step uses the first.
 - A value on a media port that is no link and no file is refused with `invalid-input` before the request.
 - NanoGPT cannot open a link to this computer or its network: `localhost`, `127.0.0.1`, `::1`, a private IPv4 address or a `.local` name. A step at the provider gets the file behind such a link instead, read without a key. When it cannot be read, or is no picture, sound, clip or 3D file as the port needs, the step fails with `download` before it is paid for. A link that an earlier step at the provider or the graph itself supplied goes on as it is when the base URL is such an address too. One from a custom endpoint is always read.
 - The same holds for a hosted file that has to be read before the request, such as a sound for `llm` or `transcribe`: an error status or a page fails the step with `download`, and nothing is paid.
