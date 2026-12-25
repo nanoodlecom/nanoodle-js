@@ -315,7 +315,10 @@ class GraphRun {
       // Custom endpoint url/mode: a Choice path like "/post" must ride inp so
       // endpointResolveTarget can join it onto the typed host.
       else if (n.type === "endpoint" && (port === "url" || port === "mode")) inp[port] = wiredText(value);
-      else fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
+      else {
+        fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
+        if (port === "language") fields.languagePicked = fields.language; // a choice (audio-params.mjs)
+      }
     }
     // The floor applies to the resolved frame count, which a wire can override.
     // The extractor still uses the requested stride and range.
@@ -489,10 +492,10 @@ class GraphRun {
       catalog: this.catalog,
       drawings: this.drawings, // Texture maker pictures, see page-drawing.mjs
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
+      // Something else went out than what was wired or set. It stays in the result.
+      note: (code, message) => this.note(step, code, message),
       // A wired extra the model cannot take.
       inputDropped: (message) => this.note(step, "input-dropped", message),
-      // A setting that is left out or replaced, because of what is known about the model.
-      settingNotSent: (message) => this.note(step, "setting-not-sent", message),
     };
   }
 

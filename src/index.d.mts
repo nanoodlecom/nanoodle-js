@@ -169,9 +169,9 @@ export interface NodeError {
 
 export interface GatedStep { nodeId: string; name: string; yes: number | null; message: string; skipped: string[] }
 export interface PromptTrim { nodeId: string; name: string; from: number; to: number; cap: number }
-/** `code` is "media-placeholder", "share-link-recovered", "input-dropped", "setting-not-sent", "cycle", the code of a bad wire,
- * or "download": a file beside the main result could not be collected. */
-export interface Warning { code: ErrorCode | "media-placeholder" | "share-link-recovered" | "input-dropped" | "setting-not-sent"; message: string; nodeId?: string;
+/** `code` is "media-placeholder", "share-link-recovered", "input-dropped", "setting-dropped", "image-resized",
+ * "audio-trimmed", "cycle", the code of a bad wire, or "download": a file beside the main result could not be collected. */
+export interface Warning { code: ErrorCode | "media-placeholder" | "share-link-recovered" | "input-dropped" | "setting-dropped" | "image-resized" | "audio-trimmed"; message: string; nodeId?: string;
   /** The link of a file that was left out, for the code "download". It may be signed. */
   url?: string;
 }

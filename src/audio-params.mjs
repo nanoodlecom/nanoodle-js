@@ -1,7 +1,7 @@
 /** The settings of a Music, Speech or Remix step as request keys. */
 import { modelId } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { AUDIO_FORMAT_MODELS, AUDIO_LANGUAGE_RE, SONG_COUNT_RE, SOUND_EFFECT_RE } from "./model-rules.mjs";
+import { AUDIO_FORMAT_MODELS, AUDIO_LANGUAGE_RE, FILLED_IN_LANGUAGES, SONG_COUNT_RE, SOUND_EFFECT_RE } from "./model-rules.mjs";
 import { clamp, isSame, samplesOf } from "./model-settings.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber } from "./values.mjs";
@@ -79,13 +79,22 @@ export function audioSettings(n, row) {
     if (count != null && count !== def) send[key] = count;
     if (warn) notSent.push(warn);
   };
+  // Until December 2026 the editor filled in the first language of the list where the row names no default,
+  // or says that the model detects the language by itself: "ar" for HeyGen. Nobody chose that one, and an
+  // English text must not be read as Arabic. So it goes out only when it was picked: the editor saves a
+  // picked language as `languagePicked` too, and a wire or a setting counts.
   const putLanguage = () => {
-    const values = sp && wordList(sp.language?.values);
-    if (!filledText(f.language) || (sp && !values)) return;
-    if (values) putListed("language", { values, def: sp.language.default }, isAuto);
-    else if (isAuto(f.language)) return;
-    else if (AUDIO_LANGUAGE_RE.test(model)) send.language = f.language;
-    else notSent.push({ field: "language", value: f.language });
+    const language = typeof f.language === "string" ? f.language.trim() : "";
+    const listed = sp?.language, values = wordList(listed?.values);
+    if (!language || (sp && !values) || language === listed?.default) return;
+    const filledIn = values ? (listed.default == null || listed.autodetect_when_omitted === true) && values[0]
+      : FILLED_IN_LANGUAGES.find(([re]) => re.test(model))?.[1];
+    const picked = language !== filledIn || String(f.languagePicked ?? "").trim() === language;
+    if (isAuto(language) && (!values || !picked)) return;
+    if (!picked) notSent.push({ field: "language", value: language, filledIn: true });
+    else if (values) putListed("language", { values, def: listed.default }, isAuto);
+    else if (AUDIO_LANGUAGE_RE.test(model)) send.language = language;
+    else notSent.push({ field: "language", value: language });
   };
 
   if (n.type === "music") {

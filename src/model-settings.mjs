@@ -6,7 +6,8 @@
  *
  * All of them return { send, notSent }: the request keys, and every chosen value that the model will
  * not use as it is, for a warning. { field, value } was left out because nothing says that the model
- * takes the setting; { field, value, used } gave way to a value that the model offers.
+ * takes the setting; { field, value, used } gave way to a value that the model offers. With `copy`
+ * the value stood in modelOpts and gave way to the step's own; with `filledIn` nobody chose it.
  */
 import { isAirModel } from "./air.mjs";
 import { modelId } from "./catalog.mjs";
@@ -51,7 +52,7 @@ function closest(text, options) {
 /** The same text, or the same number ("3.0" is 3)? */
 export function isSame(value, other) {
   const n = jsNumber(value);
-  return String(value).trim() === String(other) || (n != null && n === jsNumber(other));
+  return String(value).trim() === String(other).trim() || (n != null && n === jsNumber(other));
 }
 
 /**
@@ -88,6 +89,10 @@ function choiceOf(param) {
   return { def, fit: (value) => fromList(value, listed, def) };
 }
 
+/** The entries of notSent for values in modelOpts that give way to what the step itself sends. */
+const overruled = (copies, send) => Object.keys(send).filter((key) => !isUnset(copies[key]) && !isSame(copies[key], send[key]))
+  .map((key) => ({ field: key, value: copies[key], used: send[key], copy: true }));
+
 /* ---- chat ---- */
 
 /** For an llm step. A blank effort is left to the provider. */
@@ -102,7 +107,7 @@ export function chatSettings(node, row) {
 
 /* ---- pictures ---- */
 
-const texts = (list) => (Array.isArray(list) ? list : []).filter((s) => typeof s === "string" && s !== "");
+const texts = (list) => (Array.isArray(list) ? list : []).filter((s) => typeof s === "string" && !isUnset(s));
 
 /** The shapes a picture model takes as aspect_ratio beside its size. A list that only repeats the sizes is none. */
 function aspectList(sp) {
@@ -138,6 +143,7 @@ export function imageSettings(node, row, taken = {}) {
     if (!isUnset(f.aspect) && !isSame(f.aspect, used)) notSent.push({ field: "aspect", value: f.aspect, used });
   } else if (own && !copied) send.aspect_ratio = isUnset(f.aspect) ? own : String(f.aspect);
   else if (!sp && !own && !isUnset(f.aspect) && isUnset(taken.aspect_ratio)) notSent.push({ field: "aspect", value: f.aspect });
+  notSent.push(...overruled(taken, send));
 
   for (const [field, key, read, offer] of IMAGE_KNOBS) {
     const value = read(f[field]);
@@ -183,6 +189,7 @@ export function videoSettings(node, row) {
   if (count != null) send[key] = count;
   else if (def != null && isUnset(copies[key])) send[key] = def;
   if (warn && (count != null || !(key in copies))) notSent.push(warn);
+  notSent.push(...overruled(copies, send));
   return { send, notSent };
 }
 
@@ -211,7 +218,12 @@ export function samplesOf(node, row) {
 /* ---- the warning ---- */
 
 /** The warning for one entry of notSent. A `used` that is null is the model's own default, which the catalog does not name. */
-export function notSentMessage({ field, value, used }, model) {
-  if (used === undefined) return `${field} was not sent, because nothing says that ${model} takes it. Pass a model catalog that has this model with --catalog.`;
-  return `${field} ${JSON.stringify(String(value).slice(0, 60))} is not offered by ${model}, so ${used === null ? "its default" : JSON.stringify(String(used))} is used. Change or clear the setting.`;
+export function notSentMessage({ field, value, used, copy, filledIn }, model) {
+  const shown = JSON.stringify(String(value).slice(0, 60));
+  // A step has no field that sends a language against the list.
+  const byHand = field === "language" ? ` To ask for it all the same, put {"language": ${JSON.stringify(value)}} into extraJson.` : "";
+  if (filledIn) return `${field} ${shown} was not sent, because the editor used to fill it in by itself. ${model} detects the language.${byHand}`;
+  if (used === undefined) return `${field} was not sent, because nothing says that ${model} takes it. Pass a model catalog that has this model with --catalog.${byHand}`;
+  if (copy) return `${field} ${shown} in modelOpts gave way to ${JSON.stringify(String(used))}, the step's own value. Remove it there, or change the step.`;
+  return `${field} ${shown} is not offered by ${model}, so ${used === null ? "its default" : JSON.stringify(String(used))} is used. Change or clear the setting.${byHand}`;
 }
