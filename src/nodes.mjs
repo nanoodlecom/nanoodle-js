@@ -7,7 +7,7 @@ import { audioParams, filledText } from "./audio-params.mjs";
 import { catItem, chatModelCan, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { AUDIO_URL_MODELS, MESH_MODE_MODELS } from "./model-rules.mjs";
-import { imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
+import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
@@ -135,8 +135,8 @@ async function videoInputPart(url, ctx) {
   return { type: "video_url", video_url: { url } };
 }
 
-function llmOpts(n) {
-  const f = n.fields, o = {};
+function llmOpts(n, ctx) {
+  const f = n.fields, o = ownSettings(n, ctx, chatSettings(n, catItem(ctx?.catalog, "chat", mdl(n))));
   o.temperature = jsNumber(f.temperature);
   // maxTokens is opt-in (D1 ruling, 2026-11-18): absent by default, honored
   // exactly when the node sets it — twin of nanoodle-py _run_llm (truthy +
@@ -144,8 +144,6 @@ function llmOpts(n) {
   // A blank or zero cap (" ", "0") is no cap, as the estimate prices it (isUnset).
   if (!isUnset(f.maxTokens) && Number.isFinite(+f.maxTokens)) o.max_tokens = Math.trunc(+f.maxTokens);
   if (f.format === "JSON") o.response_format = { type: "json_object" };
-  const effort = f.reasoningEffort == null || typeof f.reasoningEffort === "object" ? "" : String(f.reasoningEffort);
-  if (effort && effort !== "default") o.reasoning_effort = effort;
   if (f.showThinking === true || f.showThinking === "true") o.showThinking = true;
   return o;
 }
@@ -155,9 +153,6 @@ function modelOpts(n) {
   const opts = n.fields.modelOpts;
   return opts && typeof opts === "object" && !Array.isArray(opts) ? opts : {};
 }
-
-/** The size an image request sends: the node's, else 1024x1024 when it is blank or zero (isUnset), as the estimate prices it. */
-function imageSize(n) { return isUnset(n.fields.size) ? "1024x1024" : n.fields.size; }
 
 /** The request keys that the step's settings make (model-settings.mjs, audio-params.mjs), with a warning for each value that is not used. */
 function ownSettings(n, ctx, { send, notSent }) {
@@ -169,13 +164,14 @@ function ownSettings(n, ctx, { send, notSent }) {
   return send;
 }
 
-/** Per-call image extras: model knobs, LoRA, seed, AIR, and the settings the catalog lists. */
-function imgExtra(n, ctx) {
+/** What ctx.image gets for a picture step: its size, and as `extra` the model knobs, LoRA, seed, AIR and the settings the catalog lists. */
+function imageRequest(n, ctx) {
   const e = { ...imageModelOpts(n.fields.modelOpts), ...loraParams(n) };
   const seed = jsNumber(n.fields.seed);
   if (seed != null) e.seed = seed;
   Object.assign(e, airParams(n));
-  return Object.assign(e, ownSettings(n, ctx, imageSettings(n, catItem(ctx?.catalog, "image", mdl(n)), e)));
+  const { size, ...own } = ownSettings(n, ctx, imageSettings(n, catItem(ctx?.catalog, "image", mdl(n)), e));
+  return { size, extra: Object.assign(e, own) };
 }
 
 /**
@@ -186,6 +182,8 @@ function videoOpts(n, ctx) {
   const own = ownSettings(n, ctx, videoSettings(n, catItem(ctx?.catalog, "video", mdl(n))));
   return { ...own, extra: { ...modelOpts(n), ...own } };
 }
+
+const videoLora = (n, ctx) => loraParams(n, catItem(ctx?.catalog, "video", mdl(n)));
 
 /** The request keys of a Music, Speech or Remix step. */
 function soundParams(n, ctx) {
@@ -428,7 +426,7 @@ const STEPS = {
     if (inp.video) clips.push(await videoInputPart(inp.video, ctx));
     const messages = chatMessages(n, prompt, imgs, clips);
     // JSON response_format on a non-structured_output model bills but returns empty — strip it
-    const opts = llmOpts(n);
+    const opts = llmOpts(n, ctx);
     if (opts.response_format && !chatModelCan(ctx.catalog, mdl(n), "structured_output")) delete opts.response_format;
     return { text: await ctx.chat(messages, mdl(n), opts) };
   },
@@ -460,7 +458,7 @@ const STEPS = {
     // conservative default; absent → unclamped) so we never bill for surplus images
     const catIt = catItem(ctx.catalog, "image", mdl(n));
     if (catIt) want = Math.min(want, (catIt.supported_parameters && catIt.supported_parameters.max_output_images) || 1);
-    const urls = await ctx.image({ prompt, model: mdl(n), size: imageSize(n), extra: imgExtra(n, ctx), n: want, multi: true });
+    const urls = await ctx.image({ prompt, model: mdl(n), ...imageRequest(n, ctx), n: want, multi: true });
     const sel = Math.min(Math.max(0, wholeNumber(n.fields.sel, 0)), urls.length - 1);
     return { image: urls[sel], images: urls };
   },
@@ -482,7 +480,7 @@ const STEPS = {
     imgs = await Promise.all(imgs.map((u) => fitImage(u, ctx, "source image")));
     guardRefsSize(imgs);
     const src = imgs.length > 1 ? imgs : imgs[0]; // array → multi-image composite; string → single edit
-    return multiOut(await ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: src, extra: imgExtra(n, ctx), multi: true, items: true }));
+    return multiOut(await ctx.image({ prompt, model: mdl(n), imageDataUrl: src, ...imageRequest(n, ctx), multi: true, items: true }));
   },
 
   async inpaint(n, inp, ctx) {
@@ -493,19 +491,19 @@ const STEPS = {
     // ctx.maskToSource lets a browser host inject its canvas compositor (handles JPEG/WebP
     // sources the pure-PNG path can't, where ffmpeg isn't an option).
     const mask = await (ctx.maskToSource || maskToSource)(rawMask, source, mediaOpts(ctx));
-    return multiOut(await ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: source, maskDataUrl: mask, extra: imgExtra(n, ctx), multi: true, items: true }));
+    return multiOut(await ctx.image({ prompt, model: mdl(n), imageDataUrl: source, maskDataUrl: mask, ...imageRequest(n, ctx), multi: true, items: true }));
   },
 
   async tvideo(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    const opts = { ...videoOpts(n, ctx), lora: loraParams(n), wantAssets: true };
+    const opts = { ...videoOpts(n, ctx), lora: videoLora(n, ctx), wantAssets: true };
     applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx);
     return videoOut(await ctx.video(mdl(n), prompt, opts, null));
   },
 
   async ivideo(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    const opts = { ...videoOpts(n, ctx), lora: loraParams(n), wantAssets: true };
+    const opts = { ...videoOpts(n, ctx), lora: videoLora(n, ctx), wantAssets: true };
     if (inp.endframe) opts.last_image = await fitImage(inp.endframe, ctx, "end frame");
     return videoOut(await ctx.video(mdl(n), prompt, opts, await fitImage(inp.image, ctx, "source image")));
   },
@@ -527,7 +525,7 @@ const STEPS = {
     // neither the wire (below) nor a stored modelOpts copy from an earlier
     // keyframes model. Catalog miss: unknowable, the blob rides as authored.
     if (catItem(ctx && ctx.catalog, "video", n.fields.model) && !vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) delete extra.keyframes;
-    const opts = { ...videoSourceOpts(inp.video), ...own, lora: loraParams(n) };
+    const opts = { ...videoSourceOpts(inp.video), ...own, lora: videoLora(n, ctx) };
     applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx); // ref wires (seedance video-edit family) — same key/cap resolution as tvideo
     // Character image (image+video->video motion-control / replace models, e.g. Wan 2.2 Animate):
     // the wired still rides as imageDataUrl next to the driver video. A model the catalog says

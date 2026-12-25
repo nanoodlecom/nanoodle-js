@@ -45,6 +45,32 @@ test("a wire into a setting that changes the price leaves the step unpriced in s
   for (const wired of ["num_samples", "fps"]) assert.equal(edit("mirelo-ai/sfx2.0", { duration: "5.5" }, { wired }).usd, null, wired);
 });
 
+test("a picture is priced at the size that goes out", () => {
+  const row = { id: "m", supported_parameters: { resolutions: ["1k", "2k"] }, pricing: { per_image: { "1k": 0.02, "2k": 0.06 } } };
+  const item = (size, m = row) => estimateGraphCost({ nodes: [{ id: "i", type: "image", fields: { model: "m", prompt: "x", size } }], links: [] }, { image: [m] }, { strict: true }).items[0];
+  for (const [size, usd] of [["2k", 0.06], ["1k", 0.02], ["", 0.02], [undefined, 0.02], ["1536x1024", 0.02]]) near(item(size).usd, usd, `size ${size}`);
+  // Without a list the size goes out as saved, and the price of one that has none is not known.
+  assert.equal(item("1536x1024", { ...row, supported_parameters: {} }).usd, null);
+});
+
+test("a size that follows the source video is no known price", () => {
+  const row = { id: "x/ltx", supported_parameters: { parameters: { resolution: { default: "720p", options: [{ value: "auto" }, { value: "720p" }] } } },
+    pricing: { per_megapixel: 0.002, megapixels_by_resolution: { auto: 1, "720p": 0.9, "4k+": 8 }, default_resolution: "720p", default_duration: 5, default_frames_per_second: 24 } };
+  const item = (type, resolution, strict) => estimateGraphCost({ nodes: [{ id: "v", type, fields: { model: "x/ltx", prompt: "x", resolution } }], links: [] }, { video: [row] }, { strict }).items[0];
+  near(item("vedit", "auto", false).usd, 0.002 * 121 * 8, "the most that the source can cost");
+  assert.equal(item("vedit", "auto", true).usd, null);
+  near(item("vedit", "720p", true).usd, 0.002 * 109, "a chosen size is known");
+  near(item("tvideo", "auto", true).usd, 0.002 * 121, "without a source, auto has its own price");
+});
+
+test("a LoRA costs only where the model takes one", () => {
+  const pricing = { output_per_second: 0.1, default_duration: 5, lora: { text_or_image_per_second: { "480p": 0.3 } } };
+  const usd = (parameters) => estimateGraphCost({ nodes: [{ id: "v", type: "tvideo", fields: { model: "minimax-h3", prompt: "x", resolution: "480p", loras: [{ url: "https://files.example/a.safetensors" }] } }], links: [] },
+    { video: [{ id: "minimax-h3", pricing, supported_parameters: { parameters: { resolution: {}, ...parameters } } }] }).usd;
+  near(usd({}), 0.5, "no lora_url parameter");
+  near(usd({ lora_url_1: {} }), 1.5, "with one");
+});
+
 test("a host without the warning hook is told through its progress line", async () => {
   const said = [];
   await RUNNERS.image({ id: "i", type: "image", fields: { model: "m", prompt: "x", steps: 20 } }, {},

@@ -322,7 +322,10 @@ test("pricing-3: tables a request does not use do not make it a guess", () => {
   const moss = one("image", "moss-image", { prompt: "x" });
   near(moss.usd, 0.052429);
   assert.equal(moss.item.basis, "catalog");
-  const odd = one("image", "moss-image", { prompt: "x", size: "800x600" });
+  // The run sends the first listed size for one that the row does not list, and any size when it lists none.
+  near(one("image", "moss-image", { prompt: "x", size: "800x600" }).usd, 0.052429);
+  const { pricing } = catalog.image.find((m) => m.id === "moss-image");
+  const odd = one("image", "moss-image", { prompt: "x", size: "800x600" }, { cats: { image: [{ id: "moss-image", pricing }] } });
   near(odd.usd, 0.05 * 0.48);
   assert.equal(odd.item.basis, "catalog");
   // Hyper3D restates per_run as per_generation or per_request.

@@ -14,7 +14,8 @@
 
 ### Changed
 - **Everything that a step returned is saved, not only its main output.** A run used to pay for four variations and keep one. The other pictures, the matte, cutout and maps that come with a video or 3D model, the layout and preview of `slice-3d`, the picture and scores of `decide` and the layer notes of `edit` are now in `extraOutputs`, and with `--save-step` in `stepFiles`. One that cannot be saved fails the run with `output-save-failed` and its link.
-- **With a catalog, a value that the model does not offer goes out as one that it does**, as in the editor. For a video that is the default, for a number of samples and for the length of Music and Remix the nearest one. It used to go out as it was. A blank `resolution` of a video goes out as the default too.
+- **With a catalog, a value that the model does not offer goes out as one that it does**, as in the editor. For a video that is the default, for a number of samples and for the length of Music and Remix the nearest one. It used to go out as it was. A blank `resolution` of a video goes out as the default too. The size of a picture becomes the first one that the model offers, and a `reasoningEffort` becomes `medium`, or the first one offered.
+- **With a catalog, a LoRA goes only to a video model that lists one**, and a `reasoningEffort` only to a model that reasons, as in the editor.
 - **A song model that needs lyrics and has none stops the run before it starts**: Mureka Generate Song and Yue2, in Music and Remix. The provider used to refuse the request, after the steps before it were paid.
 - An LLM step with a wired sound or clip is a guess in the estimate, because it is billed by its length. With `strict` it is `unpriced`.
 - A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
@@ -34,6 +35,7 @@
 - `modelOpts` and `loras` take a wire: the text is read as JSON. It used to be ignored. Text that does not fit ends the step before its request.
 - A mesh wired to a 3D model that nobody knows is sent. `hyper3d/lowpoly` also builds from a prompt or a picture. Both were refused or lost the mesh.
 - The retired Decide model `perplexity/pplx-decider-v1.1-27b` is replaced by its successor `perplexity/pplx-decider-v1.2`, as in the editor.
+- The estimate no longer gives a fixed price for a video edit whose size follows the source clip (`auto` with LTX 2.3 Quality).
 - A wired end frame wins over a `last_image` left in `modelOpts`.
 - `resize` makes see-through parts of a WebP, GIF or AVIF black, as in the editor. They used to show the colors stored under them.
 - The first picture of an animated WebP is used in `resize`, `inpaint`, `composite`, `depthshift` and `decide`.

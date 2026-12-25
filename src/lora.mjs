@@ -8,7 +8,7 @@ import { NanoodleError } from "./errors.mjs";
 import { IMAGE_LORA_RE, IMAGE_NO_LORA_RE, LORA_FAMILIES, LORA_SLOTS } from "./model-rules.mjs";
 import { jsNumber } from "./values.mjs";
 
-const IMAGE_STEPS = new Set(["image", "edit", "inpaint"]);
+const IMAGE_STEPS = new Set(["image", "edit", "inpaint"]), VIDEO_STEPS = new Set(["tvideo", "ivideo", "vedit"]);
 
 const refuse = (message) => { throw new NanoodleError(message, { code: "invalid-setting" }); };
 
@@ -44,10 +44,19 @@ function nodeLoras(f) {
   return rows.map((row) => ({ url: String(row?.url ?? "").trim(), scale: jsNumber(row?.strength) ?? 1 })).filter((row) => row.url);
 }
 
+/** Do the step's LoRAs go out? The catalog row of a video model lists them. The rows of image models never do, so there the id decides. */
+export function takesLora(n, row) {
+  const model = modelId(n);
+  if (!loraFamily(model)) return false;
+  if (!VIDEO_STEPS.has(n.type)) return IMAGE_STEPS.has(n.type) && IMAGE_LORA_RE.test(model) && !IMAGE_NO_LORA_RE.test(model);
+  const params = row?.supported_parameters && (row.supported_parameters.parameters ?? row.supported_parameters);
+  return !params || Object.keys(params).some((key) => /^lora_url/i.test(key));
+}
+
 /** The LoRA keys of a step's request: {} when it names none or its model takes none. */
-export function loraParams(n) {
-  const model = modelId(n), family = loraFamily(model);
-  if (!family || (IMAGE_STEPS.has(n.type) && (IMAGE_NO_LORA_RE.test(model) || !IMAGE_LORA_RE.test(model)))) return {};
+export function loraParams(n, row) {
+  if (!takesLora(n, row)) return {};
+  const family = loraFamily(modelId(n));
   const slots = LORA_SLOTS[family];
   const items = nodeLoras(n.fields).slice(0, slots ?? 1).map(({ url, scale }) => ({ url: normalizeLoraUrl(url), scale }));
   if (!items.length) return {};

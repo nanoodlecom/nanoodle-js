@@ -10,7 +10,7 @@
  */
 import { isAirModel } from "./air.mjs";
 import { modelId } from "./catalog.mjs";
-import { ASPECT_RATIO_MODELS, SAMPLE_COUNT_MODELS, ruleFor } from "./model-rules.mjs";
+import { ASPECT_RATIO_MODELS, EXTRA_IMAGE_SIZES, SAMPLE_COUNT_MODELS, ruleFor } from "./model-rules.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber, yesNo } from "./values.mjs";
 
@@ -24,8 +24,11 @@ function rangeOf(d) {
   return min != null && max != null && min < max ? { min, max } : null;
 }
 
-/** Width over height of "16:9" or "1920x1080", else null. */
+const NAMED_SHAPES = { square: 1, landscape: 3 / 2, portrait: 2 / 3 };
+/** Width over height of "16:9", "1920x1080" or "landscape", else null. */
 function shapeOf(text) {
+  const named = ruleFor(NAMED_SHAPES, text.toLowerCase());
+  if (named) return named;
   const m = /^(\d+)\s*[x×*:]\s*(\d+)$/i.exec(text);
   return m && +m[1] > 0 && +m[2] > 0 ? m[1] / m[2] : null;
 }
@@ -85,12 +88,25 @@ function choiceOf(param) {
   return { def, fit: (value) => fromList(value, listed, def) };
 }
 
+/* ---- chat ---- */
+
+/** For an llm step. A blank effort is left to the provider. */
+export function chatSettings(node, row) {
+  const saved = node.fields.reasoningEffort, listed = row?.reasoning_efforts;
+  const value = saved == null || typeof saved === "object" ? "" : String(saved).trim();
+  if (!value || value === "default" || (row?.capabilities && !row.capabilities.reasoning)) return { send: {}, notSent: [] };
+  const efforts = Array.isArray(listed) && listed.length ? listed.map(String) : [value];
+  const used = fromList(value, efforts, efforts.includes("medium") ? "medium" : efforts[0]);
+  return { send: { reasoning_effort: used }, notSent: used === value ? [] : [{ field: "reasoningEffort", value, used }] };
+}
+
 /* ---- pictures ---- */
+
+const texts = (list) => (Array.isArray(list) ? list : []).filter((s) => typeof s === "string" && s !== "");
 
 /** The shapes a picture model takes as aspect_ratio beside its size. A list that only repeats the sizes is none. */
 function aspectList(sp) {
-  const sizes = Array.isArray(sp.resolutions) ? sp.resolutions : [];
-  const shapes = (Array.isArray(sp.aspect_ratio) ? sp.aspect_ratio : []).filter((s) => typeof s === "string" && s !== "");
+  const sizes = texts(sp.resolutions), shapes = texts(sp.aspect_ratio);
   return shapes.length > 1 && shapes.some((s) => !sizes.includes(s)) ? shapes : null;
 }
 
@@ -104,9 +120,17 @@ const IMAGE_KNOBS = [
   ["promptExpansion", "enable_prompt_expansion", yesNo, (d) => (d === true || (d !== null && typeof d === "object")) && asChosen],
 ];
 
-/** For a picture step. `taken` are the keys that already go out: modelOpts, LoRA and AIR parameters. */
+/** For a picture step. A size always goes out. `taken` are the keys that already go out: modelOpts, LoRA and AIR parameters. */
 export function imageSettings(node, row, taken = {}) {
   const f = node.fields, sp = row?.supported_parameters, send = {}, notSent = [];
+  const sizes = texts(sp?.resolutions);
+  if (sizes.length) sizes.push(...(ruleFor(EXTRA_IMAGE_SIZES, modelId(node)) ?? []));
+  if (isUnset(f.size)) send.size = !sizes.length || sizes.includes("1024x1024") ? "1024x1024" : sizes[0];
+  else {
+    send.size = sizes.length ? fromList(f.size, sizes, sizes[0]) : f.size;
+    if (!isSame(f.size, send.size)) notSent.push({ field: "size", value: f.size, used: send.size });
+  }
+
   const copied = isUnset(f.aspect) && !isUnset(taken.aspect_ratio);
   const shapes = sp && aspectList(sp), own = sp ? undefined : ruleFor(ASPECT_RATIO_MODELS, modelId(node));
   if (shapes && !copied) {

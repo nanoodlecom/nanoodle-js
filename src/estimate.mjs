@@ -52,7 +52,8 @@ import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, SONG_COUNT_RE } from "./model-rules.mjs";
 import { audioSettings, extraParams } from "./audio-params.mjs";
-import { videoSettings } from "./model-settings.mjs";
+import { imageSettings, videoSettings } from "./model-settings.mjs";
+import { takesLora } from "./lora.mjs";
 
 const MODEL3D_DEFAULT_MODEL = "tripo3d/v2.5";
 
@@ -187,6 +188,7 @@ function frameLimitedBilling(pricing, fields, seconds) {
 
 // A LoRA row counts only once it carries a URL. loraParams sends nothing for a
 // blank row, so a blank row must not flip the estimate onto the LoRA tier.
+// pricedNode has taken the rows away where the model takes none.
 function videoLoraOn(fields) {
   const f = fields || {};
   const rows = Array.isArray(f.loras) ? f.loras : (String(f.loraUrl || "").trim() ? [{ url: f.loraUrl }] : []);
@@ -488,7 +490,12 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx, nodeType, endFr
   if ((v = rp(p.per_requested_second)) != null) return Math.max(v * billDur, _num(p.minimum) || 0);
   if (p.per_megapixel != null && p.megapixels_by_resolution) {
     const opts = f.modelOpts || {};
-    const mp = rp(p.megapixels_by_resolution);
+    let mp = rp(p.megapixels_by_resolution);
+    // With a clip or a reference beside the prompt, "auto" is the size of that source.
+    if ((res ?? defRes) === "auto" && (nodeType === "vedit" || refOn || /hdr|extend/i.test(opts.mode))) {
+      guess("the size follows the source, which is not measured");
+      mp = Math.max(...Object.values(p.megapixels_by_resolution).map(_num));
+    }
     const fps = _num(f.fps ?? opts.frames_per_second ?? opts.fps ?? p.default_frames_per_second) || 24;
     // LTX generates the terminal frame as well as duration × FPS frames.
     const frames = Math.round(dur * fps) + 1;
@@ -1333,12 +1340,11 @@ function nodeUnitUsd(node, catItem, graph) {
     // Only the Image step asks for variations (n). Edit and Inpaint request one image: the runner sends n=1.
     const asked = node.type === "image" ? Math.max(1, wholeNumber(f.variations, 1)) : 1;
     const count = fixed > 1 ? fixed : Math.min(maxOut, asked);   // fixed>1 = the model dictates the count; fixed 1 falls through to the variations clamp
-    // The size the run sends: the node's, else (blank or zero, isUnset) the runner's 1024x1024.
     const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
     // A size or quality in modelOpts is priced only where it selects a variant
     // table; an aspect ratio or a scale is no guess where every size bills alike.
     const all = untracked(pricing) || {};
-    const size = isUnset(f.size) ? "1024x1024" : f.size, refs = imageRefCount(node, m, graph);
+    const { size } = imageSettings({ type: node.type, fields: f }, m).send, refs = imageRefCount(node, m, graph);
     let sizesDiffer;
     const sizeMatters = () => sizesDiffer ??= new Set([size, "512x512", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "4096x4096", "auto",
       ...(all.per_image && typeof all.per_image === "object" ? Object.keys(all.per_image) : [])]
@@ -1727,6 +1733,7 @@ function pricedNode(node, model, graph) {
   const read = new Set();
   guesses = [];
   let usd;
+  if (!takesLora(node, model)) node = { ...node, fields: { ...node.fields, loras: [] } };
   try {
     usd = nodeUnitUsd(node, { ...model, pricing: trackReads(model.pricing, read) }, graph);
     const p = model.pricing;

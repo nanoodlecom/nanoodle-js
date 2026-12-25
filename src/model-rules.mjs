@@ -31,6 +31,9 @@ export const RETIRED_DECIDE_MODELS = { "perplexity/pplx-decider-v1.1-27b": "perp
  */
 export const ASPECT_RATIO_MODELS = { "bria/fibo-generate-1.5/text-to-image": "1:1" };
 
+/** Sizes that a picture model takes beside the resolutions in its catalog row. */
+export const EXTRA_IMAGE_SIZES = { "gpt-image-2.6-flare": ["960x960"], "gpt-image-2.6-sunburst": ["960x960"] };
+
 /**
  * Edit models that demand a FIXED, ORDERED set of input images. Nothing in the live catalog
  * declares a minimum — a full 215-model scan (2026-07-31) found no min_items/min_input_images

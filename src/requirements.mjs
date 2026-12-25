@@ -56,7 +56,6 @@ const NO_PROMPT = {
   tts: "no text — give the Speech node something to say",
   remix: "no prompt — describe the cover / extension first",
 };
-const LORA_STEPS = new Set(["image", "edit", "inpaint", "tvideo", "ivideo", "vedit"]);
 const IMAGE_STEPS = new Set(["image", "edit", "inpaint"]);
 const EXTRA_JSON_STEPS = new Set(["music", "tts", "remix"]);
 const PROMPT_STEPS = new Set(["llm", "image", "tvideo", ...Object.keys(NO_PROMPT)]);
@@ -181,7 +180,7 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
   }
 
   // Building these keys refuses values that no request can carry.
-  if (LORA_STEPS.has(type) && known("model", "loras", "loraUrl", "loraStrength")) loraParams(step);
+  if (known("model", "loras", "loraUrl", "loraStrength")) loraParams(step, catItem(catalog, "video", f.model));
   if (IMAGE_STEPS.has(type) && known("model", "customCivitaiAir")) airParams(step);
   if (EXTRA_JSON_STEPS.has(type) && known("extraJson")) {
     const { lyrics = f.lyrics } = extraParams(f);

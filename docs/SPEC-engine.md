@@ -232,7 +232,7 @@ A length, size, shape, frame rate, number of samples or token limit is empty whe
 
 | Setting | When empty |
 | --- | --- |
-| `size` of a picture | `1024x1024` is sent |
+| `size` of a picture | `1024x1024` is sent. Where the model lists its sizes without that one, it is the first of them. |
 | `duration`, `aspect` of a video | the default in the catalog, or nothing |
 | `resolution`, `fps`, `num_samples` of a video | a value for the same key in `modelOpts`, else the default in the catalog, else nothing. The provider then picks one, which may cost more. |
 | `aspect` of a picture | a value for the same key in `modelOpts`, else the first shape that the catalog lists, or nothing |
@@ -251,13 +251,14 @@ A step keeps these settings for every model. The row of its model in the [catalo
 
 | Field | Key | The row lists it with | What goes out |
 | --- | --- | --- | --- |
+| `size` | `size` | `resolutions`, a list of texts that are not blank | text from the list. `gpt-image-2.6-flare` and `gpt-image-2.6-sunburst` also take `960x960`. |
 | `aspect` | `aspect_ratio` | a list of two or more texts, blank ones not counted, that are not all in `resolutions` too | text from the list |
 | `negativePrompt` | `negative_prompt` | `true` | the text without spaces around it |
 | `steps` | `num_inference_steps` | an object with a `min` below its `max` | a number, held to that range and then rounded, halves up. 0 is a value. |
 | `guidance` | `guidance_scale` | the same | a number, held to that range. 0 is a value. |
 | `promptExpansion` | `enable_prompt_expansion` | `true` or an object | `true` or `false`. A word that is neither yes nor no is blank. |
 
-A blank `aspect` goes out as the first one in the list. A chosen one wins over a copy in `modelOpts`. The other four are left out when blank, and also when `modelOpts`, a LoRA or an AIR model has already set that key.
+A blank `aspect` goes out as the first one in the list. A chosen one wins over a copy in `modelOpts`. The last four are left out when blank, and also when `modelOpts`, a LoRA or an AIR model has already set that key. A size always goes out: as it was saved when nothing lists the sizes.
 
 **Video** (`tvideo`, `ivideo`, `vedit` and `lipsync`). The keys are in `supported_parameters.parameters`. The first one that the row has is used in the request too.
 
@@ -268,6 +269,7 @@ A blank `aspect` goes out as the first one in the list. A chosen one wins over a
 | `duration` | `duration`, `seconds` |
 | `fps` | `fps`, `frames_per_second` |
 
+- `tvideo`, `ivideo` and `vedit` send their LoRAs only when the row, if there is one, has a parameter whose name starts with `lora_url`, in any case. Otherwise the links are not checked either.
 - `tvideo` and `ivideo` send a chosen aspect and length even when the row lists none, as `aspect_ratio` and `duration`, just as they were saved.
 - A chosen value wins over the same key in `modelOpts`. A blank one is described [above](#empty-lengths-and-sizes).
 
@@ -285,6 +287,8 @@ A blank `aspect` goes out as the first one in the list. A chosen one wins over a
 - Where the table gives a list, a value in it goes out in the spelling of the list. Spaces around it do not count. The default is not sent, and any other value is left out.
 - A list of formats or languages that is empty, or holds something other than text, counts as not there.
 
+**Text** (`llm`). A row whose `capabilities` do not have `reasoning` leaves `reasoningEffort` out. Where the row has `reasoning_efforts`, a list that is not empty, the effort is one of them, and `medium` is the default, or the first one in a list without it. `default` always means that no effort is sent. Without such a row the effort goes out as it was saved.
+
 **Number of samples** (`tvideo`, `ivideo`, `vedit`, `lipsync` and `music`). Every sample is billed.
 
 - The name in `pricing.multiplier_parameter` is the key in the request and the name of the field in the graph, `num_samples` as a rule. Without that name the model has no such setting.
@@ -292,12 +296,12 @@ A blank `aspect` goes out as the first one in the list. A chosen one wins over a
 - The default is `multiplier_default`, or else the parameter's. A video step sends it when the field is blank and `modelOpts` does not have the key. `music` never sends it.
 - Without a row only models whose id starts with `mirelo-ai/sfx2` get a number: `num_samples`, 1 to 4, default 2.
 
-**Values from a list.** This holds for the aspect of a picture, whose default is the first in its list, and for the four settings in the video table.
+**Values from a list.** This holds for the size and aspect of a picture, whose default is the first in the list, for the effort above, and for the four settings in the video table.
 
 - The list is what `options` has as `value`, as text, without blank ones. Without options, a parameter with a `min` below its `max` lists `min`, `min + step` and so on up to `max`, rounded to three decimals. A missing `step` is 1.
 - A value in the list goes out: a saved number as a number, text in the spelling of the list. Spaces around it do not count, and `3.0` is `3`.
 - Any other value is replaced by the default. If the default is `auto`, pixels such as `1536x1024` become the listed ratio of exactly that shape, when there is one.
-- If the default is missing or not in the list, the listed shape closest to the value is taken: for the shapes a and b, each width ÷ height, the one with the smallest |ln(a ÷ b)|. If there is no shape to compare, it is the listed value whose first number is closest to the first number in the value, else the first in the list. The earlier one wins a tie.
+- If the default is missing or not in the list, the listed shape closest to the value is taken: for the shapes a and b, each width ÷ height, the one with the smallest |ln(a ÷ b)|. `square`, `landscape` and `portrait`, in any case, are 1, 3 ÷ 2 and 2 ÷ 3. If there is no shape to compare, it is the listed value whose first number is closest to the first number in the value, else the first in the list. The earlier one wins a tie.
 - The default goes out as text, also when the catalog has a number.
 - A range of more than 120 steps, `(max − min) ÷ step`, is no list. The value then goes out as a number: the one that the text starts with, held to the range, moved to the nearest step from `min`, with as many decimals as `step` has. Text that starts with no number is the default, or `min` without one. The default goes out as a number too.
 - A parameter with neither options nor a range takes any value as it was saved, and its default as it is in the catalog.
@@ -324,7 +328,7 @@ A blank `aspect` goes out as the first one in the list. A chosen one wins over a
 ### Text
 
 - `llm` sends the system message, then the prompt. With media, the content of the user message is a list in this order: the text, the pictures by port number (`image_url`), one sound (`input_audio`), one clip (`video_url`). Without media it is plain text. Temperature is 0.8 unless set.
-- `maxTokens` goes out as `max_tokens`, cut to a whole number. `format: JSON` asks for a JSON object. `reasoningEffort` goes out unless it is `default`.
+- `maxTokens` goes out as `max_tokens`, cut to a whole number. `format: JSON` asks for a JSON object. `reasoningEffort` goes out [when the model takes it](#settings-that-only-some-models-take).
 - The answer is passed on exactly as it came. An empty answer is a result. A missing one is `empty-result`.
 - With `showThinking`, the model's thoughts stand before the answer in a fenced block.
 - `vision` sends one picture and a question, by default `Describe this image.`

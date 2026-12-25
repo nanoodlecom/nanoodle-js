@@ -180,7 +180,7 @@ test("minimax-h3 LoRA tier matches the client quote at 480p / 5s", () => {
       max_duration: 15,
     },
   };
-  const cats = { video: [{ id: "minimax-h3", pricing, supported_parameters: { parameters: { duration: {}, resolution: {} } } }] };
+  const cats = { video: [{ id: "minimax-h3", pricing, supported_parameters: { parameters: { duration: {}, resolution: {}, lora_url_1: {} } } }] };
   const graphFor = (refs, lora) => {
     const fields = { model: "minimax-h3", duration: "5", resolution: "480p" };
     if (lora) fields.loras = [{ url: LORA, strength: "1" }];

@@ -353,9 +353,9 @@
     "expect": {
       "statuses": {"a": "done", "b": "done", "c": "done"},
       "requests": [
-        {"path": "/v1/images/generations", "bodyExact": {"model": "ratios", "prompt": "a", "size": "1024x1024", "n": 1, "response_format": "b64_json", "aspect_ratio": "3:4"}},
-        {"path": "/v1/images/generations", "bodyExact": {"model": "ratios", "prompt": "b", "size": "1024x1024", "n": 1, "response_format": "b64_json", "aspect_ratio": "1:1"}},
-        {"path": "/v1/images/generations", "bodyExact": {"model": "ratios", "prompt": "c", "size": "1024x1024", "n": 1, "response_format": "b64_json", "aspect_ratio": "16:9"}}
+        {"path": "/v1/images/generations", "bodyExact": {"model": "ratios", "prompt": "a", "size": "1k", "n": 1, "response_format": "b64_json", "aspect_ratio": "3:4"}},
+        {"path": "/v1/images/generations", "bodyExact": {"model": "ratios", "prompt": "b", "size": "1k", "n": 1, "response_format": "b64_json", "aspect_ratio": "1:1"}},
+        {"path": "/v1/images/generations", "bodyExact": {"model": "ratios", "prompt": "c", "size": "1k", "n": 1, "response_format": "b64_json", "aspect_ratio": "16:9"}}
       ],
       "warnings": []
     }
@@ -384,9 +384,9 @@
     "expect": {
       "statuses": {"a": "done", "b": "done", "c": "done"},
       "requests": [
-        {"path": "/v1/images/generations", "bodyExact": {"model": "ratios", "prompt": "a", "size": "1024x1024", "n": 1, "response_format": "b64_json", "aspect_ratio": "1:1"}},
-        {"path": "/v1/images/generations", "bodyExact": {"model": "auto-ratios", "prompt": "b", "size": "1024x1024", "n": 1, "response_format": "b64_json", "aspect_ratio": "3:2"}},
-        {"path": "/v1/images/generations", "bodyExact": {"model": "auto-ratios", "prompt": "c", "size": "1024x1024", "n": 1, "response_format": "b64_json", "aspect_ratio": "auto"}}
+        {"path": "/v1/images/generations", "bodyExact": {"model": "ratios", "prompt": "a", "size": "1k", "n": 1, "response_format": "b64_json", "aspect_ratio": "1:1"}},
+        {"path": "/v1/images/generations", "bodyExact": {"model": "auto-ratios", "prompt": "b", "size": "auto", "n": 1, "response_format": "b64_json", "aspect_ratio": "3:2"}},
+        {"path": "/v1/images/generations", "bodyExact": {"model": "auto-ratios", "prompt": "c", "size": "auto", "n": 1, "response_format": "b64_json", "aspect_ratio": "auto"}}
       ],
       "report": {"warnings": {"$unordered": [{"nodeId": "a", "code": "setting-not-sent", "message": {"$re": "aspect.*7:5.*ratios.*1:1"}}, {"nodeId": "b", "code": "setting-not-sent", "message": {"$re": "aspect"}}, {"nodeId": "c", "code": "setting-not-sent", "message": {"$re": "aspect"}}]}}
     }
@@ -416,7 +416,7 @@
     "expect": {
       "statuses": {"a": "done", "b": "done", "c": "done"},
       "requests": [
-        {"path": "/v1/images/generations", "bodyExact": {"model": "repeats", "prompt": "a", "size": "1024x1024", "n": 1, "response_format": "b64_json"}},
+        {"path": "/v1/images/generations", "bodyExact": {"model": "repeats", "prompt": "a", "size": "auto", "n": 1, "response_format": "b64_json"}},
         {"path": "/v1/images/generations", "bodyExact": {"model": "single", "prompt": "b", "size": "1024x1024", "n": 1, "response_format": "b64_json"}},
         {"path": "/v1/images/generations", "bodyExact": {"model": "range", "prompt": "c", "size": "1024x1024", "n": 1, "response_format": "b64_json"}}
       ],
@@ -445,8 +445,8 @@
     "expect": {
       "statuses": {"a": "done", "b": "done"},
       "requests": [
-        {"path": "/v1/images/generations", "bodyExact": {"model": "ratios", "prompt": "a", "size": "1024x1024", "n": 1, "response_format": "b64_json", "aspect_ratio": "3:4"}},
-        {"path": "/v1/images/generations", "bodyExact": {"model": "ratios", "prompt": "b", "size": "1024x1024", "n": 1, "response_format": "b64_json", "aspect_ratio": "16:9"}}
+        {"path": "/v1/images/generations", "bodyExact": {"model": "ratios", "prompt": "a", "size": "1k", "n": 1, "response_format": "b64_json", "aspect_ratio": "3:4"}},
+        {"path": "/v1/images/generations", "bodyExact": {"model": "ratios", "prompt": "b", "size": "1k", "n": 1, "response_format": "b64_json", "aspect_ratio": "16:9"}}
       ],
       "warnings": []
     }
@@ -473,8 +473,8 @@
     "expect": {
       "statuses": {"a": "done", "b": "done"},
       "requests": [
-        {"path": "/v1/images/generations", "bodyExact": {"model": "bria/fibo-generate-1.5/text-to-image", "prompt": "a", "size": "1024x1024", "n": 1, "response_format": "b64_json", "aspect_ratio": "1:1"}},
-        {"path": "/v1/images/generations", "bodyExact": {"model": "bria/fibo-generate-1.5/text-to-image", "prompt": "b", "size": "1024x1024", "n": 1, "response_format": "b64_json", "aspect_ratio": "4:3"}}
+        {"path": "/v1/images/generations", "bodyExact": {"model": "bria/fibo-generate-1.5/text-to-image", "prompt": "a", "size": "1mp", "n": 1, "response_format": "b64_json", "aspect_ratio": "1:1"}},
+        {"path": "/v1/images/generations", "bodyExact": {"model": "bria/fibo-generate-1.5/text-to-image", "prompt": "b", "size": "1mp", "n": 1, "response_format": "b64_json", "aspect_ratio": "4:3"}}
       ],
       "warnings": []
     }
@@ -501,6 +501,83 @@
         {"path": "/v1/images/generations", "bodyExact": {"model": "bare", "prompt": "b", "size": "1024x1024", "n": 1, "response_format": "b64_json", "aspect_ratio": "4:3"}}
       ],
       "report": {"warnings": [{"nodeId": "a", "code": "setting-not-sent", "message": {"$re": "steps.*bare.*--catalog"}}]}
+    }
+  },
+  {
+    "name": "size",
+    "note": "the size is one of the row's resolutions, on all three steps. One the model does not offer becomes the first of them. When that is auto, pixels of a listed shape keep their shape. A blank one is 1024x1024 when that is listed, else the first too",
+    "graph": {
+      "nodes": [
+        {"id": "p", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "a", "type": "image", "fields": {"model": "tiers", "prompt": "a", "size": "2k"}},
+        {"id": "b", "type": "image", "fields": {"model": "tiers", "prompt": "b"}},
+        {"id": "c", "type": "image", "fields": {"model": "tiers", "prompt": "c", "size": "1536x1024"}},
+        {"id": "d", "type": "edit", "fields": {"model": "shapes", "prompt": "d", "size": "1536x1024"}},
+        {"id": "e", "type": "inpaint", "fields": {"model": "shapes", "prompt": "e", "size": "1000x333", "mask": "{{data:pic}}"}},
+        {"id": "f", "type": "image", "fields": {"model": "pixels", "prompt": "f", "size": " "}},
+        {"id": "g", "type": "image", "fields": {"model": "pixels", "prompt": "g", "size": "2k"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "p", "port": "image"}, "to": {"node": "d", "port": "image"}},
+        {"id": "2", "from": {"node": "p", "port": "image"}, "to": {"node": "e", "port": "image"}}
+      ]
+    },
+    "assets": {"pic": {"png": [8, 8, "#ff0000"]}},
+    "routes": [
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:pic}}"}], "cost": 0.01}}
+    ],
+    "catalog": {
+      "image": [
+        {"id": "tiers", "supported_parameters": {"resolutions": ["1k", "2k"]}},
+        {"id": "shapes", "supported_parameters": {"resolutions": ["auto", "1:1", "3:2", "2:3"]}},
+        {"id": "pixels", "supported_parameters": {"resolutions": ["512x512", "1024x1024"]}}
+      ]
+    },
+    "expect": {
+      "statuses": {"a": "done", "b": "done", "c": "done", "d": "done", "e": "done", "f": "done", "g": "done"},
+      "requests": [
+        {"path": "/v1/images/generations", "body": {"prompt": "a", "size": "2k"}},
+        {"path": "/v1/images/generations", "body": {"prompt": "b", "size": "1k"}},
+        {"path": "/v1/images/generations", "body": {"prompt": "c", "size": "1k"}},
+        {"path": "/v1/images/generations", "body": {"prompt": "d", "size": "3:2"}},
+        {"path": "/v1/images/generations", "body": {"prompt": "e", "size": "auto"}},
+        {"path": "/v1/images/generations", "body": {"prompt": "f", "size": "1024x1024"}},
+        {"path": "/v1/images/generations", "body": {"prompt": "g", "size": "512x512"}}
+      ],
+      "report": {"warnings": {"$unordered": [{"nodeId": "c", "code": "setting-not-sent", "message": {"$re": "size.*1536x1024.*tiers.*1k"}}, {"nodeId": "d", "code": "setting-not-sent", "message": {"$re": "size"}}, {"nodeId": "e", "code": "setting-not-sent", "message": {"$re": "size"}}, {"nodeId": "g", "code": "setting-not-sent", "message": {"$re": "size"}}]}}
+    }
+  },
+  {
+    "name": "size-nobody-lists",
+    "note": "without a row, or with one that lists no resolutions, a size goes out as it was saved and a blank one is 1024x1024. gpt-image-2.6 also takes 960x960, which its row does not list",
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "image", "fields": {"model": "unknown", "prompt": "a", "size": "7k"}},
+        {"id": "b", "type": "image", "fields": {"model": "no-sizes", "prompt": "b", "size": "7k"}},
+        {"id": "c", "type": "image", "fields": {"model": "no-sizes", "prompt": "c", "size": "0"}},
+        {"id": "d", "type": "image", "fields": {"model": "gpt-image-2.6-flare", "prompt": "d", "size": "960x960"}}
+      ],
+      "links": []
+    },
+    "assets": {"pic": {"png": [8, 8, "#ff0000"]}},
+    "routes": [
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:pic}}"}], "cost": 0.01}}
+    ],
+    "catalog": {
+      "image": [
+        {"id": "no-sizes", "supported_parameters": {"resolutions": [], "negative_prompt": true}},
+        {"id": "gpt-image-2.6-flare", "supported_parameters": {"resolutions": ["auto", "1024x1024"]}}
+      ]
+    },
+    "expect": {
+      "statuses": {"a": "done", "b": "done", "c": "done", "d": "done"},
+      "requests": [
+        {"path": "/v1/images/generations", "body": {"prompt": "a", "size": "7k"}},
+        {"path": "/v1/images/generations", "body": {"prompt": "b", "size": "7k"}},
+        {"path": "/v1/images/generations", "body": {"prompt": "c", "size": "1024x1024"}},
+        {"path": "/v1/images/generations", "body": {"prompt": "d", "size": "960x960"}}
+      ],
+      "warnings": []
     }
   },
   {

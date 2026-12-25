@@ -45,11 +45,11 @@ Give the run the same lists, with `catalog` or `--catalog`. Without them it [lea
 | Topic | What is priced | A guess when |
 | --- | --- | --- |
 | Text steps | 1000 tokens in, 500 or `maxTokens` out. Never exact. `maxTokens` below 1 has no price. | a sound or a clip is wired. It is billed by a length that is not known |
-| Image size | the size on the step, else `1024x1024` | the list has no price for that size |
+| Image size | the size that the run sends: the one on the step when the model offers it, else its first size | the list has no price for that size |
 | Number of pictures | `variations` on Image, one on Edit and Inpaint, or the fixed number of the model | — |
 | Reference pictures | the extra charge in the list | the model bills actual use |
 | Video length | the length on the step, else the default in the list, at least the minimum the model bills. Models that bill whole seconds are rounded up. | see below |
-| Video resolution | the one on the step, else the default in the list | the list has no price for it |
+| Video resolution | the one on the step, else the default in the list | the list has no price for it, or `auto` follows the size of a source |
 | Frame rate | the one on the step, else the default in the list | — |
 | Sound in a video | the default in the list, or the model's own switch in `modelOpts` | another switch is set that may change the price |
 | End frame | the start-to-end price, when the list has one | — |
