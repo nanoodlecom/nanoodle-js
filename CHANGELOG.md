@@ -36,6 +36,7 @@
 - A mesh wired to a 3D model that nobody knows is sent. `hyper3d/lowpoly` also builds from a prompt or a picture. Both were refused or lost the mesh.
 - The retired Decide model `perplexity/pplx-decider-v1.1-27b` is replaced by its successor `perplexity/pplx-decider-v1.2`, as in the editor.
 - **The estimate no longer gives a fixed price for an avatar or a video edit whose length nobody states.** It took the default length of the list, often 5 seconds or 1, also with `strict`. A video edit whose size follows the source clip is a guess too, and so is a model that bills references by tokens.
+- Transcribe and Clean voice are priced by the length of the recording when the step before has a `duration`. Without one the price is a guess, and with `strict` it is `unpriced`. It was always one minute or 30 seconds.
 - The estimate uses the rate for a reference video in a video edit (SkyReels V4, PixVerse V6, MiniMax H3 Max). It was priced at about half.
 - A wired end frame wins over a `last_image` left in `modelOpts`.
 - `resize` makes see-through parts of a WebP, GIF or AVIF black, as in the editor. They used to show the colors stored under them.

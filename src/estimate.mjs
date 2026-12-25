@@ -47,7 +47,7 @@
 import { fieldValue, wholeNumber } from "./values.mjs";
 import { REF_PORT_RE, EDIT_IMG_RE, isInputPort } from "./graph.mjs";
 import { catItem, modelId, pricingAdvertisesRefs, model3dInputMods } from "./catalog.mjs";
-import { cleanVoiceEstSeconds, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
+import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, SONG_COUNT_RE } from "./model-rules.mjs";
@@ -750,10 +750,8 @@ function chatUnitUsd(pricing, inTok, outTok) {
   if (tier) { if (tier[1] != null) pin = tier[1] * 1000; if (tier[2] != null) pout = tier[2] * 1000; }
   return ((pin || 0) * tin + (pout || 0) * tout) / 1e6 + (request || 0);
 }
-// byLength: a per_minute price bills the whole minutes of the length (Music,
-// Speech and Remix make a clip that long). Elsewhere it stays one minute or
-// the minimum: a transcript's input and a cleaned recording are measured by
-// the provider, not sent.
+// byLength: a per_minute price bills the whole minutes of the length. Without a
+// known length it stays one minute or the minimum.
 function audioUnitUsd(pricing, chars, seconds, byLength = false) {
   const p = pricing || {}, c = chars ?? EST.ttsChars;
   const secs = (seconds != null && isFinite(seconds)) ? seconds : EST.audioSeconds;
@@ -1598,16 +1596,14 @@ function nodeUnitUsd(node, catItem, graph) {
     return chatUnitUsd(pricing, inTok, outTok);
   }
   if (kind === "audio") {
-    if (node.type === "cleanvoice") {
-      // Bills the wired source's duration knob (else 30 s). per_minute models ignore seconds.
-      const link = graph && Array.isArray(graph.links)
-        ? graph.links.find((l) => l.to && l.to.node === node.id && (l.to.port === "audio" || l.to.port === "video"))
-        : null;
-      const src = link && Array.isArray(graph.nodes) ? graph.nodes.find((x) => x.id === link.from.node) : null;
-      const u = audioUnitUsd(pricing, undefined, cleanVoiceEstSeconds(src && src.fields));
+    if (node.type === "transcribe" || node.type === "cleanvoice") {
+      // The provider bills the recording, whose length only the step before may state.
+      const known = sourceSeconds(node, graph, "audio") ?? sourceSeconds(node, graph, "video");
+      const u = audioUnitUsd(pricing, undefined, known, known != null);
+      if (known == null && quietly(() => audioUnitUsd(pricing, undefined, FAR_SECONDS, true)) !== u) guess("the price follows the length of the recording, which is not known");
       return (u != null && isFinite(u)) ? u * sampleCount(pricing, m, null) : null;
     }
-    const chars = node.type === "transcribe" ? undefined : ((f.prompt || "").length || EST.ttsChars);
+    const chars = (f.prompt || "").length || EST.ttsChars;
     // extraJson goes out last, over the step's own settings (audioParams), and the
     // runner then drops every song-count key from a Music or Remix request.
     let own = {}, sent = null;
@@ -1626,66 +1622,63 @@ function nodeUnitUsd(node, catItem, graph) {
     const longer = Math.max(EST.audioSeconds * 10, _num((sp || {}).max_duration) ?? 0);
     let lengthMatters = false;
     let u = null;
-    if (node.type === "transcribe") u = audioUnitUsd(pricing, chars, null);
-    else {
-      // The length the request carries: extraJson's, else the step's own.
-      const ownLength = own.duration ?? null;
-      const fromExtra = !!sent && typeof sent === "object" && Object.hasOwn(sent, "duration");
-      const out = fromExtra ? sent.duration : ownLength;
-      // With no length sent the provider makes its own default length. Where the
-      // catalog states it, that is priced; else EST.audioSeconds (null here), as a
-      // guess wherever the price depends on the length (the twin of
-      // assumedClipSeconds for video).
-      const stated = _num(raw.default_duration) ?? _num((sp || {}).default_duration);
-      const dflt = stated > 0 ? stated : null;
-      // A sent length is billed within the catalog's min/max_duration.
-      const ranged = !!sp && sp.min_duration != null && sp.max_duration != null;
-      const lo = ranged ? _num(sp.min_duration) : null, hi = ranged ? _num(sp.max_duration) : null;
-      const billed = (d) => {
-        const s = typeof d === "number" && isFinite(d) ? Math.min(hi ?? d, Math.max(lo ?? d, d)) : NaN;
-        return s > 0 ? s : dflt;
-      };
-      // The length matters where any two lengths in play bill differently: a
-      // short and a long clip, the catalog's default, the estimate's own (null,
-      // EST.audioSeconds), the step's length, and every length the request
-      // sends, under any name, read every way it may be (lengthReadings). A
-      // minimum charge or a long billing interval can make the price flat over
-      // a short window and still change at the default or past the long clip.
-      const far = Math.max(FAR_SECONDS, longer * 10);
-      const inPlay = [1, longer, null, dflt, ownLength, ...(out == null ? [] : lengthReadings(out, far)),
-        ...(sent && typeof sent === "object" ? Object.entries(sent).filter(([k]) => isLengthKey(k)).flatMap(([, v]) => lengthReadings(v, far)) : [])];
-      lengthMatters = new Set([...inPlay, ...inPlay.map(billed)].map((s) => quietly(() => audioUnitUsd(raw, chars, s, true)))).size > 1;
-      // Where the catalog cannot say which length is billed, every length the
-      // provider may bill is priced, and the dearest is the guess.
-      const lengths = [billed(out)];
-      if (typeof out === "number" && out < 0) {
-        // A negative length still goes out; the provider may refuse it or bill its default.
-        guess("the run sends a negative length, which the catalog does not price");
-        lengths.push(dflt);
-      }
-      if (out != null && typeof out !== "number") {
-        // extraJson text or a list goes out as written; it may be read as a length
-        // (text by its leading number) or ignored. The far reading is not priced.
-        if (lengthMatters) guess("the run sends a length from extraJson that is not a number, which the catalog does not price");
-        lengths.push(...lengthReadings(out, NaN).filter((s) => !Number.isNaN(s)).map(billed), dflt);
-      }
-      if (out != null && !ranged && lengthMatters) {
-        guess("the catalog lists no length for this model, so the provider may bill its own");
-        lengths.push(dflt);
-      }
-      if (fromExtra && out !== ownLength && lengthMatters) {
-        guess("extraJson sets the length the run sends, in place of the step's own");
-        lengths.push(billed(ownLength));
-      }
-      for (const s of new Set(lengths)) {
-        const v = audioUnitUsd(pricing, chars, s, true);
-        if (v != null && isFinite(v) && (u == null || v > u)) u = v;
-      }
-      if (dflt == null && lengths.includes(null) && u != null && lengthMatters) {
-        guess(out == null
-          ? `the run sends no length and the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`
-          : `the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`);
-      }
+    // The length the request carries: extraJson's, else the step's own.
+    const ownLength = own.duration ?? null;
+    const fromExtra = !!sent && typeof sent === "object" && Object.hasOwn(sent, "duration");
+    const out = fromExtra ? sent.duration : ownLength;
+    // With no length sent the provider makes its own default length. Where the
+    // catalog states it, that is priced; else EST.audioSeconds (null here), as a
+    // guess wherever the price depends on the length (the twin of
+    // assumedClipSeconds for video).
+    const stated = _num(raw.default_duration) ?? _num((sp || {}).default_duration);
+    const dflt = stated > 0 ? stated : null;
+    // A sent length is billed within the catalog's min/max_duration.
+    const ranged = !!sp && sp.min_duration != null && sp.max_duration != null;
+    const lo = ranged ? _num(sp.min_duration) : null, hi = ranged ? _num(sp.max_duration) : null;
+    const billed = (d) => {
+      const s = typeof d === "number" && isFinite(d) ? Math.min(hi ?? d, Math.max(lo ?? d, d)) : NaN;
+      return s > 0 ? s : dflt;
+    };
+    // The length matters where any two lengths in play bill differently: a
+    // short and a long clip, the catalog's default, the estimate's own (null,
+    // EST.audioSeconds), the step's length, and every length the request
+    // sends, under any name, read every way it may be (lengthReadings). A
+    // minimum charge or a long billing interval can make the price flat over
+    // a short window and still change at the default or past the long clip.
+    const far = Math.max(FAR_SECONDS, longer * 10);
+    const inPlay = [1, longer, null, dflt, ownLength, ...(out == null ? [] : lengthReadings(out, far)),
+      ...(sent && typeof sent === "object" ? Object.entries(sent).filter(([k]) => isLengthKey(k)).flatMap(([, v]) => lengthReadings(v, far)) : [])];
+    lengthMatters = new Set([...inPlay, ...inPlay.map(billed)].map((s) => quietly(() => audioUnitUsd(raw, chars, s, true)))).size > 1;
+    // Where the catalog cannot say which length is billed, every length the
+    // provider may bill is priced, and the dearest is the guess.
+    const lengths = [billed(out)];
+    if (typeof out === "number" && out < 0) {
+      // A negative length still goes out; the provider may refuse it or bill its default.
+      guess("the run sends a negative length, which the catalog does not price");
+      lengths.push(dflt);
+    }
+    if (out != null && typeof out !== "number") {
+      // extraJson text or a list goes out as written; it may be read as a length
+      // (text by its leading number) or ignored. The far reading is not priced.
+      if (lengthMatters) guess("the run sends a length from extraJson that is not a number, which the catalog does not price");
+      lengths.push(...lengthReadings(out, NaN).filter((s) => !Number.isNaN(s)).map(billed), dflt);
+    }
+    if (out != null && !ranged && lengthMatters) {
+      guess("the catalog lists no length for this model, so the provider may bill its own");
+      lengths.push(dflt);
+    }
+    if (fromExtra && out !== ownLength && lengthMatters) {
+      guess("extraJson sets the length the run sends, in place of the step's own");
+      lengths.push(billed(ownLength));
+    }
+    for (const s of new Set(lengths)) {
+      const v = audioUnitUsd(pricing, chars, s, true);
+      if (v != null && isFinite(v) && (u == null || v > u)) u = v;
+    }
+    if (dflt == null && lengths.includes(null) && u != null && lengthMatters) {
+      guess(out == null
+        ? `the run sends no length and the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`
+        : `the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`);
     }
     // Music models that take the text as prompt, or as style, never get an
     // input (nor, taking style, a prompt): the client deletes those keys
