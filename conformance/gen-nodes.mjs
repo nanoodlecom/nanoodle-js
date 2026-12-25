@@ -29,7 +29,7 @@ const REQUIRED = {
   upload: [{ ports: ["image"], fields: ["image"], unless: "optional" }],
   aupload: [{ ports: ["audio"], fields: ["audio"], unless: "optional" }],
   vupload: [{ ports: ["video"], fields: ["video"], unless: "optional" }],
-  mupload: [{ ports: ["model"], fields: ["model"], unless: "optional" }],
+  mupload: [{ ports: ["model"], fields: ["model", "url"], unless: "optional" }],
   resize: [{ ports: ["image"] }],
   vision: [{ ports: ["image"] }],
   edit: [{ ports: ["image*"] }],

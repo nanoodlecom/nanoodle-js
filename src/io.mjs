@@ -123,7 +123,9 @@ export function deriveInputs(graph, catalog = null) {
     for (const s of specs) {
       if (fed(n.id, s.f)) continue;
       const optional = s.optional || (n.type === "endpoint" && s.f === "prompt" && fed(n.id, "text"));
-      entries.push(mk(n, s.f, s.label, s.kind, optional, s.def));
+      // The public link of a 3D input stands in for the file.
+      const def = n.type === "mupload" ? String(n.fields.url ?? "").trim() || undefined : s.def;
+      entries.push(mk(n, s.f, s.label, s.kind, optional, def));
     }
   }
   // Friendly keys: a node's custom name labels its input when it contributes exactly one

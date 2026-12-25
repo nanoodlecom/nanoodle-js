@@ -48,7 +48,7 @@ export const REQUIRED_MEDIA_FIELD = {
   upload: ["image", "no image — this Image input has no image"],
   aupload: ["audio", "no audio — this Audio input has no clip"],
   vupload: ["video", "no video — this Video input has no clip"],
-  mupload: ["model", "no 3D file — drop a .glb first"],
+  mupload: ["model", "no 3D file — add one, or a public link to it"],
 };
 
 const NO_PROMPT = {
@@ -81,6 +81,14 @@ const imgSlot = (i) => (i === 1 ? "image" : "image" + i); // slot index → EDIT
 const filled = (value) => value != null && String(value).trim() !== "";
 const missing = (message) => new NanoodleError(message, { code: "missing-input" });
 const unsupported = (message) => new NanoodleError(message, { code: "unsupported-model-input" });
+
+/** The file of a 3D input: the uploaded one, else its public link, else "". Whether the link works shows when a step opens it. */
+export function meshSource({ model, url }) {
+  if (filled(model)) return model;
+  const link = String(url ?? "").trim();
+  if (link && !/^https:\/\//i.test(link)) throw new NanoodleError("the link to the 3D file must start with https://", { code: "invalid-input" });
+  return link;
+}
 
 /**
  * Does this avatar/lipsync model need a portrait image? True unless the model is in the
@@ -157,7 +165,7 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
   }
 
   const field = REQUIRED_MEDIA_FIELD[type];
-  if (field && known("optional", field[0]) && !filled(f[field[0]]) && !optionalNode(node)) throw missing(field[1]);
+  if (field && known("optional", field[0]) && !filled(type === "mupload" ? meshSource(f) : f[field[0]]) && !optionalNode(node)) throw missing(field[1]);
 
   if (type === "lipsync" && known("model") && has("image") && avatarRefusesPortrait(catalog, f.model)) {
     throw unsupported(`${modelId({ fields: f })} takes no portrait — remove the image wire, or pick a model that animates one`);

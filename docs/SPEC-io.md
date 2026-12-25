@@ -25,7 +25,7 @@ A field is an input when callers are meant to fill it and no wire feeds it. Step
 | --- | --- |
 | `text` | `text` |
 | `choice` | `selected`: one of the lines in `options` |
-| `upload`, `aupload`, `vupload`, `mupload` | `image`, `audio`, `video`, `model` |
+| `upload`, `aupload`, `vupload`, `mupload` | `image`, `audio`, `video`, `model`. The `url` of a `mupload` is the default of its `model`. |
 | `llm` | `prompt`, and `system`, which is optional |
 | `image`, `tvideo`, `music`, `remix`, `tts` | `prompt` |
 | `inpaint` | `prompt`, `image` and `mask`. White in the mask marks what to repaint. |

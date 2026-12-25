@@ -150,7 +150,7 @@ These run on your computer and cost nothing. Some need [another program](SPEC-en
 | `upload` | Image input | — | image | image | image |
 | `aupload` | Audio input | — | audio | audio | audio |
 | `vupload` | Video input | — | video | video | video |
-| `mupload` | 3D input | — | model | model | model |
+| `mupload` | 3D input | — | model | model | model or url |
 | `resize` | Resize / crop | image | image | mode, width, height | image |
 | `vframes` | Video → frames | video | frame1…frame48 | frames, gap, dir, startSec, endSec, stride | video |
 | `combine` | Combine videos | clip1…, vid1… | video | dedup | two clips |

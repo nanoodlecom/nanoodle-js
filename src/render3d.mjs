@@ -17,6 +17,7 @@ import { abortReason, throwIfAborted } from "./deadline.mjs";
 import { unpackGlb } from "./gltf-scene.mjs";
 import { ffmpeg, h264Args, readOutput, withTemp } from "./ffmpeg.mjs";
 import { mediaBytes, sniffMime } from "./media.mjs";
+import { openMesh } from "./mesh-file.mjs";
 import { render3dPlan } from "./render3d-plan.mjs";
 
 export { render3dSceneFields } from "./render3d-plan.mjs";
@@ -263,10 +264,13 @@ export async function render3dMedia(modelUrl, fields = {}, { fetch: fetchFn, sig
   let close;
   try {
     throwIfAborted(renderSignal);
-    const bytes = await mediaBytes(modelUrl, { fetch: fetchFn, signal: renderSignal, what: "render3d model", maxBytes: MAX_MODEL_BYTES });
-    throwIfAborted(renderSignal);
-    checkModelAssets(bytes);
-    const { evaluate, cleanup } = await launchScene(bytes, renderSignal);
+    const { evaluate, cleanup } = await openMesh(modelUrl, ["glb", "gltf"],
+      (url) => mediaBytes(url, { fetch: fetchFn, signal: renderSignal, what: "render3d model", maxBytes: MAX_MODEL_BYTES }),
+      (bytes) => {
+        throwIfAborted(renderSignal);
+        checkModelAssets(bytes);
+        return launchScene(bytes, renderSignal);
+      });
     close = cleanup;
     if (plan.mode === "image") {
       const png = await renderFrame(evaluate, scene);

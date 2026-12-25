@@ -10,7 +10,7 @@ import { ASPECT_RATIO_MODELS, ruleFor } from "./model-rules.mjs";
 import { submitRefused } from "./http.mjs";
 import { checkJsonSettings, glbSetting, placePictures, planPictures } from "./model3d-request.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
-import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
+import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, meshSource, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, modelOpts, wholeNumber } from "./values.mjs";
 import { isDataUrl, MEDIA_INLINE_MAX, requestTooLarge } from "./media.mjs";
 import {
@@ -387,7 +387,7 @@ const STEPS = {
   async upload(n) { return { image: articleMedia(n.fields.image || "") }; },
   async aupload(n) { return { audio: articleMedia(n.fields.audio || "") }; },
   async vupload(n) { return { video: articleMedia(n.fields.video || "") }; },
-  async mupload(n) { return { model: n.fields.model || "" }; },
+  async mupload(n) { return { model: meshSource(n.fields) }; },
 
   async choice(n) {
     const options = choiceOptions(n.fields), selected = String(n.fields.selected ?? "");

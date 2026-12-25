@@ -9,7 +9,7 @@ import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { isDataUrl, MediaRef, MEDIA_INLINE_MAX } from "./media.mjs";
 import { checkStillRender } from "./missing-outputs.mjs";
-import { checkRequirements, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
+import { checkRequirements, meshSource, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { planBranches } from "./branches.mjs";
@@ -357,6 +357,13 @@ export class Workflow {
     const pending = new Map(graph.nodes.map((n) =>
       [n.id, new Set(inbound.get(n.id).filter((l) => isFieldWire(n, l)).map((l) => l.to.port))]));
     for (const n of graph.nodes) normalizeFields(n, fields.get(n.id), pending.get(n.id));
+    for (const n of graph.nodes) {
+      if (n.type !== "mupload" || pending.get(n.id).has("model")) continue;
+      const own = fields.get(n.id), source = forNode(n.id, () => meshSource(own));
+      // An empty value given for this run also takes the link away.
+      if (!suppliedInputs.some(({ entry }) => entry.nodeId === n.id)) own.model = source;
+      own.url = "";
+    }
     this._fillInputs(fields, new Set(suppliedInputs.map(({ entry }) => entry)), defaults);
 
     // A wired timeout is read when it arrives.

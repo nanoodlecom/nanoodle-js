@@ -1236,7 +1236,8 @@
       "model"
      ],
      "fields": [
-      "model"
+      "model",
+      "url"
      ],
      "unless": "optional"
     }

@@ -4,6 +4,7 @@ import { viewPlan, softwareView, flag, turntablePlan, slicePlan, startYaw } from
 import { encodePngRgba } from "./image-ops.mjs";
 import { encodeSpriteMp4 } from "./sprite-video.mjs";
 import { MediaRef, bytesToDataUrl } from "./media.mjs";
+import { meshFormat, openMesh } from "./mesh-file.mjs";
 import { gaussianModel, trianglePoses } from "./sprite-model.mjs";
 import { expandModelBounds, slicePixels } from "./sprite-slices.mjs";
 import { readStackApng, writeStackApng } from "./sprite-sequence.mjs";
@@ -97,16 +98,13 @@ export async function slice3d(node, inp, ctx) {
   const pixels = headless
     ? (await import("./sprite-image.mjs")).decodeSpriteBytes
     : (raw, mime) => imagePixels(new Blob([raw], { type: mime }));
-  const bytes = await readMedia(inp.model, ctx);
-  let poses;
-  if (bytes[0] === 112 && bytes[1] === 108 && bytes[2] === 121) {
+  const poses = await openMesh(inp.model, ["glb", "gltf", "ply"], (url) => readMedia(url, ctx), async (bytes) => {
+    if (meshFormat(bytes) !== "ply") return trianglePoses(bytes, pixels, { clip, frames });
     if (frames > 1 || clip)
       throw new NanoodleError("Gaussian PLY has no animation clips. Clear clip and set frames to 1 for a static sheet.", { code: "invalid-setting" });
     const model = gaussianModel(bytes);
-    poses = { pose: () => model };
-  } else {
-    poses = await trianglePoses(bytes, pixels, { clip, frames });
-  }
+    return { pose: () => model };
+  });
   const check = breather(ctx?.signal);
   const firstModel = poses.pose(0);
   const bounds = expandModelBounds(firstModel);
