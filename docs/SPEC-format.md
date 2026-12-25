@@ -178,10 +178,10 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | `image` | Image | — | image, images | model, prompt, size, variations, seed, sel, aspect, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | prompt |
 | `edit` | Edit | image, image2… | image, images, layers | model, prompt, size, seed, aspect, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | image, and a prompt for most models |
 | `inpaint` | Inpaint | image, mask | image, images, layers | model, prompt, image, mask, size, seed, aspect, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | image, mask, prompt |
-| `tvideo` | Text→Video | ref1… | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, fps, loraUrl, loraStrength, loras, modelOpts | prompt |
-| `ivideo` | Image→Video | image, endframe | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, fps, loraUrl, loraStrength, loras, modelOpts | image |
-| `vedit` | Video edit | video, image, keyframe, background, ref1… | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, fps, keyframeTime, loraUrl, loraStrength, loras, modelOpts | video |
-| `lipsync` | Avatar / lipsync | image, audio | video | model, prompt, duration, aspect, resolution, fps, modelOpts | audio, and image unless the catalog says otherwise |
+| `tvideo` | Text→Video | ref1…, refvideo1…, refaudio1…, presenter_image, presenter_audio, guest_image, guest_audio, multi_prompt, keyframes | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, fps, loraUrl, loraStrength, loras, modelOpts | prompt |
+| `ivideo` | Image→Video | image, endframe, ref1…, refvideo1…, refaudio1…, multi_prompt, element_list, keyframes | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, fps, loraUrl, loraStrength, loras, modelOpts | image |
+| `vedit` | Video edit | video, image, keyframe, background, endframe, audio, ref1…, refvideo1…, refaudio1…, presenter_image, presenter_audio, guest_image, guest_audio | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, fps, keyframeTime, loraUrl, loraStrength, loras, modelOpts | video, and audio when the catalog says so |
+| `lipsync` | Avatar / lipsync | image, audio, audio2 | video | model, prompt, duration, aspect, resolution, fps, modelOpts | audio, and image unless the catalog says otherwise. audio2 for a model with two voices |
 | `model3d` | 3D model | image, image2…, model | model, model2…, depth, normals, mask, points, assets | model, prompt, image, modelOpts | what the model takes: image, prompt or model |
 | `music` | Music | — | audio | model, prompt, lyrics, instrumental, duration, negative_prompt, seed, response_format, extraJson | prompt |
 | `remix` | Remix audio | audio | audio | model, prompt, lyrics, duration, response_format, extraJson | audio, prompt |
@@ -190,6 +190,7 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | `cleanvoice` | Clean voice | audio, video | audio | model, url | audio, video or url |
 
 - `llm` also has an input port `video`. Only the editor can use it. The executors warn on load and refuse to run it.
+- A video model takes some of the ports of its step, not all. [The catalog says which](SPEC-engine.md#the-extra-inputs-of-a-video-step).
 - On `model3d`, a text wire into `model` picks the model. A 3D wire into `model` supplies a mesh to work on.
 - `assets` is JSON text that lists every companion file with its label, link and kind.
 

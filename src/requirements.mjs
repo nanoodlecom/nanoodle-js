@@ -4,7 +4,7 @@
  */
 import { airParams } from "./air.mjs";
 import { extraParams, filledText } from "./audio-params.mjs";
-import { catItem, chatModelCan, model3dInputMods, modelId, MODEL3D_IMAGE_DEFAULT, videoInputMods } from "./catalog.mjs";
+import { catItem, chatModelCan, model3dInputMods, modelId, modelOpts, MODEL3D_IMAGE_DEFAULT, videoInputMods } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
@@ -20,6 +20,7 @@ import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
 import { choiceOptions, jsNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
+import { checkVideoWires, videoEntry } from "./video-reference.mjs";
 
 const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio input";
 
@@ -57,6 +58,7 @@ const NO_PROMPT = {
   remix: "no prompt — describe the cover / extension first",
 };
 const LORA_STEPS = new Set(["image", "edit", "inpaint", "tvideo", "ivideo", "vedit"]);
+const VIDEO_STEPS = new Set(["tvideo", "ivideo", "vedit", "lipsync"]);
 const IMAGE_STEPS = new Set(["image", "edit", "inpaint"]);
 const EXTRA_JSON_STEPS = new Set(["music", "tts", "remix"]);
 const PROMPT_STEPS = new Set(["llm", "image", "tvideo", ...Object.keys(NO_PROMPT)]);
@@ -167,6 +169,9 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
   if (type === "lipsync" && known("model") && avatarNeedsPortrait(catalog, f.model) && !has("image")) throw missing(IMAGE);
   if (type === "edit") checkEditImages(f, { known, has, count });
   for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
+  if (VIDEO_STEPS.has(type) && known("model", "modelOpts")) {
+    checkVideoWires(type, videoEntry(catalog, modelId(node)), modelOpts(node), [...ports.keys()].filter(has), media);
+  }
   if (type === "composite" && count(EDIT_IMG_RE) < 2) throw missing("composite: wire at least two images");
   if (type === "combine" && count(CLIP_PORT_RE, VID_PORT_RE) < 2) throw missing("wire at least two clips to combine");
   if (type === "inpaint") {
