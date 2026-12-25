@@ -40,6 +40,29 @@
     }
   },
   {
+    "name": "into-a-mix",
+    "note": "and one that goes into a mix, also when it is too long to go out inside a request",
+    "requires": ["ffmpeg"],
+    "apiKey": null,
+    "assets": { "a": { "wav": { "seconds": 21, "rate": 44100, "level": [8000, -4000] } } },
+    "graph": {
+      "nodes": [
+        { "id": "a", "type": "aupload", "fields": { "audio": "{{data:a}}" } },
+        { "id": "t", "type": "trim", "fields": { "length": 20 } },
+        { "id": "m", "type": "mixaudio", "name": "Out", "fields": {} }
+      ],
+      "links": [
+        { "id": "1", "from": { "node": "a", "port": "audio" }, "to": { "node": "t", "port": "audio" } },
+        { "id": "2", "from": { "node": "t", "port": "audio" }, "to": { "node": "m", "port": "audio" } }
+      ]
+    },
+    "expect": {
+      "outputs": { "Out": { "$media": "audio/wav", "rate": 44100, "channels": 2, "seconds": 20, "tol": 0.01, "samples": [[1, 0, 8000], [19.9, 1, -4000]] } },
+      "costUsd": 0,
+      "requests": []
+    }
+  },
+  {
     "name": "own-sound-of-a-video",
     "note": "the sound of a video keeps them too",
     "apiKey": null,

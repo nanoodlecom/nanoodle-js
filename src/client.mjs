@@ -759,7 +759,7 @@ export class NanoClient {
 
   /** The upload of a transcription. The file MUST be the field "file". */
   async _soundForm(params, source, { signal } = {}) {
-    const tooBig = () => new NanoodleError("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip or a public https link", { code: "body-too-large" });
+    const tooBig = () => new NanoodleError("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; cut it with a Trim audio step, or use a public https link", { code: "body-too-large" });
     let bytes, mime;
     if (isDataUrl(source)) {
       ({ bytes, mime } = dataUrlBytes(source));

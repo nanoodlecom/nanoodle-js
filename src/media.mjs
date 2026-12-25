@@ -1,6 +1,6 @@
 import { NanoodleError } from "./errors.mjs";
 import { throwIfAborted } from "./deadline.mjs";
-import { discard, download, retryGet } from "./http.mjs";
+import { discard, download, fetchDownload, retryGet } from "./http.mjs";
 
 /** NanoGPT's edge rejects request bodies over ~4.5 MB; media rides inline as base64 (no upload endpoint). */
 export const MEDIA_INLINE_MAX = 4.4 * 1024 * 1024;
@@ -181,7 +181,12 @@ export function sniffMime(bytes) {
 /** Encode bytes as a data: URL, sniffing the MIME when not given. */
 export function bytesToDataUrl(bytes, mime) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  return "data:" + (mime || sniffMime(u8)) + ";base64," + bytesToBase64(u8);
+  try {
+    return "data:" + (mime || sniffMime(u8)) + ";base64," + bytesToBase64(u8);
+  } catch (e) {
+    if (e.code !== "ERR_STRING_TOO_LONG" && !(e instanceof RangeError)) throw e;
+    throw new NanoodleError(`a file of ${Math.round(u8.length / 1e6)} MB is too large (about 400 MB at most) — use a smaller file, or a link to it`, { code: "invalid-input", cause: e });
+  }
 }
 
 /** A data: URL, in any letter case. */
@@ -210,13 +215,16 @@ export function soundFormat(url) {
   return format === "wave" || format === "vnd.wave" ? "wav" : format;
 }
 
+/** What to do about a clip that no request can carry. */
+export const MAKE_SMALLER = { audio: "cut it with a Trim audio step", video: "make it smaller with a Trim video step" };
+
 /** Refuse a clip (what: "audio" or "video") that no chat request can carry. */
 export function checkInlineClip(url, what) {
   if (!isDataUrl(url) || !url.includes(",")) {
     throw new NanoodleError(`${what} input must be a data: URL or a link to a clip`, { code: "invalid-input" });
   }
   if (url.length > MEDIA_INLINE_MAX) {
-    throw new NanoodleError(`${what} clip is too large to inline (~4 MB send limit) — use a shorter clip`, { code: "body-too-large" });
+    throw new NanoodleError(`${what} clip is too large to inline (~4 MB send limit) — ${MAKE_SMALLER[what]}`, { code: "body-too-large" });
   }
   if (!clipType(url)) {
     throw new NanoodleError(`cannot tell what kind of ${what} clip this is — use a file with a known type, such as ${what === "audio" ? "MP3 or WAV" : "MP4 or WebM"}`, { code: "invalid-input" });
@@ -301,13 +309,16 @@ export async function readFileOfKind(link, kind, { fetch, signal } = {}) {
   return type && bytesToDataUrl(file.bytes, type);
 }
 
-/** Does this data: URL hold an SVG? Only its start is decoded. A link says no: nobody knows yet what it leads to. */
-export function isSvgUrl(value) {
-  if (!isDataUrl(value)) return false;
+/** What the first bytes of a data: URL show, "" for anything else. Only its start is decoded. */
+export function dataUrlType(value) {
+  if (!isDataUrl(value)) return "";
   const start = value.indexOf(",") + 1, base64 = /;base64[;,]/i.test(value.slice(0, start));
-  try { return sniffMime(dataUrlBytes(base64 ? value.slice(0, start + SVG_HEAD / 3 * 4) : value).bytes) === "image/svg+xml"; }
-  catch { return false; }
+  try { return sniffMime(dataUrlBytes(base64 ? value.slice(0, start + SVG_HEAD / 3 * 4) : value).bytes); }
+  catch { return ""; }
 }
+
+/** Does this data: URL hold an SVG? A link says no: nobody knows yet what it leads to. */
+export const isSvgUrl = (value) => dataUrlType(value) === "image/svg+xml";
 
 /**
  * Internal hosted-media GET, without credentials. A busy host, a lost connection or a cut-off body
@@ -319,7 +330,7 @@ export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, si
   if (typeof fetchFn !== "function") throw new NanoodleError("can't download media: no fetch available", { code: "download" });
   try {
     return await retryGet(() => download(async (get) => {
-      const r = await fetchFn(url, { signal: get.signal, ...get.options });
+      const r = await fetchDownload(fetchFn, url, { signal: get.signal, ...get.options });
       if (!r.ok) {
         throw new NanoodleError(`couldn't download ${what} (${r.status}): ${redactUrl(url)}`, { code: "download", status: r.status });
       }
@@ -333,7 +344,7 @@ export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, si
       });
       // For a file that goes into a request: a page is what a server sends when it has no file to give.
       if (noPage && isNoFile(bytes, mediaTypeOf(r), json)) {
-        throw new NanoodleError(`couldn't download ${what}: ${redactUrl(url)} answered with ${bytes.length ? "a page or message" : "nothing"} instead of a file`, { code: "download" });
+        throw noFile(what, url, bytes);
       }
       return { bytes, response: r };
     }, { fetch: fetchFn, signal, what: `${what} from ${redactUrl(url)}`, idleMs }), signal);
@@ -345,11 +356,17 @@ export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, si
   }
 }
 
+const noFile = (what, url, bytes) =>
+  new NanoodleError(`couldn't download ${what}: ${redactUrl(url)} answered with ${bytes.length ? "a page or message" : "nothing"} instead of a file`, { code: "download", url: String(url) });
+
 const tooLarge = (what, maxBytes) =>
   new NanoodleError(`${what} exceeds ${Math.round(maxBytes / 1024 / 1024)} MiB`, { code: "media-failed", tooLarge: true });
 
-/** The bytes behind a media value: a data: URL, a web link (fetched without credentials) or a MediaRef. */
-export async function mediaBytes(value, { fetch, signal, what = "media", maxBytes } = {}) {
+/**
+ * The bytes behind a media value: a data: URL, a web link (fetched without credentials) or a MediaRef.
+ * `noPage`: a link that brings a page or nothing is a failed download. A file counts, whatever type the server gives it.
+ */
+export async function mediaBytes(value, { fetch, signal, what = "media", maxBytes, noPage = false } = {}) {
   const url = value?.url ?? value;
   if (url == null || url === "") throw new NanoodleError("no media input", { code: "missing-input" });
   if (isDataUrl(url)) {
@@ -361,7 +378,9 @@ export async function mediaBytes(value, { fetch, signal, what = "media", maxByte
   if (typeof url !== "string" || !/^https?:/i.test(url)) {
     throw new NanoodleError(`${what} must be a data: or http(s) URL`, { code: "invalid-input" });
   }
-  return (await downloadMedia(url, { ...(fetch ? { fetch } : {}), signal, what, maxBytes })).bytes;
+  const { bytes, response } = await downloadMedia(url, { ...(fetch ? { fetch } : {}), signal, what, maxBytes });
+  if (noPage && (!bytes.length || (isPageType(mediaTypeOf(response)) && sniffMime(bytes) === "application/octet-stream"))) throw noFile(what, url, bytes);
+  return bytes;
 }
 
 /**
@@ -435,8 +454,8 @@ export async function mediaFromFile(path, mime) {
 
 const TOO_LARGE = {
   model: (length) => `this 3D file is too large to send (${(length * 0.75 / 1048576).toFixed(1)} MB, and about 3 MB fits) — use a smaller file, or give the 3D input a public link to it`,
-  video: () => "this video is too large to send (~4 MB limit of one request) — use a shorter or smaller clip, or a public link to it",
-  audio: () => "this audio is too large to send (~4 MB limit of one request) — shorten it with a Trim audio step, or use a public link to it",
+  video: () => "this video is too large to send (~4 MB limit of one request) — make it smaller with a Trim video step, or use a public link to it",
+  audio: () => "this audio is too large to send (~4 MB limit of one request) — cut it with a Trim audio step, or use a public link to it",
   image: () => "these pictures are too large to send (~4 MB limit of one request) — use fewer or smaller pictures",
   file: () => "this file is too large to send (~4 MB limit of one request) — use a smaller one",
   text: () => "request body is too large (~4 MB max) — shorten the text",

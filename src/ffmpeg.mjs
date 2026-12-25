@@ -45,6 +45,9 @@ export const readOutput = (file) => fsp.readFile(file);
 
 export const fileSize = async (file) => (await fsp.stat(file)).size;
 
+/** Open what a program wrote, to read it in parts. Close the handle afterwards. */
+export const openOutput = (file) => fsp.open(file);
+
 /* ---------- programs ---------- */
 
 /** Load a module that draws in Chromium. Those and their assets stay out of the classic browser bundle. */
@@ -167,14 +170,22 @@ export function isFinal(error) {
 /* ---------- H.264 ---------- */
 
 // Encoders without a constant-quality mode we can rely on get a bit rate that suits the picture.
-const byBitrate = (name) => ({ width = 1280, height = 720, fps = 30 }) =>
-  ["-c:v", name, "-b:v", String(Math.round(Math.max(1e6, width * height * fps * 0.5)))];
+const byBitrate = (name) => ({ width = 1280, height = 720, fps = 30, bitrate }) =>
+  ["-c:v", name, "-b:v", String(bitrate ?? Math.round(Math.max(1e6, width * height * fps * 0.5))), ...(bitrate ? ["-bf", "0"] : [])];
+
+/** libx264 with a bit rate, as an average, or as the limit of a clip that lasts so many seconds: its buffer adds one second's worth. */
+function x264Rate({ crf = 18, bitrate, seconds, fps = 30 }) {
+  if (!bitrate) return ["-crf", String(crf)];
+  const limit = String(Math.round(bitrate * seconds / (seconds + 1)));
+  return [...(seconds ? ["-crf", String(crf), "-maxrate", limit, "-bufsize", limit] : ["-b:v", String(bitrate)]), "-profile:v", "baseline",
+    "-x264-params", `fps=${Math.round(fps * 1000)}/1000`]; // a filter or an uneven clip can leave it out
+}
 
 // In order of preference. The encoder list of a build says nothing about whether one works on this
 // computer, so each is tried. "libopenh264" alone aims at a fixed 2 Mbit/s, which ruins large pictures.
 const H264_ENCODERS = [
-  { name: "libx264", args: ({ crf = 18, preset }) => ["-c:v", "libx264", ...(preset ? ["-preset", preset] : []), "-crf", String(crf)] },
-  { name: "libopenh264", args: () => ["-c:v", "libopenh264", "-rc_mode", "off"] },
+  { name: "libx264", args: ({ preset, ...want }) => ["-c:v", "libx264", ...(preset ? ["-preset", preset] : []), ...x264Rate(want)] },
+  { name: "libopenh264", args: (want) => (want.bitrate ? [...byBitrate("libopenh264")(want), "-rc_mode", "bitrate"] : ["-c:v", "libopenh264", "-rc_mode", "off"]) },
   { name: "libopenh264", args: byBitrate("libopenh264") }, // ffmpeg builds from before rc_mode
   ...["h264_videotoolbox", "h264_mf", "h264_nvenc", "h264_qsv", "h264_amf"].map((name) => ({ name, args: byBitrate(name) })),
 ];
@@ -199,8 +210,9 @@ const searches = new Map();
 
 /**
  * Arguments that encode H.264 with this computer's ffmpeg.
- * @param {{ crf?: number, preset?: string, width?: number, height?: number, fps?: number }} want
+ * @param {{ crf?: number, preset?: string, width?: number, height?: number, fps?: number, bitrate?: number, seconds?: number }} want
  *   crf and preset are for libx264. The size and rate are for encoders that need a bit rate.
+ *   bitrate: bits a second to aim at, without B-frames. With seconds, the length of the clip, libx264 does not go over it.
  */
 export async function h264Args(want = {}, { signal } = {}) {
   throwIfAborted(signal);

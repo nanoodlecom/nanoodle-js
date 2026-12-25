@@ -1,4 +1,5 @@
 /** Texture maker recipes. The editor keeps one beside the picture of an Image input, and a share link carries only the recipe. */
+import { savedLink } from "./public-link.mjs";
 
 /** The same check as in page-assets/texture/recipe.mjs, which can't be asked before a browser runs. */
 export function textureRecipe(r) {
@@ -15,8 +16,13 @@ export function textureRecipe(r) {
     : { v, a, b, pattern: r.pattern, surface: r.surface, wear: r.wear, seed, size };
 }
 
-/** A node's saved values. An Image input without a picture has its recipe for one, which is drawn when the step runs. */
+/**
+ * A node's saved values. An Image, Audio or Video input without a file has its public link for one, and an Image
+ * input its recipe, which is drawn when the step runs.
+ */
 export function savedFields({ type, fields }) {
+  const linked = savedLink({ type, fields });
+  if (linked) return { ...fields, [linked.field]: linked.link };
   const recipe = type === "upload" && String(fields.image ?? "").trim() === "" ? textureRecipe(fields.texture) : null;
   return recipe ? { ...fields, image: recipe } : { ...fields };
 }

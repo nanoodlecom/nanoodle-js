@@ -145,14 +145,29 @@ async function writePicture(dir, name, stored, url, signal) {
   return { file, turn: UPRIGHT[tag], alpha: !pix_fmt || WITH_ALPHA.test(pix_fmt), ...(tag >= 5 ? { w: height, h: width } : { w: width, h: height }) };
 }
 
-/** Upright pixels of any picture. */
+/** Upright pixels of any picture, and the type of its file: { w, h, rgba, type }. */
 export async function loadPixels(url, { fetch, signal } = {}, breathe = breather(signal)) {
-  const bytes = await mediaBytes(url, { fetch, signal });
-  return await ownPixels(bytes, { signal, breathe }) ?? withTemp(async (dir) => {
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
+  const pixels = await ownPixels(bytes, { signal, breathe }) ?? await withTemp(async (dir) => {
     const { file, turn } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     const out = file + ".out.png";
     await ffmpeg(["-i", file, ...(turn.length ? ["-vf", turn.join(",")] : []), "-frames:v", "1", out], { signal });
     return decodePng(await readOutput(out), false, breathe);
+  });
+  return { ...pixels, type: sniffMime(bytes) };
+}
+
+/**
+ * What loadPixels gave as a data: URL, once something opaque was drawn over all of it. A PNG or SVG becomes a PNG, which
+ * needs no other program. Anything else becomes a JPEG: a photo is several times larger as a PNG, too large for a request.
+ */
+export async function drawnPicture({ w, h, rgba, type }, signal) {
+  if (type === PNG || type === SVG) return bytesToDataUrl(await encodePngRgba(w, h, rgba), PNG);
+  return withTemp(async (dir) => {
+    const file = await writeInput(dir, "pixels", rgba), out = file + ".out.jpg";
+    await ffmpeg(["-f", "rawvideo", "-pixel_format", "rgba", "-video_size", `${w}x${h}`, "-i", file,
+      "-frames:v", "1", "-pix_fmt", "yuvj420p", "-q:v", "2", out], { signal });
+    return bytesToDataUrl(await readOutput(out), JPEG);
   });
 }
 
@@ -293,7 +308,7 @@ function assertOutputSize(w, h) {
 export async function resizeCropImage(url, mode, width, height, { fetch, signal } = {}) {
   throwIfAborted(signal);
   const target = resizeTarget(width, height);
-  const bytes = await mediaBytes(url, { fetch, signal });
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   const planFor = (w, h) => {
     const plan = resizePlan(w, h, mode || "fit", target.width, target.height);
     assertOutputSize(plan.cw, plan.ch);
@@ -341,7 +356,7 @@ function seeThrough({ rgba }) {
  * Needs ffmpeg (decisions without images never touch this).
  */
 export async function fitImageJpeg(url, maxDim, budget, { fetch, signal } = {}) {
-  const bytes = await mediaBytes(url, { fetch, signal });
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   return withTemp(async (dir) => {
     const { file, turn, w: sw, h: sh } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     let s = Math.min(1, maxDim / Math.max(sw, sh));
@@ -380,8 +395,8 @@ export async function maskToSource(maskUrl, sourceUrl, { fetch, signal } = {}) {
   throwIfAborted(signal);
   if (!maskUrl) throw new NanoodleError("couldn't read the mask", { code: "missing-input" });
   if (!sourceUrl) throw new NanoodleError("couldn't read the source image", { code: "missing-input" });
-  const source = await mediaBytes(sourceUrl, { fetch, signal });
-  const mask = await mediaBytes(maskUrl, { fetch, signal });
+  const source = await mediaBytes(sourceUrl, { fetch, signal, noPage: true });
+  const mask = await mediaBytes(maskUrl, { fetch, signal, noPage: true });
   /** Name the picture that failed, unless something else ended the work. */
   const reading = async (what, work) => {
     try { return await work(); }
@@ -413,16 +428,30 @@ export async function maskToSource(maskUrl, sourceUrl, { fetch, signal } = {}) {
 
 /**
  * Layout geometry for composite: given source sizes, a layout
- * (over = vertical stack, row = horizontal strip, grid = near-square
- * cells) and a gap, return the canvas size and each image's dest rect.
- * over/row scale every image to the shared cross-axis size; grid
- * contain-fits each image into the largest cell, centered.
+ * (layer = every image on the first, over = vertical stack, row =
+ * horizontal strip, grid = near-square cells) and a gap, return the
+ * canvas size and each image's dest rect. over/row scale every image to
+ * the shared cross-axis size; grid contain-fits each image into the
+ * largest cell, centered. `place` is for layer: scale in percent of the
+ * largest size that fits, x and y in percent of the room that is left.
  */
-export function compositePlan(sizes, layout = "over", gap = 0) {
+export function compositePlan(sizes, layout = "over", gap = 0, place = {}) {
   const n = sizes.length;
   if (!n) return null;
   const g = Math.max(0, Math.round(gap) || 0);
   const placements = [];
+  if (layout === "layer") {
+    // The order of the sums is that of the website: 45 pixels at 70 % are 31.499…, not 31.5.
+    const { scale = 50, x = 50, y = 50 } = place;
+    const [{ w: W, h: H }, ...rest] = sizes, size = Math.min(1000, Math.max(1, scale)) / 100, across = x / 100, down = y / 100;
+    placements.push({ x: 0, y: 0, w: W, h: H });
+    for (const s of rest) {
+      const fit = Math.min(W / s.w, H / s.h) * size;
+      const w = Math.max(1, Math.round(s.w * fit)), h = Math.max(1, Math.round(s.h * fit));
+      placements.push({ x: Math.round((W - w) * across), y: Math.round((H - h) * down), w, h });
+    }
+    return { width: W, height: H, placements };
+  }
   if (layout === "row") {
     const H = Math.max(...sizes.map((s) => s.h));
     let x = 0;
@@ -475,11 +504,23 @@ function compositeBackground(background) {
  * Composite 2+ images into one PNG (data URL): contact sheets, view
  * boards, before/after stacks. Source-over alpha compositing.
  */
-export async function compositeImages(urls, { layout = "over", gap = 0, background = "transparent" } = {}, { fetch, signal } = {}) {
+export async function compositeImages(urls, { layout = "over", gap = 0, background = "transparent", ...place } = {}, { fetch, signal } = {}) {
   if (!urls || urls.length < 2) throw new NanoodleError("composite: wire at least two images", { code: "missing-input" });
   throwIfAborted(signal);
   const tooLarge = () => unreadable("composite: result would exceed the max image dimension");
   const breathe = breather(signal);
+  if (layout === "layer") {
+    // The first picture is the canvas, so one after the other can be drawn and let go.
+    let canvas;
+    for (const url of urls) {
+      const image = await loadPixels(url, { fetch, signal }, breathe);
+      const [first, laid] = compositePlan([canvas ?? image, image], layout, 0, place).placements;
+      const at = canvas ? laid : first;
+      canvas ??= newCanvas(image.w, image.h, compositeBackground(background));
+      await drawImage(canvas, image, at, { over: true, breathe });
+    }
+    return canvasPng(canvas);
+  }
   const images = [];
   let pixels = 0;
   for (const url of urls) {

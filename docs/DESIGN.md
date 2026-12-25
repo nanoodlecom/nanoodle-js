@@ -127,16 +127,18 @@ Source, by task:
 | `workflow`, `engine`, `branches`, `run-result`, `deadline` | Prepare a run, schedule steps, routes and gates, results, time limits |
 | `graph`, `input-wires`, `quiet-wires`, `share`, `content-url` | Load graphs and links, check wires, decide which wires leave a field alone and which links may be fetched with the key |
 | `io`, `io-specs`, `values`, `unset` | Inputs, outputs, settings and how values are read |
-| `nodes`, `requirements`, `model-settings`, `source-shape`, `wired-model`, `picture-size`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
+| `nodes`, `requirements`, `known-picture`, `model-settings`, `source-shape`, `wired-model`, `picture-size`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
 | `video-reference` | What a video model takes besides its picture or clip, and which job it does. The website has the same functions in `scripts/lib/video-reference.js` |
 | `decide`, `endpoint`, `cleanvoice`, `audio-params`, `model3d-request`, `air`, `lora`, `image-options` | Request details of single steps |
 | `transcript`, `model3d-result`, `result-files`, `missing-outputs` | What comes back: lines, subtitles and speakers of a transcription, the outputs of a 3D job, files that have to be opened to know what they are, and outputs that a next step waits for in vain |
 | `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
 | `estimate`, `video-price`, `area-pricing`, `price-tables` | [Price forecast](ESTIMATE.md). `video-price` has the rates of edits, longer clips and references, as the website's `scripts/lib/video-reference.js` does. `area-pricing` has prices by the pixels of the source |
-| `media`, `local-media`, `image-ops`, `image-fit`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
+| `media`, `local-media`, `image-ops`, `mask`, `image-fit`, `audio-ops`, `audio-mix`, `video-ops`, `video-trim`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*`, `mesh-file` | Local 3D. `mesh-file` tells the kinds of 3D files apart |
 | `chromium` | Opens one of our pages in a local Chromium, for `render3d` and `page-drawing` |
-| `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
+| `public-link` | The `url` of an Image, Audio or Video input, and which hosts are not public |
+| `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering, QR codes in a material and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
+| `qr-code` | What the code of a `qr` step holds, and its black and white look |
 | `browser-media`, `browser-mp4` | Media in the browser |
 
 `bin/nanoodle.mjs` is the command. `args` reads flags, `load` the key and the graph, `run` and `inspect` do the work, `save` writes files, `report` builds the JSON.

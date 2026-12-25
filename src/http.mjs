@@ -8,6 +8,7 @@
 import { costFromHeaders } from "./cost.mjs";
 import { abortReason, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { isOwnHost } from "./public-link.mjs";
 
 // Connection failures where the request never left this machine, and failures
 // on a connection that was already open, where a POST may have arrived.
@@ -312,6 +313,30 @@ export async function patientOptions(fetchFn, trip) {
 }
 
 /* ---- downloads ---- */
+
+/** Redirects a download follows, as many as fetch does. */
+const DOWNLOAD_REDIRECTS = 20;
+
+/**
+ * fetch for a download. A link to somebody else's server may not lead to this computer or its network, where
+ * whoever wrote the link could choose what is read. A browser follows redirects itself and does not say where to.
+ */
+export async function fetchDownload(fetchFn, url, init) {
+  if (!isNode() || isOwnHost(new URL(url).hostname)) return fetchFn(url, init);
+  let from = url;
+  for (let hop = 0; ; hop++) {
+    const response = await fetchFn(from, { ...init, redirect: "manual" });
+    let target;
+    try { target = redirectTarget(response, from); }
+    catch (e) { throw new NanoodleError(e.message, { code: "download" }); }
+    if (!target) return response;
+    await discard(response);
+    const why = isOwnHost(target.hostname) ? "leads to your own computer or network, so it was not followed. Use a public one"
+      : hop === DOWNLOAD_REDIRECTS ? `redirected more than ${DOWNLOAD_REDIRECTS} times` : "";
+    if (why) throw new NanoodleError(`the link to ${new URL(url).origin} ${why}`, { code: "download" });
+    from = target.href;
+  }
+}
 
 /** A download that brings nothing for this long is given up. */
 export const DOWNLOAD_IDLE_MS = 5 * 60 * 1000;

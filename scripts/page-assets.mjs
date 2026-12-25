@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 
 const COPIES = fileURLToPath(new URL("../src/page-assets/", import.meta.url));
 const TAKEN = {
-  lettering: (name) => name !== "README.md",
+  lettering: (name) => ["lettering.mjs", "OFL.txt"].includes(name) || name.endsWith(".woff2"), // the rest is for clips
+  qr: (name) => name === "qr.mjs",
   righteous: (name) => name.endsWith(".woff2"),
   texture: (name) => ["texture.mjs", "recipe.mjs", "texture-net.json"].includes(name),
 };

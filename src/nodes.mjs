@@ -10,25 +10,29 @@ import { MESH_MODE_MODELS } from "./model-rules.mjs";
 import { checkJsonSettings, glbSetting, placePictures, planPictures } from "./model3d-request.mjs";
 import { withKinds } from "./model3d-result.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
-import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx } from "./graph.mjs";
+import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx, soundPorts } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredLists, deliveredPorts, meshSource, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
 import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, requestTooLarge, soundFormat } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
-  compositeImages, depthShiftVideo,
+  compositeImages, depthShiftVideo, mixSounds, trimVideo,
 } from "./local-media.mjs";
 import { modelImage, pictureSize } from "./image-fit.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { submitRefused, withinLimit } from "./http.mjs";
 import { pictureLimit } from "./picture-size.mjs";
+import { loudness, startOf } from "./audio-mix.mjs";
 import { dropsSeam } from "./video-ops.mjs";
 import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 import { headless } from "./ffmpeg.mjs";
+import { maskImage } from "./mask.mjs";
+import { inputMedia } from "./public-link.mjs";
+import { orPlain, plainQr } from "./qr-code.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { transcriptFields, transcriptSource, transcriptText } from "./transcript.mjs";
 import { portName, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withVideoWires } from "./video-reference.mjs";
@@ -366,6 +370,9 @@ function articleMedia(value) {
     ? "https://nanoodle.com/" + value : value;
 }
 
+/** An option as the drawing modules spell it. */
+const word = (value) => String(value ?? "").trim().toLowerCase();
+
 const STEPS = {
   "slice-3d": slice3d,
   "sprite-stack-render": renderSpriteStack,
@@ -374,12 +381,12 @@ const STEPS = {
   // An empty optional upload yields "", which consumers drop (collectPorts).
   async upload(n, inp, ctx) {
     const recipe = textureRecipe(n.fields.image);
-    if (!recipe) return { image: articleMedia(n.fields.image || "") };
+    if (!recipe) return { image: articleMedia(inputMedia("upload", n.fields)) };
     const { drawTexture } = await headless(() => import("./page-drawing.mjs"));
     return { image: await drawTexture(recipe, { signal: ctx?.signal, drawings: ctx?.drawings }) };
   },
-  async aupload(n) { return { audio: articleMedia(n.fields.audio || "") }; },
-  async vupload(n) { return { video: articleMedia(n.fields.video || "") }; },
+  async aupload(n) { return { audio: articleMedia(inputMedia("aupload", n.fields)) }; },
+  async vupload(n) { return { video: articleMedia(inputMedia("vupload", n.fields)) }; },
   async mupload(n) { return { model: meshSource(n.fields) }; },
 
   async choice(n) {
@@ -422,9 +429,18 @@ const STEPS = {
       image: await compositeImages(urls, {
         layout: n.fields.layout || "over",
         gap: jsNumber(n.fields.gap) ?? 0,
+        scale: jsNumber(n.fields.scale) ?? 50,
+        x: jsNumber(n.fields.x) ?? 50,
+        y: jsNumber(n.fields.y) ?? 50,
         background: n.fields.background || "transparent",
       }, media),
     };
+  },
+
+  async mask(n, inp, ctx) {
+    const { from, level, grow, invert } = n.fields;
+    const options = { from, level: jsNumber(level) ?? 50, grow: jsNumber(grow) ?? 0, invert: /^(true|1)$/i.test(String(invert)) };
+    return { image: await maskImage(inp.image, options, mediaOpts(ctx)) };
   },
 
   async render3d(n, inp, ctx) {
@@ -436,10 +452,17 @@ const STEPS = {
   async lettering(n, inp, ctx) {
     const { drawLettering } = await headless(() => import("./page-drawing.mjs"));
     const { text, font, finish, color, backgroundColor } = n.fields, { material, background } = inp;
-    const option = (value) => String(value ?? "").trim().toLowerCase();
     return {
-      image: await drawLettering({ text, font: option(font), finish: option(finish), color, backgroundColor }, { material, background }, mediaOpts(ctx)),
+      image: await drawLettering({ text, font: word(font), finish: word(finish), color, backgroundColor }, { material, background }, mediaOpts(ctx)),
     };
+  },
+
+  async qr(n, inp, ctx) {
+    const { text, look, place, seed } = n.fields, media = mediaOpts(ctx);
+    if (word(look) === "plain") return { image: await plainQr(text, inp.image, word(place), media) };
+    const { drawQr } = await headless(() => import("./page-drawing.mjs"));
+    try { return { image: await drawQr({ text, look: word(look), place: word(place), seed }, inp.image, media) }; }
+    catch (e) { throw e.code === "missing-tool" ? orPlain(e) : e; }
   },
 
   async combine(n, inp, ctx) {
@@ -455,9 +478,19 @@ const STEPS = {
   },
 
   async soundtrack(n, inp, ctx) {
-    const loop = /^(true|1)$/i.test(String(n.fields.loop));
+    const { loop, keepSound, videoVolume, audioVolume } = n.fields;
+    const on = (value) => /^(true|1)$/i.test(String(value));
+    const volumes = on(keepSound) ? { video: loudness(videoVolume), audio: loudness(audioVolume) } : null;
     const media = mediaOpts(ctx);
-    return { video: await muxSoundtrack(inp.video, inp.audio, loop, { ...media, onProgress: ctx && ctx.progress }) };
+    return { video: await muxSoundtrack(inp.video, inp.audio, on(loop), { ...media, volumes, onProgress: ctx && ctx.progress }) };
+  },
+
+  async mixaudio(n, inp, ctx) {
+    const sounds = soundPorts(Object.keys(inp)).flatMap((port) => {
+      const nth = port.slice("audio".length), volume = loudness(n.fields["volume" + nth]), start = startOf(n.fields["start" + nth]);
+      return [inp[port]].flat().filter(Boolean).map((url) => ({ url, volume, start }));
+    });
+    return { audio: await mixSounds(sounds, n.fields.mode === "sequence", { ...mediaOpts(ctx), onProgress: ctx && ctx.progress }) };
   },
 
   async depthshift(n, inp, ctx) {
@@ -470,6 +503,11 @@ const STEPS = {
 
   async trim(n, inp, ctx) {
     return { audio: await trimAudioToWav(inp.audio, n.fields.start, n.fields.length, ctx?.sound, mediaOpts(ctx)) };
+  },
+
+  async trimvideo(n, inp, ctx) {
+    const { start, length, size } = n.fields;
+    return { video: await trimVideo(inp.video, { start, length, size }, { ...mediaOpts(ctx), onProgress: ctx && ctx.progress }) };
   },
 
   async extractaudio(n, inp, ctx) {

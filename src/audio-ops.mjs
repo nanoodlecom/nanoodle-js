@@ -24,29 +24,32 @@ const OWN_SOUND_BYTES = { full: 256 * 1024 * 1024, fit: Math.floor(INLINE_IMAGE_
  */
 export function soundFor(consumers) {
   if (consumers.some((type) => /^(transcribe|llm|lipsync)$/.test(type))) return SPEECH_RATE;
-  return consumers.some((type) => !/^(trim|soundtrack)$/.test(type)) ? "fit" : "full";
+  return consumers.some((type) => !/^(trim|mixaudio|soundtrack)$/.test(type)) ? "fit" : "full";
 }
 
 const failed = (message, cause) => new NanoodleError(message, { code: "media-failed", ...(cause ? { cause } : {}) });
 
-/** encodeWavMono from play.html — Float32 samples, interleaved when there are more channels → PCM16 WAV bytes. */
-export function encodeWavMono(samples, sampleRate, channels = 1) {
-  const n = samples.length, dataLen = n * 2;
-  const ab = new ArrayBuffer(44 + dataLen);
-  const dv = new DataView(ab);
+/** A 16-bit PCM WAV that is still silent: its bytes, and the samples in them to fill in. */
+export function emptyWav(frames, channels, sampleRate) {
+  const dataLen = frames * channels * 2;
+  const bytes = new Uint8Array(44 + dataLen), dv = new DataView(bytes.buffer);
   const ws = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
   ws(0, "RIFF"); dv.setUint32(4, 36 + dataLen, true); ws(8, "WAVE");
   ws(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
   dv.setUint16(22, channels, true); dv.setUint32(24, sampleRate, true);
   dv.setUint32(28, sampleRate * channels * 2, true); dv.setUint16(32, channels * 2, true); dv.setUint16(34, 16, true);
   ws(36, "data"); dv.setUint32(40, dataLen, true);
-  let off = 44;
-  for (let i = 0; i < n; i++) {
+  return { bytes, samples: new Int16Array(bytes.buffer, 44) };
+}
+
+/** encodeWavMono from play.html — Float32 samples, interleaved when there are more channels → PCM16 WAV bytes. */
+export function encodeWavMono(samples, sampleRate, channels = 1) {
+  const wav = emptyWav(samples.length / channels, channels, sampleRate);
+  for (let i = 0; i < samples.length; i++) {
     const v = Math.max(-1, Math.min(1, samples[i]));
-    dv.setInt16(off, v < 0 ? v * 0x8000 : v * 0x7fff, true);
-    off += 2;
+    wav.samples[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
   }
-  return new Uint8Array(ab);
+  return wav.bytes;
 }
 
 /** Sample readers by "format/bits": 1 is integer PCM, 3 is floating point. */
@@ -168,7 +171,7 @@ async function cutWithFfmpeg(bytes, url, start, length, sound, fallback, signal)
 
 async function cut(url, start, length, sound, fallback, { fetch, signal }) {
   throwIfAborted(signal);
-  const bytes = await mediaBytes(url, { fetch, signal });
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   throwIfAborted(signal);
   const wav = sniffMime(bytes) === "audio/wav" ? parseWav(bytes) : null;
   const byFfmpeg = () => cutWithFfmpeg(bytes, String(url?.url ?? url), start, length, sound, fallback, signal);

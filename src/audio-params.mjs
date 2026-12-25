@@ -178,7 +178,7 @@ export function remixTrack(n, source, row) {
     }
   }
   if (!hosted && source.length > MEDIA_INLINE_MAX) {
-    throw new NanoodleError("source audio is too large to inline (~4 MB send limit) — use a shorter clip", { code: "body-too-large" });
+    throw new NanoodleError("source audio is too large to inline (~4 MB send limit) — cut it with a Trim audio step", { code: "body-too-large" });
   }
   return { audio: source };
 }

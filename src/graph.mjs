@@ -12,6 +12,7 @@ export const CLIP_PORT_RE = /^clip\d*$/;    // combine clips
 export const REF_PORT_RE = /^ref\d*$/;      // reference pictures of the video steps
 export const REF_VIDEO_PORT_RE = /^refvideo\d*$/;
 export const REF_AUDIO_PORT_RE = /^refaudio\d*$/;
+export const SOUND_PORT_RE = /^audio\d*$/;  // mixaudio sounds
 export const FRAME_PORT_RE = /^frame[1-9]\d*$/;  // vframes outputs
 export const MAX_FRAMES = 48;
 
@@ -20,6 +21,9 @@ export function portIdx(port) {
   const m = /(\d+)$/.exec(port);
   return m ? +m[1] : 1;
 }
+
+/** The ports of a Mix audio step among these names, in the order their sounds play. */
+export const soundPorts = (names) => names.filter((name) => SOUND_PORT_RE.test(name)).sort((a, b) => portIdx(a) - portIdx(b) || a.length - b.length);
 
 const REFERENCES = [REF_PORT_RE, REF_VIDEO_PORT_RE, REF_AUDIO_PORT_RE];
 const DYNAMIC_INPUTS = new Map([
@@ -32,6 +36,7 @@ const DYNAMIC_INPUTS = new Map([
   ["ivideo", REFERENCES],
   ["vedit", REFERENCES],
   ["combine", [VID_PORT_RE, CLIP_PORT_RE]],
+  ["mixaudio", [SOUND_PORT_RE]],
 ]);
 
 // Runtime-consumed fields that aren't surfaced as workflow inputs or settings.
@@ -108,6 +113,8 @@ export const NODE_TYPES = {
   render3d: { title: "Render 3D",      inputs: ["model"], outputs: [{ name: "image", type: "image" }, { name: "video", type: "video" }], local: true },
   combine: { title: "Combine videos",  inputs: [], outputs: [{ name: "video", type: "video" }], local: true },
   composite: { title: "Composite images", inputs: [], outputs: [{ name: "image", type: "image" }], local: true }, // image, image2, … (EDIT_IMG_RE)
+  mask:    { title: "Mask",            inputs: ["image"], outputs: [{ name: "image", type: "image" }], local: true },
+  qr:      { title: "QR code",         inputs: ["image"], outputs: [{ name: "image", type: "image" }], local: true },
   lettering: { title: "Lettering",     inputs: ["material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
   soundtrack: { title: "Soundtrack",   inputs: ["video", "audio"], outputs: [{ name: "video", type: "video" }], local: true },
   depthshift: { title: "Depth Shift",   inputs: ["image", "depth"], outputs: [{ name: "video", type: "video" }], local: true },
@@ -116,6 +123,8 @@ export const NODE_TYPES = {
   remix:   { title: "Remix audio",     inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], network: true },
   tts:     { title: "Speech",          inputs: [], outputs: [{ name: "audio", type: "audio" }], network: true },
   trim:    { title: "Trim audio",      inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], local: true },
+  mixaudio: { title: "Mix audio",      inputs: [], outputs: [{ name: "audio", type: "audio" }], local: true }, // audio, audio2, … (SOUND_PORT_RE)
+  trimvideo: { title: "Trim video",    inputs: ["video"], outputs: [{ name: "video", type: "video" }], local: true },
   extractaudio: { title: "Extract audio", inputs: ["video"], outputs: [{ name: "audio", type: "audio" }], local: true },
   transcribe: { title: "Transcribe",   inputs: ["audio"], outputs: [{ name: "text", type: "text" }], network: true },
   cleanvoice: { title: "Clean voice", inputs: ["audio", "video"], outputs: [{ name: "audio", type: "audio" }], network: true, defaultModel: true },

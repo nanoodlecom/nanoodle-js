@@ -3,19 +3,23 @@
  * before a run sends anything, and by the step itself once its wires have delivered.
  */
 import { airParams } from "./air.mjs";
+import { LONGEST_MIX, MIX_TOO_LONG, NO_SOUND, startOf } from "./audio-mix.mjs";
 import { extraParams, remixTrack } from "./audio-params.mjs";
 import { catItem, chatModelCan, model3dInputMods, modelId, modelOpts, MODEL3D_IMAGE_DEFAULT, takesNoPrompt, videoInputMods } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
+import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, SOUND_PORT_RE, VID_PORT_RE, optionalNode } from "./graph.mjs";
 import { checkWords } from "./lettering.mjs";
 import { loraParams } from "./lora.mjs";
 import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
 import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { checkJsonSettings, placePictures, planPictures } from "./model3d-request.mjs";
 import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, ruleFor } from "./model-rules.mjs";
+import { checkMaskSource } from "./mask.mjs";
+import { inputMedia } from "./public-link.mjs";
+import { checkQrPicture, qrContents } from "./qr-code.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
@@ -30,10 +34,12 @@ const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio inpu
 /** Ports that must carry a value, with the message when one does not. */
 const REQUIRED_PORTS = {
   resize: { image: IMAGE },
+  mask: { image: IMAGE },
   vision: { image: IMAGE },
   ivideo: { image: IMAGE },
   vedit: { video: VIDEO },
   vframes: { video: VIDEO },
+  trimvideo: { video: VIDEO },
   extractaudio: { video: VIDEO },
   soundtrack: { video: VIDEO, audio: AUDIO },
   trim: { audio: AUDIO },
@@ -71,6 +77,7 @@ const SETTINGS_CHECK = {
   depthshift: [["shiftX", "shiftY"], depthShiftPlan],
   render3d: [RENDER3D_CHECKED, render3dPlan],
   lettering: [["text"], (f) => checkWords(f.text)],
+  qr: [["text"], (f) => qrContents(f.text)],
   "slice-3d": [["preset", "resolution", "slices", "palette", "frames"], slicePlan],
   "sprite-stack-render": [["yaw", "pitch", "scale", "spacing", "turntable", "fps", "duration", "yawStart", "yawEnd"], (f) => {
     startYaw(f);
@@ -162,13 +169,14 @@ export function plannedPictures(node, fields, pending, catalog) {
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, pending?: Set<string>, catalog?: object }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, picture?: () => object, pending?: Set<string>, catalog?: object }} given
  *   media: what a port will carry, where the graph already holds it.
+ *   picture: what is known of the picture on the port `image` (known-picture.mjs).
  *   lists: the ports that bring a list of pictures, with their number, or 0 as long as nobody knows it.
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), pending = new Set(), catalog = null }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), picture = () => ({}), pending = new Set(), catalog = null }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -183,6 +191,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
 
   const field = REQUIRED_MEDIA_FIELD[type];
   if (field && known("optional", field[0]) && !filled(type === "mupload" ? meshSource(f) : f[field[0]]) && !optionalNode(node)) throw missing(field[1]);
+  if (field && known(field[0])) inputMedia(type, f);
 
   if (type === "lipsync" && known("model") && has("image") && avatarRefusesPortrait(catalog, f.model)) {
     throw unsupported(`${modelId({ fields: f })} takes no portrait — remove the image wire, or pick a model that animates one`);
@@ -198,6 +207,12 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   }
   if (type === "composite" && count(EDIT_IMG_RE) < 2) throw missing("composite: wire at least two images");
   if (type === "combine" && count(CLIP_PORT_RE, VID_PORT_RE) < 2) throw missing("wire at least two clips to combine");
+  if (type === "mixaudio") {
+    if (!count(SOUND_PORT_RE)) throw missing(NO_SOUND);
+    const together = known("mode") && f.mode !== "sequence";
+    const late = [...ports].some(([port, ok]) => ok && SOUND_PORT_RE.test(port) && startOf(f[port.replace("audio", "start")]) >= LONGEST_MIX);
+    if (together && late) throw new NanoodleError(MIX_TOO_LONG, { code: "invalid-setting" });
+  }
   if (type === "inpaint") {
     if (!hasPortOrField("image")) throw missing("no image — supply the image to repaint");
     if (!hasPortOrField("mask")) throw missing("no mask — supply a B/W mask (white = repaint)");
@@ -219,6 +234,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     if (known("model", "output")) transcriptFields(f.output, catItem(catalog, "audio", f.model));
   }
   checkHeldMedia(type, f, { media, ports, known, catalog });
+  if (type === "mask" && known("from")) checkMaskSource(picture(), f.from);
   if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), lists, limits: decideLimits(catalog, modelId({ type, fields: f })) });
   if (type === "model3d" && known("model")) checkModel3d(f, { known, has, ports, count, hasPortOrField, catalog });
   const alone = type === "inpaint" && known("model") && takesNoPrompt(catalog, f.model);
@@ -249,6 +265,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   checkLimits(type, f, known);
   const [fields, check] = SETTINGS_CHECK[type] || [];
   if (check && known(...fields)) check(f);
+  if (type === "qr" && known("text")) checkQrPicture(f.text, picture());
 }
 
 /**
@@ -261,7 +278,7 @@ function checkHeldMedia(type, f, { media, ports, known, catalog }) {
   if (type === "remix" && held("audio") && known("model", "extraJson")) remixTrack({ type, fields: f }, held("audio"), catItem(catalog, "audio", f.model));
   if (type === "llm") for (const port of ["audio", "video"]) if (held(port)) checkInlineClip(held(port), port);
   if (type === "transcribe" && /;base64,/i.test(held("audio")) && held("audio").length > TRANSCRIBE_MAX_BYTES / 3 * 4 + 200) {
-    throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip or a public https link");
+    throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; cut it with a Trim audio step, or use a public https link");
   }
   // Other steps make a picture smaller. This one's has to keep the size of its mask.
   const source = ports.has("image") ? held("image") : known("image") && /^data:/i.test(f.image) ? f.image : "";
