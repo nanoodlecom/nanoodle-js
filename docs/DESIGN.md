@@ -131,7 +131,7 @@ Source, by task:
 | `video-reference` | What a video model takes besides its picture or clip, and which job it does. The website has the same functions in `scripts/lib/video-reference.js` |
 | `decide`, `endpoint`, `cleanvoice`, `audio-params`, `air`, `lora`, `image-options` | Request details of single steps |
 | `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
-| `estimate` | [Price forecast](ESTIMATE.md) |
+| `estimate`, `video-price`, `price-tables` | [Price forecast](ESTIMATE.md). `video-price` has the rates of edits, longer clips and references, as the website's `scripts/lib/video-reference.js` does |
 | `media`, `local-media`, `image-ops`, `image-fit`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*` | Local 3D |
 | `browser-media`, `browser-mp4` | Media in the browser |

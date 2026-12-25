@@ -13,7 +13,7 @@ import { NanoodleError } from "./errors.mjs";
 import { REF_AUDIO_PORT_RE, REF_PORT_RE, REF_VIDEO_PORT_RE, isInputPort, portIdx } from "./graph.mjs";
 
 /** The names under which entries list their references, by the word a port starts with. */
-const REF_KEYS = {
+export const REF_KEYS = {
   ref: ["reference_images", "reference_image_urls", "referenceImages"],
   refvideo: ["reference_videos", "reference_video_urls", "referenceVideos"],
   refaudio: ["reference_audios", "reference_audio_urls", "reference_audio", "referenceAudios"],
@@ -246,6 +246,12 @@ export const videoFilled = (inp) => Object.keys(inp).filter((port) => isSet(inp[
 export function videoJobOpts(type, it, opts, wired) {
   const job = videoMode(type, it, opts, wired.some(isListPort));
   return !job || job.value === String(opts?.[job.key] ?? job.def) ? opts : { ...opts, [job.key]: job.value };
+}
+
+/** The names under which the wired extra inputs go out, over a setting saved under the same name. */
+export function videoSentKeys(type, it, opts, wired) {
+  const takes = videoPorts(type, it, opts);
+  return [...new Set(wired.map((port) => takes[portWord(port)]?.key).filter(Boolean))];
 }
 
 /**

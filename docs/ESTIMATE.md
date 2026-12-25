@@ -47,6 +47,8 @@ The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#
 | Image size | the size on the step, else `1024x1024` | the list has no price for that size |
 | Number of pictures | `variations` on Image, one on Edit and Inpaint, or the fixed number of the model | — |
 | Reference pictures | the extra charge in the list | the model bills actual use |
+| Video with references, an edit, a longer clip, motion from a clip | the rate that the list has for that job, and fees for pictures or for the request | it bills the length of a clip that goes in. Each clip then counts as long as the new video, up to the limit in the list. [All rules](SPEC-engine.md#what-the-inputs-of-a-video-step-cost) |
+| Frames per second | the dearer rate above the limit in the list, or above 30. Without a frame rate too | — |
 | Video length | the length on the step, else the default in the list, at least the minimum the model bills. Models that bill whole seconds are rounded up. | see below |
 | Video resolution | the one on the step, else the default in the list | the list has no price for it |
 | Sound in a video | the default in the list, or the model's own switch in `modelOpts` | another switch is set that may change the price |
