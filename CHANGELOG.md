@@ -22,6 +22,8 @@
 ### Fixed
 - A text that a branching Decide or a Split text step brings to the `model` of a 3D step picks the model. It used to be taken for a mesh, and the step failed after the Decide was paid for.
 - A graph file with a very long damaged `data:` URL no longer keeps the check before the run busy for minutes.
+- **A time limit that a Text brings to `split`, `dupload` or `vlettering` is checked before anything is paid.**
+- A saved setting of these steps below a wire that brings nothing is read as it is without the wire, so `Empty` counts as `empty`.
 
 ## 0.19.0 (unreleased)
 

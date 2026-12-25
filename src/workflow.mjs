@@ -22,7 +22,7 @@ import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { planBranches } from "./branches.mjs";
 import { savedFields } from "./texture-recipe.mjs";
-import { coerceInput, coerceSetting, normalizeFields, settingValueProblem, wiredFieldValue } from "./values.mjs";
+import { coerceInput, coerceSetting, normalizeFields, settingValueProblem, storedFieldValue, wiredFieldValue } from "./values.mjs";
 import { JSON_PORTS } from "./video-reference.mjs";
 
 export { RunResult };
@@ -152,11 +152,13 @@ function svgFrom(link, byId, fields, pending) {
 }
 
 /** What the wires into the fields of this step are sure to bring. */
-function broughtFields(node, wires, textOf, own) {
+function broughtFields(node, wires, textOf, own, defaults) {
   const brought = {};
   for (const { to: { port } } of wires) {
     const text = broughtTo(port, wires, textOf);
-    if (text !== undefined) brought[port] = text === null ? own[port] : wiredFieldValue(node, port, text);
+    if (text === undefined) continue;
+    brought[port] = text === null ? storedFieldValue(node, port, own[port], { defaults }) : wiredFieldValue(node, port, text);
+    if (port === "timeoutMs") normalizeTimeoutMs(brought[port], `node ${node.id} timeoutMs`);
   }
   return brought;
 }
@@ -456,7 +458,7 @@ export class Workflow {
       // The editor looks this far ahead for a film, which may stand behind steps that cost money. The other two are free,
       // and what they cannot do is certain.
       const looksAhead = ["vlettering", "dupload", "split"].includes(n.type);
-      const brought = looksAhead ? forNode(n.id, () => broughtFields(n, fieldWires(n), textOf, fields.get(n.id))) : {};
+      const brought = looksAhead ? forNode(n.id, () => broughtFields(n, fieldWires(n), textOf, fields.get(n.id), defaults)) : {};
       const model = modelOf(n), stored = fields.get(n.id), unlisted = isUnlisted(n), isWaiting = unlisted && !isLast;
       let set = { fields: stored, known: new Set() };
       if (unlisted && isLast) forNode(n.id, () => refuseUnread(n.type, fieldWires(n), bringsText));
