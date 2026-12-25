@@ -175,6 +175,10 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 | `music` | seed | number | — | — |
 | `remix` | lyrics | textarea | — | — |
 | `remix` | duration | number | — | — |
+| `remix` | music_mode | select | blank | — |
+| `remix` | strength | number | — | — |
+| `remix` | repainting_start | number | — | — |
+| `remix` | repainting_end | number | — | — |
 | `render3d` | mode | select | `image` | image, video |
 | `render3d` | azimuth | number | `35` | — |
 | `render3d` | elevation | number | `18` | — |

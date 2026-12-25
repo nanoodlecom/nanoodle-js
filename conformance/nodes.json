@@ -1333,8 +1333,12 @@
     "extraJson",
     "lyrics",
     "model",
+    "music_mode",
     "prompt",
+    "repainting_end",
+    "repainting_start",
     "response_format",
+    "strength",
     "timeoutMs"
    ],
    "outputs": [
@@ -1374,6 +1378,27 @@
     {
      "field": "duration",
      "label": "Duration (s)",
+     "kind": "number"
+    },
+    {
+     "field": "music_mode",
+     "label": "What to do with the track",
+     "kind": "select",
+     "default": ""
+    },
+    {
+     "field": "strength",
+     "label": "Strength",
+     "kind": "number"
+    },
+    {
+     "field": "repainting_start",
+     "label": "Repaint or extend from (s)",
+     "kind": "number"
+    },
+    {
+     "field": "repainting_end",
+     "label": "Repaint or extend to (s)",
      "kind": "number"
     }
    ]

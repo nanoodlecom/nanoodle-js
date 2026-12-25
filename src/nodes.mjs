@@ -3,10 +3,10 @@ import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { airParams } from "./air.mjs";
-import { audioParams, extraParams, filledText, speechLanguage } from "./audio-params.mjs";
+import { audioParams, extraParams, filledText, remixMode, remixParams, speechLanguage } from "./audio-params.mjs";
 import { catItem, chatModelCan, frameRateKey, listsAspectRatio, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
-import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, ruleFor } from "./model-rules.mjs";
+import { ASPECT_RATIO_MODELS, ruleFor } from "./model-rules.mjs";
 import { submitRefused } from "./http.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
@@ -694,22 +694,10 @@ const STEPS = {
 
   async remix(n, inp, ctx) {
     const text = promptOf(n, inp);
-    const model = mdl(n);
-    const params = audioParams(n, ctx?.catalog);
-    const hosted = /^https?:/i.test(inp.audio);
-    if (AUDIO_URL_MODELS.has(model.toLowerCase()) && (hosted || filledText(params.audio_url))) {
-      // MiniMax Cover takes a hosted source in audio_url. Keep the manual
-      // override used by saved graphs and avoid sending competing sources.
-      if (!filledText(params.audio_url)) params.audio_url = inp.audio;
-      delete params.audio;
-    } else {
-      // Leave the generic Remix/inline-audio transport unchanged.
-      if (!hosted && inp.audio.length > MEDIA_INLINE_MAX) {
-        throw new NanoodleError("source audio is too large to inline (~4 MB send limit) — use a shorter clip", { code: "body-too-large" });
-      }
-      params.audio = inp.audio;
-    }
-    return { audio: await ctx.audio(model, text, params) };
+    const params = remixParams(n, inp.audio, ctx?.catalog);
+    const { ignored } = remixMode(n.fields, ctx?.catalog);
+    if (ignored && !Object.hasOwn(extraParams(n.fields), "music_mode")) noteChanged(ctx, "setting-dropped", ignored);
+    return { audio: await ctx.audio(mdl(n), text, params) };
   },
 
   async transcribe(n, inp, ctx) {

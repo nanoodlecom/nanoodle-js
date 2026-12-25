@@ -1,7 +1,8 @@
 /** The settings of a Music, Speech or Remix step as request keys. */
 import { catItem, modelId } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { SONG_COUNT_RE } from "./model-rules.mjs";
+import { MEDIA_INLINE_MAX } from "./media.mjs";
+import { AUDIO_URL_MODELS, SONG_COUNT_RE } from "./model-rules.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber } from "./values.mjs";
 
@@ -43,6 +44,55 @@ export function speechLanguage(f, catalog) {
     return { ignored: `the language "${language}" was not sent, because the editor used to fill it in by itself. The model detects the language. ${byHand}` };
   }
   return { send: language };
+}
+
+const audioRow = (f, catalog) => catItem(catalog, "audio", modelId({ fields: f }))?.supported_parameters ?? null;
+
+/** What a remix model can do with a track. "text" is not among it: that writes a new song from the prompt. */
+const trackModes = (sp) => (Array.isArray(sp?.music_mode) ? sp.music_mode.filter((mode) => mode !== "text") : []);
+
+/** The chosen mode of a Remix step: { send }, { ignored } with the reason when the model does not list it, else {}. */
+export function remixMode(f, catalog) {
+  const modes = trackModes(audioRow(f, catalog)), mode = String(f.music_mode ?? "").trim();
+  if (!modes.length || !mode) return {};
+  if (modes.includes(mode)) return { send: mode };
+  return { ignored: `the mode "${mode}" was not sent, because this model lists only ${modes.join(", ")}. It got ${modes[0]}` };
+}
+
+/**
+ * The source track of a Remix step under the name that its model reads. Most read `audio`. A row that lists
+ * audio_url takes only a link there. An audio_url in extraJson wins over the wire.
+ */
+export function remixTrack(f, source, catalog) {
+  const listed = !!audioRow(f, catalog)?.audio_url;
+  if (listed || AUDIO_URL_MODELS.has(modelId({ fields: f }).toLowerCase())) {
+    const typed = extraParams(f).audio_url;
+    if (filledText(typed)) return { audio_url: typed };
+    if (/^https?:/i.test(source)) return { audio_url: source };
+    if (listed) {
+      throw new NanoodleError("this model needs a hosted track, and this one is a file — wire a track from a Music step or a public link, or pick another model",
+        { code: "unsupported-model-input" });
+    }
+  }
+  if (!/^https?:/i.test(source) && source.length > MEDIA_INLINE_MAX) {
+    throw new NanoodleError("source audio is too large to inline (~4 MB send limit) — use a shorter clip", { code: "body-too-large" });
+  }
+  return { audio: source };
+}
+
+/** The request keys of a Remix step beside its model and prompt. */
+export function remixParams(n, source, catalog) {
+  const params = audioParams(n, catalog);
+  delete params.audio;
+  Object.assign(params, remixTrack(n.fields, source, catalog));
+  // A model with modes must be told what to do with the track, or it could write a new song.
+  const [first] = trackModes(audioRow(n.fields, catalog));
+  if (first && !filledText(params.music_mode)) params.music_mode = first;
+  if (params.music_mode === "cover") {
+    delete params.repainting_start;
+    delete params.repainting_end;
+  }
+  return params;
 }
 
 /**
@@ -90,6 +140,11 @@ export function audioParams(n, catalog) {
     if (hasRange && pricedBySecond) putDuration();
     // A cover model whose catalog row lists no formats must not receive a stale response_format.
     if (!sp || formats?.length) putFormat();
+    put("music_mode", remixMode(f, catalog).send);
+    for (const key of ["strength", "repainting_start", "repainting_end"]) {
+      const value = jsNumber(f[key]), listed = sp?.[key];
+      if (listed && value != null) body[key] = Math.min(jsNumber(listed.max) ?? value, Math.max(jsNumber(listed.min) ?? value, value));
+    }
   }
   Object.assign(body, extraParams(f));
   // After extraJson, which could ask for (and bill) several songs while the step keeps one link:

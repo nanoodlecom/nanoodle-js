@@ -3,7 +3,7 @@
  * before a run sends anything, and by the step itself once its wires have delivered.
  */
 import { airParams } from "./air.mjs";
-import { extraParams, filledText } from "./audio-params.mjs";
+import { extraParams, remixTrack } from "./audio-params.mjs";
 import { catItem, chatModelCan, model3dInputMods, modelId, MODEL3D_IMAGE_DEFAULT, videoInputMods } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
@@ -13,7 +13,7 @@ import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, option
 import { loraParams } from "./lora.mjs";
 import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
 import { isDataUrl, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
-import { AUDIO_URL_MODELS, IMG_INPUT_ROLES, ruleFor } from "./model-rules.mjs";
+import { IMG_INPUT_ROLES, ruleFor } from "./model-rules.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
@@ -189,7 +189,7 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
     if (!has("audio") && known("url")) transcriptSource(null, f.url);
     if (known("model", "output")) transcriptFields(f.output, catItem(catalog, "audio", f.model));
   }
-  checkHeldMedia(type, f, { media, ports, known });
+  checkHeldMedia(type, f, { media, ports, known, catalog });
   if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), catalog });
   if (type === "model3d" && known("model")) checkModel3d(f, { known, has, count, hasPortOrField, catalog });
   if (PROMPT_STEPS.has(type) && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
@@ -217,12 +217,10 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
  * The clips and pictures the graph itself holds that no request can carry. The steps refuse them too,
  * but by then an earlier step may have been paid for.
  */
-function checkHeldMedia(type, f, { media, ports, known }) {
+function checkHeldMedia(type, f, { media, ports, known, catalog }) {
   const held = (port) => { const v = media.get(port); return typeof v === "string" && /^data:/i.test(v) ? v : ""; };
   const tooLarge = (message) => new NanoodleError(message, { code: "body-too-large" });
-  if (type === "remix" && held("audio").length > MEDIA_INLINE_MAX && known("model", "extraJson") && !sendsAudioLink(f)) {
-    throw tooLarge("source audio is too large to inline (~4 MB send limit) — use a shorter clip");
-  }
+  if (type === "remix" && held("audio") && known("model", "extraJson")) remixTrack(f, held("audio"), catalog);
   if (type === "llm" && held("audio").length > MEDIA_INLINE_MAX) throw tooLarge("audio clip is too large to inline (~4 MB send limit) — use a shorter clip");
   if (type === "transcribe" && /;base64,/i.test(held("audio")) && held("audio").length > TRANSCRIBE_MAX_BYTES / 3 * 4 + 200) {
     throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip or a public https link");
@@ -230,11 +228,6 @@ function checkHeldMedia(type, f, { media, ports, known }) {
   // Other steps make a picture smaller. This one's has to keep the size of its mask.
   const source = ports.has("image") ? held("image") : known("image") && /^data:/i.test(f.image) ? f.image : "";
   if (type === "inpaint" && source.length > MEDIA_INLINE_MAX) throw tooLarge("the image to repaint is too large to inline (~4 MB send limit) — use a smaller image");
-}
-
-/** Does this Remix send a pasted link instead of the clip that is wired in? */
-function sendsAudioLink(f) {
-  return AUDIO_URL_MODELS.has(modelId({ fields: f }).toLowerCase()) && filledText(extraParams(f).audio_url);
 }
 
 /** The limits every reader of the node table is told about. */

@@ -184,7 +184,7 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | `lipsync` | Avatar / lipsync | image, audio | video | model, prompt, duration, aspect, resolution, fps, modelOpts | audio, and image unless the catalog says otherwise |
 | `model3d` | 3D model | image, image2…, model | model, model2…, depth, normals, mask, points, assets | model, prompt, image, modelOpts | what the model takes: image, prompt or model |
 | `music` | Music | — | audio | model, prompt, lyrics, instrumental, duration, negative_prompt, seed, response_format, extraJson | prompt |
-| `remix` | Remix audio | audio | audio | model, prompt, lyrics, duration, response_format, extraJson | audio, prompt |
+| `remix` | Remix audio | audio | audio | model, prompt, lyrics, duration, music_mode, strength, repainting_start, repainting_end, response_format, extraJson | audio, prompt |
 | `tts` | Speech | — | audio | model, prompt, voice, language, speed, instructions, response_format, extraJson | prompt |
 | `transcribe` | Transcribe | audio | text | model, language, output, url | audio or url |
 | `cleanvoice` | Clean voice | audio, video | audio | model, url | audio, video or url |

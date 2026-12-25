@@ -93,6 +93,11 @@ export const SETTING_SPECS = {
     { f: "model", label: "Model", kind: "model" },
     { f: "lyrics", label: "Lyrics", kind: "textarea" },
     { f: "duration", label: "Duration (s)", kind: "number" },
+    // Only for models that list them, and in the ranges that they list.
+    { f: "music_mode", label: "What to do with the track", kind: "select", def: "" },
+    { f: "strength", label: "Strength", kind: "number" },
+    { f: "repainting_start", label: "Repaint or extend from (s)", kind: "number" },
+    { f: "repainting_end", label: "Repaint or extend to (s)", kind: "number" },
   ],
   tts: [
     { f: "model", label: "Model", kind: "model" },
