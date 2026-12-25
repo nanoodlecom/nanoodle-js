@@ -167,6 +167,31 @@
     }
   },
   {
+    "name": "sound-that-cannot-be-read",
+    "note": "nobody knows the format of this clip's sound. The film is made without it",
+    "requires": ["chrome", "ffmpeg", "h264"],
+    "killAfterMs": 120000,
+    "serial": true,
+    "apiKey": null,
+    "graph": {
+      "nodes": [
+        {"id": "u", "type": "vupload", "fields": {"video": "{{data:v}}"}},
+        {"id": "x", "type": "vlettering", "name": "Out", "fields": {"text": "I"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "u", "port": "video"}, "to": {"node": "x", "port": "video"}}
+      ]
+    },
+    "assets": {
+      "v": {"fixture": "fixtures/unknown-sound.mp4"}
+    },
+    "expect": {
+      "outputs": {
+        "Out": {"$media": "video/mp4", "codec": "h264", "frames": 6, "seconds": 0.2, "audio": false}
+      }
+    }
+  },
+  {
     "name": "song",
     "note": "a wired song sets the length. A longer one is cut, and fades out. It takes the place of the clip's own sound",
     "requires": ["chrome", "ffmpeg", "h264"],
