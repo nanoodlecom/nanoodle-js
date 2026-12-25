@@ -56,7 +56,7 @@ import { imageSettings, videoSettings } from "./model-settings.mjs";
 import { takesLora } from "./lora.mjs";
 import { _num, guess, pickByRes, pickObjByRes, probed, quietly, tierEntry, videoLoraOn } from "./price-tables.mjs";
 import { guessClipLength, videoJobUsd, videoListedUsd, videoRefFeeUsd } from "./video-price.mjs";
-import { REF_KEYS, videoEntry, videoJobOpts, videoRefCounts, videoSentKeys } from "./video-reference.mjs";
+import { REF_KEYS, videoEntry, videoJobOpts, videoPorts, videoRefCounts, videoSentKeys } from "./video-reference.mjs";
 
 const MODEL3D_DEFAULT_MODEL = "tripo3d/v2.5";
 
@@ -124,9 +124,9 @@ function perSecondQuantity(pricing, seconds) {
   // billable (or shortest accepted) duration is priced at that minimum. Only
   // the known contracts above round up or cap; elsewhere a longer request is
   // priced as requested.
-  const floor = Math.max(...["minimum_billable_duration", "minimum_billable_seconds", "minimum_duration", "minimum_request_duration", "minimum_duration_seconds"]
+  const floor = Math.max(...["minimum_billable_duration", "minimum_billable_seconds", "minimum_duration", "minimum_request_duration", "minimum_duration_seconds", "minimum_seconds"]
     .map((k) => _num(p[k]) ?? 0));
-  return Math.max(seconds, floor);
+  return Math.max(p.rounding === "ceil_whole_seconds" ? Math.ceil(seconds) : seconds, floor);
 }
 function frameLimitedBilling(pricing, fields, seconds) {
   const p = pricing || {}, f = fields || {}, opts = f.modelOpts || {};
@@ -578,7 +578,7 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx, nodeType, endFr
   if (p.base_price != null && p.per_extra_second != null) { const bd = _num(p.base_duration) || 0; return _num(p.base_price) + Math.max(0, billDur - bd) * _num(p.per_extra_second); }
   if (p.per_video != null) { v = _num(p.per_video); if (v != null) return v; }
   if (p.per_target_megapixel_second != null) { const mp = _num(p.default_target_megapixels) || 1; v = _num(p.per_target_megapixel_second) * mp * billDur; return Math.max(v, _num(p.minimum_price) || 0); }
-  if (p.per_frame_unit != null) { const fpu = _num(p.frames_per_unit) || 1; return (dur * EST.videoFps / fpu) * _num(p.per_frame_unit); }
+  if (p.per_frame_unit != null) { if (f.clip) guess("the catalog bills the frames of a clip, and how many it has is not known"); const fpu = _num(p.frames_per_unit) || 1; return (dur * EST.videoFps / fpu) * _num(p.per_frame_unit); }
   if (p.base_price != null) {
     v = _num(p.base_price);
     // Hunyuan Video: pro mode multiplies the price.
@@ -1157,7 +1157,7 @@ function videoRun(node, model, graph) {
   const entry = videoEntry({ video: [{ ...model, pricing: untracked(model.pricing) }] }, model.id);
   const ports = [...new Set((graph?.links || []).filter((l) => l.to?.node === node.id).map((l) => l.to.port))];
   const jobOpts = videoJobOpts(node.type, entry, modelOpts(node), ports);
-  return { entry, ports, jobOpts, counts: videoRefCounts(node.type, entry, jobOpts, ports) };
+  return { entry, ports, jobOpts, counts: videoRefCounts(node.type, entry, jobOpts, ports), hears: ports.includes("audio") && !!videoPorts(node.type, entry, jobOpts).audio };
 }
 
 function hasAuthoredVideoRefs(options) {
@@ -1219,6 +1219,14 @@ const sentAsWritten = (v) => v != null && v !== false && typeof v !== "string" &
 const plainSeconds = (v) => typeof v === "number" ? Number.isFinite(v) && v > 0
   : typeof v === "string" && /^\d+(?:\.\d+)?$/.test(v.trim()) && Number.isFinite(Number(v));
 
+// The lengths that a model makes: those of its duration select, else the ones in the pricing
+// block (MiniMax Hailuo 2.3 Pro makes 5 s clips and has no duration parameter).
+function listedLengths(pricing, param) {
+  const seconds = (list) => (Array.isArray(list) ? list : []).map((o) => _num(o && typeof o === "object" ? o.value : o)).filter((s) => s > 0);
+  const own = seconds(param?.options);
+  return own.length ? own : seconds(pricing?.supported_durations);
+}
+
 // The resolution, duration and frame rate a video request sends: `sent`, the
 // keys of model-settings.mjs, else a modelOpts copy, else nothing, and the
 // provider bills its default. A shorter length than the parameter's minimum is
@@ -1232,7 +1240,8 @@ function videoRequestFields(model, f, nodeType, sent) {
   // must not be priced as the shortest length the catalog lists.
   const blank = isUnset;
   const out = { ...f, fps: sent.fps ?? sent.frames_per_second };
-  let res = sent.resolution;
+  // "720p_9:16": a size can name the resolution. It goes out beside no other one.
+  let res = sent.resolution ?? (dims?.size && !dims.resolution ? /^\d+p(?=_)/.exec(sent.size ?? opts.size)?.[0] : null);
   if (res == null && !dims && !blank(f.resolution)) {
     res = f.resolution;
     // Without a parameter list the run's catalog check cannot be mirrored.
@@ -1278,13 +1287,8 @@ function videoRequestFields(model, f, nodeType, sent) {
   // A length the duration list does not offer is not known to bill as asked
   // (Kling O1 runs 5 or 10 s and bills the larger of that and the request):
   // the next listed length up is priced, or the requested one above the
-  // longest, as a guess. The list is the duration select's, else the one the
-  // pricing block gives (MiniMax Hailuo 2.3 Pro makes 5 s clips and has no
-  // duration parameter).
-  const fromSelect = dP && Array.isArray(dP.options)
-    ? dP.options.map((o) => _num(o && typeof o === "object" ? o.value : o)).filter((s) => s != null && s > 0) : [];
-  const listed = fromSelect.length ? fromSelect
-    : Array.isArray(pricing.supported_durations) ? pricing.supported_durations.map(_num).filter((s) => s != null && s > 0) : [];
+  // longest, as a guess.
+  const listed = listedLengths(pricing, dP);
   const want = parseFloat(out.duration);
   if (listed.length && isFinite(want) && !listed.includes(want)) {
     const up = listed.filter((s) => s > want);
@@ -1351,7 +1355,7 @@ function nodeUnitUsd(node, catItem, graph) {
   if (kind === "video") {
     const sp = m.supported_parameters || {}, pp = sp.parameters || sp;
     // The job these wires ask for, and the references the run will send with them.
-    const { entry, ports, jobOpts, counts } = videoRun({ ...node, fields: f }, m, graph);
+    const { entry, ports, jobOpts, counts, hears } = videoRun({ ...node, fields: f }, m, graph);
     // modelOpts goes out after the step's own settings (client.video). The length
     // under the model's wire name (videoRequestFields), a resolution, an audio
     // switch, a tier and the sample count are priced; see freeFormGuesses for the rest.
@@ -1403,8 +1407,12 @@ function nodeUnitUsd(node, catItem, graph) {
     let quoteFields = { ...inputVideoPriceFields(pricing, videoRequestFields(m, f, node.type, send), source, null), modelOpts: jobOpts, ...counts, clip: node.type === "vedit" };
     const bySource = lp.unit === "input_video_second", voiced = node.type === "lipsync" || /input_audio/.test(lp.unit || "");
     const follows = voiced ? "audio" : node.type === "vedit" && (bySource || isUnset(quoteFields.duration)) ? "video" : null;
-    const input = follows && sourceSeconds(node, graph, follows);
-    let ownLength = null;
+    let input = follows && sourceSeconds(node, graph, follows), ownLength = null;
+    if (follows === "video" && hears && !bySource) {
+      // A clip and a sound for its lips: nothing says which of the two the new video follows.
+      const voice = lipsyncAudioSeconds(node, graph);
+      input = { seconds: Math.max(input.seconds, voice) || null, known: input.known && Math.ceil(input.seconds) === voice && sourceSeconds(node, graph, "audio").known };
+    }
     if (voiced) {
       let secs = lipsyncAudioSeconds(node, graph);
       if (mediaGone.has("right_audio")) {
@@ -1450,8 +1458,10 @@ function nodeUnitUsd(node, catItem, graph) {
       const said = [untracked(pricing).notes, untracked(pricing).note, m.description];
       if (billsInputLength(untracked(pricing)) || (node.type === "vedit" && said.some((text) => CLIP_BILLING_RE.test(String(text ?? ""))))) guessClipLength();
       const priceAt = (secs) => quietly(() => videoUnitUsd(untracked(pricing), { ...quoteFields, duration: secs, inputVideoSeconds: secs }, audioCtx, node.type, stills.size, endFrame));
-      if (follows && !input.known && assumed == null && priceAt(Math.max(300, (Number(quoteFields.duration) || 0) * 10)) !== u) {
-        guess(`the price follows the length of the ${follows === "audio" ? "voice" : "clip"}, which is not known`);
+      const made = listedLengths(untracked(pricing), pp.duration || pp.seconds), listed = voiced || !made.length || made.includes(input?.seconds);
+      if (follows && !(input.known && listed) && assumed == null && priceAt(Math.max(300, (Number(quoteFields.duration) || 0) * 10)) !== u) {
+        guess(input.known ? `the catalog does not list a ${input.seconds}-second clip`
+          : `the price follows the length of the ${voiced ? "voice" : hears ? "clip or its sound" : "clip"}, which is not known`);
       }
       // A model that is sent a length beside the voice may bill either.
       const own = isUnset(ownLength) ? null : priceAt(ownLength);

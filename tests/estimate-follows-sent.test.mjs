@@ -947,6 +947,40 @@ test("strict mode trusts the length of the step before only when that step surel
   }
 });
 
+test("a price that follows the length of a clip or a voice is sure only when the catalog says how that length is billed", () => {
+  const params = { parameters: {} }, lips = { architecture: { input_modalities: ["video", "audio"] }, supported_parameters: { parameters: { audio: { required: true } } } };
+  const video = [
+    { id: "v/ceil", supported_parameters: params, pricing: { price_per_second: { "720p": 0.2 }, minimum_seconds: 5, rounding: "ceil_whole_seconds" } },
+    { id: "v/lengths", supported_parameters: params, pricing: { per_second: 0.1, supported_durations: [5, 10] } },
+    { id: "v/clip", supported_parameters: params, pricing: { per_video: 0.4, supported_durations: [5, 10] } },
+    { id: "v/frames", supported_parameters: params, pricing: { per_frame_unit: 0.03, frames_per_unit: 30 } },
+    { id: "v/lips", ...lips, pricing: { per_second: 0.1 } },
+    { id: "v/lips-flat", ...lips, pricing: { per_video: 0.4 } },
+  ];
+  const line = (type, model, clip, voice) => priced({ id: "n", type, fields: { model, prompt: "x" } }, { video },
+    [["c", "video", clip], ["u", "audio", voice]].filter(([, , source]) => source).map(([id, port]) => wire(id, port, "n", port)),
+    [{ id: "c", type: "vupload", fields: { duration: clip } }, { id: "u", type: "aupload", fields: { duration: voice } }]);
+  for (const [type, model, clip, voice, usd, sure] of [
+    ["vedit", "v/ceil", 2.5, null, 1, true],
+    ["vedit", "v/ceil", 6.5, null, 1.4, true],
+    ["vedit", "v/lengths", 10, null, 1, true],
+    ["vedit", "v/lengths", 7, null, 0.7, false],
+    ["lipsync", "v/lengths", null, 7, 0.7, true],   // an avatar is as long as its voice
+    ["vedit", "v/clip", 7, null, 0.4, true],
+    ["vedit", "v/frames", 7, null, 0.21, false],   // at 30 frames a second. A clip can have more
+    ["vedit", "v/lips", 3, 9, 0.9, false],   // nothing says which of the two decides
+    ["vedit", "v/lips", 9, 3, 0.9, false],
+    ["vedit", "v/lips", 4, 4, 0.4, true],
+    ["vedit", "v/lips", 2.5, 2.5, 0.3, true],
+    ["vedit", "v/lips", 3, "-", 0.3, false],
+    ["vedit", "v/lips-flat", 3, 9, 0.4, true],
+  ]) {
+    const what = `${type} ${model} ${clip}/${voice}`, { loose, strict } = line(type, model, clip, voice);
+    near(loose.usd, usd, what);
+    assert.equal(strict.usd != null, sure, `${what}: ${loose.guesses}`);
+  }
+});
+
 test("Clean voice is priced by the file that goes out: the sound, also when its length is unknown and a clip has one", () => {
   const step = { id: "n", type: "cleanvoice", fields: { model: "a/clean" } };
   const both = [wire("c", "video", "n", "video"), wire("u", "audio", "n", "audio")];

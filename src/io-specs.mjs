@@ -67,6 +67,7 @@ export const SETTING_SPECS = {
   ],
   tvideo: [
     { f: "model", label: "Model", kind: "model" },
+    { f: "size", label: "Size", kind: "select", def: "" },
     { f: "resolution", label: "Resolution", kind: "select", def: "" },
     { f: "aspect", label: "Aspect ratio", kind: "select", options: ["16:9", "9:16", "1:1", "4:3", "3:4"], open: true, def: "16:9" },
     { f: "duration", label: "Duration", kind: "select", options: DURATIONS, open: true, def: "5" },
@@ -76,6 +77,7 @@ export const SETTING_SPECS = {
   ivideo: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Motion prompt", kind: "textarea" },
+    { f: "size", label: "Size", kind: "select", def: "" },
     { f: "resolution", label: "Resolution", kind: "select", def: "" },
     { f: "aspect", label: "Aspect ratio", kind: "select", options: ["16:9", "9:16", "1:1", "4:3", "3:4"], open: true, def: "16:9" },
     { f: "duration", label: "Duration", kind: "select", options: DURATIONS, open: true, def: "5" },
