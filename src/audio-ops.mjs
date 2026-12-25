@@ -2,14 +2,12 @@
  * Sound: cutting a piece out of a clip as mono 16-bit WAV. Common WAV files are read here, with the
  * same slice as play.html; everything else, and the sound of a video, goes through ffmpeg.
  */
-import { throwIfAborted } from "./deadline.mjs";
+import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, ffprobe, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
 import { bytesToDataUrl, mediaBytes, sniffMime } from "./media.mjs";
 import { jsNumber } from "./values.mjs";
 
-/** Refuse a WAV above this many interleaved samples (~17 min mono @ 48 kHz). */
-const MAX_WAV_SAMPLES = 50_000_000;
 const DEFAULT_TRIM_SECONDS = 30;
 const MIN_SECONDS = 0.05;
 
@@ -44,7 +42,10 @@ const SAMPLES = {
   "3/64": { bytes: 8, read: (dv, at) => dv.getFloat64(at, true) },
 };
 
-/** Parse a WAV → { sampleRate, channels, samples: interleaved Float32Array }, or null when ffmpeg must read it. */
+/**
+ * Find the sound in a WAV → { sampleRate, count, sample(i): the mean of the channels }, or null when
+ * ffmpeg must read it. Samples are read when they are asked for, so a long file costs nothing extra.
+ */
 function parseWav(u8) {
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   const id = (at) => String.fromCharCode(...u8.subarray(at, at + 4));
@@ -59,43 +60,17 @@ function parseWav(u8) {
     } else if (id(p) === "data") {
       if (!format || !(sampleRate > 0) || !(channels > 0)) return null;
       // A header may claim more than the file holds.
-      const n = Math.floor(Math.min(size, u8.length - body) / format.bytes);
-      if (n > MAX_WAV_SAMPLES) throw failed("audio is too long to trim in-process — use a shorter clip");
-      const samples = new Float32Array(n);
-      for (let i = 0; i < n; i++) samples[i] = format.read(dv, body + i * format.bytes);
-      return { sampleRate, channels, samples };
+      const width = format.bytes * channels;
+      const sample = (i) => {
+        let sum = 0;
+        for (let c = 0; c < channels; c++) sum += format.read(dv, body + i * width + c * format.bytes);
+        return sum / channels;
+      };
+      return { sampleRate, count: Math.floor(Math.min(size, u8.length - body) / width), sample };
     }
     p = body + size + (size & 1); // word-align
   }
   return null;
-}
-
-function downmixMono(samples, channels) {
-  if (channels === 1) return samples;
-  const frames = Math.floor(samples.length / channels);
-  const out = new Float32Array(frames);
-  for (let i = 0; i < frames; i++) {
-    let s = 0;
-    for (let c = 0; c < channels; c++) s += samples[i * channels + c];
-    out[i] = s / channels;
-  }
-  return out;
-}
-
-/** Linear resample mono Float32 to target rate (OfflineAudioContext stand-in). */
-function resampleMono(samples, fromRate, toRate) {
-  if (fromRate === toRate) return samples;
-  const ratio = fromRate / toRate;
-  const n = Math.max(1, Math.floor(samples.length / ratio));
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = i * ratio;
-    const i0 = Math.floor(x);
-    const i1 = Math.min(samples.length - 1, i0 + 1);
-    const f = x - i0;
-    out[i] = samples[i0] * (1 - f) + samples[i1] * f;
-  }
-  return out;
 }
 
 /**
@@ -115,11 +90,19 @@ function slice(start, length, duration, fallback) {
   return { start: at, seconds: Math.max(MIN_SECONDS, Math.min(wanted ?? Infinity, duration - at)) };
 }
 
-function cutWav({ sampleRate, channels, samples }, start, length, rate, fallback) {
-  const mono = downmixMono(samples, channels);
-  const { start: at, seconds } = slice(start, length, mono.length / sampleRate, fallback);
-  const first = Math.floor(at * sampleRate), count = Math.max(1, Math.floor(seconds * sampleRate));
-  return encodeWavMono(resampleMono(mono.subarray(first, first + count), sampleRate, rate), rate);
+/** A piece of a WAV at another rate: linear between the two nearest samples. */
+async function cutWav({ sampleRate, count, sample }, start, length, rate, fallback, signal) {
+  const { start: at, seconds } = slice(start, length, count / sampleRate, fallback);
+  const first = Math.floor(at * sampleRate);
+  const last = Math.min(count, first + Math.max(1, Math.floor(seconds * sampleRate))) - 1;
+  const step = sampleRate / rate, breathe = breather(signal);
+  const out = new Float32Array(Math.max(1, Math.floor((last - first + 1) / step)));
+  for (let i = 0; i < out.length; i++) {
+    if (i % 65536 === 0) await breathe();
+    const before = Math.floor(i * step), part = i * step - before, left = first + before;
+    out[i] = part ? sample(left) * (1 - part) + sample(Math.min(last, left + 1)) * part : sample(left);
+  }
+  return encodeWavMono(out, rate);
 }
 
 async function cutWithFfmpeg(bytes, url, start, length, rate, fallback, signal) {
@@ -159,7 +142,7 @@ async function cut(url, start, length, rate, fallback, { fetch, signal }) {
   const bytes = await mediaBytes(url, { fetch, signal });
   throwIfAborted(signal);
   const wav = sniffMime(bytes) === "audio/wav" ? parseWav(bytes) : null;
-  const piece = wav ? cutWav(wav, start, length, rate, fallback)
+  const piece = wav ? await cutWav(wav, start, length, rate, fallback, signal)
     : await cutWithFfmpeg(bytes, String(url?.url ?? url), start, length, rate, fallback, signal);
   return bytesToDataUrl(piece, "audio/wav");
 }

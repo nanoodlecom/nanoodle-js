@@ -131,10 +131,22 @@ function insideFolder(args) {
   return { cwd: dir, args: args.map((arg) => (arg.startsWith(dir) ? arg.slice(dir.length + 1) : arg)) };
 }
 
-/** Run ffmpeg. Only errors are printed, so the message holds the cause and not the build banner. */
-export function ffmpeg(given, options) {
-  const { args, cwd } = insideFolder(given);
-  return runProgram("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { ...options, cwd });
+/**
+ * Run ffmpeg. Only errors are printed, so the message holds the cause and not the build banner.
+ * ffmpeg 5.1 brought -fps_mode and 9 dropped its old name, -vsync. For an ffmpeg that does not know
+ * the new name, `older` replaces the arguments when more than that name has to change.
+ */
+export async function ffmpeg(given, { older = given.map((arg) => (arg === "-fps_mode" ? "-vsync" : arg)), ...options } = {}) {
+  const run = (asked) => {
+    const { args, cwd } = insideFolder(asked);
+    return runProgram("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { ...options, cwd });
+  };
+  try {
+    return await run(given);
+  } catch (e) {
+    if (isFinal(e) || !/Unrecognized option 'fps_mode'/.test(e.message)) throw e;
+    return run(older);
+  }
 }
 
 /** Ask ffprobe about a file: its JSON answer. */
