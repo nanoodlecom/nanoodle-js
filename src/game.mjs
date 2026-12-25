@@ -7,9 +7,11 @@
  * fresh, with the play kit in front, and returns what `window.__kit[method](...args)` answers.
  */
 import { NanoodleError } from "./errors.mjs";
-import { gamePage, modelNames } from "./game-kit.mjs";
+import { gamePage, modelNames, videoNames } from "./game-kit.mjs";
+import { liveReport } from "./live.mjs";
 import { GAME_ROUNDS } from "./model-rules.mjs";
 import { CLIPS, SOLIDS } from "./stage-kit.mjs";
+import { VIDEO_KIT } from "./video-kit.mjs";
 
 export const GAME_ROUNDS_MAX = 8;
 /** Mends a hunk that no longer fits its place. It gets a few lines, never the whole job. */
@@ -69,14 +71,23 @@ The page already has window.kit3d. Draw the world in 3D with it and copy its pic
   kit3d.make(root, clips)      // a new model out of solids: ground, trees, walls, coins, enemies
 y is up. turn: 0 faces +z and turn: 90 faces +x, so a thing that moves by (dx, dz) has turn = Math.atan2(dx, dz) * 180 / Math.PI. from and blend fade from one clip into the next: raise blend from 0 to 1 in about 0.2 s.
 Give things the size they need with scale, from model.size. Build everything that stands still as one model, and use one model for all things that look the same. At most 60 things and 150000 triangles in a picture.
-Never lose the hero behind something: when a tall thing stands between the camera and the hero, raise or turn the camera, or draw that thing with alpha 0.3.
+The hero stays inside the picture everywhere, also next to walls and in corners: if the camera has to stop, look still follows the hero.
+Never lose the hero behind something: when a wall, a roof or a tall thing stands between the camera and the hero, raise or turn the camera, or draw that thing with alpha 0.3. For that it has to be a model of its own.
+The playtest measures both, so state().player has the hero's x, y and z in the world.
 const { group, box, ball, tube, lathe, extrude, pipe, ring, mesh } = kit3d.build. ${SOLIDS}
 ${CLIPS}
 show("map") draws the world with this kit from high above (flat: metres makes a view without perspective), and show("cast") places the characters in rows.`;
 
+/** Videos, as the model reads about them. It sees a few pictures of each, never the file. */
+function videoNote(videos, looks, three) {
+  const names = Object.keys(videos);
+  return names.length ? `\n\nVIDEOS\nwindow.art also holds videos. Use every one of them:\n${names.map((name) => { const v = videos[name];
+    return `- art.${name}: ${v.seconds} s, ${v.width} × ${v.height}${v.sound == null ? "" : v.sound ? ", with sound" : ", without sound"}`; }).join("\n")}${looks ? `\n${looks === 1 ? "The picture" : "The pictures"} labelled with these names show${looks === 1 ? "s" : ""} what happens in them, from left to right and top to bottom.` : ""}\n\n${VIDEO_KIT}${three ? "\nOn a screen in the 3D world: view.draw({ ..., screens: [{ picture: clip.picture, at: [x, y, z], turn, size: [w, h] }] }). A screen is flat, faces +z at turn 0, stands centred on `at` and shines by itself. Put its frame or wall at least 0.02 behind it." : ""}` : "";
+}
+
 /** The files a game can use, as the model reads about them. three: what surveying the 3D ones found. */
 function artNote(art, three) {
-  const names = Object.keys(art).filter((name) => !/^model\d*$/.test(name));
+  const names = Object.keys(art).filter((name) => !/^(?:model|video)\d*$/.test(name));
   const models = three ? `\n\n3D MODELS\nwindow.art also holds finished 3D models as data: URLs. Use every one of them, with its clips:\n${three.words}${three.look ? "\nThe last attached picture shows them." : ""}\n\n${KIT_3D}` : "";
   if (!names.length) return models;
   return `\n\nFILES\nThe page already has window.art, an object of data: URLs. Use every one of these:\n${names.map((name) =>
@@ -92,9 +103,9 @@ export function gamePageOf(reply) {
   return at < 0 ? null : String(reply).slice(at);
 }
 
-/** Play a page and say what holds. `play` is the host's. */
-export async function playtestGame(play, html, { art = {}, signal } = {}) {
-  const page = gamePage(html, { art, playtest: true });
+/** Play a page and say what holds. `play` is the host's. seen(label, picture) hears of each picture as it comes in. */
+export async function playtestGame(play, html, { art = {}, videos = {}, signal, seen } = {}) {
+  const page = gamePage(html, { art, videos, playtest: true });
   const call = async (method, ...args) => {
     signal?.throwIfAborted();
     try { return (await play(page, method, args)) || { failed: true, errors: ["the page gave no answer"] }; }
@@ -110,8 +121,9 @@ export async function playtestGame(play, html, { art = {}, signal } = {}) {
   const none = { basics: {}, map: {}, cast: {}, plays: [], passed: 0, winLog: null };
   if (info.failed) return { ...none, checks: { runs: false }, score: 0, info, errors: info.errors || [] };
   const count = Math.min(8, info.plays?.length || 0);
-  const [basics, map, cast, ...plays] = await Promise.all([call("basics"), call("view", "map"), call("view", "cast"),
-    ...Array.from({ length: count }, (_, i) => call("play", i))]);
+  const show = (label, key) => (r) => { seen?.(label, picture(r[key])); return r; };
+  const [basics, map, cast, ...plays] = await Promise.all([call("basics").then(show("title", "title")), call("view", "map").then(show("map", "picture")), call("view", "cast").then(show("cast", "picture")),
+    ...Array.from({ length: count }, (_, i) => call("play", i).then(show(String(info.plays[i]).slice(0, 60), "picture")))]);
   for (const r of [basics, map, cast, ...plays]) for (const key of ["title", "start", "end", "picture"]) if (key in r) r[key] = picture(r[key]);
   plays.forEach((p, i) => { p.name = String(p.name ?? info.plays[i]).slice(0, 80); if (p.failed) { p.ok = false; p.why = p.errors?.[0]; } });
   // A win counts when its recorded keys win again without the autopilot.
@@ -121,6 +133,12 @@ export async function playtestGame(play, html, { art = {}, signal } = {}) {
   const errors = [...new Set([info, basics, map, cast, ...plays].flatMap((r) => r.errors || []))].slice(0, 12);
   if (art.audio && !basics.failed && ![basics, ...plays].some((r) => r.sound)) errors.push("art.audio is there and no playtest heard it: play it in a loop after the first key press");
   for (const name of modelNames(art)) if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes(name))) errors.push(`art.${name} is there and no playtest saw it: draw it with kit3d`);
+  for (const name of videoNames(art)) if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes(name))) errors.push(`art.${name} is there and no playtest saw it: show it with kitVideo(art.${name}) and draw its picture`);
+  const part = (share, name) => `for ${Math.round(share * 100)}% of the play "${name}"`;
+  for (const p of plays) {
+    if (p.lost > .1) errors.push(`the hero was outside the picture ${part(p.lost, p.name)}. Point the camera's look at the hero, and check it at every wall and corner of the world`);
+    if (p.hidden > .15) errors.push(`something stood between the camera and the hero ${part(p.hidden, p.name)}. Move the camera, leave out walls, floors and roofs on its side, or draw them with alpha 0.3 while they are in the way`);
+  }
   const checks = {
     runs: !basics.failed, clean: !errors.length, painted: (basics.colors || 0) >= 12, alive: (basics.idle || 0) > 0.002,
     answers: (basics.moved || 0) > 0 || (basics.seen || 0) > 0,
@@ -206,46 +224,50 @@ ${missed.join("\n")}`;
  * @param {Record<string, string>} [job.art] name → data: URL, for the page
  * @param {string[]} [job.images] what the model sees of them
  * @param {{ words: string, look: string | null }} [job.three] what the 3D models in art hold. The page then has the 3D kit
+ * @param {Record<string, { width: number, height: number, seconds: number, sound?: boolean, stills: string[] }>} [job.videos] what the videos in art are. The page then has the video kit
+ * @param {string[]} [job.clips] pictures that show the model what happens in them
+ * @param {(info: object) => void} [job.live] hears how it is coming along (live.mjs)
  * @param {boolean} [job.sees] the model can look at pictures
  * @param {number} [job.rounds] how many repairs at most. It stops as soon as every check holds.
- * @param {(messages: object[], model?: string) => Promise<string>} job.chat
+ * @param {(messages: object[], model?: string, onText?: (said: { text: string, reasoning: string }) => void) => Promise<string>} job.chat
  * @param {(html: string, method: string, args: any[]) => Promise<any>} job.play
  * @param {() => Promise<object>} job.patchling
  */
-export async function buildGame({ brief, start, art = {}, images = [], three = null, rounds = GAME_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, signal }) {
-  const files = artNote(art, three), changing = !!start, look = [...images, three?.look].filter(Boolean);
+export async function buildGame({ brief, start, art = {}, images = [], three = null, videos = {}, clips = [], rounds = GAME_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, live: tell, signal }) {
+  const files = artNote(art, three) + videoNote(videos, clips.length, three), changing = !!start, look = [...images, ...clips, three?.look].filter(Boolean), live = liveReport(tell, "game", { signal });
   const chat = (...request) => send(...request).catch((error) => {
     if (error?.code === "empty-result") error.message = EMPTY; // it keeps what the error knows about the bill
     throw error;
   });
   let html = start;
   if (!html) {
-    progress("building the game…");
+    progress("building the game…"); live.stage("write");
     const text = "BRIEF\n" + brief + files;
     const reply = await chat([{ role: "system", content: BUILD }, { role: "user", content: look.length
-      ? [{ type: "text", text }, ...look.map((url) => ({ type: "image_url", image_url: { url } }))] : text }]);
+      ? [{ type: "text", text }, ...look.map((url) => ({ type: "image_url", image_url: { url } }))] : text }], undefined, live.text);
     html = gamePageOf(reply);
     if (!html) throw new NanoodleError(reply.trim() ? "the model answered without a page. Choose a model that builds games on its own" : EMPTY, { code: "empty-result" });
   }
   const test = async (page) => {
-    const result = await playtestGame(play, page, { art, signal });
+    const result = await playtestGame(play, page, { art, videos, signal, seen: live.picture });
     result.sheet = await Promise.resolve(play(gamePage("", { playtest: true }), "sheet", [pictures(result)])).catch(() => null);
     return result;
   };
-  progress("playing it…");
+  progress("playing it…"); live.stage("look");
   let best = { html, result: await test(html) }, trouble = "", wish = changing ? brief : "";
   let stopped = "";
   for (let round = 1; round <= rounds && (wish || !gameFinished(best.result)); round++) {
     signal?.throwIfAborted();
     const failing = Object.values(best.result.checks).filter((ok) => !ok).length;
     progress(wish ? "making the change…" : `repair ${round} of ${rounds}: ${failing} check${failing === 1 ? "" : "s"} left…`);
+    const at = { round, rounds, passed: Object.keys(CHECKS).length - failing, checks: Object.keys(CHECKS).length }; live.stage(wish && round === 1 ? "change" : "repair", at);
     const { buildEnvironment, generateDiff, smartapply } = await patchling();
     const answers = [], ask = (model) => async ({ messages }) => {
-      const text = await chat(messages, model);
+      const text = await chat(messages, model, model ? undefined : live.text);
       answers.push(text);
       return { choices: [{ message: { content: text } }] };
     };
-    const seen = sees ? [best.result.sheet, wish && three?.look].filter(Boolean).map((url) => ({ media_type: "image/jpeg", data: url.split(",")[1] })) : [];
+    const seen = sees ? [best.result.sheet, ...(wish ? [...clips, three?.look] : [])].filter(Boolean).map((url) => ({ media_type: "image/jpeg", data: url.split(",")[1] })) : [];
     let diff;
     try {
       diff = await generateDiff(buildEnvironment({ "index.html": best.html }), fixGoal(changing ? "Keep the game as it is, except for the requested change." : brief, files, best.result, trouble, wish, sees),
@@ -267,12 +289,13 @@ export async function buildGame({ brief, start, art = {}, images = [], three = n
     const left = missed.length ? "\nThese parts of your last diff match no lines of the file and are not in it. Copy the lines from the file exactly:\n" + missed.join("\n").slice(0, 6000) : "";
     if (left && next === best.html) { trouble = left; continue; }
     if (!next || next === best.html) { trouble = "\nYour last diff changed nothing in index.html."; continue; }
-    progress("playing it again…");
+    progress("playing it again…"); live.stage(wish && round === 1 ? "look" : "again", at);
     const result = await test(next);
     // A wish may cost a check for one round; the repairs that follow bring it back.
     if (result.score >= best.result.score || (wish && result.checks.runs)) { best = { html: next, result }; trouble = left; wish = ""; }
     else trouble = "\nYour last diff made it worse and was undone:\n" + gameReport(result).split("\n").filter((line) => /^(?:FAIL|error)/.test(line)).join("\n");
   }
+  live.end();
   if (wish) throw new NanoodleError("the change could not be made: " + (trouble.trim() || "the model sent no edit"), { code: "empty-result" });
   return { ...best, stopped };
 }

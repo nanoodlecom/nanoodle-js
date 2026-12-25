@@ -1,4 +1,5 @@
 import { stageKit } from "./stage-kit.mjs";
+import { videoKit } from "./video-kit.mjs";
 
 /**
  * The play kit: runs inside a game's page, before the game's own code. It collects errors, and for a
@@ -65,13 +66,20 @@ export function playKit(playtest) {
     }
   }
   // An autopilot: called every 100 ms of game time with the state, returns the keys to hold, null to stop.
+  // How often the hero of a 3D game could not be seen: looks, outside the picture, looks for something in the way, behind something.
+  const saw = [0, 0, 0, 0];
+  function watch(i) {
+    const s = state(), p = s?.player; if (!window.kit3d || s?.scene !== "play" || !Number.isFinite(p?.x) || !Number.isFinite(p?.z)) return;
+    const behind = i % 3 === 0, r = window.kit3d.sight([p.x, +p.y || 0, p.z], behind); if (r === null) return;
+    saw[0]++; if (r === "outside") saw[1]++; else if (behind) { saw[2]++; if (r) saw[3]++; }
+  }
   async function drive(next, seconds, film) {
     quiet = !film; driving = true; const held = new Set(), log = [], n = Math.min(MAX / 100, Math.round((+seconds || 120) * 10));
     for (let i = 0; i < n; i++) {
       let want = next(i); if (want === null || want === undefined) break; want = [].concat(want).flatMap(k => String(k).split("+")).filter(Boolean); log.push(want.join("+"));
       for (const k of [...held]) if (!want.includes(k)) { held.delete(k); key("keyup", k); } for (const k of want) if (!held.has(k)) { held.add(k); key("keydown", k); }
       quiet = !film || film > 2 && (i + 1) % film > 0 && (i + 1) % film < film - 1; // of a film, only what leads up to a picture is painted
-      await step(100, 100 / 3);
+      await step(100, 100 / 3); watch(i);
     }
     for (const k of held) key("keyup", k); quiet = driving = false; await step(200); return log;
   }
@@ -85,8 +93,8 @@ export function playKit(playtest) {
     for (let i = 0; i < 100 && [...images].some(m => !m.complete); i++) await new Promise(r => real.st(r, 20));
     await breathe(); await step(400);
   }
-  // The 3D files that the game has shown so far, by their names in window.art.
-  const shown = () => Object.keys(window.art || {}).filter(name => window.kit3d?.drawn.has(window.art[name]));
+  // The 3D files and videos that the game has shown so far, by their names in window.art.
+  const shown = () => Object.keys(window.art || {}).filter(name => window.kit3d?.drawn.has(window.art[name]) || window.kitVideo?.used.has(name));
   window.__kit = {
     async info() { await ready(); const g = window.game || {}; return { canvas: canvas() ? [canvas().width, canvas().height] : null, state: state(), plays: (Array.isArray(g.plays) ? g.plays : []).map(p => String(p?.name || "play")), views: ["map", "cast"].filter(() => typeof g.show === "function"), errors }; },
     // The page's own checks, which the game cannot influence: painted, moves by itself, answers the keys.
@@ -102,7 +110,7 @@ export function playKit(playtest) {
       await ready(); const p = window.game?.plays?.[i]; const before = state(), t = real.now(); let ok = false, why = "";
       let log = null; if (typeof p?.steps === "function") log = await drive(i => { try { return p.steps(state(), i); } catch (e) { note("autopilot threw " + e); return null; } }, p.seconds); else await act(p?.steps); const after = state();
       try { const r = p.check(before, after); ok = r === true; why = ok ? "" : String(r).slice(0, 300); } catch (e) { why = "check threw " + e; }
-      return { name: String(p?.name), log, ok, why, sound, shown: shown(), before, after, picture: shot()?.toDataURL("image/jpeg", .85), seconds: now / 1000, realMs: Math.round(real.now() - t), errors };
+      return { name: String(p?.name), log, ok, why, sound, shown: shown(), lost: saw[0] > 10 ? saw[1] / saw[0] : 0, hidden: saw[2] > 5 ? saw[3] / saw[2] : 0, before, after, picture: shot()?.toDataURL("image/jpeg", .85), seconds: now / 1000, realMs: Math.round(real.now() - t), errors };
     },
     // The recorded keys again on a fresh page, without the autopilot: a win that was not played does not repeat.
     async replay(log, every = 0) { await ready(); const film = []; await drive(i => { if (every && i % every === 0) film.push(shot().toDataURL("image/jpeg", .8)); return i < log.length ? log[i] : null; }, log.length / 10 + 1, every); return { state: state(), picture: shot()?.toDataURL("image/jpeg", .85), film, errors }; },
@@ -134,12 +142,19 @@ export const GAME_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-s
 
 /** The names in window.art that hold 3D files. A page that has any also gets the 3D kit. */
 export const modelNames = (art) => Object.keys(art).filter((name) => /^model\d*$/.test(name));
-const KIT_3D = /<script id="nanoodle-3d">[\s\S]*?<\/script>/;
+const KIT_3D = /<script id="nanoodle-3d">[\s\S]*?<\/script>/, KIT_VIDEO = /<script id="nanoodle-video">[\s\S]*?<\/script>/;
+/** The names in window.art that hold videos. */
+export const videoNames = (art) => Object.keys(art).filter((name) => /^video\d*$/.test(name));
 
-/** The page with the kit, or only its wired files under window.art, in front of everything else. */
-export function gamePage(html, { art = {}, playtest = false } = {}) {
-  const files = JSON.stringify(art).replace(/</g, "\\u003c");
-  const head = `<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true)` : ""}</script>${modelNames(art).length ? `<script id="nanoodle-3d">(${stageKit})()</script>` : ""}`;
+/**
+ * The page with the kit, or only its wired files under window.art, in front of everything else.
+ * videos: name → { width, height, seconds, stills }, for the videos in art. A playtest shows the stills and never gets the files.
+ */
+export function gamePage(html, { art = {}, videos = {}, playtest = false } = {}) {
+  const text = (value) => JSON.stringify(value).replace(/</g, "\\u003c"), clips = videoNames(art).filter((name) => videos[name]);
+  const files = text(playtest ? { ...art, ...Object.fromEntries(clips.map((name) => [name, "data:video/mp4;base64," + name])) } : art);
+  const facts = Object.fromEntries(clips.map((name) => { const { stills, ...plain } = videos[name]; return [name, playtest ? { ...plain, stills } : plain]; }));
+  const head = `<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true)` : ""}</script>${modelNames(art).length ? `<script id="nanoodle-3d">(${stageKit})()</script>` : ""}${clips.length ? `<script id="nanoodle-video">(${videoKit})(${text(facts)})</script>` : ""}`;
   const doctype = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(html);
   const cut = doctype ? doctype[0].length : 0;
   return (cut ? html.slice(0, cut) : "<!doctype html>") + head + html.slice(cut);
@@ -151,5 +166,5 @@ export function unpackGame(page) {
   if (!head) return { html: page, art: {} };
   let art = {};
   try { art = JSON.parse(head[1]); } catch { /* not ours after all */ }
-  return { html: page.replace(head[0], () => "").replace(modelNames(art).length ? KIT_3D : "", ""), art };
+  return { html: page.replace(head[0], () => "").replace(modelNames(art).length ? KIT_3D : "", "").replace(videoNames(art).length ? KIT_VIDEO : "", ""), art };
 }

@@ -8,6 +8,7 @@
 import { NanoodleError } from "./errors.mjs";
 import { craftPage } from "./craft-kit.mjs";
 import { applyParts, EMPTY, GAME_REPAIR_MODEL } from "./game.mjs";
+import { liveReport } from "./live.mjs";
 import { CRAFT_ROUNDS } from "./model-rules.mjs";
 import { CLIPS, SOLIDS } from "./stage-kit.mjs";
 
@@ -110,18 +111,19 @@ Send small diffs of ${FILE}. If nothing needs to change, reply DONE.`;
  * @param {string[]} [job.images] pictures the model sees
  * @param {number} [job.pictures] how many of them, from the front, show what it should look like
  * @param {number} [job.rounds] looks and repairs at most
- * @param {(messages: object[], model?: string) => Promise<string>} job.chat
+ * @param {(info: object) => void} [job.live] hears how it is coming along (live.mjs)
+ * @param {(messages: object[], model?: string, onText?: Function) => Promise<string>} job.chat
  */
-export async function craft({ kind, brief, start, about = "", art = {}, images = [], pictures = images.length, rounds = CRAFT_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, signal, extras }) {
-  const k = KINDS[kind], see = images.map((url) => ({ type: "image_url", image_url: { url } }));
+export async function craft({ kind, brief, start, about = "", art = {}, images = [], pictures = images.length, rounds = CRAFT_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, live: tell, signal, extras }) {
+  const live = liveReport(tell, kind, { signal }), k = KINDS[kind], see = images.map((url) => ({ type: "image_url", image_url: { url } }));
   const chat = async (messages, other) => {
-    try { return await send(messages, other); } catch (error) { throw error?.code === "empty-result" ? new NanoodleError(EMPTY, { code: error.code, cause: error }) : error; }
+    try { return await send(messages, other, other ? undefined : live.text); } catch (error) { throw error?.code === "empty-result" ? new NanoodleError(EMPTY, { code: error.code, cause: error }) : error; }
   };
   const seen = picturesNote(pictures, kind === "draw2d");
-  const test = (code) => inspectCraft(play, code, kind, { art, extras: extras?.(code) });
+  const test = async (code) => { const result = await inspectCraft(play, code, kind, { art, extras: extras?.(code) }); live.picture(k.what, result.look); return result; };
   let code = start;
   if (!code) {
-    progress(`making the ${k.what}…`);
+    progress(`making the ${k.what}…`); live.stage("write");
     const text = "BRIEF\n" + brief + about + seen;
     const system = `${k.build}\n\n${k.contract}\n\nReply with the complete code in one \`\`\`js block and nothing after it.`;
     const reply = await chat([
@@ -131,14 +133,14 @@ export async function craft({ kind, brief, start, about = "", art = {}, images =
     code = craftCodeOf(reply, kind);
     if (!code) throw new NanoodleError(`the model answered without code for a ${k.what}. Try again, or choose a stronger model`, { code: "empty-result" });
   }
-  progress("looking at it…");
+  progress("looking at it…"); live.stage("look");
   let best = { code, result: await test(code) }, wish = start ? brief : "", reviewed = !!start, trouble = "", stopped = "";
   for (let round = 1; round <= rounds; round++) {
     signal?.throwIfAborted();
     const failing = !craftFinished(best.result);
     if (!wish && !failing && reviewed) break;
     if (!wish && !failing) reviewed = true;
-    progress(wish ? "making the change…" : failing ? `repair ${round} of ${rounds}…` : "improving it…");
+    progress(wish ? "making the change…" : failing ? `repair ${round} of ${rounds}…` : "improving it…"); live.stage(wish && round === 1 ? "change" : "repair", { round, rounds });
     const { buildEnvironment, generateDiff, smartapply } = await patchling();
     const answers = [], ask = (model) => async ({ messages }) => { const text = await chat(messages, model); answers.push(text); return { choices: [{ message: { content: text } }] }; };
     let diff;
@@ -158,11 +160,12 @@ export async function craft({ kind, brief, start, about = "", art = {}, images =
     signal?.throwIfAborted();
     const left = missed.length ? "\nThese parts of your last diff match no lines of the file and are not in it. Copy the lines from the file exactly:\n" + missed.join("\n").slice(0, 6000) : "";
     if (!next || next === best.code) { trouble = left || "\nYour last diff changed nothing."; continue; }
-    progress("looking at it again…");
+    progress("looking at it again…"); live.stage(wish && round === 1 ? "look" : "again", { round, rounds });
     const result = await test(next);
     if (result.score >= best.result.score || (wish && result.checks.runs)) { best = { code: next, result }; trouble = left; wish = ""; }
     else trouble = "\nYour last diff made it worse and was undone:\n" + craftReport(result, kind).split("\n").filter((line) => /^(?:FAIL|error)/.test(line)).join("\n");
   }
+  live.end();
   if (wish) throw new NanoodleError("the change could not be made: " + (trouble.trim() || "the model sent no edit"), { code: "empty-result" });
   if (!best.result.checks.runs) throw new NanoodleError(`the ${k.what} does not run: ` + (best.result.errors[0] || "unknown error"), { code: "empty-result" });
   return { ...best, stopped };

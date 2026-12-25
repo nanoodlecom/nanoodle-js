@@ -28,6 +28,16 @@ export const CRAFT_EFFORT: string;
 
 interface StageOptions { label?: string; words?: { clip?: string; play?: string; pause?: string } }
 interface Stage { clips: string[]; again(): void; close(): void; destroy(): void }
+/** What a step that writes code is doing, in one line. Give the fields of a "node-live" event. */
+export function liveLine(info: Record<string, any>, type: "game" | "draw2d" | "build3d", t?: (text: string) => string): string;
+/** Shows in an empty element how such a step is coming along, with its own clock. */
+export function livePanel(host: HTMLElement, options?: {
+  type?: "game" | "draw2d" | "build3d";
+  /** Translates a text. {places} stay as they are. */
+  t?: (text: string) => string;
+  /** When the step began, as Date.now() gives it. */
+  since?: number;
+}): { update(info: Record<string, any>): void; close(): void };
 /** Show a GLB file in host: turn it with the pointer, pick one of its clips. Needs WebGL 2. */
 export function modelStage(host: HTMLElement, glb: string | Uint8Array, options?: StageOptions): Stage;
 /** Show the clips of a sprite sheet in host. `layout` is the parsed `layout` of a Draw 2D step. */
@@ -43,6 +53,10 @@ export function costWithHeaders(json: any, response: { headers?: Pick<Headers, "
 export function sleep(ms: number, signal?: AbortSignal): Promise<void>;
 
 /** Run or resume a paid media job, using the host's own list of accepted jobs. */
+/** Is this a chat answer that arrives in pieces? */
+export function isChatStream(response: Response): boolean;
+/** Put such an answer together. onText hears it grow. What went wrong comes back as `error`, beside what arrived, which can hold the price. */
+export function readChatStream(response: Response, onText?: (said: { text: string; reasoning: string }) => void): Promise<{ json: Record<string, any>; error: Error | null }>;
 export function runResumableMedia(options: {
   jobs: Map<string, any>;
   key?: string;

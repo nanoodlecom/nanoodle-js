@@ -170,6 +170,7 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | `ctx` | Default | What it does |
 | --- | --- | --- |
 | `progress(message)` | none | A passing remark. |
+| `live(info)` | none | How a step is coming along in which a model writes code: the fields of [`node-live`](SPEC-report.md#progress-events). |
 | `note(code, message)` | `progress` | Something else went out than what was wired or set. Keep it with the result. The codes are `setting-dropped`, `image-resized` and `audio-trimmed`. |
 | `inputDropped(message)` | `progress` | A wired file was left out. |
 | `fitImage(url, { budget, onShrink, fetch, signal })` | the canvas of the page | Returns the picture as a data URL of at most `budget` characters. Call `onShrink({ from: { w, h }, to: { w, h } })` so that the sizes can be reported. |

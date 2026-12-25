@@ -1,6 +1,19 @@
 # Changelog
 
+## 0.18.1 (2026-12-25)
+
+### Added
+- **Videos in games.** Wire one or more videos into `vid1`, `vid2` and so on of a `game` step. The model sees still pictures of them and uses them behind the title, as cutscenes, as a background, or on screens in the game's world. This needs `ffmpeg` and `ffprobe`.
+- **`game`, `draw2d` and `build3d` show how they are coming along.** Their answers are streamed, and the new event `node-live` tells the stage, the usual time, how many lines are written, the last few of them, and what a playtest sees. The command line prints a line every 15 seconds. Paying for each request with x402 works without streaming, as before.
+- **The playtest of a 3D game sees when the camera loses the hero**, or looks at them through a wall. The model then repairs it.
+- `livePanel` in `nanoodle/browser` shows these events in a page: stage, bar, time, growing code and pictures. `liveLine` gives them as one line of text.
+
+### Fixed
+- `draw2d` and `build3d` compare three repaints of the same moment instead of one, so a drawing that uses chance no longer slips through.
+
 ## 0.18.0 (2026-12-25)
+
+This version is on GitHub only. npm goes from 0.17.2 to 0.18.1.
 
 ### Added
 - **New step `game`.** A chat model builds a whole browser game. The step plays it in Chromium, and the model repairs it with diffs until every check holds: it runs, keys work, it can show its map and its animated characters, and a recorded win can be repeated. Wire a game in to change it. Outputs: `game` (one HTML file), `image`, `map`, `cast` and `report`.

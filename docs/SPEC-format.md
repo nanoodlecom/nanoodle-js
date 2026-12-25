@@ -173,7 +173,7 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | Type | Title | Input ports | Output ports | Fields | Needs |
 | --- | --- | --- | --- | --- | --- |
 | `llm` | LLM | img1…, audio | text | model, prompt, system, temperature, maxTokens, format, reasoningEffort, showThinking | prompt |
-| `game` | Game | image, image2…, mesh, mesh2…, audio, game | game, image, map, cast, report | model, prompt, rounds, reasoningEffort, game | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
+| `game` | Game | image, image2…, mesh, mesh2…, vid1, vid2…, audio, game | game, image, map, cast, report | model, prompt, rounds, reasoningEffort, game | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `draw2d` | Draw 2D | image, image2…, drawing | image, sheet, layout, report | model, prompt, rounds, reasoningEffort | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `build3d` | Build 3D | image, image2…, mesh | model, image, sheet, report | model, prompt, rounds, reasoningEffort | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `vision` | Vision | image | text | model, q | image |

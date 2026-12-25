@@ -454,6 +454,7 @@ The libraries call your function while a run works. Each event has a type, the s
 | --- | --- | --- |
 | `node-start` | A step begins. | — |
 | `node-progress` | A remark, such as a picture made smaller. Every warning of a step is one too. | `message` |
+| `node-live` | A step in which a model writes code is coming along. It may come several times a second. Optional: an executor that does not stream answers sends none. | `stage`: `write`, `look`, `repair`, `again` or `change`. When known: `usual` (seconds of the whole step, from and to), `round`, `rounds`, `passed`, `checks`, `thinking` (words), `lines`, `code` (the last few lines), `picture` with `label` |
 | `node-run-id` | The provider accepted a job. Store the id. | `runId` |
 | `poll` | A status check was answered. | `runId`, `status`, `elapsedMs`, `queuePosition` when known |
 | `prompt-trimmed` | A prompt was shortened. | `from`, `to`, `cap` |

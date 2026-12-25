@@ -103,6 +103,7 @@ export function stageKit() {
   }
 
   const files = new Map(), drawn = new Set(); // read once, however often it is asked for; and which files a view has shown
+  let sight = () => null; // for the playtest: see standing()
   /** Read a GLB (a data URL or bytes). Its shape is ready at once; pictures on it appear when they are decoded. */
   function model(source) {
     if (source && source.parts && source.nodes) return source; if (typeof source === "string" && files.has(source)) return files.get(source);
@@ -216,8 +217,8 @@ mat4 bone(float j) { int r = int(j + .5); return mat4(texelFetch(uBones, ivec2(0
 void main() { mat4 m = uSkin ? uModel * (bone(aJoint.x) * aWeight.x + bone(aJoint.y) * aWeight.y + bone(aJoint.z) * aWeight.z + bone(aJoint.w) * aWeight.w) : uModel;
   vec4 p = m * vec4(aPos, 1.); vPos = p.xyz; vNor = transpose(inverse(mat3(m))) * aNor; vUv = aUv; vCol = aCol; vSun = uSun * p; gl_Position = uView * p; }`;
   const FRAGMENT = `#version 300 es
-precision highp float; in vec3 vPos, vNor; in vec2 vUv; in vec4 vCol, vSun; out vec4 color; uniform bool uShade, uHasMap, uShadows; uniform vec4 uColor; uniform vec3 uGlow, uEye, uToSun, uSunColor, uSkyLight, uGroundLight, uFog, uTint; uniform vec2 uFogRange; uniform float uMetal, uRough, uCut, uSolid; uniform sampler2D uMap; uniform highp sampler2DShadow uShadow;
-void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, vUv); base *= vec4(pow(t.rgb, vec3(2.2)), t.a); } if (uCut > 0. && base.a < uCut) discard; if (!uShade) { color = vec4(1.); return; }
+precision highp float; in vec3 vPos, vNor; in vec2 vUv; in vec4 vCol, vSun; out vec4 color; uniform bool uShade, uHasMap, uShadows, uShine; uniform vec4 uColor; uniform vec3 uGlow, uEye, uToSun, uSunColor, uSkyLight, uGroundLight, uFog, uTint; uniform vec2 uFogRange; uniform float uMetal, uRough, uCut, uSolid; uniform sampler2D uMap; uniform highp sampler2DShadow uShadow;
+void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, vUv); base *= vec4(pow(t.rgb, vec3(2.2)), t.a); } if (uCut > 0. && base.a < uCut) discard; if (!uShade) { color = vec4(1.); return; } if (uShine) { color = vec4(pow(base.rgb * uTint, vec3(1. / 2.2)) * mix(1., base.a, uSolid), mix(1., base.a, uSolid)); return; }
   vec3 n = normalize(vNor), v = normalize(uEye - vPos); if (!gl_FrontFacing) n = -n; vec3 l = uToSun, h = normalize(l + v); float nl = max(dot(n, l), 0.), lit = 1.;
   if (uShadows && nl > 0.) { vec3 s = vSun.xyz / vSun.w * .5 + .5; if (all(greaterThan(s, vec3(0.))) && all(lessThan(s, vec3(1.)))) { lit = 0.; float px = 1. / float(textureSize(uShadow, 0).x); for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) lit += texture(uShadow, vec3(s.xy + vec2(i, j) * px, s.z - max(.0035 * (1. - nl), .0008))); lit /= 9.; } }
   vec3 albedo = base.rgb * uTint, f0 = mix(vec3(.04), albedo, uMetal); float a = max(uRough * uRough, .02), nh = max(dot(n, h), 0.), d = nh * nh * (a * a - 1.) + 1., spec = a * a / (4. * d * d * max(max(dot(l, h), 0.) * max(dot(l, h), 0.), .1) * (a + .5));
@@ -226,6 +227,8 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
   c = c / (1. + max(max(c.r, max(c.g, c.b)) - .8, 0.) * .6); float alpha = mix(1., base.a, uSolid); color = vec4(pow(max(c, 0.), vec3(1. / 2.2)) * alpha, alpha); }`;
   const LIGHT = { from: [4, 7, 5], color: "#fff1dc", power: 2.2 };
 
+  /** A flat square that faces +z, for the screens of a scene. */
+  const PANE = { pos: [-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0], nor: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], uv: [0, 1, 1, 1, 1, 0, 0, 0], idx: new Uint32Array([0, 1, 2, 0, 2, 3]), look: { color: [1, 1, 1, 1], glow: [0, 0, 0], metal: 0, rough: 1, alpha: "OPAQUE" } };
   /** A canvas to draw 3D scenes on. A game copies it with drawImage. */
   function view(width = 960, height = 540) {
     const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
@@ -248,6 +251,10 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, part.idx, gl.STATIC_DRAW); ready.set(part, vao); return vao;
     }
     function pictureOf(image) {
+      if (image?.getContext) { // a canvas: its picture changes from frame to frame
+        if (!image.width || !image.height) return null; const known = maps.get(image), t = known || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+        if (!known) { for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); maps.set(image, t); } return t;
+      }
       if (!image || !image.complete || !image.naturalWidth) return null;
       if (maps.has(image)) return maps.get(image);
       const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image); gl.generateMipmap(gl.TEXTURE_2D);
@@ -258,14 +265,15 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
     let last = IDENT;
     /**
      * scene: { eye, look, fov, flat (a flat view this many units tall), sky: "#hex" | [top, bottom] | null, sun: { from, color, power }, light: "#hex" | [above, below],
-     *   fog: { color, near, far }, shadows, shadowSize, things: [{ model, at, turn, scale, clip, time, loop, from, blend, tint, alpha, hide }] }
+     *   fog: { color, near, far }, shadows, shadowSize, screens: [{ picture, at, turn, scale, size: [w, h], tint, alpha, hide }], things: [{ model, at, turn, scale, clip, time, loop, from, blend, tint, alpha, hide }] }
      */
     function draw(scene = {}) {
       for (const thing of scene.things || []) if (thing?.model?.source && !thing.hide) drawn.add(thing.model.source);
-      if (window.__nanoodleQuiet?.()) return canvas; // nobody looks at this frame of a playtest
       const eye = scene.eye || [4, 3, 6], look = scene.look || [0, 1, 0], aspect = canvas.width / canvas.height, far = scene.far || 400, near = scene.near || .05, f = 1 / Math.tan((scene.fov || 45) * RAD / 2);
       const lens = scene.flat ? [2 / (scene.flat * aspect), 0, 0, 0, 0, 2 / scene.flat, 0, 0, 0, 0, -2 / (far - near), 0, 0, 0, -(far + near) / (far - near), 1] : [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
-      last = mul(lens, camera(eye, look)); const sun = { ...LIGHT, ...scene.sun }, toSun = unit(sun.from), reach = scene.shadowSize || max(3, min(60, hypot(...sub(eye, look)) * 1.1));
+      last = mul(lens, camera(eye, look)); sight = (spot, behind) => standing(scene.things || [], spot, eye, behind);
+      if (window.__nanoodleQuiet?.()) return canvas; // nobody looks at this frame of a playtest
+      const sun = { ...LIGHT, ...scene.sun }, toSun = unit(sun.from), reach = scene.shadowSize || max(3, min(60, hypot(...sub(eye, look)) * 1.1));
       const sunView = mul(cube(reach), camera(look.map((v, i) => v + toSun[i] * reach * 2), look)); // looks at the same spot, from the sun
       const [above, below] = Array.isArray(scene.light) ? scene.light : scene.light ? [scene.light, scene.light] : ["#a9b9d6", "#6b5d50"], shadows = scene.shadows !== false;
       const jobs = []; for (const thing of scene.things || []) {
@@ -273,11 +281,15 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
         for (const part of m.parts) { const skin = part.joints ? m.nodes[part.node].skin : null; if (skin != null && !skins.has(skin)) skins.set(skin, Float32Array.from(bones(m, world, skin).flat())); const clear = part.look.alpha === "BLEND" || (thing.alpha ?? 1) < 1, where = skin == null ? mul(place, world[part.node]) : place;
           jobs.push({ part, thing, where, bones: skins.get(skin), clear, away: clear ? hypot(...sub([where[12], where[13], where[14]], eye)) : 0 }); }
       }
+      for (const s of scene.screens || []) if (s && !s.hide && s.picture) {
+        const [w, h] = s.size || [1.6, .9], where = mul(trs(s.at || [0, 0, 0], quat(s.turn), scaleOf(s.scale)), [w, 0, 0, 0, 0, h, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), clear = (s.alpha ?? 1) < 1;
+        jobs.push({ part: PANE, thing: s, where, picture: s.picture, clear, away: clear ? hypot(...sub([where[12], where[13], where[14]], eye)) : 0 });
+      }
       jobs.sort((a, b) => a.clear - b.clear || b.away - a.away); gl.useProgram(program); gl.enable(gl.DEPTH_TEST); gl.uniform1i(u.uMap, 0); gl.uniform1i(u.uShadow, 1); gl.uniform1i(u.uBones, 2); gl.uniformMatrix4fv(u.uSun, false, sunView);
-      const pass = (shade) => { for (const { part, thing, where, bones: b, clear } of jobs) {
+      const pass = (shade) => { for (const { part, thing, where, bones: b, clear, picture } of jobs) {
         if (!shade && clear) continue; const k = part.look; gl.bindVertexArray(upload(part)); gl.uniformMatrix4fv(u.uModel, false, where); gl.uniform1i(u.uSkin, b ? 1 : 0);
         if (b) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, boneMap); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 4, b.length / 16, 0, gl.RGBA, gl.FLOAT, b); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); }
-        gl.activeTexture(gl.TEXTURE0); const map = pictureOf(k.picture); gl.bindTexture(gl.TEXTURE_2D, map); gl.uniform1i(u.uHasMap, map ? 1 : 0); gl.uniform4f(u.uColor, k.color[0], k.color[1], k.color[2], k.color[3] * (thing.alpha ?? 1)); gl.uniform3fv(u.uTint, rgb(thing.tint)); gl.uniform3fv(u.uGlow, k.glow); gl.uniform1f(u.uMetal, k.metal); gl.uniform1f(u.uRough, k.rough); gl.uniform1f(u.uCut, k.alpha === "MASK" ? k.cut : 0); gl.uniform1f(u.uSolid, clear ? 1 : 0);
+        gl.activeTexture(gl.TEXTURE0); const map = pictureOf(picture || k.picture); gl.bindTexture(gl.TEXTURE_2D, map); gl.uniform1i(u.uHasMap, map ? 1 : 0); gl.uniform1i(u.uShine, picture ? 1 : 0); gl.uniform4f(u.uColor, k.color[0], k.color[1], k.color[2], k.color[3] * (thing.alpha ?? 1)); gl.uniform3fv(u.uTint, rgb(thing.tint)); gl.uniform3fv(u.uGlow, k.glow); gl.uniform1f(u.uMetal, k.metal); gl.uniform1f(u.uRough, k.rough); gl.uniform1f(u.uCut, k.alpha === "MASK" ? k.cut : 0); gl.uniform1f(u.uSolid, clear ? 1 : 0);
         if (k.both || !shade) gl.disable(gl.CULL_FACE); else { gl.enable(gl.CULL_FACE); const d = where[0] * (where[5] * where[10] - where[6] * where[9]) - where[4] * (where[1] * where[10] - where[2] * where[9]) + where[8] * (where[1] * where[6] - where[2] * where[5]); gl.frontFace(d < 0 ? gl.CW : gl.CCW); }
         if (clear) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); } gl.drawElements(gl.TRIANGLES, part.idx.length, gl.UNSIGNED_INT, 0); if (clear) { gl.disable(gl.BLEND); gl.depthMask(true); }
       } };
@@ -290,6 +302,33 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
     }
     /** Where a point of the world is on the canvas: [x, y, true when it is in front of the camera]. */
     const project = ([x, y, z]) => { const w = last[3] * x + last[7] * y + last[11] * z + last[15], p = at(last, [x, y, z]); return [(p[0] / w * .5 + .5) * canvas.width, (.5 - p[1] / w * .5) * canvas.height, w > 0]; };
+    /** Can the hero be seen? Looks for the thing that stands at this point of the world → null when nothing does, "outside" the picture, "behind" something, or "". */
+    function standing(things, spot, eye, behind) {
+      const there = things.filter((t) => t?.model && !t.hide && t.at && hypot(t.at[0] - spot[0], t.at[2] - spot[2]) < .05), hero = there.find((t) => t.model.source) || there.sort((a, b) => hypot(...(a.model.size || [0])) - hypot(...(b.model.size || [0])))[0]; if (!hero) return null;
+      const tall = (hero.model.size?.[1] || 0) * scaleOf(hero.scale)[1], [middle, head] = [.5, .85].map((up) => [hero.at[0], (hero.at[1] || 0) + tall * up, hero.at[2]]), [x, y, front] = project(middle);
+      if (!(front && x >= 0 && y >= 0 && x <= canvas.width && y <= canvas.height)) return "outside";
+      const others = behind ? things.filter((t) => t?.model && t !== hero && !t.hide && (t.alpha ?? 1) > .6) : []; return behind && covered(others, eye, middle) && covered(others, eye, head) ? "behind" : "";
+    }
+    /** Is there a surface between two points? Characters with a skin and see-through parts do not count. */
+    const covered = (things, from, to) => things.some((thing) => {
+      const m = thing.model, place = trs(thing.at || [0, 0, 0], quat(thing.turn), scaleOf(thing.scale)), world = pose(m, thing);
+      return m.parts.some((part) => {
+        if (part.joints || part.look.alpha === "BLEND") return false; const { pos, idx } = part;
+        if (!part.box) { const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < pos.length; i++) { const k = i % 3; low[k] = min(low[k], pos[i]); high[k] = max(high[k], pos[i]); } part.box = [low, high]; }
+        // The line in the part's own space, where its corners need no turning.
+        const w = mul(place, world[part.node]), c = [0, 4, 8].map((k) => [w[k], w[k + 1], w[k + 2]]), n = [cross(c[1], c[2]), cross(c[2], c[0]), cross(c[0], c[1])], size = dot(c[0], n[0]); if (!size) return false;
+        const back = (p) => n.map((v) => dot(v, sub(p, [w[12], w[13], w[14]])) / size), o = back(from), d = sub(back(to), o); let near = 0, far = 1;
+        for (let k = 0; k < 3; k++) { if (abs(d[k]) < 1e-9) { if (o[k] < part.box[0][k] || o[k] > part.box[1][k]) return false; continue; } const a = (part.box[0][k] - o[k]) / d[k], b = (part.box[1][k] - o[k]) / d[k]; near = max(near, min(a, b)); far = min(far, max(a, b)); if (near > far) return false; }
+        for (let i = 0; i < idx.length; i += 3) {
+          const a = idx[i] * 3, b = idx[i + 1] * 3, e = idx[i + 2] * 3, ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], vx = pos[e] - pos[a], vy = pos[e + 1] - pos[a + 1], vz = pos[e + 2] - pos[a + 2];
+          const px = d[1] * vz - d[2] * vy, py = d[2] * vx - d[0] * vz, pz = d[0] * vy - d[1] * vx, det = ux * px + uy * py + uz * pz; if (part.look.both ? !det : det <= 0) continue; // the back of a surface is not drawn
+          const sx = o[0] - pos[a], sy = o[1] - pos[a + 1], sz = o[2] - pos[a + 2], g = (sx * px + sy * py + sz * pz) / det; if (g < 0 || g > 1) continue;
+          const qx = sy * uz - sz * uy, qy = sz * ux - sx * uz, qz = sx * uy - sy * ux, h = (d[0] * qx + d[1] * qy + d[2] * qz) / det; if (h < 0 || g + h > 1) continue;
+          const t = (vx * qx + vy * qy + vz * qz) / det; if (t > .001 && t < .97) return true;
+        }
+        return false;
+      });
+    });
     return { canvas, draw, project, close() { gl.getExtension("WEBGL_lose_context")?.loseContext(); } };
   }
 
@@ -450,7 +489,7 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
   }
 
   window.kit3d = {
-    build, model, view, bounds, pose, write, drawn,
+    build, model, view, bounds, pose, write, drawn, sight: (spot, behind) => sight(spot, behind),
     /** A model made in the page, ready to draw: make(root, clips). */
     make: (root, clips) => { const { bytes, missing } = write(root, { clips }); if (missing.length) throw new Error("kit3d: a clip moves parts that do not exist: " + missing.join(", ")); return model(bytes); },
   };

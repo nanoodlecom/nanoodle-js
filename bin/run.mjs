@@ -50,10 +50,18 @@ function skipExplanation({ reason, gatedBy, error }) {
 
 /** One stderr line per event worth telling a person about: a mark, the step, and what happened. */
 function progressLines(say) {
-  const pollStatus = new Map();
+  const pollStatus = new Map(), begun = new Map(), told = new Map();
   const cost = (usd) => (usd != null ? ` $${usd}` : "");
   const lines = {
-    "node-start": () => ["▶", ""],
+    "node-start": (e) => { begun.set(e.nodeId, Date.now()); return ["▶", ""]; },
+    // A model that writes code is busy for minutes. One line every 15 seconds shows how it is coming along.
+    "node-live": (e) => {
+      const now = Date.now(), since = begun.get(e.nodeId) ?? now;
+      if ((e.lines == null && e.thinking == null) || now - (told.get(e.nodeId) ?? since) < 15_000) return null;
+      told.set(e.nodeId, now);
+      const usual = e.usual ? `, usually ${Math.max(1, Math.round(e.usual[0] / 60))} to ${Math.round(e.usual[1] / 60)} min` : "";
+      return ["·", `: ${e.lines == null ? "the model is thinking" : `${e.lines} lines written`} (${Math.round((now - since) / 1000)}s${usual})`];
+    },
     // A long video or 3D job is otherwise silent for minutes, and its id is the
     // only way to find it again if this process dies.
     "node-run-id": (e) => ["⧗", ` job ${e.runId} submitted`],

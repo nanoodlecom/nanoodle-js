@@ -185,6 +185,19 @@ export interface PaymentRecord {
 export type ProgressEvent =
   | { type: "node-start"; nodeId: string; name: string }
   | { type: "node-progress"; nodeId: string; name: string; message: string }
+  /** How a step is coming along in which a model writes code. It comes often, so a log can leave it out. */
+  | { type: "node-live"; nodeId: string; name: string;
+      stage: "write" | "look" | "repair" | "again" | "change";
+      /** The usual time of the whole step in seconds, from and to. */
+      usual?: [number, number];
+      round?: number; rounds?: number;
+      /** Checks that hold, of all. */
+      passed?: number; checks?: number;
+      /** Words of thinking before the first line of code. */
+      thinking?: number;
+      lines?: number; /** The last few lines. */ code?: string;
+      /** What a playtest saw, as a data: URL, and what it shows. */
+      picture?: string; label?: string }
   /** A paid job was accepted. Keep the id: the job goes on even if this process ends. */
   | { type: "node-run-id"; nodeId: string; name: string; runId: string }
   | { type: "poll"; nodeId: string; name: string; status: string; elapsedMs: number; runId: string; queuePosition?: number }
