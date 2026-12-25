@@ -124,8 +124,8 @@ export function waitForDevTools(child, signal, step) {
       // large burst of diagnostics. Scan first and retain only the trailing bytes.
       else buf = buf.slice(-8192);
     });
-    child.once("exit", () => fail(new NanoodleError(`${step}: Chromium exited during startup`, { code: "media-failed" })));
-    child.once("error", () => fail(new NanoodleError(`${step}: could not launch Chromium`, { code: "media-failed" })));
+    child.once("exit", () => fail(new NanoodleError(`${step}: Chromium exited during startup`, { code: "missing-tool" })));
+    child.once("error", () => fail(new NanoodleError(`${step}: could not launch Chromium`, { code: "missing-tool" })));
     if (signal.aborted) onAbort();
   });
 }

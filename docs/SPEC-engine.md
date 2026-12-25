@@ -955,7 +955,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 
 - Other formats need `ffmpeg` and `ffprobe` on `PATH`, version 4.4 or later. A step that finds them missing fails with `missing-tool`.
 - Chromium is found on `PATH`, in Playwright's folder, or at the path in `NANOODLE_CHROME` or `CHROME_PATH`. When a `qr` lacks it, the message also names the `look` that does without: `plain`.
-- Chromium that does not start, or ends in the middle of a step, is `media-failed`.
+- Chromium that does not start is `missing-tool`. One that ends in the middle of a step is `media-failed`.
 - The H.264 encoder is `libx264` when ffmpeg has it, then OpenH264, then an encoder of the graphics card or system. Each is tried on a test picture first.
 
 ### Files in 3D
