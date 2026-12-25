@@ -129,5 +129,27 @@
     "assets": { "one": { "wav": { "seconds": 0.5 } } },
     "routes": [{ "method": "POST", "path": "^/api/v1/audio/speech$", "asset": "one", "headers": { "x-cost": "0.01" } }],
     "expect": { "promptTrims": ["s"], "requests": [{ "method": "POST", "body": { "input": "One two three four." } }] }
+  },
+  {
+    "name": "blank-text-before-a-long-one",
+    "note": "an optional text that is blank leaves the text of the step, which is too long here: the list is asked for and nothing is paid",
+    "graph": {
+      "nodes": [
+        {"id": "l", "type": "llm", "fields": {"model": "m", "prompt": "x"}},
+        {"id": "t", "type": "text", "fields": {"text": " ", "optional": true}},
+        {"id": "s", "type": "tts", "fields": {"model": "m1", "prompt": "{{text:long}}"}}
+      ],
+      "links": [{"from": {"node": "t", "port": "text"}, "to": {"node": "s", "port": "prompt"}}]
+    },
+    "assets": {"long": {"text": "All of this is said again. ", "repeat": 200}},
+    "routes": [
+      {"method": "GET", "path": "^/api/v1/audio-models$", "json": {"data": [{"id": "m1", "supported_parameters": {"max_chars": 100}}]}}
+    ],
+    "expect": {
+      "exit": 1,
+      "runError": "unsupported-model-input",
+      "errors": [{"nodeId": "s"}],
+      "requests": [{"method": "GET", "path": "/api/v1/audio-models"}]
+    }
   }
 ]

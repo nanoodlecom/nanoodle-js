@@ -22,6 +22,7 @@ import { checkWrittenLink, LINKED_SOUND_STEPS } from "./own-links.mjs";
 import { PaidParts } from "./paid-parts.mjs";
 import { SHORTEST_SPEECH } from "./prompt-caps.mjs";
 import { checkPicturesPlanned, countsPictures, pictureNumber, plannedList } from "./picture-sets.mjs";
+import { textsToSpeak } from "./speech-parts.mjs";
 import { checkRequirements, meshSource, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
 import { broughtTo, lacksList, plannedModel, plannedSettings, refuseAnswers, refuseUnread, sureText } from "./planned-settings.mjs";
 import { orPlain, ownSides } from "./qr-code.mjs";
@@ -483,7 +484,6 @@ export class Workflow {
     const brings = (wire) => !isEmptyUpload(byId.get(wire.from.node), fields, pending) && textOf(wire) !== null;
     const planned = { stepOf: (id) => byId.get(id), fieldsOf: (id) => fields.get(id), isPending: (id, field) => pending.get(id).has(field), wiresTo: (id) => inbound.get(id).filter(brings) };
     const opensAll = isLocalLink(this.client.baseUrl); // then the provider can open the links of the user's network
-    const linkAt = sureLinks(order, { ...planned, isOpened: (link) => !opensAll && isLocalLink(link) });
     const steps = graph.nodes.map(({ id, type }) => ({ type, fields: fields.get(id) }));
     // What a text is sure to bring to this port, by itself or through an input step.
     const writtenTo = (port, wires) => broughtTo(port, wires, (wire) => {
@@ -492,12 +492,15 @@ export class Workflow {
     });
     // A long text or recording goes out in parts, and the list says how long they are.
     const spokenBy = (n) => (n.type === "tts" ? broughtTo("prompt", fieldWires(n), textOf) : undefined);
+    const spokenText = (n) => { const brought = spokenBy(n); return String((brought === null ? fields.get(n.id).prompt : brought) ?? ""); };
     const isLong = (n) => {
-      if (n.type === "tts") return String(spokenBy(n) ?? (pending.get(n.id).has("prompt") ? "" : fields.get(n.id).prompt) ?? "").length > SHORTEST_SPEECH;
+      if (n.type === "tts") return spokenText(n).length > SHORTEST_SPEECH;
       const heard = n.type === "transcribe" && inbound.get(n.id).filter((l) => l.to.port === "audio").map((l) => heldMedia(l, byId, fields, pending)).find(isDataUrl);
       return !!heard && limitsMatter(modelOf(n) ?? "", heard.length * 3 / 4);
     };
     const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(brings), catalog, countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)) || isLong(n));
+    const isJoined = (n) => n.type === "tts" && textsToSpeak({ type: n.type, fields: { model: modelOf(n) } }, spokenText(n), { catalog }).length > 1;
+    const linkAt = sureLinks(order, { ...planned, isOpened: (link) => !opensAll && isLocalLink(link), isJoined });
     // A Decide or Compare can pass on nothing but its answer, an optional text can be blank, and an endpoint can return something else.
     const bringsText = (wire) => {
       const source = byId.get(wire.from.node), text = textOf(wire);

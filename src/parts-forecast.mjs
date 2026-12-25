@@ -8,9 +8,8 @@ import { checkCount, goesInParts, partsOf } from "./long-recording.mjs";
 import { dataUrlBytes, isDataUrl, sniffMime, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { MOST_PARTS } from "./paid-parts.mjs";
 import { sureText } from "./planned-settings.mjs";
-import { promptCap, speaksInParts } from "./prompt-caps.mjs";
 import { statedSeconds } from "./sound-files.mjs";
-import { checkSpeechTexts, speechTexts } from "./speech-parts.mjs";
+import { checkSpeechTexts, textsToSpeak } from "./speech-parts.mjs";
 import { isUnset } from "./unset.mjs";
 
 const isCut = (source) => /^(?:trim|extractaudio)$/.test(source?.type);
@@ -18,11 +17,10 @@ const wiresInto = (graph, id, port) => (graph?.links ?? []).filter((l) => l?.to?
 
 /** The texts that a Speech step sends, each of them a request. [] when nobody knows the text yet. */
 export function spokenTexts(node, row, graph) {
-  if (!speaksInParts(node.type, modelId(node))) return [];
   const [wire] = wiresInto(graph, node.id, "prompt"), source = wire && graph.nodes.find((n) => n.id === wire.from?.node);
   const held = wire ? sureText(source, wire.from?.port, source?.fields ?? {}, wiresInto(graph, source?.id).length > 0) : null;
   const text = held === null ? node.fields?.prompt : held; // null: an empty optional input leaves the step's own text
-  return speechTexts(String(text ?? ""), promptCap(node, { catalog: { audio: [row] } }));
+  return textsToSpeak(node, String(text ?? ""), { catalog: { audio: [row] } });
 }
 
 /** The step behind the first of these ports that has a wire. */

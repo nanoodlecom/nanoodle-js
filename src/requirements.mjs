@@ -30,10 +30,9 @@ import { checkQrPicture, checkSides, qrContents } from "./qr-code.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { checkHeldLength } from "./sound-limit.mjs";
-import { promptCap, speaksInParts } from "./prompt-caps.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
 import { leastSound } from "./sound-files.mjs";
-import { checkSpeechTexts, speechTexts } from "./speech-parts.mjs";
+import { checkSpeechTexts, textsToSpeak } from "./speech-parts.mjs";
 import { checkNames, splitText } from "./split-text.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
 import { transcriptFields, transcriptSource } from "./transcript.mjs";
@@ -231,7 +230,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   checkLinks(type, node, { has, known, link, catalog });
   if (type === "tts" && known("model")) {
     const text = spoken ?? (known("prompt") ? f.prompt : null);
-    if (speaksInParts(type, modelId(node))) checkSpeechTexts(speechTexts(String(text ?? ""), promptCap({ ...node, type }, { catalog })));
+    checkSpeechTexts(textsToSpeak({ ...node, type }, String(text ?? ""), { catalog }));
     checkVoiceSample(modelId(node), { wired: has("audio"), link: link("audio"), fields: known("extraJson") ? f : undefined, catalog });
   }
   if (type === "composite" && count(EDIT_IMG_RE) < 2) throw missing("composite: wire at least two images");

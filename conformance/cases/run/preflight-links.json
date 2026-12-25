@@ -344,5 +344,41 @@
       "runError": {"code": "download", "message": {"$contains": "NanoGPT can't open https://nas.local/y.mp3, which is on your own computer or network"}},
       "refused": "s"
     }
+  },
+  {
+    "name": "speech-in-parts",
+    "note": "the parts of a long text are joined here into a new file, so nothing is paid for them when a step wants a link",
+    "graph": {
+      "nodes": [
+        {"id": "l", "type": "llm", "fields": {"model": "m", "prompt": "x"}},
+        {"id": "t", "type": "text", "fields": {"text": "One two three four. Five six seven."}},
+        {"id": "s", "type": "tts", "fields": {"model": "m1"}},
+        {"id": "c", "type": "cleanvoice", "fields": {}}
+      ],
+      "links": [
+        {"from": {"node": "t", "port": "text"}, "to": {"node": "s", "port": "prompt"}},
+        {"from": {"node": "s", "port": "audio"}, "to": {"node": "c", "port": "audio"}}
+      ]
+    },
+    "catalog": {"audio": [{"id": "m1", "supported_parameters": {"max_chars": 20}}]},
+    "expect": {"exit": 1, "runError": {"code": "invalid-input", "message": {"$contains": "Clean voice"}}, "refused": "c"}
+  },
+  {
+    "name": "speech-in-one-part",
+    "note": "the sound of a short text can be a link",
+    "graph": {
+      "nodes": [
+        {"id": "s", "type": "tts", "fields": {"model": "m1", "prompt": "One two three four."}},
+        {"id": "c", "type": "cleanvoice", "name": "Clean", "fields": {}}
+      ],
+      "links": [{"from": {"node": "s", "port": "audio"}, "to": {"node": "c", "port": "audio"}}]
+    },
+    "catalog": {"audio": [{"id": "m1", "supported_parameters": {"max_chars": 20}}]},
+    "assets": {"sound": {"wav": {"seconds": 0.5}}},
+    "routes": [
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "json": {"audioUrl": "{{other}}/a.wav"}},
+      {"method": "GET", "origin": "other", "path": "^/a.wav$", "asset": "sound"}
+    ],
+    "expect": {"statuses": {"c": "done"}}
   }
 ]

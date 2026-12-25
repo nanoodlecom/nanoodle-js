@@ -2,6 +2,7 @@
 import { NanoodleError } from "./errors.mjs";
 import { bytesToDataUrl, dataUrlBytes, isDataUrl } from "./media.mjs";
 import { inParts, mark, MOST_PARTS } from "./paid-parts.mjs";
+import { promptCap, speaksInParts } from "./prompt-caps.mjs";
 import { joinSounds } from "./sound-files.mjs";
 
 /** Where a text can be cut, best first: after a sentence or a line, after a comma or a dash, and between words. */
@@ -23,6 +24,9 @@ export function speechTexts(text, cap) {
   if (rest) parts.push(rest);
   return parts;
 }
+
+/** The texts that a step makes of this one, each of them a paid request. `known`: see promptCap. */
+export const textsToSpeak = (node, text, known) => (speaksInParts(node) ? speechTexts(text, promptCap(node, known)) : [text]);
 
 /** Refuse a text that would take too many requests. */
 export function checkSpeechTexts(texts) {

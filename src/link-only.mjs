@@ -26,20 +26,21 @@ export function linkKind(value) {
  * What the wires of a graph are sure to bring, as a function of a step and one of its ports: "file", "http" or "https",
  * and undefined when only the run can tell or its wires differ.
  * @param {object[]} order the steps, each after those it takes something from
- * @param {{ fieldsOf: (id: string) => object, isPending: (id: string, field: string) => boolean, wiresTo: (id: string) => object[], isOpened: (link: string) => boolean }} graph
+ * @param {{ fieldsOf: (id: string) => object, isPending: (id: string, field: string) => boolean, wiresTo: (id: string) => object[], isOpened: (link: string) => boolean, isJoined: (step: object) => boolean }} graph
  *   isPending: whether a wire decides the field. wiresTo: the wires into a step that bring something. isOpened: whether a paid
- *   step gets the file behind this link, because it leads to the user's own network
+ *   step gets the file behind this link, because it leads to the user's own network. isJoined: whether a Speech step joins the
+ *   sounds of a long text
  */
-export function sureLinks(order, { fieldsOf, isPending, wiresTo, isOpened }) {
+export function sureLinks(order, { fieldsOf, isPending, wiresTo, isOpened, isJoined }) {
   const made = new Map(), kindOf = (held) => ((held && typeof held === "object") || isOpened(held) ? "file" : linkKind(held)); // an object is a texture recipe
   const at = (id, port) => {
     if (port === "url") return isPending(id, port) ? undefined : kindOf(fieldsOf(id).url);
     const kinds = new Set(wiresTo(id).filter(({ to }) => to.port === port).map(({ from }) => made.get(from.node)));
     return kinds.size === 1 ? [...kinds][0] : undefined;
   };
-  for (const { id, type } of order) {
-    const fields = fieldsOf(id), field = HOLDS[type];
-    if (MAKES_FILE.has(type)) made.set(id, "file");
+  for (const step of order) {
+    const { id, type } = step, fields = fieldsOf(id), field = HOLDS[type];
+    if (MAKES_FILE.has(type) || isJoined(step)) made.set(id, "file");
     // A small MP4 that needs no cut goes on as it came, link included.
     else if (type === "trimvideo") {
       const isCut = !isPending(id, "start") && jsNumber(fields.start) >= 0.01;

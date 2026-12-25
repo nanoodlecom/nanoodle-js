@@ -677,5 +677,28 @@
       ]
     },
     "expect": {"warnings": ["invalid-target-port"]}
+  },
+  {
+    "name": "a-video-that-need-not-come",
+    "note": "Sound for video can answer with the sound alone. Then its video opens nothing, so what is wrong with the step behind it does not stop the run",
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "vupload", "fields": {"video": "{{other}}/clip.wav"}},
+        {"id": "t", "type": "text", "fields": {"text": "8"}},
+        {"id": "s", "type": "videosound", "name": "Rain", "fields": {"prompt": "rain"}},
+        {"id": "c", "type": "compare", "fields": {"op": "at least", "value": "seven"}}
+      ],
+      "links": [
+        {"from": {"node": "v", "port": "video"}, "to": {"node": "s", "port": "video"}},
+        {"from": {"node": "s", "port": "video"}, "to": {"node": "c", "port": "runIf"}},
+        {"from": {"node": "t", "port": "text"}, "to": {"node": "c", "port": "text"}}
+      ]
+    },
+    "assets": {"clip": {"wav": {"seconds": 1}}, "sound": {"wav": {"seconds": 0.5}}},
+    "routes": [
+      {"origin": "other", "path": "^/clip.wav$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "sound"}
+    ],
+    "expect": {"statuses": {"s": "done", "c": "skipped"}}
   }
 ]

@@ -69,7 +69,7 @@ A wire decides, also when it brings a blank. So an `upload` without a file that 
 Not checked in advance, because the step may never run or the value is not known yet:
 
 - a step with `onError: "skip"`
-- a step behind a gate or on a route, or with [`runIf`](#run-only-if) unless one of these wires is sure to open it
+- a step behind a gate or on a route, or with [`runIf`](#run-only-if) unless one of these wires is sure to open it: one from an input step without a wire of its own that holds a text or a file, or from the first output of another step when that is a file. The first output of `endpoint`, `render3d`, `vframes`, `model3d`, `splitsong` and `videosound` is not sure to come, and neither is any of a step with `onError: "skip"`
 - a field that any other wire supplies
 
 Such a step is checked when its turn comes. Four things are looked for in it all the same: a missing key, a `yes` or `no` wired into a switch, a wire into `runIf` from a [picture](#picture-sets) that will not be made, and two wires that compete for one input whatever is answered.
@@ -771,6 +771,7 @@ Which wires are sure to bring a file is known before the run. Such a run is refu
 - An `upload`, `aupload` or `vupload` that holds a file, a texture recipe or a link to the user's own network. One that holds another link in the place of the file, or no file and a [`url`](SPEC-format.md#public-links), brings a link.
 - These steps always make a file: `trim`, `extractaudio`, `mixaudio`, `soundtrack`, `combine`, `vlettering`, `vframes`, `resize`, `mask`, `composite`, `lettering`, `qr`, `draw2d`, `build3d`, `game`, `render3d`, `slice-3d`, `sprite-stack-render`, `depthshift` and `videosound`.
 - `trimvideo` hands on a link as it came when nothing has to be cut. It is sure to make a file when its saved `start` is 0.01 or more and no wire decides it, or when its own clip is sure to be a file.
+- `tts` makes a file when its text is [known](#checks-before-a-run) before the run and goes out [in more than one part](#a-long-text-to-speak), because the sounds are joined here.
 
 When several wires reach the port and not all of them are sure to bring a file, the run starts. What a model makes can be a link or a file. All of this is looked at once more when the step has its inputs, before its request.
 

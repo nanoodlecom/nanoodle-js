@@ -2,6 +2,7 @@
 import { takesRunIf } from "./branches.mjs";
 import { NODE_TYPES } from "./graph.mjs";
 import { canOmitOutput } from "./input-wires.mjs";
+import { MAY_LACK } from "./missing-outputs.mjs";
 import { sureText } from "./planned-settings.mjs";
 import { REQUIRED_MEDIA_FIELD } from "./requirements.mjs";
 
@@ -15,9 +16,9 @@ export function opensRunIf({ from: { node, port } }, { stepOf, fieldsOf, isFille
   const source = stepOf(node), fields = fieldsOf(node);
   if (fields.onError === "skip") return undefined;
   if (takesRunIf(source.type)) {
-    // A file is there when its step has finished. A text can be blank.
+    // Most files are there when their step has finished. A text can be blank.
     const [main] = NODE_TYPES[source.type].outputs;
-    return (main?.name === port && main.type !== "text" && !canOmitOutput(source, port)) || undefined;
+    return (main?.name === port && main.type !== "text" && !canOmitOutput(source, port) && !MAY_LACK.has(source.type)) || undefined;
   }
   if (isFilled(node)) return undefined;
   const [field] = REQUIRED_MEDIA_FIELD[source.type] ?? [];

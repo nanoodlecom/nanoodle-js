@@ -134,7 +134,7 @@ export function fitPromptText(s, cap) {
 export const SHORTEST_SPEECH = 200;
 
 /** Does this step speak a text over the limit in parts (speech-parts.mjs)? A model that designs a voice makes another one for every request. */
-export const speaksInParts = (type, model) => type === "tts" && !/voice-design/i.test(model);
+export const speaksInParts = (node) => node.type === "tts" && !/voice-design/i.test(modelId(node));
 
 /**
  * Fit the prompt rather than lose the run to a 400 the caller can't act on. Returns
@@ -144,7 +144,7 @@ export const speaksInParts = (type, model) => type === "tts" && !/voice-design/i
 export function withFittedPrompt(node, fields, opts = {}) {
   const cap = promptCap({ ...node, fields }, opts);
   const p = fields && fields.prompt;
-  if (!cap || typeof p !== "string" || p.length <= cap || speaksInParts(node.type, modelId({ fields }))) return { fields, trimmed: null };
+  if (!cap || typeof p !== "string" || p.length <= cap || speaksInParts({ ...node, fields })) return { fields, trimmed: null };
   const prompt = fitPromptText(p, cap);
   return { fields: { ...fields, prompt }, trimmed: { from: p.length, to: prompt.length, cap } };
 }

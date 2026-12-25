@@ -33,8 +33,8 @@ import { compareText } from "./compare.mjs";
 import { SONG_SPLITTER, splitSong, videoSound, VIDEO_SOUND_MODEL } from "./linked-sound.mjs";
 import { withFittedSounds } from "./fitted-sound.mjs";
 import { checkSoundLength } from "./sound-limit.mjs";
-import { promptCap, SHORTEST_SPEECH, speaksInParts } from "./prompt-caps.mjs";
-import { speakInParts, speechTexts } from "./speech-parts.mjs";
+import { SHORTEST_SPEECH } from "./prompt-caps.mjs";
+import { speakInParts, textsToSpeak } from "./speech-parts.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 import { checkDocumentFits, documentText, documentTooMuch, withDocument } from "./documents.mjs";
 import { splitText } from "./split-text.mjs";
@@ -777,7 +777,7 @@ const STEPS = {
     });
     const speak = (part, hooks) => ctx.audio(mdl(n), part, params, hooks);
     const row = ctx.findRow && text.length > SHORTEST_SPEECH ? await ctx.findRow() : catItem(ctx.catalog, "audio", mdl(n));
-    const texts = speaksInParts(n.type, mdl(n)) ? speechTexts(text, promptCap(n, { catalog: { audio: row ? [row] : [] }, learned: ctx.promptCaps })) : [text];
+    const texts = textsToSpeak(n, text, { catalog: { audio: row ? [row] : [] }, learned: ctx.promptCaps });
     if (texts.length < 2) return { audio: await speak(text) };
     return { audio: await speakInParts(texts, {
       name: [mdl(n), params], speak, run: ctx.inParts, signal: ctx.signal,

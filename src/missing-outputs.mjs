@@ -41,6 +41,9 @@ export function checkStillRender(links, stillOf, brings) {
   }
 }
 
+/** The paid steps whose answer decides which of their outputs there are. */
+export const MAY_LACK = new Set(["model3d", "splitsong", "videosound"]);
+
 /**
  * A paid step can finish without a file that is wired on: it was lost on the way, a 3D model did not return it, or there were
  * fewer pictures. Another wire that fills the same port will do, but not for a picture: the wire says which one is meant.
@@ -61,7 +64,7 @@ export function checkMissingFiles(links, { out, brings, lost, typeOf, made, name
     if (url !== undefined) {
       throw new NanoodleError(`the ${port} file of "${nameOf(node)}" could not be downloaded, so this step was not run`, { code: "download", url });
     }
-    if (["model3d", "splitsong", "videosound"].includes(typeOf(node))) {
+    if (MAY_LACK.has(typeOf(node))) {
       throw new NanoodleError(`"${nameOf(node)}" did not return "${port}" — change its settings, or remove that wire`, { code: "missing-input" });
     }
   }
