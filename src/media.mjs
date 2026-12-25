@@ -309,6 +309,16 @@ const tooLarge = (what, maxBytes) =>
   new NanoodleError(`${what} exceeds ${Math.round(maxBytes / 1024 / 1024)} MiB`, { code: "media-failed", tooLarge: true });
 
 /**
+ * In a web page, a file can also be a path inside its own site ("examples/Fox.glb") or a blob: address, a file that the
+ * page holds itself (a dropped 3D model). Outside a page there is nothing to read a path against, and it stays as it is.
+ */
+function inPage(url) {
+  const base = globalThis.document?.baseURI;
+  if (!base) return url;
+  try { return new URL(url, base).href; } catch { return url; }
+}
+
+/**
  * The bytes behind a media value: a data: URL, a web link (fetched without credentials) or a MediaRef.
  * `noPage`: a link that brings a page or nothing is a failed download. A file counts, whatever type the server gives it.
  */
@@ -321,10 +331,11 @@ export async function mediaBytes(value, { fetch, signal, what = "media", maxByte
     if (maxBytes && bytes.length > maxBytes) throw tooLarge(what, maxBytes);
     return bytes;
   }
-  if (typeof url !== "string" || !/^https?:/i.test(url)) {
+  const link = typeof url === "string" ? inPage(url) : "";
+  if (!(globalThis.document ? /^(?:https?|blob):/i : /^https?:/i).test(link)) {
     throw new NanoodleError(`${what} must be a data: or http(s) URL`, { code: "invalid-input" });
   }
-  const { bytes, response } = await downloadMedia(url, { ...(fetch ? { fetch } : {}), signal, what, maxBytes });
+  const { bytes, response } = await downloadMedia(link, { ...(fetch ? { fetch } : {}), signal, what, maxBytes });
   if (noPage && (!bytes.length || (isPageType(mediaTypeOf(response)) && sniffMime(bytes) === "application/octet-stream"))) throw noFile(what, url, bytes);
   return bytes;
 }
