@@ -16,7 +16,7 @@ Three rules come before all others:
 4. **Collect.** Steps without an outgoing wire are the outputs.
 5. **Save.** The command line writes files and prints the report.
 
-At most 32 steps work at the same time (`--max-concurrency`). A step that waits for another one does not count. A step that waits for a job at the provider does.
+At most 32 steps work at the same time (`--max-concurrency`). A step that waits for another one does not count. A step that waits for a job at the provider does. When more steps are ready than may work, nothing says which goes first.
 
 Lists in the report follow the graph, not the clock. The order is topological: a step comes after the steps it depends on. Ties go breadth first, then by position in the file.
 
