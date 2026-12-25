@@ -518,9 +518,11 @@ const STEPS = {
     if (opts.response_format && !chatModelCan(ctx.catalog, mdl(n), "structured_output")) delete opts.response_format;
     // A chat model reads whole documents, so here the text needs room of its own.
     const other = (audioPart?.input_audio.data.length ?? 0) + textLength(prompt) + textLength(n.fields.system);
+    let thinking;
+    if (opts.showThinking) opts.onThinking = (text) => { thinking = text; };
     const text = await sendPictures(pictures, other, ctx,
       (imgs) => ctx.chat(chatMessages(n, prompt, imgs, audioPart), mdl(n), opts));
-    return { text };
+    return thinking ? { text, thinking } : { text };
   },
 
   async vision(n, inp, ctx) {

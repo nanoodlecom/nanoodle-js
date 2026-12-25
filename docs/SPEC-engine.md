@@ -292,7 +292,7 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 - `llm` sends the system message, then the prompt with pictures in the order of their port numbers and one sound. Temperature is 0.8 unless set.
 - `maxTokens` goes out as `max_tokens`, cut to a whole number. `format: JSON` asks for a JSON object. `reasoningEffort` goes out unless it is `default`.
 - The answer is passed on exactly as it came. An empty answer is a result. A missing one is `empty-result`.
-- With `showThinking`, the model's thoughts stand before the answer in a fenced block.
+- With `showThinking`, the model's thoughts (`reasoning` in the reply) are kept beside the answer, as [`thinking`](SPEC-report.md#a-step-in-nodes) of the step. They are never part of the text, so the next step gets the answer alone.
 - `vision` sends one picture and a question, by default `Describe this image.`
 
 ### Decide

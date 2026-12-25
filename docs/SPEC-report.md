@@ -118,6 +118,7 @@ Other keys may be added. Ignore the ones you do not know.
 | `skipReason` | Only on skipped steps: `branch`, `gated` or `error`. |
 | `gatedBy` | Only behind a closed gate: the id of the gate. |
 | `gate` | Only on a closed gate: `yes` and `message`. |
+| `thinking` | Only on an `llm` step with `showThinking` whose model told its thoughts. |
 
 ### Files
 
