@@ -78,6 +78,14 @@ export const IMG_INPUT_ROLES = {
   "bria/product-holding": ["person", "product"],
 };
 
+/** Picture models that work from the picture alone, as their catalog rows say (prompt_length not_applicable). They get no instruction, also without a catalog. */
+export const NO_PROMPT_MODELS = new Set(["bria/upscale-exact", "bria/rmbg-3", "google/virtual-try-on", "recraft-ai/recraft-creative-upscale", "recraft-ai/recraft-crisp-upscale",
+  "topaz/restore/image", "topaz-transparent-upscale", "topaz-denoise-max", "topaz-super-focus", "birefnet/v2", "marigold-v2", "Cropper", "ideogram-v3-remove-text", "vosr2/image",
+  "seedvr2-image", "clarity-ai-crystal-upscaler", "clarity-ai-pro-upscaler", "clarity-ai-flux-upscaler", "clarity-ai-creative-upscaler", "flux-pro/v1/erase",
+  "bria/fibo-edit-1.5/eraser", "Upscaler", "ghiblify", "background-remover"]);
+/** Edit models that read an instruction at most as a hint. A blank one is fine and is not sent. So is one for a vector drawing that is only converted. */
+export const PROMPT_OPTIONAL_RE = /^(?:bria\/(?:remove-background-guided|fibo-edit-1\.5\/expand)|bytedance\/seedream(?:-v5\.5\/layer-decomposition|\/v5\/flash\/layerize)|kandinsky\/image-sr-2\.0|depth-pro-2\/image)$|upscal/i;
+
 /** The longest long and short side of a picture, for models that say so in their description only (picture-size.mjs). */
 export const PICTURE_SIDES = { "bytedance/dreamactor-v2": [1920, 1080] };
 
@@ -87,10 +95,14 @@ export const PICTURE_BLOCKS = { "topaz/restore/image": 4 };
 /** Models whose pictures are always SVG. */
 export const SVG_MODELS = new Set(["ideogram/vector", "recraft-ai/recraft-vectorize/image-to-vector"]);
 
-/* ---- 3D models (nodes.mjs, requirements.mjs) ---- */
+/* ---- 3D models (nodes.mjs, requirements.mjs, model3d-request.mjs) ---- */
 
 /** Mesh models that also build from scratch. A wired mesh goes with input_mode "mesh", and only that mode needs one. */
 export const MESH_MODE_MODELS = new Set(["hyper3d/lowpoly"]);
+/** Models that make one kind of file, which is no GLB. */
+export const ONE_MESH_FORMAT = { "meshy/print/multi-color": "3MF", "tripo3d/splat": "SPLAT", "speridlabs/idol": "PLY" };
+/** Models that make an FBX when their switch `quad` is on. */
+export const QUAD_FBX_RE = /^tripo3d\/(?:v2\.5|h3\.0|p2|convert)$/;
 
 /* ---- LoRA (lora.mjs) ---- */
 
@@ -143,7 +155,7 @@ export const AUDIO_PROMPT_MODEL_RE = /(?:^|\/)(?:prompt-to-song|generate-bgm)$|(
 /** Yue2 takes it as style, beside lyrics (and audio for music-to-music). */
 export const AUDIO_STYLE_MODEL_RE = /yue2-3b\/(?:text|music)-to-music$/i;
 /** Song models that refuse a request without lyrics. */
-export const AUDIO_LYRICS_MODEL_RE = /\/generate-song$|yue2-3b\/(?:text|music)-to-music$/i;
+export const AUDIO_LYRICS_MODEL_RE = /\/(?:generate|extend)-song$|yue2-3b\/(?:text|music)-to-music$/i;
 /** Sound effect models, told by their id or their name in the catalog. Nothing is sung there: lyrics and instrumental are left out. */
 export const SOUND_EFFECT_RE = /(^|[\/\s._-])sfx|sound[\s_-]?effects?/i;
 /** Models with their own key for the file type → that key, the types they take and the one they make without it. For a run without a catalog row. */

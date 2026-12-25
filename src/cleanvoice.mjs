@@ -13,6 +13,8 @@ export const CLEANVOICE_DEFAULT_MODEL = "elevenlabs/audio-isolation"; // $0.121/
 export const CLEANVOICE_FALLBACK_SECS = 60; // length unknown → quote a minute
 const CLEANVOICE_VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|avi)(\?|#|$)/i;
 
+export const CLEANVOICE_FILE = "Clean voice needs a hosted file — NanoGPT downloads it from a public link, and a clip uploaded or made in your browser has none. Wire a generated video or track, or paste a public https link to the recording.";
+
 /** Which file to clean: a wired audio clip, else a wired video, else the pasted link. */
 export function cleanVoiceSource(inp, f) {
   const a = inp && typeof inp.audio === "string" ? inp.audio.trim() : "";
@@ -22,8 +24,7 @@ export function cleanVoiceSource(inp, f) {
   const video = a ? false : (v ? true : CLEANVOICE_VIDEO_EXT.test(link));
   if (!url) throw new NanoodleError("no audio — wire audio or a video in, or paste a public link to the recording", { code: "missing-input" });
   if (!/^https?:\/\//i.test(url)) {
-    throw new NanoodleError(
-      "Clean voice needs a hosted file — NanoGPT downloads it from a public link, and a clip uploaded or made in your browser has none. Wire a generated video or track, or paste a public https link to the recording.", { code: "invalid-input" });
+    throw new NanoodleError(CLEANVOICE_FILE, { code: "invalid-input" });
   }
   return { url, video };
 }

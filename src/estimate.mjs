@@ -1416,9 +1416,10 @@ function nodeUnitUsd(node, catItem, graph) {
     if (voiced) {
       let secs = lipsyncAudioSeconds(node, graph);
       if (mediaGone.has("right_audio")) {
-        // LongCat bills the longer one when they speak together, both when they take turns.
-        guess("the catalog bills two voices by the order they speak in, which the estimate does not read");
-        secs = secs + lipsyncAudioSeconds(node, graph, "audio2") || null;
+        // Two people: the longer voice when they speak together, both when they take turns. The catalog says so in words only.
+        guess("the catalog bills two voices by the order they speak in, which it does not give as a price");
+        const other = lipsyncAudioSeconds(node, graph, "audio2"), inTurn = /^(?:left|right)_/.test(String(jobOpts?.order ?? ""));
+        if (secs != null && other != null) secs = inTurn ? secs + other : Math.max(secs, other);
       }
       if (secs != null) {
         if (!quoteFields.lengthHint) ownLength = quoteFields.duration;

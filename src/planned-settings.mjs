@@ -6,6 +6,7 @@
 import { catItem, MODEL_KINDS } from "./catalog.mjs";
 import { documentText } from "./documents.mjs";
 import { isFieldWire } from "./graph.mjs";
+import { isMeshLink } from "./model3d-request.mjs";
 import { isQuietText } from "./quiet-wires.mjs";
 import { settingKit } from "./setting-kit.mjs";
 import { isSettingPort, optionKey } from "./setting-ports.mjs";
@@ -94,7 +95,7 @@ export function withKnownSettings({ nodes, links }, catalog) {
   for (const link of links ?? []) inbound.get(link?.to?.node)?.push({ from: {}, ...link });
   const textOf = ({ from }) => sureText(byId.get(from.node), from.port, byId.get(from.node)?.fields ?? {}, inbound.get(from.node)?.length > 0);
   return nodes.map((node) => {
-    const wires = inbound.get(node.id).filter((wire) => isFieldWire(node, wire, byId.get(wire.from.node)));
+    const wires = inbound.get(node.id).filter((wire) => isFieldWire(node, wire, byId.get(wire.from.node)) && !isMeshLink(node, wire, () => textOf(wire)));
     const fields = node.fields ?? {}, model = plannedModel(fields, wires, textOf);
     if (model === undefined) return node;
     // The run says what is wrong with a wire. The price is then the one of the saved settings.

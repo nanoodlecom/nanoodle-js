@@ -32,14 +32,14 @@ export const isUnknownSampler = (model, catalog) => sampleKey(model, rowOf(catal
 
 /**
  * Refuse a sample that this model cannot use, or its absence where the model has no other voice.
- * @param {{ wired: boolean, sound?: string, fields?: object, catalog?: object }} given sound: what the wire brings, where that is
- *   known. fields: only when extraJson is known, which can hold a sample too
+ * @param {{ wired: boolean, link?: string, fields?: object, catalog?: object }} given link: what kind of address the wire brings,
+ *   where that is known (linkKind in link-only.mjs). fields: only when extraJson is known, which can hold a sample too
  */
-export function checkVoiceSample(model, { wired, sound, fields, catalog }) {
+export function checkVoiceSample(model, { wired, link, fields, catalog }) {
   const row = rowOf(catalog, model), sample = sampleKey(model, row), name = row?.name || model;
   if (wired && sample === undefined) throw unread();
   if (wired && !sample) throw new NanoodleError(`${name} can’t use a voice sample. Pick another model.`, { code: "unsupported-model-input" });
-  if (wired && sample.link && sound && !/^https:/i.test(sound)) throw linkOnly(name);
+  if (wired && sample.link && link && link !== "https") throw linkOnly(name);
   if (!wired && sample?.only && fields && !extraParams(fields)[sample.key]) {
     throw new NanoodleError(`${name} needs a voice sample. Connect an Audio input with a public link to a recording.`, { code: "missing-input" });
   }
@@ -58,7 +58,6 @@ export function needsConverting(model, sound, catalog) {
 export async function withVoiceSample(node, sound, params, { catalog, onCut, ...io }) {
   const model = modelId(node), sample = sampleKey(model, rowOf(catalog, model));
   if (!sample) return params;
-  if (sound) checkVoiceSample(model, { wired: true, sound, catalog });
   const out = { ...params };
   if (sound && sample.link) out[sample.key] = sound;
   else if (sound) {

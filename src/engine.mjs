@@ -14,7 +14,7 @@ import { isLocalLink } from "./local-link.mjs";
 import { soundFor } from "./local-media.mjs";
 import { readFileOfKind, redactUrl } from "./media.mjs";
 import { checkMissingFiles, checkStillRender } from "./missing-outputs.mjs";
-import { feedsGlbStep, moveViews } from "./model3d-request.mjs";
+import { isMeshLink, meshReaders, moveViews } from "./model3d-request.mjs";
 import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
 import { storedSettings } from "./planned-settings.mjs";
@@ -138,7 +138,7 @@ const isMediaValue = (value) => /^(?:https?|data|blob):/i.test(value);
  * Does this wire bring an input, and not a value for a field? The url and mode of a custom endpoint are inputs too:
  * endpointResolveTarget joins a path like "/post" from a Choice onto the typed host.
  */
-const isInput = (n, link, source) => !isFieldWire(n, link, source) || (n.type === "endpoint" && (link.to.port === "url" || link.to.port === "mode"));
+const isInput = (n, link, source, value) => !isFieldWire(n, link, source) || isMeshLink(n, link, () => value) || (n.type === "endpoint" && (link.to.port === "url" || link.to.port === "mode"));
 const isBlank = (value) => value == null || (typeof value === "string" && value.trim() === "");
 
 function foreignLink(value) {
@@ -334,7 +334,8 @@ class GraphRun {
       is3d: (id) => this.byId.get(id).type === "model3d",
       nameOf: (id) => this.nameOf(id),
     });
-    checkStillRender(inbound, (id) => this.byId.get(id).type === "render3d" && this.nodes[id].out?.image != null, (link) => this.carries(link));
+    const madePicture = ({ image, video } = {}) => image != null && video == null;
+    checkStillRender(inbound, (id) => (madePicture(this.nodes[id].out ?? undefined) ? this.byId.get(id).type : undefined), (link) => this.carries(link));
     const conflict = competingInputIssues(supplied.map(({ link }) => link))[0];
     if (conflict) throw new NanoodleError(conflict, { code: COMPETING_INPUT_WIRES });
     return withoutQuietWires(n, this.fields.get(n.id), supplied, (id) => ({ node: this.byId.get(id), out: this.nodes[id].out }));
@@ -362,7 +363,7 @@ class GraphRun {
       isFieldWire(n, link, this.byId.get(link.from.node)) && (!brought.has(link.to.port) || isSettingPort(n.type, link.to.port))), this);
     for (const { link, value } of supplied) {
       const { port } = link.to;
-      if (isInput(n, link, this.byId.get(link.from.node))) continue;
+      if (isInput(n, link, this.byId.get(link.from.node), value)) continue;
       if (isSettingPort(n.type, port)) texts.set(port, wiredText(value));
       else fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
     }
@@ -386,7 +387,7 @@ class GraphRun {
     let inp = {};
     for (const { link, value } of supplied) {
       const { port } = link.to;
-      if (isInput(n, link, this.byId.get(link.from.node))) inp[port] = TEXT_PORT.test(port) ? wiredText(value) : await this.wiredMedia(n, link, value, signal);
+      if (isInput(n, link, this.byId.get(link.from.node), value)) inp[port] = TEXT_PORT.test(port) ? wiredText(value) : await this.wiredMedia(n, link, isMeshLink(n, link, () => value) ? value.trim() : value, signal);
     }
     const saved = this.fields.get(n.id).model;
     if (n.type === "model3d" && fields.model !== saved) inp = moveViews(inp, saved, fields.model, this.catalog);
@@ -623,7 +624,7 @@ class GraphRun {
       // How good a cut sound must be for the steps that take it.
       sound: soundFor(this.outbound.get(n.id).filter((link) => !isRunIf(link)).map((link) => this.byId.get(link.to.node)?.type)),
       textWired: this.outbound.get(n.id).some((link) => link.from.port === "text"),
-      wantsGlb: feedsGlbStep(this.outbound.get(n.id), (id) => this.byId.get(id)?.type),
+      meshReaders: meshReaders(this.outbound.get(n.id), (id) => this.byId.get(id)),
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
       // How a long step is coming along: live.mjs. Not a remark, so a log can leave it out.
       live: (info) => report({ type: "node-live", nodeId: n.id, name, ...info }),

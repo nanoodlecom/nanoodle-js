@@ -346,7 +346,7 @@ test("media saved in a 3D step's modelOpts goes out unless the views or the mesh
   assert.equal(views.images.length, 3);
   assert.equal(views.images[0], PNG_DATA_URL);
   looseOnly(priced(n, three, wire("image", "image2", "image3"), [src]), 0.5);
-  // A wired mesh replaces a saved model_url, except on a model that is known to take none.
+  // A wired mesh replaces a saved model_url. A model that is known to take none is not asked.
   const meshBy = { "text:standard": 0.3, "image:standard": 0.6 };
   const cats = { model3d: [
     { id: "m/gen", modalities: ["image", "text"], pricing: { per_run: 0.6, per_run_by_variant: meshBy, default_variant: "image:standard" } },
@@ -358,7 +358,7 @@ test("media saved in a 3D step's modelOpts goes out unless the views or the mesh
   const meshLink = [{ from: { node: "u", port: "model" }, to: { node: "n", port: "model" } }];
   const stale = "https://example.test/old.glb", wiredMesh = "https://example.test/new.glb";
   const m3 = (model) => ({ id: "n", type: "model3d", fields: { model, prompt: "a chair", modelOpts: { model_url: stale } } });
-  assert.equal((await sentBody(m3("m/gen"), cats, { model: wiredMesh })).model_url, stale);
+  assert.equal(await sentBody(m3("m/gen"), cats, { model: wiredMesh }), null);
   assert.equal(priced(m3("m/gen"), cats, meshLink, [mesh]).strict.usd, null);
   assert.equal((await sentBody(m3("m/rig"), cats, { model: wiredMesh })).model_url, wiredMesh);
   looseOnly(priced(m3("m/rig"), cats, meshLink, [mesh]), 0.3);
@@ -1010,14 +1010,16 @@ test("FLUX.3 is priced by quality, by whether a clip is made or edited, and by r
   }
 });
 
-test("two voices are priced as if they speak in turn, which is a guess", () => {
+test("two voices are priced by the order they speak in, which is a guess", () => {
   const cats = { video: [{ id: "v/two", supported_parameters: { parameters: { left_audio: { type: "string" }, right_audio: { type: "string" } } }, pricing: { per_second_by_resolution: { "480p": 0.04 }, default_resolution: "480p", minimum_billable_duration: 3, maximum_billable_duration: 64 } }] };
-  const voice = (id, duration) => ({ id, type: "aupload", fields: { duration } }), avatar = { id: "n", type: "lipsync", fields: { model: "v/two", prompt: "x" } };
+  const voice = (id, duration) => ({ id, type: "aupload", fields: { duration } }), avatar = (order) => ({ id: "n", type: "lipsync", fields: { model: "v/two", prompt: "x", ...(order ? { modelOpts: { order } } : {}) } });
   const both = [wire("a", "audio", "n", "audio"), wire("b", "audio", "n", "audio2")];
-  const { loose, strict } = priced(avatar, cats, both, [voice("a", 5), voice("b", 8)]);
-  near(loose.usd, 13 * 0.04);
-  assert.equal(strict.usd, null);
-  near(priced(avatar, cats, both.slice(0, 1), [voice("a", 5)]).strict.usd, 5 * 0.04);
+  for (const [order, seconds] of [[null, 8], ["meanwhile", 8], ["left_right", 13], ["right_left", 13]]) {
+    const { loose, strict } = priced(avatar(order), cats, both, [voice("a", 5), voice("b", 8)]);
+    near(loose.usd, seconds * 0.04, order);
+    assert.equal(strict.usd, null, order);
+  }
+  near(priced(avatar(), cats, both.slice(0, 1), [voice("a", 5)]).strict.usd, 5 * 0.04);
 });
 
 test("a saved picture, clip or sound that a wire replaces is no reason for a guess", () => {

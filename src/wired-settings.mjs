@@ -139,6 +139,12 @@ function optionTakes({ entry, jobKey }, key) {
   return options.length && /^(?:select|string|text)$/.test(d.type) ? { options } : null;
 }
 
+/** The texts that a wire can choose from at an option of the model. A number has none, and nothing about the inputs depends on one. */
+export function optionChoices(port, kit) {
+  const { options = [], onoff } = optionTakes(kit, optionKey(port)) ?? {};
+  return onoff ? ["yes", "no"] : options.map(([value]) => value).filter(Boolean);
+}
+
 /**
  * Refuse a wire into an option of the model that no wire can fill, or that no model has. One that only other models have
  * is left out of the run, so that changing the model does not break the wire.

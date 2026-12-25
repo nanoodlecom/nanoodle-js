@@ -491,8 +491,9 @@ A warning does not stop `inspect`. The codes in the first row refuse a run.
 | `unknown-node-type`, `cycle`, `missing-wire-node`, `invalid-source-port`, `invalid-target-port`, `unsupported-target-port`, `competing-input-wires` | The graph has this problem. |
 | `media-placeholder` | A file field held something that is not a file. It counts as empty. |
 | `share-link-recovered` | The link was damaged. The steps and wires could be read. Copy it again to be sure. |
-| `input-dropped` | A wired file was left out because the model does not take it. |
+| `input-dropped` | A wired file was left out because the model does not take it. Most files like that [stop the run](SPEC-engine.md#media-that-a-model-does-not-take) instead. |
 | `setting-dropped` | A chosen setting did not go out as it is. It was left out, or it gave way to a value that the model offers, that the step itself holds or that the next step can open. The message names the setting and says what to do. See [which settings go out](SPEC-engine.md#settings-that-only-some-models-take). |
+| `file-not-opened` | A `model3d` step makes a kind of file that the next step cannot open. It runs all the same, because the file can be saved. The message says what to change. See [the format](SPEC-engine.md#what-a-3d-model-is-given). |
 | `output-missing` | The paid answer lacks what the step was set to give, such as times, speakers or a 3D file. The rest of it is handed on. |
 | `image-resized` | A picture was too large to send, or larger than the model takes, so a copy with fewer pixels went out. The message has both sizes. |
 | `audio-trimmed` | Only the first part of a sound went out, because the provider takes no more for this model, or because it is enough to copy a voice. The message has the seconds that were used. |

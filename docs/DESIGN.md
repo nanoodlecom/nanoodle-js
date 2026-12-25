@@ -129,6 +129,7 @@ Source, by task:
 | `io`, `io-specs`, `values`, `unset` | Inputs, outputs, settings and how values are read |
 | `nodes`, `requirements`, `known-picture`, `model-settings`, `source-shape`, `wired-model`, `picture-size`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
 | `video-reference` | What a video model takes besides its picture or clip, and which job it does. The website has the same functions in `scripts/lib/video-reference.js` |
+| `model-needs`, `link-only`, `open-options` | What stops a step before anything is paid: an input that the model needs and the step has no port for, more files than it takes, a file where only a public link will do, and all of this while an earlier step still writes an option of the model |
 | `setting-ports`, `setting-kit`, `wired-settings`, `planned-settings`, `model-lists` | Text wires into settings: which ports take one, what the model offers there, how a text is read, what is known before the run, and the lists of models that it takes. The website has the reading in `scripts/lib/wired-settings.js` |
 | `decide`, `endpoint`, `cleanvoice`, `audio-params`, `voice-sample`, `model3d-request`, `air`, `lora`, `image-options` | Request details of single steps |
 | `transcript`, `model3d-result`, `result-files`, `missing-outputs` | What comes back: lines, subtitles and speakers of a transcription, the outputs of a 3D job, files that have to be opened to know what they are, and outputs that a next step waits for in vain |
@@ -195,7 +196,7 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | --- | --- | --- |
 | `progress(message)` | none | A passing remark. |
 | `live(info)` | none | How a step is coming along in which a model writes code: the fields of [`node-live`](SPEC-report.md#progress-events). |
-| `note(code, message)` | `progress` | Something else went out than what was wired or set. Keep it with the result. The codes are `setting-dropped`, `output-missing`, `image-resized` and `audio-trimmed`. |
+| `note(code, message)` | `progress` | Something else went out than what was wired or set. Keep it with the result. The codes are `setting-dropped`, `file-not-opened`, `output-missing`, `image-resized` and `audio-trimmed`. |
 | `inputDropped(message)` | `progress` | A wired file was left out. |
 | `fitImage(url, { budget, onShrink, fetch, signal })` | the canvas of the page | Returns the picture as a data URL of at most `budget` characters. Call `onShrink({ from: { w, h }, to: { w, h } })` so that the sizes can be reported. |
 | `maskToSource(mask, source, { fetch, signal })` | PNG only | The mask at the size of the picture. |

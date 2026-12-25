@@ -119,7 +119,7 @@
   },
   {
     "name": "portrait-not-supported",
-    "note": "a portrait wired to a model that the catalog says takes none is refused before paying",
+    "note": "a portrait wired to a model that needs none stays home, with a warning",
     "graph": {
       "nodes": [
         {"id": "i", "type": "text", "fields": {"text": "https://cdn.example/i.png"}},
@@ -131,9 +131,22 @@
         {"id": "l2", "from": {"node": "a", "port": "text"}, "to": {"node": "v", "port": "audio"}}
       ]
     },
-    "catalog": {"video": [{"id": "m1", "supported_parameters": {"parameters": {"duration": {}}}, "capabilities": {"image_to_video": false}}]},
+    "catalog": {
+      "video": [{"id": "m1", "supported_parameters": {"parameters": {"duration": {}}}, "capabilities": {"image_to_video": false}}]
+    },
     "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}},
-    "expect": {"exit": 1, "runError": "unsupported-model-input", "refused": "v"}
+    "expect": {
+      "nodes": {"v": {"status": "done", "runId": "run-1"}},
+      "warnings": ["input-dropped"],
+      "requests": [
+        {"method": "POST", "path": "/api/generate-video", "auth": true, "bodyExact": {"model": "m1", "prompt": "p", "audioUrl": "https://cdn.example/in.mp3"}}
+      ]
+    },
+    "routes": [
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false}
+    ]
   },
   {
     "name": "portrait-for-a-model-that-says-nothing",

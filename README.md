@@ -163,6 +163,11 @@ audio, 3D and decision models [work too](https://github.com/nanoodlecom/nanoodle
 Most settings of pictures and sound, such as `aspect` and the language of speech, need the
 image and the audio list in the same way.
 
+With the list, a model that cannot work with what you wired is also refused before anything
+is paid: one that takes no reference, fewer pictures, or only a public link, or one that
+[needs a sound or a picture](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#what-a-model-needs)
+which the step has no input for.
+
 A wire that brings a text, from a `text`, `split` or `llm` step for example, can set a
 length, a shape, a voice or an option of the model, such as `duration`, `size` or
 `modelOpts.quality`, and turn a switch such as `instrumental`. The text is

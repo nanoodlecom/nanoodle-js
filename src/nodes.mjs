@@ -4,13 +4,14 @@ import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { airParams } from "./air.mjs";
 import { audioParams, filledText, remixTrack } from "./audio-params.mjs";
-import { catItem, chatModelCan, modelId as mdl, modelOpts, model3dInputMods, model3dReturns, MODEL3D_IMAGE_DEFAULT, takesNoPrompt, vEditTakesImage } from "./catalog.mjs";
+import { catItem, chatModelCan, modelId as mdl, modelOpts, model3dInputMods, model3dReturns, MODEL3D_IMAGE_DEFAULT, takesNoPrompt } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { MESH_MODE_MODELS } from "./model-rules.mjs";
-import { checkJsonSettings, glbSetting, placePictures, planPictures } from "./model3d-request.mjs";
+import { checkJsonSettings, glbSetting, placePictures, planPictures, unopenedMesh } from "./model3d-request.mjs";
 import { withKinds } from "./model3d-result.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx, soundPorts } from "./graph.mjs";
+import { linkKind } from "./link-only.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredLists, deliveredPorts, meshSource, soundTooLong } from "./requirements.mjs";
 import { chosenOption, jsNumber, wholeNumber } from "./values.mjs";
 import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, requestTooLarge, soundFormat } from "./media.mjs";
@@ -47,7 +48,6 @@ import { browserStills } from "./browser-media.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
 export { loraParams } from "./lora.mjs";
-export { vEditTakesImage } from "./catalog.mjs";
 
 /** Match a refusal's words whole: "enlarge" is not "large". The words of an ERROR_CODE count too. */
 const words = (source) => new RegExp(`(?<![a-z0-9])(?:${source})(?![a-z0-9])`, "i");
@@ -696,44 +696,23 @@ const STEPS = {
     const opts = { ...videoOpts(n, inp, ctx), ...videoSourceOpts(inp.video) }, { extra } = opts;
     const item = catItem(ctx && ctx.catalog, "video", n.fields.model);
     const sp = item?.supported_parameters || {};
-    if (item && !(sp.parameters || sp).background_image) {
-      delete extra.background_image;
-      if (inp.background) noteDropped(ctx, "background image ignored — this model doesn't take one");
-    } else if (inp.background) {
-      if ((extra.output_format || "mp4") !== "mp4") throw new NanoodleError("Choose MP4 to use a background image.", { code: "invalid-setting" });
-      if (!/^https:\/\/\S+$/i.test(inp.background)) throw new NanoodleError("Use the sample background or connect an image with a public HTTPS URL.", { code: "invalid-input" });
-      extra.background_image = inp.background;
-    }
+    if (inp.background) extra.background_image = inp.background;
+    else if (item && !(sp.parameters || sp).background_image) delete extra.background_image;
     // A model the catalog KNOWS lacks the keyframes param never receives one —
     // neither the wire (below) nor a stored modelOpts copy from an earlier
     // keyframes model. Catalog miss: unknowable, the blob rides as authored.
     if (catItem(ctx && ctx.catalog, "video", n.fields.model) && !vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) delete extra.keyframes;
-    // Character image (image+video->video motion-control / replace models, e.g. Wan 2.2 Animate):
-    // the wired still rides as imageDataUrl next to the driver video. A model the catalog says
-    // takes no image was refused by checkRequirements; catalog miss → send.
-    let image, keyframe;
-    if (inp.image) {
-      if (vEditTakesImage(ctx && ctx.catalog, n.fields.model)) image = { url: inp.image, what: "character image" };
-      else noteDropped(ctx, "character image ignored — this model would make a new video from it instead of editing the clip");
-    }
-    // Keyframe still (models whose catalog declares a `keyframes` array param — LTX-2.5
-    // Shot Edit REQUIRES one): the wired still and the node's keyframeTime field become
-    // keyframes:[{time, image_url}] on the request; client.video applies them after
-    // modelOpts, so the wire wins over any stored copy. Gated on the catalog so a stale
-    // wire left after a swap to a model without the param is never sent; catalog miss →
-    // send (the wire was authored deliberately, same stance as the character still).
-    if (inp.keyframe) {
-      if (vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) keyframe = { url: inp.keyframe, what: "keyframe image" };
-      else noteDropped(ctx, "keyframe image ignored — this model doesn't take keyframes");
-    }
+    // checkRequirements refuses a picture or a keyframe that the model does not take. client.video puts the keyframe
+    // over a copy in modelOpts.
+    const image = inp.image ? { url: inp.image, what: "character image" } : undefined;
+    const keyframe = inp.keyframe ? { url: inp.keyframe, what: "keyframe image" } : undefined;
     return sendVideo(n, inp, ctx, opts, { image, keyframe });
   },
 
   async lipsync(n, inp, ctx) {
     // Portrait required only for image_to_video avatars. Preset-only talking avatars (audio→video,
-    // catalog image_to_video false — e.g. HeyGen Avatar V) run from the preset + audio alone, and
-    // checkRequirements refuses a wired image. Catalog miss / no catalog keeps the requirement.
-    // Twin of play's built-in lipsync runner (nanoodle #733).
+    // catalog image_to_video false — e.g. HeyGen Avatar V) run from the preset + audio alone.
+    // Catalog miss / no catalog keeps the requirement. Twin of play's built-in lipsync runner (nanoodle #733).
     const needsPortrait = avatarNeedsPortrait(ctx && ctx.catalog, n.fields.model);
     const prompt = promptOf(n, inp);
     // Avatar models cap audio length (LongCat = 30s) and the cap isn't reliably in the catalog,
@@ -744,7 +723,7 @@ const STEPS = {
     // ctx.trimAudio lets a browser host inject its Web Audio trimmer so the retry bytes match
     // its built-in runner exactly; default is the local-media trimmer (pure-JS WAV, ffmpeg).
     const trim = ctx.trimAudio || ((url, start, len, rate) => trimAudioToWav(url, start, len, rate, mediaOpts(ctx)));
-    if (inp.image && !needsPortrait) noteDropped(ctx, "portrait image ignored — the catalog doesn't say this model animates one");
+    if (inp.image && !needsPortrait) noteDropped(ctx, "wired image ignored — this model doesn't take one");
     // Inline sound and picture share one request. The picture gives way; the sound is never cut to
     // make it fit, because the video would end in the middle of a sentence and be paid for.
     const picture = needsPortrait ? inp.image : null;
@@ -823,28 +802,26 @@ const STEPS = {
     const mods = model3dInputMods(catalog, model);
     const { returns, picture } = model3dReturns(catalog, model);
     const prompt = promptOf(n, inp);
-    const mesh = mods.mesh === false ? "" : inp.model || "";
-    if (inp.model && mods.mesh === false) {
-      noteDropped(ctx, "This model generates from scratch — the model wire stays, but this run ignores it.");
-    }
+    const mesh = inp.model || "";
     if (prompt && !mods.text && ctx && ctx.progress) {
       ctx.progress("This model takes an image only — the prompt stays, but this run ignores it.");
     }
     if (inp.image && !mods.image) noteDropped(ctx, "This model takes a 3D file only — the image wire stays, but this run ignores it.");
     const wired = { image: n.fields.image, ...inp }; // a blank wire counts as no picture
     const ports = Object.keys(wired).filter((port) => EDIT_IMG_RE.test(port) && filledText(wired[port])).map(portIdx).sort((a, b) => a - b);
-    const plan = planPictures({ catalog, model, wired: ports, mesh: !!inp.model, reference: !!inp.reference });
+    const plan = planPictures({ catalog, model, wired: ports, mesh: !!mesh, reference: !!inp.reference });
     if (plan.left) noteDropped(ctx, `${plan.left} view image(s) left out — without a model catalog nanoodle cannot tell how this model takes them`);
     const settings = { ...modelOpts(n) };
     if (mesh) {
       settings.model_url = mesh; // the wire wins over a static modelOpts copy
       if (MESH_MODE_MODELS.has(model)) settings.input_mode = "mesh";
     }
-    const glb = ctx?.wantsGlb ? glbSetting(settings, catalog, model) : null;
+    const readers = ctx?.meshReaders ?? [], unopened = unopenedMesh(settings, model, readers), glb = glbSetting(settings, catalog, model, readers);
+    if (unopened) noteChanged(ctx, "file-not-opened", unopened);
     if (glb) {
       const chosen = settings[glb.key] != null && !Array.isArray(glb.was);
       settings[glb.key] = glb.value;
-      if (chosen) noteChanged(ctx, "setting-dropped", notSentMessage({ field: glb.key, value: glb.was, used: glb.value, opens: "GLB" }, model));
+      if (chosen) noteChanged(ctx, "setting-dropped", notSentMessage({ field: glb.key, value: glb.was, used: glb.value, opens: glb.opens }, model));
     }
     checkJsonSettings(placePictures(settings, plan, () => null, null), catalog, model);
     // The wired pictures go out in this order: the single one or the views, then the reference.
@@ -880,7 +857,7 @@ const STEPS = {
  * Every runner checks its requirements first, so callers that drive one directly are covered too.
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
-  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), catalog: ctx?.catalog, textWired: ctx?.textWired });
+  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), catalog: ctx?.catalog, textWired: ctx?.textWired });
   if (NODE_TYPES[type].network || type === "endpoint") return run(n, inp, ctx);
   try {
     return await run(n, inp, ctx);

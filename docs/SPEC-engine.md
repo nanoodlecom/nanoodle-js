@@ -45,7 +45,10 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | Words for `vlettering` that all [start after the film ends](#video-lettering) | `invalid-input` |
 | A `finish` of `vlettering` that does not exist | `invalid-setting` |
 | A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
-| A picture, sound, clip or document wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
+| A picture, sound, clip or document wired to a model that the [catalog](#catalogs) says cannot take it, or [more of them](#how-many-pictures-an-edit-takes) than it takes | `unsupported-model-input` |
+| A picture or video model that [needs an input](#what-a-model-needs) which the step has no port for | `unsupported-model-input` |
+| A file for an input that [takes only a link](#inputs-that-take-only-a-link) | `invalid-input`, `unsupported-model-input` |
+| A wire from the video of a render that is [set to make a picture](#files-in-3d) | `missing-input` |
 | Media in the graph that is [too large](#size) for `llm`, `remix`, `transcribe` or `inpaint` | `body-too-large` |
 | A sound or clip in the graph for `llm` whose [type](#sounds-and-clips-for-a-chat-model) is unknown | `invalid-input` |
 | Wires of a video step that its model cannot work with, or a model that needs a price quote | [the codes for video steps](#the-extra-inputs-of-a-video-step) |
@@ -56,7 +59,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A program that a step always needs is not installed, or Chromium when an [SVG](#svg) is sure to come | `missing-tool` |
 | `--out` cannot be written | `output-save-failed` |
 
-A wire decides, also when it brings a blank. So an `upload` without a file that is marked `optional` leaves the port it is wired to empty: `image` and `mask` of `inpaint` and `image` of `model3d` are then missing, although the step holds a picture of its own. That is known before the run, and the run is refused before an earlier step is paid.
+A wire decides, also when it brings a blank. So an `upload` without a file that is marked `optional` leaves the port it is wired to empty: `image` and `mask` of `inpaint` and `image` of `model3d` are then missing, although the step holds a picture of its own. That is known before the run, and the run is refused before an earlier step is paid. The same goes for a blank `text` that is marked `optional`. A wire that brings nothing is over no limit, fills no place that a model needs, and brings no lyrics.
 
 **What a wire brings** is known when it comes from a `text`, a `choice` or the `text` of a `dupload` without a wire of its own, and is the only wire into its port. The `document` of such a `dupload` is known too. That counts for the `model` of every step, which is then checked as if it was saved there, [fitted](#settings-when-a-wire-names-the-model), for the [settings of a model](#text-wires-into-settings), and for [`vlettering`](#video-lettering), [`dupload`](#documents), [`split`](#split-text) and [`compare`](#compare). A text that leaves the field [alone](#wires-that-leave-a-field-alone) does not count as a wire.
 
@@ -303,6 +306,7 @@ A result can be paid for and finished, and its link can still lead nowhere. What
 
 - The main result decides. Without it the step fails with `download`. The message names the job, or the id of the file. A 3D job without a mesh has no main result: it fails when there is no report and none of its files could be fetched.
 - A file beside it, or one of several pictures, is left out with a `download` warning for each. The step is done. That goes for a 3D file with no output of its own too. A next step that waits for an output that was not filled then fails with `download` and that link.
+- A site that answers with status 401, 403, 404 or 410 no longer has the file for us. The message then ends in ` — its link may have expired`.
 - When the chosen picture is lost, the first that arrived takes its place. `layers` keeps only the notes of the pictures in `images`, in the same order.
 - The whole link is in `url` of the error or warning. It may be signed, so no message has its query, and nothing of it goes to stderr.
 
@@ -649,25 +653,84 @@ The prompts, the checks and the repairs are the same code in every executor. nan
 - `inpaint` [draws](#how-pictures-are-drawn) the mask on black at the size of the picture. White is repainted.
 - All three send the [settings that the model takes](#settings-that-only-some-models-take).
 - `matchSource: true` in `edit` and `inpaint` asks for [the shape of the first picture](#the-shape-of-the-source-picture).
-- A model with `prompt_length.status` `not_applicable` in the catalog works from the picture alone, such as one that removes the background. `edit` and `inpaint` need no instruction for it, and send none, also when the step holds one.
-- A model that needs a picture, a mask, a sound or a clip that the step has no input for is not refused, even when the catalog tells. The provider decides.
+- A model with `prompt_length.status` `not_applicable` in the catalog works from the picture alone, such as one that removes the background. `edit` and `inpaint` need no instruction for it, and send none, also when the step holds one. When the row has no status, or there is no row, that holds for these ids: `bria/upscale-exact`, `bria/rmbg-3`, `google/virtual-try-on`, `recraft-ai/recraft-creative-upscale`, `recraft-ai/recraft-crisp-upscale`, `topaz/restore/image`, `topaz-transparent-upscale`, `topaz-denoise-max`, `topaz-super-focus`, `birefnet/v2`, `marigold-v2`, `Cropper`, `ideogram-v3-remove-text`, `vosr2/image`, `seedvr2-image`, `clarity-ai-crystal-upscaler`, `clarity-ai-pro-upscaler`, `clarity-ai-flux-upscaler`, `clarity-ai-creative-upscaler`, `flux-pro/v1/erase`, `bria/fibo-edit-1.5/eraser`, `Upscaler`, `ghiblify` and `background-remover`.
+- Some `edit` models read an instruction at most as a hint. A blank one is then no reason to stop, and the request has no `prompt`. One that is typed is sent. These are `bria/remove-background-guided`, `bria/fibo-edit-1.5/expand`, `bytedance/seedream-v5.5/layer-decomposition`, `bytedance/seedream/v5/flash/layerize`, `kandinsky/image-sr-2.0`, `depth-pro-2/image`, every id with `upscal` in any letter case, and `ideogram/vector` when `modelOpts` has `vector_operation` set to `convert`. Any other model without an instruction is refused with `missing-input`.
 - `modelOpts` adds the model's own keys. It cannot replace the model, prompt, size, count, picture or mask.
+
+### How many pictures an edit takes
+
+A model in the catalog takes `supported_parameters.max_input_images` pictures, or one when the row gives no number above 0. An `edit` with more picture wires is refused with `unsupported-model-input`. The message names the first one over the limit: `nanoodle’s picture limit for {model} is {number}. Remove the wire to “image 3” or pick another model.` The wires count, in the order of their ports, and a gap between the ports does not. When one wire brings a list, the pictures over the limit are left out with the warning `input-dropped`. A model without a row gets all of them.
+
+`{model}` is the `name` of the row in all these messages, or its `id`.
+
+### What a model needs
+
+Some models cannot run without an input that the step has no port for. A run with one would be refused by the provider, or paid for something else, so it is refused before it starts, with `unsupported-model-input`. The catalog has no field for this. The rules read the row, without regard to letter case. A model without a row is not judged. In the tables, *inputs* are the words before `->` in `architecture.modality`, split at `+`, or `input_modalities` when there is no `modality`. *Lists* means that `supported_parameters.parameters` has the key.
+
+| A picture model needs | When |
+| --- | --- |
+| a brushed area | its id has `inpaint` or `/erase` |
+| a picture | not the above, and one of these: its id has `upscal`, `image-to-image` or `img2img`. It is `hidream-e1-1`, `wan-2.6-image-edit` or `vidu-q2-reference`. Or it has `capabilities.image_to_image`, a tag `image-edit` or `image-to-image` or an id with `/edit` or `-edit` as a whole word, and no tag that starts with `text-to-` or is `image-generation` |
+
+`image` has a port for neither, `edit` has none for a brushed area.
+
+| A video model needs | When |
+| --- | --- |
+| a sound | it has the tag `audio-driven`. Or its inputs have no `text`, it is no reference model, its description does not say `optional audio`, and its inputs have `audio`, or are a single one and it has the tag `avatar` or `talking-avatar` |
+| a clip | it lists `videoUrl` as `required`. Or the options of `task` are only `edit` and `extend`. Or its inputs have `video`, it is no reference model, and they do not have both `text` and `image` |
+| a picture | its `capabilities` have `image_to_video` and say `false` for `text_to_video`, it is no reference model, and its inputs have neither `video` nor `text` |
+| a reference picture | its inputs have no `image`, no key that it lists has `image` or `photo` in its name, and in its description the word `using` or `with` comes before `reference photo`, `reference image` or `reference picture` with no `.` or `;` between them, but `optional` does not come before a word that starts with `image` with no `.` between them |
+
+A reference model has `reference-to-video` in its id, or lists `reference_images`, `reference_audios`, `reference_audio` or `reference_audio_urls`.
+
+`tvideo` has no port for a sound, a clip and a picture, looked for in this order. `ivideo` has none for a sound and a clip, `vedit` none for a sound unless the model needs a clip too. `lipsync` has all of them. No step has one for a reference picture of this kind.
+
+The message is `This model needs {a picture, a brushed area, a sound or a video}. Use it on the {title} step.` The step is Inpaint for a brushed area and Edit for a picture model that needs a picture. For a video model it is the first of these that offers the model and has the port: `tvideo` (`text_to_video`, and not a clip without a picture among the inputs), `ivideo` (`image_to_video`), `vedit` (`video_to_video`), and `lipsync` by the list below. These names are flags in `capabilities`. Without one it ends in `, which this step can’t take. Pick another model.` For a reference picture it is `This model needs a reference picture, which nanoodle can’t send yet. Pick another model.`
+
+`lipsync` offers a model when its inputs have no `video` and the first of these that applies says so:
+
+1. The model lists `left_audio` or `right_audio`, and neither `people` nor `generation_mode` has the option `single`: when it lists both and has the flags `audio_input` and `image_to_video`.
+2. It lists `reference_audios`, `reference_audio` or `reference_audio_urls`: no.
+3. It has the flag `audio_input` or needs a sound: when it has the flag `image_to_video`, or its only input is `audio` and it has a tag `avatar`, `lip-sync` or `talking-avatar` or `avatar` in its `category`.
+4. It has the flag `audio_input`, its only input is `audio`, and it lists `audio_url`, `audioUrl` or `audioDataUrl`: yes.
+
+### Inputs that take only a link
+
+The provider opens some files itself, so these inputs take a public link and no file:
+
+| Input | When | Refused with |
+| --- | --- | --- |
+| `audio` or `video` of `cleanvoice` | always | `invalid-input` |
+| `audio` of `remix` | the row lists `audio_url`, or the model is `minimax/music-cover` in any letter case. Not when `extraJson` has an `audio_url` | `unsupported-model-input`, `This model needs a hosted track. Wire one from a Music step, or pick another model.` |
+| `background` of `vedit` | always, and only an `https` link | `invalid-input`, `Use the sample background or connect an image with a public HTTPS URL.` |
+| a clip or a sound of a video step | the `label` or the text of its key has the word `https` or `public`, and does not mention a data URL | `invalid-input`, `“{port}” only takes a file with a public web link. Connect one made by another step, or pick another model.` |
+| `audio` of `tts` | [some models](#a-voice-sample) | `unsupported-model-input` |
+
+Which wires are sure to bring a file is known before the run. Such a run is refused before it starts:
+
+- An `upload`, `aupload` or `vupload` that holds a file or a texture recipe. One that holds a link in the place of the file, or no file and a [`url`](SPEC-format.md#public-links), brings a link.
+- These steps always make a file: `trim`, `extractaudio`, `mixaudio`, `soundtrack`, `combine`, `vlettering`, `vframes`, `resize`, `mask`, `composite`, `lettering`, `qr`, `draw2d`, `build3d`, `game`, `render3d`, `slice-3d`, `sprite-stack-render` and `depthshift`.
+- `trimvideo` hands on a link as it came when nothing has to be cut. It is sure to make a file when its saved `start` is 0.01 or more and no wire decides it, or when its own clip is sure to be a file.
+
+When several wires reach the port and not all of them are sure to bring a file, the run starts. What a model makes can be a link or a file. All of this is looked at once more when the step has its inputs, before its request.
 
 ### Video and 3D
 
 - All of them but `model3d` send the [settings that the model takes](#settings-that-only-some-models-take).
 - `ivideo` sends `image` as the first picture.
-- `vedit` sends the clip, and `keyframe` with `keyframeTime` in seconds. `background` must be a public `https` link, with MP4 output.
-- `lipsync` sends the sound and a portrait. Some models need no portrait. The catalog says which. It sends no LoRA, so LoRA fields that are left over from another type are neither sent nor checked.
+- `vedit` sends the clip, and `keyframe` with `keyframeTime` in seconds. `background` must be a public `https` link, with MP4 output: any other `output_format` in `modelOpts` is `invalid-setting`.
+- `lipsync` sends the sound and a portrait. A model without `capabilities.image_to_video` in its row needs no portrait. One that is wired is left out, with the warning `input-dropped`. It sends no LoRA, so LoRA fields that are left over from another type are neither sent nor checked.
 - The other ports of these four steps come and go with the model. [More below](#the-extra-inputs-of-a-video-step).
 - An answer to `lipsync` that asks for a left and a right track ends the step with `unsupported-model-input`. The message names the port `audio2`.
 - `model3d` sends pictures, a prompt or a mesh, depending on the model. [More below](#what-a-3d-model-is-given). Without a model it uses `tripo3d/v2.5`, which takes a picture only.
 - What a 3D model takes is in its catalog row: `3d` among the input kinds is a mesh. Without a row, or with one that names no input kinds, this is known: `hyper3d/rigging` takes a mesh or a picture, `hyper3d/lowpoly` all three, `tripo3d/segment` a mesh, `tripo3d/v2.5` a picture, and `wavespeed-ai/hunyuan-3d-v3.1-rapid` a prompt or a picture. Any other model may get a prompt, a picture and a wired mesh.
-- A wired mesh goes out as `model_url`. A model that takes one needs it, or the step ends with `missing-input`. Only `hyper3d/lowpoly` also builds from a prompt or a picture: it needs a mesh only when `modelOpts` has `input_mode` set to `mesh`. A wired mesh sets its `input_mode` to `mesh`, whatever is saved.
+- A wired mesh goes out as `model_url`. A model that takes one needs it, or the step ends with `missing-input`. Only `hyper3d/lowpoly` also builds from a prompt or a picture: it needs a mesh only when `modelOpts` has `input_mode` set to `mesh`. A wired mesh sets its `input_mode` to `mesh`, whatever is saved. A model that is known to take none refuses it with `unsupported-model-input`: `Choose a model that accepts a 3D file.`
+- The port `model` of a `model3d` also takes the name of a model from a text. A text that is a full `https` link, without its outer spaces and with none inside, is a mesh and no name.
+- Meshy N1 paints from a picture. When the row lists `texture_model` and `modelOpts` has it set to `meshy-n1`, the step needs a picture or a `reference`, unless `should_texture` is `false`. Without one it is refused with `missing-input`.
 
 ### The extra inputs of a video step
 
-These ports take what only some models know: an end frame, references, a sound, a second voice, named people, a list of shots. The catalog entry of the model decides which of them count and under what name they go out. Below, *entry* is that catalog row, *lists* means that `supported_parameters.parameters` has the key, and *text* is the `description` of a key. Searches in a text ignore letter case. A port that the model does not take is left out with the warning `input-dropped`, one for each kind of port.
+These ports take what only some models know: an end frame, references, a sound, a second voice, named people, a list of shots. The catalog entry of the model decides which of them count and under what name they go out. Below, *entry* is that catalog row, *lists* means that `supported_parameters.parameters` has the key, and *text* is the `description` of a key. Searches in a text ignore letter case. A wire into a port that the model does not take is [refused](#what-a-video-step-refuses). The run would be paid for without it.
 
 An input counts as wired when it brings something. `null` and an empty text do not count: they change no job, are no reference, rule nothing out and do not fill a requirement.
 
@@ -700,6 +763,8 @@ Lists are in port order.
 - *Second voice.* The entry lists `left_audio` and `right_audio`, and the settings do not ask for a `single` speaker in `people` or `generation_mode`. It is then required.
 - *Lists as text.* The `type` of the key is `text` or `string`, and its text does not have `either prompt or`.
 - *Settings.* `showWhen` names other settings and the values they may have. Each must have one of them now: the value in `modelOpts`, else the one in `supported_parameters.defaults`, else the `default` of the key, else the first of its options, else `false` for a switch. A setting without any of these hides nothing. This holds for every port but those of people.
+- *Character on `vedit`* (`image`). The inputs of the model have `image` and `video` and no `text`. It then cannot do without one. Exceptions: its id has `reference-to-video`, `modelOpts` has `swap_type` set to `object`, or `modelOpts` has a value for `image`, `images`, `imageUrl`, `image_url` or `imageDataUrl`.
+- *Background and keyframe on `vedit`.* The entry lists `background_image` and `keyframes`.
 - *Jobs.* A text with `reference mode`, `image or extend mode`, `reference/edit mode` and the like limits an end frame or a list of references to these jobs. It fits a job whose name, without `video-` in front and `-to-video` behind, is in those words. Outside `vedit`, words with `reference` fit any job when the step takes references. Without a job, or with `auto`, everything fits.
 
 **How many.** For a list, the first number found counts: `maxItems`, `max_items` or `max` of the key or of one that has it as an alias (`max` of a text counts characters and is not used), then a number from the text (`up to 3 images`, `2-4 reference photos`, `one, two or three clips`), for pictures with a listed name then `up to N images` or `up to N reference images` in the description of the model. Without any it is 3 for clips and sounds. For pictures it is 9 when the model id has `seedance` or `minimax-h3`, 6 for `gemini-omni-flash/v1.2`, 4 with `luma` or `ray`, else `included_reference_images`, else 4. Some places are taken:
@@ -708,11 +773,17 @@ Lists are in port order.
 - On `ivideo`, else one when the text of the list says that the first or start picture is included or counts.
 - On `vedit`, one clip when the text of the list has `alongside source`.
 
-Files over the limit are left out, with one warning for each kind. The number in a text is the first match of this pattern. A sentence ends at a full stop.
+More wires than that are [refused](#what-a-video-step-refuses). The wires count, in the order of their ports, and a gap between the ports does not. When one wire brings a list of pictures, those over the limit are left out with the warning `input-dropped`. The number in a text is the first match of this pattern. A sentence ends at a full stop.
 
 ```
 (?:up to|[–-]|\bor)\s*(\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[\w/]+\s+){0,3}?(?:images?|photos?|videos?|clips?|files?|audios?|urls?)\b
 ```
+
+**A switch that belongs to a sound.** When the text of a key for a sound has `Enable` in front of the name of another key that the entry lists, that one goes out as `true` with the wired sound, whatever is saved: `Enable generate_audio` sets `generate_audio`. This search does not ignore letter case.
+
+**A saved task.** `task` set to `edit` or `extend` belongs to `vedit`. The other steps leave it out and make a new clip.
+
+**A mode of another step.** `generation_mode` or `mode` in `modelOpts` can be `talking-avatar`, `lipsync`, `edit`, `extend`, `video-edit`, `video-extend`, `motion-control`, `hdr` or `layout-to-render`. When the options of the key have that value and it is not possible on this step, the run is refused with `invalid-setting`: `This step can’t do “{label}”. Pick another mode or model.` `{label}` is the label of the option. The model would make a plain clip instead. `talking-avatar` and `lipsync` are possible on `lipsync` only, the others as in the table below. Any other mode gives way, as follows.
 
 **The job.** Some entries have a setting that picks the job. It is the first of `generation_mode` and `mode` with an option that ends in `-to-video` or is `reference`, `edit` or `extend`. `lipsync` has none. An option is possible for a step like this:
 
@@ -735,18 +806,31 @@ The job is the first of these that applies:
 
 Wired references then ask for the first possible job that starts with `reference`, unless the job starts with `auto` or `reference` already, or the step is `vedit`. A reference that the model does not take for that job either is not sent and asks for nothing. The job goes out under its key only when it differs from the one in `modelOpts`, or from the default when there is none there. It is decided first. The [settings](#settings-that-only-some-models-take) and the ports then go by it, in a run and in an estimate.
 
-**What is refused.** All of these stop before the request, and before the run when the graph already holds what is needed to know. A [text that a wire brings into an option](#text-wires-into-settings) and that is not known yet puts this off only when the inputs can depend on that option: `mode`, `generation_mode`, `people`, and one that a `showWhen` of the entry names.
+#### What a video step refuses
+
+All of these stop before the request, and before the run when the graph already holds what is needed to know.
+
+A [text that a wire brings into an option](#text-wires-into-settings) of the model may still have to be written by an earlier step. The step is then judged with the saved options and with every choice that the option has, which is `yes` and `no` for a switch. With several such wires all combinations count. The run is refused, with the first problem found, only when every one of them has one. With more than 500 combinations it starts. The step is judged again by the texts that came, before its request.
 
 | Case | Code |
 | --- | --- |
+| A wire into a port that the model does not take on this step with these options. The message is `nanoodle can’t send “{port}” to {model}. Remove that wire or pick another model.` | `unsupported-model-input` |
+| More wires than the model takes. For pictures the message is the one of [`edit`](#how-many-pictures-an-edit-takes), for the others `{model} takes up to {number} of these. Remove the wire to “{port}” or pick another model.` | `unsupported-model-input` |
+| A model that [needs an input](#what-a-model-needs) which the step has no port for | `unsupported-model-input` |
+| A saved mode of another step | `invalid-setting` |
+| No character on `vedit` for a model that needs one | `missing-input` |
 | A sound or a second voice is required, and neither wired nor saved in `modelOpts`. A saved sound is one under `audio`, `audioUrl`, `audio_url` or `audioDataUrl`. For the second voice both `left_audio` and `right_audio` must be saved. They then go out as saved, beside the sound of the port `audio`. The message calls the second voice the right voice. | `missing-input` |
 | An end frame together with a reference that the model takes on this step, unless the text of `end_image` has `combined with reference` | `unsupported-model-input` |
-| A clip or a sound that is a file, for a key whose `label` or text has `https` or `public` and does not mention data URLs. For two voices the message says left voice or right voice. | `invalid-input` |
+| A file for a clip or a sound that [takes only a link](#inputs-that-take-only-a-link). For two voices the message says left voice or right voice. | `invalid-input` |
 | A list that is not a JSON list with something in it. A code fence around it is removed first. It goes out as compact JSON: no spaces between the parts, letters of all alphabets as they are, and numbers as JavaScript writes them, so `2.0` becomes `2`. | `invalid-input` |
 | The entry has `quote_token` as `required`, and `modelOpts` has none, or a blank one. The message is `This model needs a price quote, which nanoodle can’t ask for yet. Pick another model.` | `invalid-setting` |
 | Clips and sounds that are together over the [limit of a request](#size). Only the files that this step would send count, with the clip of `vedit` among them. Pictures do not count, because they can be made smaller. | `body-too-large` |
 
-**Without an entry.** A model that is not in the catalog gets every wire. The names are `last_image`, `reference_images`, `reference_videos`, `reference_audios`, `audioUrl` or `audioDataUrl`, `left_audio` and `right_audio`, and those of the ports themselves. The limits are the ones above, and no job is added.
+In these messages `endframe` is called end frame, `ref1` ref 1, `refvideo1` ref video 1, `refaudio1` ref audio 1, `image` character, `audio2` right voice, `multi_prompt` shots (JSON), `element_list` elements (JSON), `keyframes` keyframes (JSON), `presenter_image` presenter, `presenter_audio` presenter’s voice, `guest_image` guest, and `guest_audio` guest’s voice. The others have their own name.
+
+#### Models without an entry
+
+A model that is not in the catalog gets every wire. The names are `last_image`, `reference_images`, `reference_videos`, `reference_audios`, `audioUrl` or `audioDataUrl`, `left_audio` and `right_audio`, and those of the ports themselves. The limits are the ones above. Files over them are left out with the warning `input-dropped`, one for each kind, because the real limit is not known. No job is added.
 
 ### What the inputs of a video step cost
 
@@ -787,15 +871,15 @@ Some prices are always guesses:
 
 - references, a source clip among them, when `reference_mode` has `per_1000_extra_reference_tokens`;
 - a FLUX.3 source clip. Its entry has rates by quality, `full_per_second_by_mode_and_resolution`, `draft_per_second_by_mode` and `enhance_per_second`. Those with modes have `standard` for a new video and `extend` for a source clip or a job with `extend`;
-- two voices in a `lipsync` step. Models bill the longer one or both, so the sum of both lengths is taken.
+- two voices in a `lipsync` step. The longer one counts when they speak together, and both when they take turns, which `order` in `modelOpts` says with a value that starts with `left_` or `right_`. The catalog has this in words only.
 
 An entry that fits nothing gets a guess from its numbers. Limits and counts, such as `maximum_seconds`, `supported_durations` and `outputs`, are no prices.
 
 ### Sound
 
 - `music`, `remix` and `tts` send the settings that are filled in and [that the model takes](#settings-that-only-some-models-take). `speed` 1 is not sent, and `instrumental` only when it is a yes. `extraJson` is added last and can replace any of them, `model` too. Keys that order several songs are removed, because the step keeps one.
-- `remix` sends its source track as `audio`, a link or the file itself. When the catalog entry lists `audio_url`, only a link will do, and it goes out under that name. A file is refused with `unsupported-model-input` before it is sent, and before the run when that is known by then. The result of a `trim` or `extractaudio` is always a file. `minimax/music-cover` takes a link as `audio_url` and a file as `audio`. An `audio_url` in `extraJson` wins over the wire for both.
-- Models with an id that ends in `/generate-song`, `yue2-3b/text-to-music` or `yue2-3b/music-to-music`, in any case, need lyrics, in a `music` and in a `remix` step. When `extraJson` has the key `lyrics`, that value counts, else the field. A blank is refused with `missing-input` before anything is sent. Lyrics that arrive by wire are judged when they arrive.
+- `remix` sends its source track as `audio`, a link or the file itself. When the catalog entry lists `audio_url`, and for `minimax/music-cover`, [only a link will do](#inputs-that-take-only-a-link), and it goes out under that name. An `audio_url` in `extraJson` wins over the wire.
+- Models with an id that ends in `/generate-song`, `/extend-song`, `yue2-3b/text-to-music` or `yue2-3b/music-to-music`, in any case, need lyrics, in a `music`, a `remix` and a `tts` step. When `extraJson` has the key `lyrics`, that value counts, else the field. A blank is refused with `missing-input` before anything is sent. Lyrics that arrive by wire are judged when they arrive, unless it is known that the wire brings nothing.
 - `tts` can copy the voice of a recording. [More below](#a-voice-sample).
 - `cleanvoice` needs a public `http(s)` link. The provider cannot read an inline file.
 - `transcribe` sends a sound and gives its text. [More below](#a-sound-to-transcribe).
@@ -871,7 +955,7 @@ These are refused before anything is paid, because the result would lack a pictu
 | Fewer pictures than `minItems` | `missing-input` |
 | More pictures than the model takes: `maxItems`, or 4 without it, or the number of named sides, or one | `unsupported-model-input` |
 | Any picture at `image2` or later, for a model that takes only a 3D file. One at `image` alone is left out with the warning `input-dropped`, because it is often left from another model. | `unsupported-model-input` |
-| A 3D file and several pictures, unless the key is `multiview_image_urls`. This also holds for a model that takes no 3D file, which would run without it beside a single picture. | `unsupported-model-input` |
+| A 3D file and several pictures, unless the key is `multiview_image_urls` | `unsupported-model-input` |
 
 Without a catalog entry the key is not known, and it is not guessed: only the first picture is sent, and `input-dropped` tells about the others. `image` must be there.
 
@@ -881,7 +965,9 @@ Without a catalog entry the key is not known, and it is not guessed: only the fi
 
 **Settings.** A setting in `modelOpts` that the entry lists as `array` or `object` and that is still text has a mistake in its JSON. It is refused with `invalid-setting`.
 
-**The format.** When the `model` output is wired to the `model` port of a `render3d` or `slice-3d`, or to a `mesh` port of a `game` or `build3d`, the model is asked for as GLB, which those open. The setting is one whose key is `format`, ends in `_format` or is `target_formats`, and whose `options` have `glb` in any letter case. Its value now is the one in `modelOpts`, else the one in `supported_parameters.defaults`, else its own `default`. When there is one and it is not GLB, a single choice becomes GLB, and GLB is added to a list. When a single choice was made in `modelOpts`, the warning `setting-dropped` tells so.
+**The format.** When the `model` output is wired to the `model` port of a `render3d` or `slice-3d`, or to a `mesh` port of a `game` or `build3d`, the model is asked for as GLB, which those open. The setting is one whose key is `format`, ends in `_format` or is `target_formats`, and whose `options` have `glb` in any letter case. When they have no `glb` but `gltf`, and one of these steps is a `render3d` or `slice-3d`, which open that too, it is glTF instead. Its value now is the one in `modelOpts`, else the one in `supported_parameters.defaults`, else its own `default`. When there is one and it is another kind, a single choice becomes GLB or glTF, and it is added to a list. When a single choice was made in `modelOpts`, the warning `setting-dropped` tells so.
+
+Some models make one kind of file whatever they are asked for: `meshy/print/multi-color` a 3MF, `tripo3d/splat` a SPLAT, `speridlabs/idol` a PLY, and `tripo3d/v2.5`, `tripo3d/h3.0`, `tripo3d/p2` and `tripo3d/convert` an FBX when `quad` in `modelOpts` is on. Their format is left as it is. When a next step cannot open that kind, the step runs all the same, because the file is still good to save, and gives the warning `file-not-opened` with the name of the first such step: `Quads make this an FBX file, which {step} can’t open. Turn quads off.` or `This model makes a 3MF file, which {step} can’t open. Pick another model.` `slice-3d` opens a PLY.
 
 ### The shape of the source picture
 
@@ -1016,8 +1102,10 @@ Some picture, video and sound models limit the length of a prompt. The executors
 
 | Wired media | What happens |
 | --- | --- |
-| The catalog says that the model cannot take this kind: a picture for `llm`, `vision` or `decide`, a sound, clip or [document](#documents) for `llm`, a portrait for `lipsync`, a character image for `vedit`, a picture for a `model3d` model that takes only text, a file for a `remix` model that takes only links | Refused with `unsupported-model-input` before anything is paid |
-| Extras: a keyframe or one of the [extra inputs of a video step](#the-extra-inputs-of-a-video-step) that the model does not list, files over its limit, a mesh for a model that builds from scratch, the picture at `image` for a `model3d` model that takes only a 3D file | Left out, with the warning `input-dropped` |
+| The catalog says that the model cannot take this kind: a picture for `llm`, `vision` or `decide`, a sound, clip or [document](#documents) for `llm`, a picture for a `model3d` model that takes only text, a mesh for one that builds from scratch, a character, background, keyframe or one of the [extra inputs](#the-extra-inputs-of-a-video-step) for a video step | Refused with `unsupported-model-input` before anything is paid |
+| More pictures wired to `edit`, or more references to a video step, than the model takes | Refused in the same way |
+| A file for an input that [takes only a link](#inputs-that-take-only-a-link) | Refused before anything is paid |
+| Pictures over the limit that come in a list on one wire, a portrait for a `lipsync` model that needs none, the picture at `image` for a `model3d` model that takes only a 3D file | Left out, with the warning `input-dropped` |
 | Pictures for `model3d` that the model cannot take [as they are wired](#what-a-3d-model-is-given) | Refused before anything is paid |
 | The model is not in the catalog, or there is no catalog | Sent, each under its usual name. Also a mesh, unless the model is [known](#video-and-3d) to build from scratch. |
 
@@ -1094,6 +1182,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 
 - `mupload` gives its `model`, else its `url`, which must start with `https://`. Another address is refused with `invalid-input` before the run. The link is handed on as it is and never fetched by this step.
 - `render3d` opens GLB and self-contained glTF, `slice-3d` also a Gaussian PLY. For any other file they fail with `media-failed`, and the message names the kind of file and what the step opens. The kind is read from the first bytes: GLB, FBX, PLY, BLEND, USDZ, 3MF, ZIP, glTF, STL (also a binary one, by its size) or OBJ. When those do not tell and the file cannot be opened, the ending of the link does.
+- `render3d` makes a picture or a video, and `sprite-stack-render` a video only with `turntable` or a strip of several poses. A step that is wired to the video of one that made a picture fails with `missing-input`. That is known before the run when no wire decides the `mode`, or the `turntable` and the `frames` of the `slice-3d` that makes the strip. A strip from anywhere else can have poses, so that run starts. The message says what to change: `Render 3D is set to Still image. Set its Output to Video to use its video.` or `Sprite stack render made a still picture. Turn on “Record turntable” to use its video.` It does run when the picture of the same render, or another wire to the same port, goes to it too.
 - A linked 3D file that cannot be downloaded has the code `download`. The message says that the file behind the link cannot be read and should be uploaded.
 
 ### What the steps do
@@ -1111,7 +1200,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `depthshift` | A seamless loop from a picture and its depth map. |
 | `slice-3d` | Layers of a GLB, a self-contained glTF or a Gaussian PLY as one strip, with a layout and a preview. With `frames` above 1, one strip per pose of the animation `clip`. A PLY has no animation: `frames` above 1 or a `clip` is `invalid-setting`. |
 | `sprite-stack-render` | Draws the strip as a turned stack. An animated strip or `turntable` also gives a video. |
-| `render3d` | A picture or a turntable video of a GLB or a self-contained glTF. For a video a `transparent` background is drawn as `#000000`, so that soft edges blend into it. A step that is wired to the video of a render set to a picture fails with `missing-input`, before the run when that is known by then. It does run when the picture of the same render, or another wire to the same port, goes to it too. |
+| `render3d` | A picture or a turntable video of a GLB or a self-contained glTF. For a video a `transparent` background is drawn as `#000000`, so that soft edges blend into it. See [what a render hands on](#files-in-3d). |
 | `mask` | A [black and white picture](#masks) of what is solid or bright in another one, for `inpaint`. A PNG of the same size. |
 | `qr` | A [QR code](#qr-codes) in black and white or grown out of two materials, alone or on a picture. The other looks are a JPEG. Black and white is a PNG, but a JPEG on a picture that is neither a PNG nor an SVG. Alone it is 1024 × 1024 pixels. |
 | `lettering` | Words cut from one material and sewn on another. A JPEG of 1024 × 1024 pixels. |

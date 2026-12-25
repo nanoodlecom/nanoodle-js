@@ -162,22 +162,15 @@ export function audioParams(n, row) {
   return { send, notSent: notSent.filter(({ field, key = field }) => !Object.hasOwn(extra, key) && !dropped.includes(key)) };
 }
 
-/**
- * The source track of a Remix step under the name that its model reads. Most read `audio`. A row that lists
- * audio_url takes only a link there. An audio_url in extraJson wins over the wire.
- */
+/** Does the model open the track itself, so that only a link will do? */
+export const opensTrack = (n, row) => !!row?.supported_parameters?.audio_url || AUDIO_URL_MODELS.has(modelId(n).toLowerCase());
+/** The link to a track in extraJson. It wins over the wire. */
+export const trackLink = (n) => extraParams(n.fields).audio_url;
+
+/** The source track of a Remix step under the name that its model reads: `audio_url` for a link, else mostly `audio`. */
 export function remixTrack(n, source, row) {
-  const listed = !!row?.supported_parameters?.audio_url, hosted = /^https?:/i.test(source);
-  if (listed || AUDIO_URL_MODELS.has(modelId(n).toLowerCase())) {
-    const typed = extraParams(n.fields).audio_url;
-    if (filledText(typed)) return { audio_url: typed };
-    if (hosted) return { audio_url: source };
-    if (listed) {
-      throw new NanoodleError("this model needs a hosted track, and this one is a file — wire a track from a Music step or a public link, or pick another model",
-        { code: "unsupported-model-input" });
-    }
-  }
-  if (!hosted && source.length > MEDIA_INLINE_MAX) {
+  if (opensTrack(n, row)) return { audio_url: filledText(trackLink(n)) ? trackLink(n) : source };
+  if (!/^https?:/i.test(source) && source.length > MEDIA_INLINE_MAX) {
     throw new NanoodleError("source audio is too large to inline (~4 MB send limit) — cut it with a Trim audio step", { code: "body-too-large" });
   }
   return { audio: source };

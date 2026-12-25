@@ -319,19 +319,17 @@ test("vedit: public beach sample goes in background_image only on an MP4 model t
       { id: "l2", from: { node: "bg", port: "image" }, to: { node: "swap", port: "background" } },
     ],
   }, { ...mockOpts(srv), catalog });
-  for (const model of ["replace", "plain"]) {
-    srv.script("POST /api/generate-video", { json: { runId: "bg", cost: 0.14 } });
-    srv.script("GET /api/video/status", { json: { status: "COMPLETED", output: { url: "https://cdn.example/edit.mp4" } } });
-    await mk(model).run({});
-  }
+  srv.script("POST /api/generate-video", { json: { runId: "bg", cost: 0.14 } });
+  srv.script("GET /api/video/status", { json: { status: "COMPLETED", output: { url: "https://cdn.example/edit.mp4" } } });
+  await mk("replace").run({});
+  await assert.rejects(mk("plain").run({}), { code: "unsupported-model-input", message: /can’t send “background” to plain\./ });
   await assert.rejects(mk("replace", "webm").run({}), /MP4/);
   await assert.rejects(mk("replace", "mp4", "data:image/png;base64,TEST").run({}), /HTTPS/);
   const sent = srv.of("POST /api/generate-video");
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 1);
   assert.equal(sent[0].json.videoUrl, "https://nanoodle.com/examples/field-notes/media/11-clip.mp4");
   assert.equal(sent[0].json.background_image, "https://nanoodle.com/examples/field-notes/media/11-background.png");
   assert.ok(!("imageDataUrl" in sent[0].json));
-  assert.ok(!("background_image" in sent[1].json));
 });
 
 test("vedit: wired keyframe still rides as keyframes[{time, image_url}] (catalog keyframes array param only)", async (t) => {
@@ -343,7 +341,7 @@ test("vedit: wired keyframe still rides as keyframes[{time, image_url}] (catalog
     { id: "lucy-edit-pro", architecture: { modality: "text+video->video", input_modalities: ["text", "video"] }, capabilities: { video_to_video: true },
       supported_parameters: { parameters: { prompt: { type: "string" } } } },
   ] };
-  const mk = (model, fields = {}) => Workflow.fromJSON({
+  const mk = (model, fields = {}, wired = true) => Workflow.fromJSON({
     nodes: [
       { id: "n1", type: "vupload", fields: { video: "https://cdn.example/src.mp4" } },
       { id: "n2", type: "upload", fields: { image: "data:image/png;base64,KEY" } },
@@ -351,7 +349,7 @@ test("vedit: wired keyframe still rides as keyframes[{time, image_url}] (catalog
     ],
     links: [
       { id: "l1", from: { node: "n1", port: "video" }, to: { node: "n3", port: "video" } },
-      { id: "l2", from: { node: "n2", port: "image" }, to: { node: "n3", port: "keyframe" } },
+      ...(wired ? [{ id: "l2", from: { node: "n2", port: "image" }, to: { node: "n3", port: "keyframe" } }] : []),
     ],
   }, { ...mockOpts(srv), catalog });
   const run = async (wf) => {
@@ -361,10 +359,13 @@ test("vedit: wired keyframe still rides as keyframes[{time, image_url}] (catalog
   };
   // the wire wins over a stored modelOpts.keyframes copy, stamped with the node's keyframeTime
   await run(mk("ltx-shot-edit", { modelOpts: { keyframes: [{ time: 0, image_url: "https://cdn.example/stale.jpg" }], effect_strength: 1 } }));
-  // a model without the param receives no keyframes at all — neither the stale
-  // wire nor a stored modelOpts copy from an earlier keyframes model
-  await run(mk("lucy-edit-pro", { modelOpts: { keyframes: [{ time: 0, image_url: "https://cdn.example/stale.jpg" }] } }));
-  const [shot, lucy] = srv.of("POST /api/generate-video");
+  // a model without the param receives no keyframes at all: a wire is refused, and a
+  // stored modelOpts copy from an earlier keyframes model stays home
+  const stale = { modelOpts: { keyframes: [{ time: 0, image_url: "https://cdn.example/stale.jpg" }] } };
+  await assert.rejects(mk("lucy-edit-pro", stale).run({}), { code: "unsupported-model-input", message: /can’t send “keyframe” to lucy-edit-pro\./ });
+  await run(mk("lucy-edit-pro", stale, false));
+  const [shot, lucy, ...more] = srv.of("POST /api/generate-video");
+  assert.equal(more.length, 0);
   assert.deepEqual(shot.json.keyframes, [{ time: 3, image_url: "data:image/png;base64,KEY" }]);
   assert.equal(shot.json.effect_strength, 1);
   assert.ok(!("keyframes" in lucy.json));
@@ -687,7 +688,7 @@ test("MiniMax Cover preserves manual sources and does not change other Remix or 
     ["minimax/music-cover", wired, { audio_url: manual, audio: "unused" }, { audio_url: manual }],
     ["minimax/music-cover", WAV_DATA_URL, { audio_url: manual }, { audio_url: manual }],
     ["minimax/music-cover", wired, { audio_url: "  " }, { audio_url: wired }],
-    ["minimax/music-cover", WAV_DATA_URL, {}, { audio: WAV_DATA_URL }],
+    ["minimax/music-cover", WAV_DATA_URL, {}, null], // it takes only a link, also when no catalog says so
     ["ace-step-cover", wired, {}, { audio: wired }],
   ]) {
     const wf = Workflow.fromJSON({
@@ -697,6 +698,12 @@ test("MiniMax Cover preserves manual sources and does not change other Remix or 
       ],
       links: [{ id: "l1", from: { node: "source", port: "audio" }, to: { node: "cover", port: "audio" } }],
     }, mockOpts(srv));
+    if (!expected) {
+      const paid = srv.requests.length;
+      await assert.rejects(wf.run({}), { code: "unsupported-model-input", message: /needs a hosted track/ });
+      assert.equal(srv.requests.length, paid);
+      continue;
+    }
     await wf.run({});
     assert.deepEqual(srv.of("POST /api/v1/audio/speech").at(-1).json, { model, input: "make it jazz", ...expected });
   }

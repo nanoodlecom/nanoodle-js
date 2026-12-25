@@ -108,10 +108,9 @@ test("image variations clamp: catalog item present clamps to max_output_images (
   assert.equal(srv.requests[2].json.n, 4);
 });
 
-test("edit ref cap: surplus wired images dropped to max_input_images (with a node-progress note)", async (t) => {
+test("edit: a picture wired past max_input_images is refused before paying", async (t) => {
   const srv = await startMockServer();
-  t.after(() => t.diagnostic("done") ?? srv.close());
-  srv.script("POST /v1/images/generations", { json: { data: [{ b64_json: PNG_B64 }], cost: 0 } });
+  t.after(() => srv.close());
 
   const nodes = [
     { id: "u1", type: "upload", fields: { image: PNG_DATA_URL } },
@@ -124,13 +123,9 @@ test("edit ref cap: surplus wired images dropped to max_input_images (with a nod
     { id: "l2", from: { node: "u2", port: "image" }, to: { node: "e1", port: "image2" } },
     { id: "l3", from: { node: "u3", port: "image" }, to: { node: "e1", port: "image3" } },
   ];
-  const notes = [];
-  const result = await one(srv, nodes, links, { catalog: { image: [{ id: "m", supported_parameters: { max_input_images: 2 } }] } })
-    .run({}, { onProgress: (e) => { if (e.type === "node-progress") notes.push(e.message); } });
-  const sent = srv.requests[0].json.imageDataUrl;
-  assert.ok(Array.isArray(sent) && sent.length === 2, "3 refs capped to 2");
-  assert.ok(notes.some((m) => /dropped 1 image/.test(m)), "progress note emitted");
-  assert.deepEqual(result.warnings, [{ code: "input-dropped", message: "dropped 1 image(s) over this model's limit of 2", nodeId: "e1" }]);
+  await assert.rejects(one(srv, nodes, links, { catalog: { image: [{ id: "m", supported_parameters: { max_input_images: 2 } }] } }).run({}),
+    { code: "unsupported-model-input", nodeId: "e1", message: /picture limit for m is 2\. Remove the wire to “image 3”/ });
+  assert.equal(srv.requests.length, 0);
 });
 
 test("music/remix duration + tts voice gate on catalog supported_parameters", async (t) => {
@@ -164,12 +159,12 @@ test("music/remix duration + tts voice gate on catalog supported_parameters", as
   assert.equal(srv.requests[3].json.voice, "nova");
 });
 
-test("video refs: catalog resolves the model's real wire key + cap; a known no-ref model ignores wires", async (t) => {
+test("video refs: the catalog gives the model's own key and cap, and a wire that it does not take is refused", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
   const done = { json: { data: { status: "COMPLETED", output: { video: { url: "https://cdn.example/v.mp4" } } } } };
-  for (let i = 0; i < 3; i++) srv.script("POST /api/generate-video", { json: { runId: "vid_" + i, cost: 0 } });
-  srv.script("GET /api/video/status", [done, done, done]);
+  for (let i = 0; i < 2; i++) srv.script("POST /api/generate-video", { json: { runId: "vid_" + i, cost: 0 } });
+  srv.script("GET /api/video/status", [done, done]);
 
   const nodes = [
     { id: "u1", type: "upload", fields: { image: PNG_DATA_URL } },
@@ -181,25 +176,18 @@ test("video refs: catalog resolves the model's real wire key + cap; a known no-r
     { id: "l2", from: { node: "u2", port: "image" }, to: { node: "v1", port: "ref2" } },
   ];
 
-  // model declares reference_image_urls with max 1 → refs ride that key, clamped, with a note
-  const notes = [];
+  // model declares reference_image_urls with max 1 → one ref rides that key, a second is over the limit
   const catalog = { video: [{ id: "luma-like", supported_parameters: { parameters: {
     reference_image_urls: { max: 1 },
   } } }] };
-  await one(srv, nodes, links, { catalog }).run({}, { onProgress: (e) => { if (e.type === "node-progress") notes.push(e.message); } });
+  await one(srv, nodes, links.slice(0, 1), { catalog }).run({});
   const b1 = srv.of("POST /api/generate-video")[0].json;
-  assert.deepEqual(b1.reference_image_urls, [PNG_DATA_URL], "2 refs capped to the declared max of 1");
+  assert.deepEqual(b1.reference_image_urls, [PNG_DATA_URL]);
   assert.equal(b1.reference_images, undefined, "hardcoded spelling never sent when the model names another");
-  assert.ok(notes.some((m) => /dropped 1 reference image/.test(m)), "over-cap drop note emitted");
-
-  // model KNOWN to take no refs → wires ignored (degraded render, never a bad param), with a note
-  const notes2 = [];
-  await one(srv, nodes, links, { catalog: { video: [{ id: "luma-like", supported_parameters: { parameters: {} } }] } })
-    .run({}, { onProgress: (e) => { if (e.type === "node-progress") notes2.push(e.message); } });
-  const b2 = srv.of("POST /api/generate-video")[1].json;
-  assert.equal(b2.reference_images, undefined);
-  assert.equal(b2.reference_image_urls, undefined);
-  assert.ok(notes2.some((m) => /reference image\(s\) ignored/.test(m)), "ignored note emitted");
+  const refused = (cat, message) => assert.rejects(one(srv, nodes, links, { catalog: cat }).run({}), { code: "unsupported-model-input", nodeId: "v1", message });
+  await refused(catalog, /picture limit for luma-like is 1\. Remove the wire to “ref 2”/);
+  await refused({ video: [{ id: "luma-like", supported_parameters: { parameters: {} } }] }, /can’t send “ref 1” to luma-like\./);
+  assert.equal(srv.of("POST /api/generate-video").length, 1);
 
   // vedit honors ref wires the same way (no catalog → most-common spelling, refMaxFor cap)
   const vnodes = [
@@ -212,7 +200,7 @@ test("video refs: catalog resolves the model's real wire key + cap; a known no-r
     { id: "l2", from: { node: "u1", port: "image" }, to: { node: "v1", port: "ref1" } },
   ];
   await one(srv, vnodes, vlinks).run({});
-  const b3 = srv.of("POST /api/generate-video")[2].json;
+  const b3 = srv.of("POST /api/generate-video")[1].json;
   assert.deepEqual(b3.reference_images, [PNG_DATA_URL], "vedit forwards wired refs");
 });
 
@@ -231,32 +219,26 @@ test("video edit routes the character image only to models that take one", async
     { from: { node: "portrait", port: "image" }, to: { node: "video", port: "image" } },
     { from: { node: "driver", port: "video" }, to: { node: "video", port: "video" } },
   ];
-  // image+text+video models would make a new video from the picture, so it stays home, with a warning.
-  for (const inputs of [["image", "video"], ["text", "image", "video"]]) {
-    srv.script("POST /api/generate-video", { json: { runId: "vid_motion", cost: 0 } });
-    srv.script("GET /api/video/status", done);
-    const catalog = { video: [{ id: model, architecture: { input_modalities: inputs } }] };
-    const workflow = one(srv, nodes, links, { catalog });
-    assert.deepEqual(workflow.warnings, []);
-    const { warnings } = await workflow.run();
-    const { json } = srv.of("POST /api/generate-video").at(-1);
-    assert.equal(json.videoDataUrl, clip);
-    assert.equal(json.imageDataUrl, inputs.includes("text") ? undefined : PNG_DATA_URL);
-    assert.deepEqual(warnings.map((w) => w.code), inputs.includes("text") ? ["input-dropped"] : []);
+  const catalog = (inputs) => ({ video: [{ id: model, architecture: { input_modalities: inputs } }] });
+  srv.script("POST /api/generate-video", { json: { runId: "vid_motion", cost: 0 } });
+  srv.script("GET /api/video/status", done);
+  await one(srv, nodes, links, { catalog: catalog(["image", "video"]) }).run();
+  const [{ json }] = srv.of("POST /api/generate-video");
+  assert.equal(json.videoDataUrl, clip);
+  assert.equal(json.imageDataUrl, PNG_DATA_URL);
+  // image+text+video models would make a new video from the picture, and the others would be paid to ignore it.
+  for (const inputs of [["text", "image", "video"], ["text", "video"]]) {
+    await assert.rejects(one(srv, nodes, links, { catalog: catalog(inputs) }).run(), { code: "unsupported-model-input", nodeId: "video" });
   }
-  // A model that states it takes no picture at all is not paid to ignore one.
-  const paid = srv.of("POST /api/generate-video").length;
-  const catalog = { video: [{ id: model, architecture: { input_modalities: ["text", "video"] } }] };
-  await assert.rejects(one(srv, nodes, links, { catalog }).run(), { code: "unsupported-model-input", nodeId: "video" });
-  assert.equal(srv.of("POST /api/generate-video").length, paid);
+  assert.equal(srv.of("POST /api/generate-video").length, 1);
 });
 
 test("video refs: pricing evidence stands in for the missing param (minimax-h3), cap 9 by family", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
   const done = { json: { data: { status: "COMPLETED", output: { video: { url: "https://cdn.example/v.mp4" } } } } };
-  for (let i = 0; i < 3; i++) srv.script("POST /api/generate-video", { json: { runId: "vid_" + i, cost: 0 } });
-  srv.script("GET /api/video/status", [done, done, done]);
+  for (let i = 0; i < 2; i++) srv.script("POST /api/generate-video", { json: { runId: "vid_" + i, cost: 0 } });
+  srv.script("GET /api/video/status", [done, done]);
 
   // Six wired refs: h3 takes 9 (6-9 bill extra), so none are dropped.
   const nodes = [
@@ -278,13 +260,15 @@ test("video refs: pricing evidence stands in for the missing param (minimax-h3),
   // pricing evidence with no family entry → the included count is the cap
   const other = { id: "someone-else-v1", supported_parameters: { parameters: { duration: {} } },
     pricing: { output_per_second: 0.1, included_reference_images: 2 } };
-  await one(srv, nodes.map((n) => n.id === "v1" ? { ...n, fields: { ...n.fields, model: "someone-else-v1" } } : n), links, { catalog: { video: [other] } }).run({});
+  const on = (row, wires) => one(srv, nodes.map((n) => (n.id === "v1" ? { ...n, fields: { ...n.fields, model: row.id } } : n)), wires, { catalog: { video: [row] } }).run({});
+  await on(other, links.slice(0, 2));
   assert.equal(srv.of("POST /api/generate-video")[1].json.reference_images.length, 2);
+  await assert.rejects(on(other, links), { code: "unsupported-model-input", message: /limit for someone-else-v1 is 2\. Remove the wire to “ref 3”/ });
 
   // no param key AND no ref pricing → still "no refs" (an ignored-but-sent array is charged)
   const plain = { id: "plain-v1", supported_parameters: { parameters: { duration: {} } }, pricing: { output_per_second: 0.1 } };
-  await one(srv, nodes.map((n) => n.id === "v1" ? { ...n, fields: { ...n.fields, model: "plain-v1" } } : n), links, { catalog: { video: [plain] } }).run({});
-  assert.equal(srv.of("POST /api/generate-video")[2].json.reference_images, undefined);
+  await assert.rejects(on(plain, links), { code: "unsupported-model-input", message: /can’t send “ref 1” to plain-v1\./ });
+  assert.equal(srv.of("POST /api/generate-video").length, 2);
 });
 
 test("video dims: catalog wire-name mapping (orientation/seconds) + default backfill", async (t) => {
@@ -399,12 +383,13 @@ test("lipsync preset-only avatar (catalog image_to_video false): runs on audio a
   assert.equal(res.get("l1").url, "https://cdn.example/av.mp4");
 });
 
-test("lipsync preset-only avatar: a wired image is refused before paying", async (t) => {
+test("lipsync preset-only avatar: a wired image stays home, with a warning", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
-  await assert.rejects(Workflow.fromJSON(lipsyncGraph("heygen/avatar-v", true), mockOpts(srv, { catalog: AVATAR_CATALOG })).run({}),
-    { code: "unsupported-model-input", nodeId: "l1" });
-  assert.equal(srv.of("POST /api/generate-video").length, 0);
+  scriptVideo(srv);
+  const { warnings } = await Workflow.fromJSON(lipsyncGraph("heygen/avatar-v", true), mockOpts(srv, { catalog: AVATAR_CATALOG })).run({});
+  assert.ok(!("imageDataUrl" in srv.of("POST /api/generate-video")[0].json));
+  assert.deepEqual(warnings.map(({ code, nodeId }) => [code, nodeId]), [["input-dropped", "l1"]]);
 });
 
 test("lipsync preset-only check also honors a normalized catalog row (i2v:false)", async (t) => {
@@ -462,36 +447,43 @@ test("Omni 1.2 reference mode keeps six wired refs on tvideo/vedit with and with
     const nodes = refs.map((image, i) => ({ id: "u" + i, type: "upload", fields: { image } }));
     nodes.push({ id: "source", type: "vupload", fields: { video: "https://cdn.example/src.mp4" } });
     nodes.push({ id: "v", type, fields: { model, prompt: "pan", modelOpts: { mode: "reference" } } });
-    const links = refs.map((_, i) => ({ id: "r" + i, from: { node: "u" + i, port: "image" }, to: { node: "v", port: "ref" + (i + 1) } }));
+    // Without the catalog nobody knows the limit before the run, and what is over it is left out.
+    const links = refs.slice(0, cat ? 6 : 7).map((_, i) => ({ id: "r" + i, from: { node: "u" + i, port: "image" }, to: { node: "v", port: "ref" + (i + 1) } }));
     if (type === "vedit") links.push({ id: "video", from: { node: "source", port: "video" }, to: { node: "v", port: "video" } });
     const notes = [];
     await one(srv, nodes, links, { catalog: cat }).run({}, { onProgress: e => { if (e.type === "node-progress") notes.push(e.message); } });
     const body = srv.of("POST /api/generate-video").at(-1).json;
     assert.equal(body.mode, "reference");
     assert.deepEqual(body.reference_images, refs.slice(0, 6), `${type} ${cat ? "catalog" : "offline"}: all six in order, seventh capped`);
-    assert.ok(notes.some(m => /dropped 1 reference image/.test(m)));
+    assert.equal(notes.some(m => /dropped 1 reference image/.test(m)), !cat);
   }
 });
 
 test("reference mode capability matches word boundary/case and preserves explicit keys/caps", async () => {
   for (const [value, enabled] of [["reference", true], ["REFERENCE", true], ["reference-to-video", true], ["references", false], ["edit", false]]) {
     let sent;
-    await RUNNERS.tvideo({ type: "tvideo", fields: { model: "mode-only", prompt: "pan" } }, { ref1: PNG_DATA_URL }, {
+    const run = RUNNERS.tvideo({ type: "tvideo", fields: { model: "mode-only", prompt: "pan" } }, { ref1: PNG_DATA_URL }, {
       catalog: { video: [{ id: "mode-only", supported_parameters: { parameters: { mode: { options: [{ value }] } } } }] },
       video: async (_model, _prompt, opts) => { sent = opts; return "video"; },
     });
-    assert.equal(sent.refKey, enabled ? "reference_images" : undefined, value);
-    assert.deepEqual(sent.refImages, enabled ? [PNG_DATA_URL] : undefined, value);
+    if (!enabled) {
+      await assert.rejects(run, { code: "unsupported-model-input" }, value);
+      continue;
+    }
+    await run;
+    assert.equal(sent.refKey, "reference_images", value);
+    assert.deepEqual(sent.refImages, [PNG_DATA_URL], value);
   }
   let sent;
-  await RUNNERS.tvideo({ type: "tvideo", fields: { model: "google/gemini-omni-flash/v1.2", prompt: "pan" } }, { ref1: PNG_DATA_URL, ref2: PNG_DATA_URL }, {
+  const omni = (wired) => RUNNERS.tvideo({ type: "tvideo", fields: { model: "google/gemini-omni-flash/v1.2", prompt: "pan" } }, wired, {
     catalog: { video: [{ id: "google/gemini-omni-flash/v1.2", supported_parameters: { parameters: {
       mode: { options: [{ value: "reference" }] }, reference_image_urls: { maxItems: 1 },
     } } }] },
     video: async (_model, _prompt, opts) => { sent = opts; return "video"; },
   });
+  await omni({ ref1: PNG_DATA_URL });
   assert.equal(sent.refKey, "reference_image_urls", "explicit key wins over mode fallback");
-  assert.equal(sent.refImages.length, 1, "explicit max wins over family default");
+  await assert.rejects(omni({ ref1: PNG_DATA_URL, ref2: PNG_DATA_URL }), /picture limit for google\/gemini-omni-flash\/v1\.2 is 1\./, "explicit max wins over family default");
 });
 
 test("llm bare img port: a wire to `img` (no digit) delivers the image like img1 does", async (t) => {
