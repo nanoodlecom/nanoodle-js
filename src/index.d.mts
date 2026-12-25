@@ -6,7 +6,7 @@
 /* ---------- graph ---------- */
 
 /** The type of data a port carries. */
-export type PortType = "text" | "image" | "audio" | "video" | "model3d";
+export type PortType = "text" | "image" | "audio" | "video" | "model3d" | "game";
 
 export interface GraphNode {
   id: string;

@@ -27,7 +27,8 @@ A field is an input when callers are meant to fill it and no wire feeds it. Step
 | `choice` | `selected`: one of the lines in `options` |
 | `upload`, `aupload`, `vupload`, `mupload` | `image`, `audio`, `video`, `model` |
 | `llm` | `prompt`, and `system`, which is optional |
-| `image`, `tvideo`, `music`, `remix`, `tts` | `prompt` |
+| `image`, `tvideo`, `music`, `remix`, `tts`, `draw2d`, `build3d` | `prompt` |
+| `game` | `prompt`, and `game`, the text of a saved game to change, which is optional |
 | `inpaint` | `prompt`, `image` and `mask`. White in the mask marks what to repaint. |
 | `model3d` | `prompt` or `image` or both, depending on the model |
 | `endpoint` | `prompt`. Optional when the `text` port is wired. |
@@ -127,6 +128,8 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 
 | Step | Setting | Kind | Default | Allowed |
 | --- | --- | --- | --- | --- |
+| `build3d` | rounds | number | `2` | — |
+| `build3d` | reasoningEffort | select | `low` | suggested: default, low, medium, high |
 | `cleanvoice` | url | text | — | — |
 | `combine` | dedup | boolean | `true` | true, false |
 | `composite` | layout | select | `over` | over, row, grid |
@@ -141,6 +144,8 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 | `depthshift` | shiftY | number | `0` | — |
 | `depthshift` | frames | number | `24` | — |
 | `depthshift` | fps | number | `24` | — |
+| `draw2d` | rounds | number | `2` | — |
+| `draw2d` | reasoningEffort | select | `low` | suggested: default, low, medium, high |
 | `edit` | prompt | textarea | — | — |
 | `edit` | size | select | `1024x1024` | suggested: 1024x1024, 1024x1536, 1536x1024, auto |
 | `edit` | seed | number | — | — |
@@ -150,6 +155,8 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 | `endpoint` | auth | text | blank | — |
 | `extractaudio` | start | number | `0` | — |
 | `extractaudio` | length | number | — | — |
+| `game` | rounds | number | `3` | — |
+| `game` | reasoningEffort | select | `default` | suggested: default, low, medium, high |
 | `image` | size | select | `1024x1024` | suggested: 1024x1024, 1024x1536, 1536x1024, auto |
 | `image` | variations | number | `1` | — |
 | `image` | seed | number | — | — |

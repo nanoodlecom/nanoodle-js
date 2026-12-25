@@ -77,7 +77,7 @@ const EXT_MIME = {
   ".aac": "audio/aac", ".flac": "audio/flac", ".m4a": "audio/mp4",
   ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
   ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".ply": "model/ply",
-  ".txt": "text/plain", ".json": "application/json",
+  ".txt": "text/plain", ".json": "application/json", ".html": "text/html",
 };
 
 const MIME_EXT = {
@@ -86,7 +86,7 @@ const MIME_EXT = {
   "audio/flac": "flac", "audio/mp4": "m4a",
   "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
   "model/gltf-binary": "glb", "model/gltf+json": "gltf", "model/ply": "ply", "application/ply": "ply", "application/x-ply": "ply",
-  "text/plain": "txt", "application/json": "json",
+  "text/plain": "txt", "application/json": "json", "text/html": "html",
 };
 
 /**

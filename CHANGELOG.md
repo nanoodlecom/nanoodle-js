@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.18.0 (2026-12-25)
+
+### Added
+- **New step `game`.** A chat model builds a whole browser game. The step plays it in Chromium, and the model repairs it with diffs until every check holds: it runs, keys work, it can show its map and its animated characters, and a recorded win can be repeated. Wire a game in to change it. Outputs: `game` (one HTML file), `image`, `map`, `cast` and `report`.
+- **New steps `draw2d` and `build3d`.** A chat model writes a drawing or a 3D model as code. The step runs the code in Chromium, shows the model its own work, and applies its improvements as diffs. `draw2d` gives a see-through PNG, a sprite sheet and its `layout`. `build3d` gives a GLB file with named parts and animations. Wire a result into another step to change it. `build3d` also adds parts and clips to any other GLB file, skinned ones too.
+- **3D models in games.** Wire GLB files into `mesh`, `mesh2` and so on of a `game` step. The game shows them with their skins and animations.
+- `modelStage` and `sheetStage` in `nanoodle/browser` show a GLB file or a sprite sheet with its clips.
+- `GAME_BUILDERS` marks the models that finished our test games, with the reasoning effort that worked, if they need one. `scripts/mark-game-builders.mjs` tests a model and prints its row.
+- The command line saves a game's pictures beside it and puts its report into `extraOutputs`.
+
+### Fixed
+- `NANOODLE_CHROME` with a folder, or with a file that cannot be started, is no longer taken for a browser. `render3d` used to fail after the steps before it had been paid for.
+
 ## 0.17.2 (2026-12-25)
 
 ### Fixed

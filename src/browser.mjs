@@ -31,6 +31,8 @@ export { NanoClient, httpError, costFromJson, costFromHeaders, costWithHeaders, 
 export { runResumableMedia } from "./resumable-media.mjs";
 export { NODE_TYPES, displayName, materialize, topoSort, wiredFramesFloor, MAX_FRAMES } from "./graph.mjs";
 export { RUNNERS, IMG_INPUT_ROLES } from "./nodes.mjs"; // per-node executors — the play delegation shim drives these directly
+export { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS } from "./model-rules.mjs"; // the model picker marks these
+export { modelStage, sheetStage } from "./craft-view.mjs"; // moving previews of Build 3D and Draw 2D
 export { catItem, chatModelCan } from "./catalog.mjs";
 export { deriveInputs, deriveOutputs, deriveSettings, INPUT_SPECS, SETTING_SPECS } from "./io.mjs";
 export { planBranches } from "./branches.mjs";

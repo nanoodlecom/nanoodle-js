@@ -490,3 +490,4 @@ This is the only list. Anything else that differs is a bug.
 | Extra commands | `init` writes a starter workflow | none | `load` counts steps and lists problems |
 | Names in the library | `costUsd` | `cost_usd` | `cost_usd` |
 | Runs in a browser | yes, `nanoodle/browser` | no | no |
+| The steps `game`, `draw2d` and `build3d` | yes | no | no |

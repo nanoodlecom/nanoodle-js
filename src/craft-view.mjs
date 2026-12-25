@@ -1,0 +1,111 @@
+/**
+ * Shows the results of Draw 2D and Build 3D moving, in the editor and the app player: a sprite sheet or a
+ * 3D model, with a list of its clips. All 3D stages share one WebGL canvas, because a page may only have a few.
+ */
+import { stageKit } from "./stage-kit.mjs";
+
+const mounted = new WeakMap();
+let shared;
+
+/** Draws on a canvas inside host while it is on the screen. draw(ctx, w, h, clip, seconds) */
+function stage(host, { clips, label, words = {}, size, draw, turnable }) {
+  mounted.get(host)?.close();
+  const doc = host.ownerDocument, view = doc.defaultView, canvas = doc.createElement("canvas"), ctx = canvas.getContext("2d");
+  const still = view.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", label);
+  canvas.style.cssText = `display:block;width:100%;height:100%;object-fit:contain;touch-action:none;${turnable ? "cursor:grab" : ""}`;
+  const box = doc.createElement("div"), bar = doc.createElement("div"), pick = doc.createElement("select"), button = doc.createElement("button");
+  box.style.cssText = "position:relative;width:100%;height:100%"; bar.style.cssText = "position:absolute;left:8px;bottom:8px;display:flex;gap:6px;max-width:calc(100% - 16px)";
+  pick.setAttribute("aria-label", words.clip || "animation");
+  pick.style.cssText = "min-width:0;max-width:100%;width:auto"; pick.dataset.noI18n = "";
+  for (const { name } of clips) { const option = doc.createElement("option"); option.value = option.textContent = name; pick.append(option); }
+  button.type = "button";
+  bar.append(button, pick);
+  box.append(canvas);
+  if (clips.length) box.append(bar);
+  host.replaceChildren(box);
+  let playing = !still && clips.length > 0, at = 0, last = 0, frame = 0, seen = true, closed = false, away = 0;
+  const say = () => { button.textContent = playing ? "⏸" : "▶"; button.setAttribute("aria-label", playing ? words.pause || "pause" : words.play || "play"); };
+  const paint = (now) => {
+    frame = 0;
+    if (closed) return;
+    // A page may take its cards out and put them back. After two seconds only coming into view wakes this one.
+    if (!host.isConnected) return void (++away < 120 && again());
+    away = 0;
+    if (playing) at += Math.min(.1, (now - (last || now)) / 1000);
+    last = now;
+    const [w, h] = size(canvas);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    ctx.clearRect(0, 0, w, h);
+    draw(ctx, w, h, clips.find((c) => c.name === pick.value) || null, at);
+    if (playing && seen) again();
+  };
+  const again = () => { if (!frame && !closed) frame = view.requestAnimationFrame(paint); };
+  const watch = view.IntersectionObserver ? new view.IntersectionObserver((all) => { seen = all.at(-1).isIntersecting; last = 0; if (seen) again(); }) : null;
+  const resize = view.ResizeObserver ? new view.ResizeObserver(again) : null;
+  function close() { closed = true; if (frame) view.cancelAnimationFrame(frame); watch?.disconnect(); resize?.disconnect(); if (mounted.get(host) === handle) mounted.delete(host); }
+  const handle = { close, destroy: close, again };
+  // The card moves when someone drags it. These controls are not a handle for that.
+  for (const el of [bar, ...(turnable ? [canvas] : [])]) el.addEventListener("pointerdown", (e) => e.stopPropagation());
+  pick.addEventListener("change", () => { at = 0; last = 0; again(); });
+  button.addEventListener("click", () => { playing = !playing; last = 0; say(); again(); });
+  if (turnable) turnable(canvas, again);
+  say(); watch?.observe(host); resize?.observe(host); mounted.set(host, handle); again();
+  return handle;
+}
+
+/** A clip that plays once rests for a moment before it starts again. */
+const phase = (clip, seconds) => { const rest = clip.loop === false ? .6 : 0, t = seconds % (clip.seconds + rest); return Math.min(t, clip.seconds * .999); };
+
+/** A GLB file that can be turned with the pointer. → { close, clips } */
+export function modelStage(host, glb, { label = "3D model", words } = {}) {
+  const view = host.ownerDocument.defaultView;
+  if (!view.kit3d) stageKit();
+  const kit = view.kit3d, model = kit.model(glb);
+  shared ??= kit.view(16, 16);
+  const lo = [...model.min], hi = [...model.max];
+  for (const c of model.clips.slice(0, 12)) for (const t of [.25, .5, .75]) { const b = kit.bounds(model, { clip: c.name, time: t * c.seconds }); for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], b.min[i]); hi[i] = Math.max(hi[i], b.max[i]); } }
+  const middle = lo.map((v, i) => (v + hi[i]) / 2), reach = Math.hypot(...hi.map((v, i) => v - lo[i])) / 2 || 1, b = kit.build;
+  const floor = kit.make(b.tube(reach * 1.05, reach * 1.05, reach * .02, { color: "#8792a5", rough: 1 }, { at: [0, -reach * .0105, 0], detail: 64 }));
+  let turn = .6, lift = .25, away = 1;
+  const handle = stage(host, {
+    label, words, clips: model.clips,
+    size: (canvas) => { const r = canvas.getBoundingClientRect(), dense = Math.min(2, view.devicePixelRatio || 1); return [Math.max(64, Math.min(1400, Math.round(canvas.clientWidth * dense || r.width))), Math.max(64, Math.min(1400, Math.round(canvas.clientHeight * dense || r.height)))]; },
+    draw(ctx, w, h, clip, at) {
+      if (shared.canvas.width !== w || shared.canvas.height !== h) { shared.canvas.width = w; shared.canvas.height = h; }
+      const far = reach / Math.sin(15 * Math.PI / 180) * Math.max(1, h / w) * .92 * away;
+      shared.draw({ eye: [middle[0] + far * Math.sin(turn) * Math.cos(lift), middle[1] + far * Math.sin(lift), middle[2] + far * Math.cos(turn) * Math.cos(lift)], look: middle, fov: 30, near: far / 100, far: far * 4, sky: ["#dfe7f2", "#b9c3d3"], shadowSize: reach * 1.3,
+        sun: { from: [Math.sin(turn + .7) * 5, 7, Math.cos(turn + .7) * 5] }, things: [{ model, ...(clip && { clip: clip.name, time: phase(clip, at) }) }, { model: floor, at: [middle[0], model.min[1], middle[2]] }] });
+      ctx.drawImage(shared.canvas, 0, 0);
+    },
+    turnable(canvas, again) {
+      const held = new Map(); let gap = 0;
+      canvas.addEventListener("pointerdown", (e) => { held.set(e.pointerId, e); gap = 0; canvas.setPointerCapture?.(e.pointerId); });
+      canvas.addEventListener("pointermove", (e) => {
+        const was = held.get(e.pointerId); if (!was) return; held.set(e.pointerId, e);
+        if (held.size === 1) { turn -= (e.clientX - was.clientX) * .01; lift = Math.max(-.3, Math.min(1.5, lift + (e.clientY - was.clientY) * .01)); }
+        else { const [p, q] = [...held.values()], now = Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY); if (gap) away = Math.max(.25, Math.min(3, away * gap / now)); gap = now; }
+        again();
+      });
+      for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) canvas.addEventListener(end, (e) => { held.delete(e.pointerId); gap = 0; });
+      canvas.addEventListener("wheel", (e) => { e.preventDefault(); e.stopPropagation(); away = Math.max(.25, Math.min(3, away * Math.exp(e.deltaY * .001))); again(); }, { passive: false });
+    },
+  });
+  // Its pictures arrive a moment later than its shape.
+  for (const part of model.parts) if (part.look.picture && !part.look.picture.complete) part.look.picture.addEventListener("load", handle.again, { once: true });
+  return { ...handle, clips: model.clips.map((c) => c.name) };
+}
+
+/** A sprite sheet, clip by clip. layout: { cell: [w, h], clips: { name: { row, frames, seconds, loop } } } */
+export function sheetStage(host, sheet, layout, { label = "drawing", words } = {}) {
+  const image = new (host.ownerDocument.defaultView.Image)(), [cw, ch] = layout.cell;
+  const clips = Object.entries(layout.clips).map(([name, c]) => ({ name, ...c }));
+  const handle = stage(host, { label, words, clips, size: () => [cw, ch], draw(ctx, w, h, clip, at) {
+    if (!clip || !image.complete || !image.naturalWidth) return;
+    ctx.drawImage(image, Math.floor(phase(clip, at) / clip.seconds * clip.frames) * cw, clip.row * ch, cw, ch, 0, 0, cw, ch);
+  } });
+  image.addEventListener("load", handle.again, { once: true });
+  image.src = sheet;
+  return { ...handle, clips: clips.map((c) => c.name) };
+}
