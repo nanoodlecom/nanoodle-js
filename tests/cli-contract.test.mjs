@@ -155,7 +155,7 @@ test("--catalog takes lists by kind and refuses what is not a model list without
 
 test("--submit-timeout-ms and --poll-interval-ms reach the client", async (t) => {
   const srv = await provider(t);
-  srv.script("POST /api/v1/chat/completions", { ...chatJson("late"), delayMs: 1500 });
+  srv.script("POST /api/v1/chat/completions", { ...chatJson("late"), delayMs: 6000 });
   srv.script("POST /api/generate-video", { json: { runId: "job-1", cost: 0.1 } });
   srv.script("GET /api/video/status", [{ json: { data: { status: "IN_PROGRESS" } } }, { json: { data: { status: "IN_PROGRESS" } } },
     { json: { data: { status: "COMPLETED", output: { video: { url: srv.url + "/clip.mp4" } } } } }]);
@@ -164,7 +164,7 @@ test("--submit-timeout-ms and --poll-interval-ms reach the client", async (t) =>
   const cwd = await cliFolder(t, { "ask.json": ask, "film.json": film });
   const net = ["--api-key", "test-key", "--base-url", srv.url];
 
-  const late = await runCli(["run", "ask.json", ...net, "--submit-timeout-ms", "100"], { cwd });
+  const late = await runCli(["run", "ask.json", ...net, "--submit-timeout-ms", "1500"], { cwd }); // a busy computer needs time to connect, and before that nothing is billed
   assert.equal(late.report.runError.code, "timeout", late.stderr);
   assert.equal(late.report.costExact, false, "it may have been billed");
 
