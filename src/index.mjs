@@ -14,5 +14,8 @@ export { estimateGraphCost, graphModelKinds } from "./estimate.mjs";
 // prompt length caps — a caller doing its own orchestration needs the same trim-and-say-so
 export { PROMPT_CAPS, promptCap, fitPromptText, isPromptTooLong, promptCapFromError } from "./prompt-caps.mjs";
 export { decodeShareUrl, decodeShareFragment, isShareRef, shareFragmentOf } from "./share.mjs";
+// where the paid parts of a long text or recording are kept: in memory, or in a folder that outlives the process
+export { PaidParts } from "./paid-parts.mjs";
+export { PartsFolder } from "./parts-folder.mjs";
 export { parseNanoInvoice } from "./x402.mjs";
 export { qrTerminal, qrModules } from "./qr.mjs";

@@ -173,8 +173,8 @@ export interface NodeError {
 export interface GatedStep { nodeId: string; name: string; yes: number | null; message: string; skipped: string[] }
 export interface PromptTrim { nodeId: string; name: string; from: number; to: number; cap: number }
 /** `code` is "media-placeholder", "share-link-recovered", "input-dropped", "setting-dropped", "output-missing", "image-resized",
- * "audio-trimmed", "qr-colors", "cycle", the code of a bad wire, or "download": a file beside the main result could not be collected. */
-export interface Warning { code: ErrorCode | "media-placeholder" | "share-link-recovered" | "input-dropped" | "setting-dropped" | "output-missing" | "image-resized" | "audio-trimmed" | "qr-colors"; message: string; nodeId?: string;
+ * "audio-trimmed", "sound-reduced", "text-cut", "parts-kept", "qr-colors", "cycle", the code of a bad wire, or "download": a file beside the main result could not be collected. */
+export interface Warning { code: ErrorCode | "media-placeholder" | "share-link-recovered" | "input-dropped" | "setting-dropped" | "output-missing" | "image-resized" | "audio-trimmed" | "sound-reduced" | "text-cut" | "parts-kept" | "qr-colors"; message: string; nodeId?: string;
   /** The link of a file that was left out, for the code "download". It may be signed. */
   url?: string;
 }
@@ -259,6 +259,25 @@ export interface WorkflowOptions extends ClientOptions {
   catalog?: Catalog | null | undefined;
   /** Do not print warnings. Read them from loadWarnings and the result. */
   quiet?: boolean | undefined;
+  /**
+   * Where the paid parts of a long text or recording wait until all are there. Left out: in memory, for the next run of
+   * this workflow. A PartsFolder also keeps them for the next process.
+   */
+  parts?: PaidParts | undefined;
+}
+
+/** The paid parts of long texts and recordings, in memory. Give the same one to workflows that should share it. */
+export class PaidParts {
+  /** Parts that are on their way. Their answers are kept, also when the run has ended. */
+  sending: number;
+  /** Has a run ended with parts that the next one can use? */
+  left: boolean;
+}
+
+/** The same in a folder (Node only). It is made when it is needed, and removed when it is empty. */
+export class PartsFolder extends PaidParts {
+  constructor(dir: string, options?: { onFailure?: (error: Error) => void });
+  dir: string;
 }
 
 export interface RunOptions {
@@ -421,13 +440,21 @@ export class NanoClient {
   /** Submit a video or 3D job and wait for its link. */
   video(model: string, prompt: string, options?: Record<string, any>, imageDataUrl?: string | null, hooks?: CallHooks): Promise<any>;
   audio(model: string, input: string, extra?: Record<string, any>, hooks?: CallHooks): Promise<string>;
+  /** `files`: the sounds of a job that makes several. */
+  audio(model: string, input: string, extra: Record<string, any>, hooks: CallHooks & { wantAssets: true }): Promise<{ url?: string; files: { stem: string; url: string }[] }>;
   /** Speech to text, as text alone. */
   transcribe(model: string, audioUrl: string, language?: string, hooks?: CallHooks & { link?: boolean }): Promise<string>;
   /**
    * The whole answer to a transcription, with its segments or words. An https source goes out as a link,
    * unless `link` is false. `fields`: language, response_format, timestamp_granularities, diarize.
+   * A file that the model does not take whole goes in parts. The result is then a list of `{ start, reply }`.
    */
-  transcription(model: string, source: string, fields?: Record<string, any>, hooks?: CallHooks & { link?: boolean }): Promise<Record<string, any>>;
+  transcription(model: string, source: string, fields?: Record<string, any>, hooks?: CallHooks & {
+    link?: boolean;
+    /** The model's entry in the catalog, for the longest recording that it takes. */
+    row?: () => any;
+    onProgress?: (message: string) => void;
+  }): Promise<Record<string, any> | { start: number; reply: Record<string, any> }[]>;
   fetchMediaDataUrl(url: string, options?: { signal?: AbortSignal }): Promise<string>;
   /** `json`: the file may be JSON. Otherwise that counts as no file. */
   resolveContentUrl(url: string, options?: { signal?: AbortSignal; runId?: string; json?: boolean }): Promise<string>;
@@ -454,6 +481,12 @@ export interface EstimateItem {
   exact: boolean;
   basis: "catalog" | "guess" | null;
   guesses?: string[];
+  /** The paid requests of a step that sends a long text or recording in parts. */
+  requests?: number;
+  /** The most requests of a recording by link, when NanoGPT cannot open the link. */
+  requestsAtMost?: number;
+  /** What to say about these requests. */
+  note?: string;
 }
 
 export interface Estimate {

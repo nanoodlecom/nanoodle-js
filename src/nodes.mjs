@@ -28,6 +28,11 @@ import { dropsSeam } from "./video-ops.mjs";
 import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
+import { SONG_SPLITTER, splitSong, videoSound, VIDEO_SOUND_MODEL } from "./linked-sound.mjs";
+import { withFittedSounds } from "./fitted-sound.mjs";
+import { checkSoundLength } from "./sound-limit.mjs";
+import { promptCap, SHORTEST_SPEECH, speaksInParts } from "./prompt-caps.mjs";
+import { speakInParts, speechTexts } from "./speech-parts.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 import { checkDocumentFits, documentText, documentTooMuch, withDocument } from "./documents.mjs";
 import { splitText } from "./split-text.mjs";
@@ -48,6 +53,12 @@ import { browserStills } from "./browser-media.mjs";
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
 export { loraParams } from "./lora.mjs";
 export { vEditTakesImage } from "./catalog.mjs";
+
+/** For a step that cuts a sound: what it can do and whom it tells that the cut has less than its source. */
+const cutOpts = (ctx) => ({
+  ...mediaOpts(ctx),
+  onReduced: (rate) => noteChanged(ctx, "sound-reduced", `this sound is too long to keep as it is, so it is in mono at ${rate / 1000} kHz`),
+});
 
 /** Match a refusal's words whole: "enlarge" is not "large". The words of an ERROR_CODE count too. */
 const words = (source) => new RegExp(`(?<![a-z0-9])(?:${source})(?![a-z0-9])`, "i");
@@ -570,7 +581,7 @@ const STEPS = {
   },
 
   async trim(n, inp, ctx) {
-    return { audio: await trimAudioToWav(inp.audio, n.fields.start, n.fields.length, ctx?.sound, mediaOpts(ctx)) };
+    return { audio: await trimAudioToWav(inp.audio, n.fields.start, n.fields.length, ctx?.sound, cutOpts(ctx)) };
   },
 
   async trimvideo(n, inp, ctx) {
@@ -579,7 +590,7 @@ const STEPS = {
   },
 
   async extractaudio(n, inp, ctx) {
-    return { audio: await extractAudioToWav(inp.video, n.fields.start, n.fields.length, ctx?.sound, mediaOpts(ctx)) };
+    return { audio: await extractAudioToWav(inp.video, n.fields.start, n.fields.length, ctx?.sound, cutOpts(ctx)) };
   },
 
   async llm(n, inp, ctx) {
@@ -782,7 +793,15 @@ const STEPS = {
       ...mediaOpts(ctx), catalog: ctx?.catalog, trim: ctx.trimAudio,
       onCut: () => noteChanged(ctx, "audio-trimmed", "only the first 30 s of the voice sample were used: that is enough to copy a voice"),
     });
-    return { audio: await ctx.audio(mdl(n), text, params) };
+    const speak = (part, hooks) => ctx.audio(mdl(n), part, params, hooks);
+    const row = ctx.findRow && text.length > SHORTEST_SPEECH ? await ctx.findRow() : catItem(ctx.catalog, "audio", mdl(n));
+    const texts = speaksInParts(n.type, mdl(n)) ? speechTexts(text, promptCap(n, { catalog: { audio: row ? [row] : [] }, learned: ctx.promptCaps })) : [text];
+    if (texts.length < 2) return { audio: await speak(text) };
+    return { audio: await speakInParts(texts, {
+      name: [mdl(n), params], speak, run: ctx.inParts, signal: ctx.signal,
+      open: ctx.openFile ?? ((link) => ctx.fetchMedia(link).catch(() => null)),
+      progress: (message) => ctx.progress?.(message), note: (message) => noteChanged(ctx, "text-cut", message),
+    }) };
   },
 
   async remix(n, inp, ctx) {
@@ -807,6 +826,15 @@ const STEPS = {
   async cleanvoice(n, inp, ctx) {
     const model = String((n.fields && n.fields.model) || "").trim() || CLEANVOICE_DEFAULT_MODEL;
     return cleanVoiceRun(model, inp, n.fields, (m, extra) => ctx.audio(m, "", extra));
+  },
+
+  async splitsong(n, inp, ctx) {
+    return splitSong(inp.audio, (extra) => ctx.audioFiles(mdl(n) || SONG_SPLITTER, "", extra), mediaOpts(ctx));
+  },
+
+  async videosound(n, inp, ctx) {
+    return videoSound(inp.video, (extra) => ctx.audio(mdl(n) || VIDEO_SOUND_MODEL, String(promptOf(n, inp)).trim(), extra),
+      { ...mediaOpts(ctx), open: ctx.openFile, note: (message) => noteChanged(ctx, "output-missing", message) });
   },
 
   // 🧊 3D model: image and/or text → model asset via the video submit/poll API.
@@ -876,7 +904,10 @@ const STEPS = {
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
   checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), catalog: ctx?.catalog, textWired: ctx?.textWired });
-  if (NODE_TYPES[type].network || type === "endpoint") return run(n, inp, ctx);
+  if (NODE_TYPES[type].network || type === "endpoint") {
+    await checkSoundLength(n, inp, ctx?.catalog, mediaOpts(ctx));
+    return run(n, await withFittedSounds(n, inp, ctx, (message) => noteChanged(ctx, "sound-reduced", message)), ctx);
+  }
   try {
     return await run(n, inp, ctx);
   } catch (e) {

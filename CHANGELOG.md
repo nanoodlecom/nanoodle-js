@@ -9,12 +9,26 @@
 - **A QR code can be made of anything.** `codeTexture`, `codeColor`, `backTexture` and `backColor` change the code and what is behind it, and a picture wired to `material` or `background` takes their place. Colors that a camera could not tell apart are moved apart, with the warning `qr-colors`. So is a light code on a dark ground.
 - **A text on a wire can set options that the catalog leaves out**: `quality` and `background` of the GPT Image models, and the conversion of `ideogram/vector` into lines. The estimate knows the price of that conversion.
 - **FLUX.3 Klein takes a LoRA on `edit` too.** The estimate is then a guess, because no list says what a LoRA adds.
+- **Long recordings are transcribed.** `transcribe` cuts a recording that its model does not take whole where it is quiet, sends the parts one after another, and makes one text, one list of times, one file of subtitles or one list of speakers of them. An hour takes 5 requests with models that read Opus and 37 with others. It used to be refused.
+- **Long texts are spoken.** `tts` cuts a text that is over the limit of its model at the end of a sentence, and joins the sounds. It used to be cut off with an entry in `promptTrims`.
+- **A paid part is never bought twice.** When a part of a recording or a text fails, or the run is stopped, the parts before it are kept. The command line keeps them in `unfinished-parts` in `--out`, with the new warning `parts-kept`, and a library in memory or in a `PartsFolder`, with the new option `parts`.
+- **The Split song step runs.** `splitsong` takes a song by link apart into `vocals`, `drums`, `bass`, `guitar`, `piano` and `other`.
+- **The Sound for video step runs.** `videosound` gives a clip by link the sound that you describe, as `video` and as `audio`.
+- **`Elevenlabs-STT` gives times and subtitles**, although its entry in the catalog lists only JSON.
+- The estimate knows how long a sound or a clip in the graph is and how long a cut will be, prices the new steps, and says in `requests`, `requestsAtMost` and `note` how many requests a long text or recording takes.
 
 ### Changed
+- **`trim` and `extractaudio` keep the full sound**, whatever they are wired to: the rate of the source, and up to two channels. A step that sends the cut makes a smaller copy for its request. A cut of more than 256 MiB is mono, with the new warning `sound-reduced`.
+- **Several sounds in one request share the room.** `remix`, `tvideo`, `ivideo`, `vedit` and `endpoint` send the best copies that fit together, next to their pictures, with the warning `sound-reduced`. Such a run used to be refused.
 - **`vframes` keeps the see-through parts of a clip.** Such a picture is a PNG, or a WebP when it is very large. It used to be a JPEG with the parts painted. That needs an ffmpeg with `libvpx` for VP8 and VP9. All other pictures are JPEG as before.
 - **A cutout works as a mask for `inpaint`.** A picture with see-through parts and colors is painted over in its shape. Its dark parts used to be kept.
 - A run with `variations` above 1, or with a wire from `picture2` or later, asks NanoGPT for its public list of image models first when `--catalog` does not have the model. That is free.
 - The estimate of a GPT Image model is a guess when its `quality` is above the default, and exact at every other one.
+- A run with a `tts` text of more than 200 characters or a large recording asks NanoGPT for its public list of audio models when `--catalog` does not have the model. That is free.
+- **A sound that is longer than a video model takes is refused** when the catalog names the limit. It is not sent, and a file in the graph stops the run before anything is paid. `lipsync` used to send it, and cut it when the provider named a limit. It still does that for a model whose entry says nothing.
+
+### Fixed
+- A cut of an MP3 or an M4A begins with its sound. The first moments, up to a tenth of a second, were silent.
 
 ## 0.20.0 (unreleased)
 

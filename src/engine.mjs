@@ -4,7 +4,7 @@
  * (workflow.mjs); what a step does is in nodes.mjs.
  */
 import { isBranchDecider } from "./branches.mjs";
-import { modelId } from "./catalog.mjs";
+import { catItem, modelId, MODEL_KINDS } from "./catalog.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { endpointResolveTarget } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
@@ -15,8 +15,10 @@ import { soundFor } from "./local-media.mjs";
 import { readFileOfKind, redactUrl } from "./media.mjs";
 import { checkMissingFiles, checkStillRender } from "./missing-outputs.mjs";
 import { feedsGlbStep, moveViews } from "./model3d-request.mjs";
+import { withModelLists } from "./model-lists.mjs";
 import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
+import { inParts, withPart } from "./paid-parts.mjs";
 import { outputOf } from "./picture-sets.mjs";
 import { storedSettings } from "./planned-settings.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
@@ -192,8 +194,8 @@ function slots(limit) {
 const newRecord = (status) => ({ status, out: null, error: null, costUsd: null, ms: null, runId: null });
 
 class GraphRun {
-  constructor({ client, catalog, promptCaps, warn, plan, controller, maxConcurrency, onProgress }) {
-    Object.assign(this, plan, { client, catalog, promptCaps, warn });
+  constructor({ client, catalog, promptCaps, parts, warn, plan, controller, maxConcurrency, onProgress }) {
+    Object.assign(this, plan, { client, catalog, promptCaps, parts, warn });
     this.controller = controller;
     this.signal = controller.signal;
     this.foreign = foreignSteps(this.order, this.inbound);
@@ -214,6 +216,7 @@ class GraphRun {
     this.promptTrims = [];
     this.lostFiles = new Map(); // "node.port" → the link of a file that could not be collected, "node." when its port is not known
     this.warnings = [];
+    this.lists = new Map(); // kind of model → its list from the provider
     this.drawings = new Map();
     this.cost = { total: 0, exact: true, balance: null };
     this.over = false;
@@ -551,6 +554,15 @@ class GraphRun {
     throwIfAborted(signal);
   }
 
+  /** The catalog row of the step's model. When no list has it, the provider's is asked for, once in a run. */
+  async findRow({ node }) {
+    const kind = MODEL_KINDS[node.type], id = modelId(node), known = () => catItem(this.catalog, kind, id);
+    if (known() || this.missingLists.includes(kind)) return known();
+    this.lists.has(kind) || this.lists.set(kind, withModelLists(this.client, {}, [kind], this.signal));
+    const rows = (await this.lists.get(kind))[kind];
+    return catItem({ [kind]: rows }, kind, id);
+  }
+
   /** Count what an answer said its request cost, or that it did not say. */
   count(step, c) {
     const { rec } = step, { cost } = this;
@@ -612,15 +624,24 @@ class GraphRun {
         },
       } : {}),
     };
+    const progress = (message) => report({ type: "node-progress", nodeId: n.id, name, message });
+    // A payment for one request at a time has to end with its step.
+    const sendParts = (job) => inParts({ ...job, name: `${client.baseUrl} ${n.id} ${job.name}`, store: this.parts, lingers: !this.canPay });
     return {
       // onText hears the answer grow. A payment for one request at a time (x402) is not streamed.
       chat: (messages, model, opts, onText) => client.chat(messages, model, opts, onText && !this.canPay ? { ...io, onText } : io),
       decide: (body) => client.decide(body, io),
       image: (args) => client.image(args, io),
       video: (model, prompt, opts, imageDataUrl) => client.video(model, prompt, opts, imageDataUrl, io),
-      audio: (model, input, extra) => client.audio(model, input, extra, io),
-      transcribe: (model, source, language, { fields, link } = {}) => client.transcription(model, source, { language, ...fields }, { ...io, link }),
+      audio: (model, input, extra, part) => client.audio(model, input, extra, withPart(io, part)),
+      audioFiles: (model, input, extra) => client.audio(model, input, extra, { ...io, wantAssets: true }),
+      transcribe: (model, source, language, { fields, link } = {}) =>
+        client.transcription(model, source, { language, ...fields }, { ...io, link, run: sendParts, row: () => this.findRow(step), onProgress: progress }),
+      inParts: sendParts,
+      findRow: () => this.findRow(step),
+      promptCaps: this.promptCaps,
       fetchMedia: (url) => client.fetchMediaDataUrl(url, io),
+      openFile: (link) => step.files.open(link),
       fileKind: (link, opts) => step.files.kindOf(link, opts),
       // local media (resize/combine/…) and custom endpoints — same fetch + signal as network I/O
       fetch: client.fetch,
@@ -633,7 +654,9 @@ class GraphRun {
       sound: soundFor(this.outbound.get(n.id).map((link) => this.byId.get(link.to.node)?.type)),
       textWired: this.outbound.get(n.id).some((link) => link.from.port === "text"),
       wantsGlb: feedsGlbStep(this.outbound.get(n.id), (id) => this.byId.get(id)?.type),
-      progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
+      // The inputs whose sound was cut here. A request gets a smaller copy of it.
+      cuts: new Set(this.inbound.get(n.id).filter(({ from }) => /^(?:trim|extractaudio)$/.test(this.byId.get(from.node).type)).map(({ to }) => to.port)),
+      progress,
       // How a long step is coming along: live.mjs. Not a remark, so a log can leave it out.
       live: (info) => report({ type: "node-live", nodeId: n.id, name, ...info }),
       // Something else went out than what was wired or set. It stays in the result.

@@ -19,6 +19,7 @@ export const INPUT_SPECS = {
   music:   [{ f: "prompt", label: "Style / prompt", kind: "textarea" }],
   remix:   [{ f: "prompt", label: "Style / direction", kind: "textarea" }],
   tts:     [{ f: "prompt", label: "Text to speak", kind: "textarea" }],
+  videosound: [{ f: "prompt", label: "What you want to hear", kind: "textarea" }],
   // Optional: image-only 3D models run with a photo and no prompt.
   model3d: [{ f: "prompt", label: "3D prompt", kind: "textarea", optional: true }],
   endpoint:[{ f: "prompt", label: "Prompt", kind: "textarea" }],
@@ -163,6 +164,12 @@ export const SETTING_SPECS = {
   cleanvoice: [
     { f: "model", label: "Model", kind: "model" },
     { f: "url", label: "Public link (when nothing is wired)", kind: "text" },
+  ],
+  splitsong: [
+    { f: "model", label: "Model", kind: "model" },
+  ],
+  videosound: [
+    { f: "model", label: "Model", kind: "model" },
   ],
   model3d: [
     { f: "model", label: "Model", kind: "model" },

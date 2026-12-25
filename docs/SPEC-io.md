@@ -136,7 +136,7 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 
 The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidance`, `promptExpansion`, `resolution`, `fps`, `num_samples`, `language` of `tts` and the mode, strength and repainting range of `remix` go out only to a model that is known to take them. The catalog also holds their real defaults and limits. See [which settings go out](SPEC-engine.md#settings-that-only-some-models-take). `promptExpansion` is read as yes/no wherever it comes from, so a wired `false` turns it off, although the editor ignores a wired text there.
 
-`model` has no default, except `tripo3d/v2.5` for `model3d`, `elevenlabs/audio-isolation` for `cleanvoice` and `local` for `endpoint`.
+`model` has no default, except `tripo3d/v2.5` for `model3d`, `elevenlabs/audio-isolation` for `cleanvoice`, `demucs` for `splitsong`, `mmaudio-v2` for `videosound` and `local` for `endpoint`.
 
 | Step | Setting | Kind | Default | Allowed |
 | --- | --- | --- | --- | --- |

@@ -12,6 +12,7 @@ import { catItem, pricingAdvertisesRefs, videoInputMods } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { REF_AUDIO_PORT_RE, REF_PORT_RE, REF_VIDEO_PORT_RE, isInputPort, portIdx } from "./graph.mjs";
 import { isDataUrl, MEDIA_INLINE_MAX, requestTooLarge } from "./media.mjs";
+import { leastSound } from "./sound-files.mjs";
 
 /** The names under which entries list their references, by the word a port starts with. */
 export const REF_KEYS = {
@@ -318,7 +319,7 @@ export function checkVideoWires(type, it, opts, wired, values) {
   const files = videoWires(type, it, videoJobOpts(type, it, opts, wired), inp, () => {}).filter(({ kind }) => kind !== "image");
   if (type === "vedit") files.push({ kind: "video", value: inp.video });
   const sizes = {};
-  for (const { kind, value } of files) if (isDataUrl(value)) sizes[kind] = (sizes[kind] ?? 0) + value.length;
+  for (const { kind, value } of files) if (isDataUrl(value)) sizes[kind] = (sizes[kind] ?? 0) + (kind === "audio" && type !== "lipsync" ? leastSound(value) : value.length);
   if (Object.values(sizes).reduce((sum, length) => sum + length, 0) > MEDIA_INLINE_MAX) throw requestTooLarge(sizes);
 }
 

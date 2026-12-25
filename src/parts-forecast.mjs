@@ -1,0 +1,85 @@
+/**
+ * How many paid requests a Speech or Transcribe step makes of a long text or recording (speech-parts.mjs, long-recording.mjs),
+ * as far as the graph tells it before a run. Opus is taken for granted: a computer whose ffmpeg cannot write it needs more.
+ */
+import { modelId } from "./catalog.mjs";
+import { cutLength } from "./audio-ops.mjs";
+import { checkCount, goesInParts, partsOf } from "./long-recording.mjs";
+import { dataUrlBytes, isDataUrl, sniffMime, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
+import { MOST_PARTS } from "./paid-parts.mjs";
+import { sureText } from "./planned-settings.mjs";
+import { promptCap, speaksInParts } from "./prompt-caps.mjs";
+import { statedSeconds } from "./sound-files.mjs";
+import { checkSpeechTexts, speechTexts } from "./speech-parts.mjs";
+import { isUnset } from "./unset.mjs";
+
+const isCut = (source) => /^(?:trim|extractaudio)$/.test(source?.type);
+const wiresInto = (graph, id, port) => (graph?.links ?? []).filter((l) => l?.to?.node === id && (port === undefined || l.to.port === port));
+
+/** The texts that a Speech step sends, each of them a request. [] when nobody knows the text yet. */
+export function spokenTexts(node, row, graph) {
+  if (!speaksInParts(node.type, modelId(node))) return [];
+  const [wire] = wiresInto(graph, node.id, "prompt"), source = wire && graph.nodes.find((n) => n.id === wire.from?.node);
+  const held = wire ? sureText(source, wire.from?.port, source?.fields ?? {}, wiresInto(graph, source?.id).length > 0) : null;
+  const text = held === null ? node.fields?.prompt : held; // null: an empty optional input leaves the step's own text
+  return speechTexts(String(text ?? ""), promptCap(node, { catalog: { audio: [row] } }));
+}
+
+/** The step behind the first of these ports that has a wire. */
+export function stepBefore(node, graph, ...ports) {
+  const wire = ports.map((port) => wiresInto(graph, node.id, port)[0]).find(Boolean);
+  return wire && graph.nodes.find((n) => n.id === wire.from?.node);
+}
+
+/**
+ * The length of what a step hands on: { seconds, known }, `seconds` being null when nothing tells it. It is as long as its
+ * `duration` says, a file as its bytes say, and a cut as long as it is set to, if its source is not shorter.
+ * @param {Set<string>} graph.ofKnownLength the steps whose `duration` is sure to be right
+ */
+export function lengthOf(source, graph, seen = []) {
+  const fields = source?.fields ?? {};
+  if (isCut(source) && !seen.includes(source)) {
+    const whole = lengthOf(stepBefore(source, graph, "audio", "video"), graph, [...seen, source]);
+    const seconds = cutLength(source.type, fields, whole.seconds ?? Infinity);
+    return { seconds: seconds > 0 && seconds < Infinity ? seconds : null, known: whole.known && !["start", "length"].some((port) => wiresInto(graph, source.id, port).length) };
+  }
+  const file = fields[{ aupload: "audio", vupload: "video" }[source?.type]], held = isDataUrl(file) && !wiresInto(graph, source.id).length ? statedSeconds(dataUrlBytes(file).bytes) : null;
+  if (held) return { seconds: held, known: true };
+  const seconds = isUnset(fields.duration) ? 0 : parseFloat(fields.duration);
+  return seconds > 0 ? { seconds, known: graph.ofKnownLength.has(source.id) } : { seconds: null, known: false };
+}
+
+/** What a Transcribe step sends: { seconds, known, count, most }: `most` requests when NanoGPT cannot open the link. */
+export function recordingParts(node, row, graph) {
+  const source = stepBefore(node, graph, "audio"), length = lengthOf(source, graph), { seconds } = length, model = modelId(node);
+  const { audio, url } = { url: node.fields?.url, ...source?.fields }, link = source ? audio : url, isFile = isDataUrl(audio);
+  if (seconds == null) return { ...length, count: 1 };
+  const count = (type, bytes) => (goesInParts({ model, row, type, bytes, seconds }) ? partsOf(seconds, { model, row, ogg: true }).count : 1);
+  if (isCut(source)) return { ...length, count: count("", seconds * 32000) };
+  if (isFile) {
+    const { bytes, mime } = dataUrlBytes(audio);
+    return { ...length, count: count(mime || sniffMime(bytes), bytes.length) };
+  }
+  const goesAsLink = /^https:/i.test(link ?? "") && row?.supported_parameters?.supports_remote_url !== false;
+  return { ...length, count: 1, ...(goesAsLink ? { most: count("", Infinity) } : {}) };
+}
+
+/** What to say about it: { requests?, requestsAtMost?, note }, or nothing for a step that sends one request. */
+export function partsNote(node, row, graph) {
+  if (node.type === "tts") {
+    const texts = spokenTexts(node, row, graph);
+    return told(texts.length, `This text goes in ${texts.length} parts, one paid request each.`, () => checkSpeechTexts(texts));
+  }
+  if (node.type !== "transcribe") return {};
+  const { seconds, count, most } = recordingParts(node, row, graph);
+  if (most > 1 && most <= MOST_PARTS) {
+    return { requestsAtMost: most, note: `NanoGPT opens this link itself, in one request. If it can’t, the recording goes in up to ${most} parts, one paid request each.` };
+  }
+  return told(count, `This recording goes in ${count} parts, one paid request each.`, () => checkCount({ count }, seconds));
+}
+
+function told(count, note, check) {
+  if (!(count > 1)) return {};
+  try { check(); } catch (e) { return { requests: count, note: e.message }; } // the run refuses it before the first request
+  return { requests: count, note };
+}

@@ -1347,7 +1347,7 @@
         {"id": "l3", "from": {"node": "w", "port": "text"}, "to": {"node": "e", "port": "prompt"}}
       ]
     },
-    "assets": {"clip": {"bytes": 2500000, "mime": "video/mp4"}, "wav": {"bytes": 2500000, "mime": "audio/wav"}},
+    "assets": {"clip": {"bytes": 2500000, "mime": "video/mp4"}, "wav": {"wav": {"seconds": 78, "rate": 16000}}},
     "catalog": {"video": [{"id": "lips", "architecture": {"input_modalities": ["video", "audio"]}, "supported_parameters": {"parameters": {}}}]},
     "expect": {"exit": 1, "runError": "body-too-large", "refused": "e"}
   },

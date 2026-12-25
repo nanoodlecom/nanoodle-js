@@ -238,7 +238,7 @@ An `upload` can hold a [Texture maker recipe](#texture-maker-recipes) in place o
 
 ### Model calls
 
-These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, each needs a `model`.
+These call NanoGPT and can cost money. Except for `model3d`, `cleanvoice`, `splitsong` and `videosound`, each needs a `model`.
 
 | Type | Title | Input ports | Output ports | Fields | Needs |
 | --- | --- | --- | --- | --- | --- |
@@ -261,6 +261,8 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | `tts` | Speech | audio | audio | model, prompt, voice, language, speed, instructions, response_format, extraJson | prompt, and audio for [some models](SPEC-engine.md#a-voice-sample) |
 | `transcribe` | Transcribe | audio | text | model, language, output, url | audio or url |
 | `cleanvoice` | Clean voice | audio, video | audio | model, url | audio, video or url |
+| `splitsong` | Split song | audio | vocals, drums, bass, guitar, piano, other | model | audio, as [a public link](SPEC-engine.md#split-song-and-sound-for-video) |
+| `videosound` | Sound for video | video | video, audio | model, prompt | prompt, and video as [a public link](SPEC-engine.md#split-song-and-sound-for-video) |
 
 - A video model takes some of the ports of its step, not all. [The catalog says which](SPEC-engine.md#the-extra-inputs-of-a-video-step).
 - On `model3d`, a text wire into `model` picks the model, also one from a `split` or a `decide`, whatever its port is called. A 3D wire into `model` supplies a mesh to work on.

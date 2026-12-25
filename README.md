@@ -277,7 +277,7 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, comment |
 | local 3D rendering | slice-3d, sprite-stack-render, render3d |
 | local media† | resize, vframes, combine, soundtrack, trim, trimvideo, extractaudio, mixaudio |
-| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts (also in the voice of a recording), transcribe, cleanvoice§, game¶, draw2d¶, build3d¶ |
+| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶ |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
@@ -295,11 +295,23 @@ or over a clip) are local too. They need no key.
 - ‡ **model3d:** turns pictures or a prompt into a 3D file, or works on a file you have.
   The output port is `model`, and models that also give depth, masks, points or a report
   have [ports for those](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#what-a-3d-job-returns).
-- § **cleanvoice:** needs a public `http(s)` link to the sound or video.
+- § **cleanvoice**, **splitsong** (a song into voice, drums, bass and more) and **videosound** (a clip
+  gets the sounds you describe) need a public `http(s)` link to the sound or video.
 - ¶ **game, draw2d, build3d:** a chat model writes a browser game, a drawing or a 3D model as code.
   The step runs it in Chromium and lets the model improve it. See below.
 
 Try [joining two shots](https://github.com/nanoodlecom/awesome-noodles/blob/main/recipes/join-two-shots.md) without a key.
+
+### Long recordings and texts
+
+`transcribe` takes a recording of an hour and more, and `tts` a text of any length up to 40 times the
+limit of its model. What a model does not take whole goes out in parts, one paid request each, and
+you get one result. A recording that is no WAV needs `ffmpeg` for that.
+
+When a part fails or you stop the run, nothing that you paid for is lost: run the same command again,
+with the same `--out`. It sends only what is missing. The parts wait in `unfinished-parts` in that folder.
+In code, the next `wf.run` of the same workflow does that. To keep parts for another process, pass
+`parts: new PartsFolder("./parts")` to `Workflow.load`.
 
 ### Build a game
 

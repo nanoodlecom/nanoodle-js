@@ -11,9 +11,13 @@ import { headless } from "./ffmpeg.mjs";
 import { hasTimes } from "./lettering.mjs";
 import { isDataUrl, isSvgUrl, MediaRef, MEDIA_INLINE_MAX } from "./media.mjs";
 import { checkStillRender } from "./missing-outputs.mjs";
+import { checkHeld, heldTooLarge } from "./fitted-sound.mjs";
+import { limitsMatter } from "./long-recording.mjs";
 import { withModelLists } from "./model-lists.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
 import { moveViews } from "./model3d-request.mjs";
+import { PaidParts } from "./paid-parts.mjs";
+import { SHORTEST_SPEECH } from "./prompt-caps.mjs";
 import { checkPicturesPlanned, countsPictures, pictureNumber, plannedList } from "./picture-sets.mjs";
 import { checkRequirements, meshSource, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
 import { broughtTo, lacksList, plannedModel, plannedSettings, refuseUnread, sureText } from "./planned-settings.mjs";
@@ -94,10 +98,13 @@ function isPlainObject(v) {
 
 /**
  * Input step → port of the next step, without its number → the steps that need no small file there: they send
- * something else than the file, or have a limit of their own. For avatars soundOverLimit looks.
+ * something else than the file, a smaller copy of it, or parts, or have a limit of their own. For avatars soundOverLimit looks.
  */
 const CHECKED_LATER = {
-  aupload: { audio: ["trim", "mixaudio", "tts", "vlettering", "lipsync", "game"] },
+  aupload: {
+    audio: ["trim", "mixaudio", "tts", "vlettering", "lipsync", "game", "transcribe", "remix", "vedit"],
+    refaudio: ["tvideo", "ivideo", "vedit"], presenter_audio: ["tvideo", "vedit"], guest_audio: ["tvideo", "vedit"],
+  },
   vupload: { video: ["trimvideo", "extractaudio", "vframes", "vlettering"], vid: ["game"] },
   mupload: { mesh: ["game", "build3d"] },
 };
@@ -133,13 +140,17 @@ function soundOverLimit(nodes, certain, supplied, inbound, held) {
   return null;
 }
 
+/** Steps whose sound or video is always a new file, made here, and no public link. */
+const MAKES_FILE = /^(?:trim|extractaudio|mixaudio|soundtrack|combine|vlettering|depthshift|render3d|sprite-stack-render|videosound)$/;
+const NEW_FILE = { audio: "data:audio/wav,", video: "data:video/mp4," };
+
 /**
  * What a wire will deliver, when that is known now: the clip an upload step holds, the list a Text step holds for a
- * video step, or that a cut or mixed sound is a file and no link.
+ * video step, or that a sound or a video is a file and no link.
  */
 function heldMedia({ from, to }, byId, fields, pending) {
   const { type } = byId.get(from.node);
-  if (["trim", "extractaudio", "mixaudio"].includes(type)) return "data:audio/wav,";
+  if (MAKES_FILE.test(type)) return NEW_FILE[from.port];
   const [field] = type === "text" && JSON_PORTS.includes(to.port) ? ["text"] : from.port === "text" ? [] : REQUIRED_MEDIA_FIELD[type] ?? [];
   return field && !pending.get(from.node).has(field) ? fields.get(from.node)[field] : undefined;
 }
@@ -215,6 +226,17 @@ async function checkFilms(films, signal) {
   }
 }
 
+/** Refuse the run when the sounds that the graph holds cannot be made small enough for their step. */
+async function checkSounds(sounds, signal) {
+  for (const { node, step, held, catalog } of sounds) {
+    try { await checkHeld(step, held, catalog, signal); }
+    catch (e) {
+      if (signal.aborted) return;
+      throw atNode(e, node);
+    }
+  }
+}
+
 function assertConcurrency(value) {
   if (Number.isSafeInteger(value) && value > 0) return value;
   throw new NanoodleError("maxConcurrency expects a whole number of steps, 1 or more", { code: "invalid-setting" });
@@ -223,7 +245,8 @@ function assertConcurrency(value) {
 export class Workflow {
   /**
    * @param {object} graphData parsed noodle-graph.json
-   * @param {{ apiKey?, payment?, baseUrl?, fetch?, pollIntervals?, timeouts?, maxPollFailures?, quiet?, catalog? }} [opts]
+   * @param {{ apiKey?, payment?, baseUrl?, fetch?, pollIntervals?, timeouts?, maxPollFailures?, quiet?, catalog?, parts? }} [opts]
+   *   parts: a PaidParts of the caller's own, to be shared by workflows, or a PartsFolder, which outlives the process
    *   quiet: do not print warnings; read them from loadWarnings and the run's result
    *   catalog: opt-in raw model-catalog arrays ({ chat, image, video, audio, model3d, decision }) enabling
    *   the same payload gates play RUNTIME_JS applies (see src/catalog.mjs) — data only,
@@ -239,6 +262,8 @@ export class Workflow {
      * the next run of the same Workflow, which is where a retry actually happens.
      */
     this._promptCaps = new Map();
+    /** What is paid for of long texts and recordings that go out in parts, for the next run when one of them fails. */
+    this._parts = opts.parts ?? new PaidParts();
     /** Load-time graph warnings as text: unknown node types, invalid wires, placeholders in media fields. */
     this.warnings = warnings;
     /**
@@ -355,8 +380,9 @@ export class Workflow {
           if (plan.tools.length) await checkTools(plan.tools, controller.signal);
         }
       }
+      if (plan.sounds.length && !controller.signal.aborted) await checkSounds(plan.sounds, controller.signal);
       ran = await executeGraph({
-        client: this.client, catalog, promptCaps: this._promptCaps, warn: (message) => this._say(message),
+        client: this.client, catalog, promptCaps: this._promptCaps, parts: this._parts, warn: (message) => this._say(message),
         plan, controller, maxConcurrency, onProgress,
       });
     } finally {
@@ -435,8 +461,15 @@ export class Workflow {
     const pictures = { wiresTo: (id) => inbound.get(id), settled, held: (wire) => heldMedia(wire, byId, fields, pending) };
     const textOf = ({ from }) => sureText(byId.get(from.node), from.port, fields.get(from.node), inbound.get(from.node).length > 0);
     const modelOf = (n) => plannedModel(fields.get(n.id), fieldWires(n), textOf);
+    // A long text or recording goes out in parts, and the list says how long they are.
+    const spokenBy = (n) => (n.type === "tts" ? broughtTo("prompt", fieldWires(n), textOf) : undefined);
+    const isLong = (n) => {
+      if (n.type === "tts") return String(spokenBy(n) ?? (pending.get(n.id).has("prompt") ? "" : fields.get(n.id).prompt) ?? "").length > SHORTEST_SPEECH;
+      const heard = n.type === "transcribe" && inbound.get(n.id).filter((l) => l.to.port === "audio").map((l) => heldMedia(l, byId, fields, pending)).find(isDataUrl);
+      return !!heard && limitsMatter(modelOf(n) ?? "", heard.length * 3 / 4);
+    };
     const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(({ from }) => !isEmptyUpload(byId.get(from.node), fields, pending)), catalog,
-      countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)));
+      countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)) || isLong(n));
     // A Decide can pass on nothing but its answer, an optional text can be blank, and an endpoint can return something else.
     const bringsText = (wire) => {
       const source = byId.get(wire.from.node), text = textOf(wire);
@@ -444,7 +477,7 @@ export class Workflow {
       return !["decide", "endpoint"].includes(source.type) && !optionalNode(source) && fields.get(source.id).onError !== "skip";
     };
     const missingLists = [...new Set(graph.nodes.filter(isUnlisted).map((n) => MODEL_KINDS[n.type]))];
-    const tools = [], films = [];
+    const tools = [], films = [], sounds = [];
     const isStill = (id) => byId.get(id).type === "render3d" && !pending.get(id).has("mode") && fields.get(id).mode !== "video";
     for (const n of certain) {
       const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l, byId.get(l.from.node)));
@@ -471,7 +504,7 @@ export class Workflow {
       // The ports of a 3D step show the sides of the saved model.
       const sides = n.type === "model3d" && forNode(n.id, () => moveViews(Object.fromEntries(ports), stored.model, own.model, catalog));
       const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, picture: () => knownPicture(n.id, pictures), pending: later, catalog,
-        textWired: outbound.get(n.id).some((l) => l.from.port === "text") };
+        spoken: spokenBy(n), taken: new Set(outbound.get(n.id).map((l) => l.from.port)), textWired: outbound.get(n.id).some((l) => l.from.port === "text") };
       try {
         checkRequirements(n.type, { ...n, fields: own }, given);
         checkStillRender(inbound.get(n.id), isStill, () => true);
@@ -481,12 +514,14 @@ export class Workflow {
       if (n.type === "vlettering" && !later.has("text") && hasTimes(own.text)) {
         films.push({ node: n, fields: Object.fromEntries(Object.entries(own).filter(([f]) => !later.has(f))), wired: [...ports.keys(), ...later] });
       }
-      for (const tool of neededTools(n.type, own, given)) tools.push({ node: n, tool, byLook: n.type === "qr" && !ownSides(own, (port) => ports.get(port)) });
+      const step = { type: n.type, fields: own }, held = later.has("model") || later.has("extraJson") ? null : heldTooLarge(step, media, catalog);
+      if (held) sounds.push({ node: n, step, held, catalog });
+      for (const tool of neededTools(n.type, own, { ...given, shrinks: !!held })) tools.push({ node: n, tool, byLook: n.type === "qr" && !ownSides(own, (port) => ports.get(port)) });
     }
     for (const n of certain) forNode(n.id, () => checkPicturesPlanned(inbound.get(n.id), { settled, nameOf: (id) => displayName(byId.get(id)), catalog }));
     const supplied = new Set(suppliedInputs.map(({ entry }) => entry.nodeId));
     const tooLong = soundOverLimit(graph.nodes, certain, supplied, inbound, (wire) => heldMedia(wire, byId, fields, pending));
-    return { graph, byId, order, branches, inbound, outbound, fields, tools, films, tooLong, missingLists, hasNetwork, defaults };
+    return { graph, byId, order, branches, inbound, outbound, fields, tools, films, sounds, tooLong, missingLists, hasNetwork, defaults };
   }
 
   _resolveInputs(inputs) {

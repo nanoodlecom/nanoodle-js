@@ -40,7 +40,7 @@ export function checkMissingFiles(links, { out, brings, lost, typeOf, made, name
     if (url !== undefined) {
       throw new NanoodleError(`the ${port} file of "${nameOf(node)}" could not be downloaded, so this step was not run`, { code: "download", url });
     }
-    if (typeOf(node) === "model3d") {
+    if (["model3d", "splitsong", "videosound"].includes(typeOf(node))) {
       throw new NanoodleError(`"${nameOf(node)}" did not return "${port}" — change its settings, or remove that wire`, { code: "missing-input" });
     }
   }

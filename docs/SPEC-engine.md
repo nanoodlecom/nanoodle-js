@@ -46,7 +46,9 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A `finish` of `vlettering` that does not exist, or a texture for a [`qr`](#qr-codes) that is no whole recipe | `invalid-setting` |
 | A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
 | A picture, sound, clip or document wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
-| Media in the graph that is [too large](#size) for `llm`, `remix`, `transcribe` or `inpaint` | `body-too-large` |
+| Media in the graph that is [too large](#size) for `llm` or `inpaint`, or a sound for `remix` or a video step that is too large [in its smallest copy](#sounds-that-share-a-request) too | `body-too-large` |
+| A text for `tts` or a sound in the graph for `transcribe` that would need more than 40 [parts](#paid-parts) | `unsupported-model-input` |
+| A file for [`splitsong` or `videosound`](#split-song-and-sound-for-video), which need a public link: a file in an `aupload` or `vupload`, or the result of a step that always makes a new file | `invalid-input` |
 | A sound or clip in the graph for `llm` whose [type](#sounds-and-clips-for-a-chat-model) is unknown | `invalid-input` |
 | Wires of a video step that its model cannot work with, or a model that needs a price quote | [the codes for video steps](#the-extra-inputs-of-a-video-step) |
 | A [text wire into a setting](#text-wires-into-settings) that cannot work | `invalid-setting` |
@@ -147,6 +149,7 @@ Ctrl-C, SIGTERM, SIGHUP and SIGQUIT stop the run in the same way, where the syst
 
 - Finished outputs are saved, the report is printed and the exit code is 130.
 - Hosted results that are not here yet get five more seconds. What is still missing then is an `output-save-failed` error with its `url`.
+- A [part](#paid-parts) that is on its way is waited for after the report, for up to two minutes, and stderr says so. Its answer is kept for the next run. The next signal ends that at once.
 - A second signal quits at once. It prints no report, or a complete one: never one that leaves out a finished output, a price or a job id that was known.
 
 A closed or full stdout or stderr does not stop a run. It goes on and saves its files.
@@ -193,7 +196,7 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 | `decide` | `POST /api/v1/decisions` |
 | `image`, `edit`, `inpaint` | `POST /v1/images/generations` |
 | `tvideo`, `ivideo`, `vedit`, `lipsync`, `model3d` | `POST /api/generate-video`, then `GET /api/video/status` |
-| `music`, `remix`, `tts`, `cleanvoice` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
+| `music`, `remix`, `tts`, `cleanvoice`, `splitsong`, `videosound` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
 | `transcribe` | `POST /api/v1/audio/transcriptions`, then `POST /api/transcribe/status` when the answer is a job |
 
 Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.21.0`, `nanoodle-py/0.11.0` or `nanoodle-rs/0.5.0`. The download of a finished result carries `Authorization` without `x-api-key`.
@@ -233,6 +236,25 @@ A transcription differs from the others:
 - Only the time limit of 30 minutes gives up. Checks that fail or name an unknown status are repeated until then. Another 4xx status still ends the step at once.
 - The status is read at the top level and under `data`. It is finished when either says so.
 - The price is the one in the first answer. When that has none, it is the one in the last. It is never both.
+
+### Paid parts
+
+A text that is longer than a `tts` model takes, and a recording that a `transcribe` model does not take whole, go out in parts. [Here](#a-long-text-to-speak) and [here](#a-recording-in-parts) is where they are cut. Each part is a request of its own with the same settings, one after the other. More than 40 are refused before the first one with `unsupported-model-input`. The price of the step is the sum of its parts.
+
+A part that is paid for is never bought again. When a part fails, or the run is stopped, the parts before it are kept, and so is the id of a job that a part became. The next run of the step with the same content sends only what is missing, and asks for that job instead of paying for another one. The message of a failed part ends with `Part 2 of 5 failed. Run this step again: it sends only the parts that are missing.`
+
+- *The same content* is: the base URL, the id of the step, the model, every setting that goes out, and the text or the bytes of the recording.
+- The parts of an unfinished step are a *take*. Two runs of a `tts` step at the same time never use the same take, because each has to give a sound of its own. A run takes an unfinished take that nobody uses, else it begins a new one. For `transcribe` runs in one process share a take, because the same recording gives the same text.
+- When the step has its result, the take is gone. So a run after that buys everything again.
+- A job that failed, came back empty or is not known any more (404 or 410) is sent again by the next run. After any other failure the next run asks for the same job.
+- When a run is stopped or its time is up, a request that has left goes on for up to two minutes without the step, and its answer is kept. Not with [x402](#payments-without-an-account-x402), where a payment ends with its step.
+
+A library keeps takes in memory, with the loaded workflow. The command line keeps them in the folder `unfinished-parts` in `--out`, so they are there for the next command with the same `--out`. The report then has the warning `parts-kept`.
+
+- Each take is a folder, named after the content by a hash (and `-2`, `-3` … for more takes of the same), with a file for each part that has an answer or a job. The files are readable for the user alone and hold no key.
+- A process that uses a take marks it, and gives a sign at least every 30 seconds. A take without a sign for 30 seconds, or whose process is gone from this computer, is free. So two commands at the same time have takes of their own, for `transcribe` too.
+- A take that is used is deleted, and `unfinished-parts` with the last one. A file that cannot be read counts as a part that is missing.
+- When the folder cannot be written, the run goes on with a warning on stderr. The parts are then in memory only.
 
 ### What a 3D job returns
 
@@ -311,7 +333,7 @@ A result can be paid for and finished, and its link can still lead nowhere. What
 
 ### Size
 
-A request body holds about 4.4 MiB, and an audio file to transcribe 3.5 MiB. A picture that is too large is made smaller. Anything else over the limit is refused with `body-too-large` before it is sent, with a message that names the step that helps: Trim video or Trim audio. A clip or a 3D file given to an input step is refused before the run when it is over the limit, unless nothing in the graph is a paid step or it only feeds steps that make something new of it or never send it: `trim`, `mixaudio` (any of its ports), `vlettering`, `lipsync` and `game` for a sound, `trimvideo`, `extractaudio`, `vframes`, `vlettering` and `game` for a video, `game` and `build3d` for a 3D file. A hosted sound that has to be uploaded is not downloaded further than its limit. Results have no size limit.
+A request body holds about 4.4 MiB, and an audio file to transcribe 3.5 MiB. A picture that is too large is made smaller, and so are most [sounds](#sounds-that-share-a-request). A recording for `transcribe` goes [in parts](#a-recording-in-parts). Anything else over the limit is refused with `body-too-large` before it is sent, with a message that names the step that helps: Trim video or Trim audio. A sound, a clip or a 3D file given to an input step is refused before the run when it is over the limit, unless nothing in the graph is a paid step or it only feeds steps that make something new of it, send it smaller or in parts, or never send it: `trim`, `mixaudio` (any of its ports), `tts`, `transcribe`, `remix`, `vedit`, `vlettering`, `lipsync` and `game` for a sound, also at `refaudio` of a video step and at `presenter_audio` and `guest_audio`, `trimvideo`, `extractaudio`, `vframes`, `vlettering` and `game` for a video, `game` and `build3d` for a 3D file. Results have no size limit.
 
 The pictures of a request go out as they are when each of their data URLs has at most 4,482,662 characters (the limit less 128 KiB for the rest of the request) and the whole request is within the limit. Otherwise they are made smaller. Links are never touched.
 
@@ -329,6 +351,28 @@ The pictures of a request go out as they are when each of their data URLs has at
 Encoders differ a little, so near a limit two executors may end up with different sizes.
 
 When the size in pixels changed, the warning `image-resized` gives both sizes. When only the file changed, a progress remark says so. The picture for `inpaint` is refused instead of made smaller, because it must match its mask. That does not count for a copy that was redrawn for the model, as the next section says: the copy is made to fit beside its mask, and when its size in pixels changes, the mask gets that size too. `decide` has limits of its own.
+
+### Sounds that share a request
+
+A cut from `trim` or `extractaudio` has [its full sound](#the-quality-of-a-cut-sound). A step that sends one gets a copy that fits:
+
+| Step | What goes out |
+| --- | --- |
+| `transcribe`, `llm`, `lipsync` | a cut in mono at 16 kHz, unless it is that or less already. A sound that is no cut goes out as it is. `transcribe` makes [its parts](#a-recording-in-parts) from the full sound. |
+| `remix`, `tvideo`, `ivideo`, `vedit` | every inline sound that the request carries: whole when there is room, else its best copy that fits |
+| `endpoint` | the same, for a cut only |
+
+The copies of a sound, best first: as it is, then in mono at 44,100 (or its own rate when that is lower), 24,000 and 16,000 samples a second, without the rates above its own. A copy counts as *seconds* × *rate* × *channels* × 8 ÷ 3 + 100 characters. A sound that is no WAV counts as having 48,000 samples a second in two channels, but goes out at its own size as long as that fits.
+
+1. The *room* is 4,482,662 characters, less the fields of the step as JSON (without the pictures in them) and every other inline file but the pictures. The *pictures* are all characters of the inline pictures that go out.
+2. *Least* is the size of a sound or that of its last copy, whichever is less. A sound *needs* its own size when that is at most 4,482,662, else its least. When the needs, and the pictures with at most 100,000 characters for each, are more than the room, every sound needs its least.
+3. *Spare* is what the room has beyond the needs. The pictures take their characters from it first.
+4. The sounds follow in the order in which the request has them. Each may use what it needs and an equal share of the spare: what is left of it, divided by the number of sounds that are still to come, itself included. It goes out whole when that is enough, else in the best copy that fits. What it does not use stays for the others.
+5. The pictures are made to fit into what is left, as above.
+
+A cut of more than 105 seconds goes out at 16 kHz for `endpoint` too. Any other sound of that length, or one whose length cannot be read, stays as it is, and the usual rule for a request that is too large follows. Where the graph holds the sounds, that is refused before the run.
+
+When a sound is reduced for the last three rows of steps, the step has the warning `sound-reduced`: `Sound sent in mono at 24 kHz to fit the size limit.` Several rates are given as `24 / 16`.
 
 ### Pictures as the model takes them
 
@@ -353,9 +397,19 @@ The longer side is the largest whole number within all limits, where a limit in 
 
 ### A sound that is too long for an avatar
 
-The sound of `lipsync` is never cut to make it fit. When it does not fit beside the smallest version of the picture, or not even without a picture, the step fails with `body-too-large` before anything is sent. The message says how many seconds would fit, and that many do. The picture is to blame only when it leaves no room for one second.
+**The limit in the catalog.** Many entries of video models say how long a sound may be. A longer one, by more than 0.2 seconds, is refused with `unsupported-model-input`, and nothing is sent. That holds for `audio` and `audio2` of `tvideo`, `ivideo`, `vedit` and `lipsync` when the model gets them, not for references. A file that the graph holds is refused before the run when [its bytes tell its length](#how-long-a-file-plays), and every other sound when the step has it. A link is downloaded for this. A sound that cannot be measured goes out.
 
-The number is (4,482,562 − P) ÷ 42,666.67, rounded down. A second of sound from a `trim` step has 42,666.67 characters. P is what the picture needs:
+Only an entry with the capability `audio_input` has a limit. It is the first of these:
+
+1. A number above 0 in `pricing`, or else in `supported_parameters`, whose key begins with `max_` or `maximum_`, has `audio` in it and ends in `seconds` or `duration`. `maximum_billable_duration` has no `audio` in it and is no limit: a longer sound works and costs no more.
+2. The first length that the description of the parameter `audio`, else `audio_url`, else `audioUrl`, names.
+3. The greatest length that the sentences with `audio` or `voice` in the description of the model name. The website takes the first, which can be that of a clip.
+
+A text names a length when it has `up to`, `at most`, `to`, or a digit with a dash behind it, and then a whole number and `second` or `minute`, with or without an `s`. In "audio (4–300 seconds)" it is 300 seconds.
+
+**The room in the request.** The sound of `lipsync` is never cut to make it fit. When it does not fit beside the smallest version of the picture, or not even without a picture, the step fails with `body-too-large` before anything is sent. The message says how many seconds would fit, and that many do. The picture is to blame only when it leaves no room for one second.
+
+The number is (4,482,562 − P) ÷ 42,666.67, rounded down. A second of sound from a `trim` step has 42,666.67 characters when it [goes out](#sounds-that-share-a-request). P is what the picture needs:
 
 | Picture | P |
 | --- | --- |
@@ -819,9 +873,10 @@ An entry that fits nothing gets a guess from its numbers. Limits and counts, suc
 - `music`, `remix` and `tts` send the settings that are filled in and [that the model takes](#settings-that-only-some-models-take). `speed` 1 is not sent, and `instrumental` only when it is a yes. `extraJson` is added last and can replace any of them, `model` too. Keys that order several songs are removed, because the step keeps one.
 - `remix` sends its source track as `audio`, a link or the file itself. When the catalog entry lists `audio_url`, only a link will do, and it goes out under that name. A file is refused with `unsupported-model-input` before it is sent, and before the run when that is known by then. The result of a `trim` or `extractaudio` is always a file. `minimax/music-cover` takes a link as `audio_url` and a file as `audio`. An `audio_url` in `extraJson` wins over the wire for both.
 - Models with an id that ends in `/generate-song`, `yue2-3b/text-to-music` or `yue2-3b/music-to-music`, in any case, need lyrics, in a `music` and in a `remix` step. When `extraJson` has the key `lyrics`, that value counts, else the field. A blank is refused with `missing-input` before anything is sent. Lyrics that arrive by wire are judged when they arrive.
-- `tts` can copy the voice of a recording. [More below](#a-voice-sample).
+- `tts` can copy the voice of a recording. [More below](#a-voice-sample). A long text is [spoken in parts](#a-long-text-to-speak).
 - `cleanvoice` needs a public `http(s)` link. The provider cannot read an inline file.
 - `transcribe` sends a sound and gives its text. [More below](#a-sound-to-transcribe).
+- `splitsong` takes a song apart, and `videosound` makes the sound of a video. [More below](#split-song-and-sound-for-video).
 
 ### A voice sample
 
@@ -841,13 +896,69 @@ A recording at the port `audio` of `tts` is the voice to copy. The first line th
 - A model without another voice needs the wire or the key in `extraJson`. Otherwise it is refused with `missing-input`: `{model} needs a voice sample. Connect an Audio input with a public link to a recording.`
 - An [optional](SPEC-format.md#fields-that-every-step-accepts) `aupload` that is empty is no sample.
 
+### A long text to speak
+
+When the text of a `tts` step, without the spaces around it, is longer than the limit of its model, it is spoken [in parts](#paid-parts), and never cut. The limit is the one that a rejection taught the loaded workflow, else `supported_parameters.max_chars`. When a text of more than 200 characters goes to a model that is not in the catalog, the public list of audio models is asked for it, once in a run and without the key. Without a limit the text goes out whole. A model with `voice-design` in its id makes another voice for every request, so its text is [cut](#long-prompts) as before.
+
+Characters are UTF-16 units, as JavaScript counts them. While the rest is longer than the limit, one part is taken off:
+
+| Kind of place, best first | Where |
+| --- | --- |
+| 1 | after `.`, `!`, `?` or `…` and any closing marks behind it (`"'”’»)]`) when a space follows; after `。`, `！` or `？` and any of `"'”’」』）]`; after a line break |
+| 2 | after `,`, `;` or `:` when a space follows; after a `—` or `–` between spaces; after `、`, `，`, `；` or `：` |
+| 3 | after a space |
+
+Of each kind the last place within the limit counts, and of the kinds the first whose place leaves a part of at least 40% of the limit. The character behind the limit may be the space that has to follow. Without a place the part is as long as the limit, or one shorter when that would split a surrogate pair. Spaces at both ends of a part are left out.
+
+The sounds of the parts become one:
+
+- WAVs with the same `fmt ` chunk become one WAV with all their samples.
+- MP3s with the same sample rate, MPEG version and number of channels (mono or not) become one MP3 with all their frames. In front is a new `Info` frame with the number of frames, the number of bytes and the 100 places of a table for seeking. The describing frames (`Xing`, `Info`, `VBRI`) and tags of the parts are left out.
+- Anything else is decoded into one WAV with 48,000 samples a second, 16 bits and as many channels as the widest part has, two at most.
+- Files that nothing here can read are put one behind the other.
+
+When the link to a part cannot be opened here, nothing more is paid. The step gives the parts before it, or that link when it is the first, with the warning `text-cut`: `The parts can’t be joined here, so only the first 812 of 4100 characters are read out.`
+
+### Split song and Sound for video
+
+Both send a public link and tell how many whole seconds it plays, because that is billed.
+
+| | `splitsong` | `videosound` |
+| --- | --- | --- |
+| Input | `audio`, a song | `video` |
+| Words | — | `prompt`, saved or by wire: what to hear |
+| Without a `model` | `demucs` | `mmaudio-v2` |
+| Request | `{"model", "input": "", "audio": link, "duration": seconds}` | `{"model", "input": words, "video_url": link, "duration": seconds}` |
+| Seconds | the length, rounded up, 1 at least | the length less 0.08, rounded up, from 1 to 30. The model gives back up to 0.08 seconds more than it is told, and cuts the rest off. |
+| Longest | 3600 seconds | 30.5 seconds |
+| Outputs | `vocals`, `drums`, `bass`, `guitar`, `piano`, `other` | `video`, `audio` |
+
+- The length is that of the file itself, which is opened without the key, and [without what an encoder put around the sound](#how-long-a-file-plays). The first of these that applies refuses the step before it sends anything, before the run when that is known by then: nothing is wired or, for `videosound`, there are no words (`missing-input`); it is a file and no link (`invalid-input`); the length cannot be read, or is over the limit (`invalid-input`). When the file could not be fetched the code is `download`, with the link in `url`.
+- The answer to `splitsong` is a job. When it is done, `audioOutputs` lists its sounds as `{"stem", "url"}`, in any order. Without a list, the link of the job is `vocals`. An output that did not come has no value, and a step that is wired to it fails with `missing-input` before it sends anything, unless another wire fills the same port.
+- `videosound` answers with a file at once. An MP4 (`ftyp` from byte 4) is the `video`, and its sound, uncut and in full quality, is the `audio`. That needs `ffmpeg`. When it cannot be cut out, the step still gives the video, with the warning `output-missing`. Any other file is the `audio` alone. A link that cannot be opened here is the `video`.
+- Without any other choice the main output is `vocals`, or the first that came, and `video`, or else `audio`.
+
+#### How long a file plays
+
+Whole seconds are billed, so a tenth of a second too much can cost one more. An encoder puts silence in front of a sound and behind it, and players leave that out. These files tell their length themselves:
+
+| File | Seconds |
+| --- | --- |
+| WAV | its samples ÷ its rate. A header may claim more samples than the file has. |
+| MP3 | its frames × 1152 (576 for MPEG 2 and 2.5) ÷ its rate. A first frame with `Xing`, `Info` or `VBRI` does not count. Behind its fields, an `Xing` or `Info` frame can name the encoder with nine letters that begin with `LAME`, `Lavf` or `Lavc`. 21 bytes after the first of them are two numbers of 12 bits, the samples in front and behind. Both are taken off. |
+| MP4, M4A | its longest track, less what the edit list leaves out |
+| OGG with Opus or Vorbis | the number in its last page, less the *pre-skip* of Opus, ÷ 48,000 or the rate of Vorbis |
+| FLAC | the number of samples in its first block ÷ its rate |
+
+Any other file plays as long as `ffprobe` says.
+
 ### A sound to transcribe
 
 `transcribe` takes the wired sound. When there is none, it takes the link in `url`, which must start with `https://`. Another one is refused with `invalid-input` before the run. `language` is `auto` unless set.
 
 - An `https` link goes out as JSON, with `file_url`. NanoGPT opens it, so a long recording works. It is not downloaded here.
 - Everything else goes out as a form with the field `file`: a sound in the graph, an `http` link, which is downloaded for it, and an `https` link when the catalog entry says `supports_remote_url: false`. The file has the media type of the sound without parameters: `audio/webm`, not `audio/webm;codecs=opus`.
-- When the provider answers 400 to a link, it could not open it. If the file can be downloaded here, and is not a web page or JSON, it is uploaded once instead. Otherwise nothing more is sent, and the provider's answer is the error. An answer that names a job or a price above zero is final, and so is any other status.
+- When the provider answers 400 to a link, it could not open it. If the file can be downloaded here, and is not a web page or JSON, it is uploaded instead, once or [in parts](#a-recording-in-parts). Otherwise nothing more is sent, and the provider's answer is the error. An answer that names a job or a price above zero is final, and so is any other status.
 
 `output` says what the text looks like:
 
@@ -858,7 +969,7 @@ A recording at the port `audio` of `tts` is the voice to copy. The first line th
 | `srt` | the same | the same | subtitles: a number, `HH:MM:SS,mmm --> HH:MM:SS,mmm`, the words, an empty line. One line break at the end. |
 | `speakers` | `capabilities.diarization` | the same, and `diarize: true` | `Speaker 1: words` for each turn |
 
-An output that the entry does not list is refused with `invalid-setting` before the run. Without a catalog it is sent as if listed.
+An output that the entry does not list is refused with `invalid-setting` before the run. Without a catalog it is sent as if listed. `Elevenlabs-STT` gives `times` and `srt` although its entry lists only `json`: nothing extra is asked for, and the finished job has the times of each word.
 
 - `response_format` is `verbose_json` when the entry lists that. `timestamp_granularities` is `["segment"]` for `times` and `srt` when that is listed, otherwise the whole list. Without a list it is not sent. A form carries each item in a field `timestamp_granularities[]`, and `diarize` as `true`.
 - The lines are the segments in `diarization.segments`, else those in `segments`. For `speakers`, only a list in which someone is named counts. They can stand at the top level, in `data` or in `metadata`.
@@ -866,6 +977,32 @@ An output that the entry does not list is refused with `invalid-setting` before 
 - Speakers are numbered as they first speak, always in English. What one says in a row is one line, joined with spaces.
 - Times are rounded to the millisecond for subtitles and then cut to the second for `times`. A subtitle without an end lasts until the next one begins, the last one for 3 seconds.
 - When the answer has no times or no speakers, the plain text is handed on with the warning `output-missing`. It was paid for.
+
+### A recording in parts
+
+A sound that is uploaded goes [in parts](#paid-parts) when one of these holds. Otherwise its request is the one above. A link goes in parts only when it has to be uploaded.
+
+- It has more than 3.5 MiB (3,670,016 bytes).
+- It plays longer than `supported_parameters.max_duration_seconds`. A file of up to 400,000 bytes is not measured for that.
+- Its kind is not in `supported_parameters.supported_formats`, and the model is `meta/muse-voice-transcribe…`, `qwen/qwen3-asr-…` or `voxtral-…`, which refuse every other kind. The kind comes from its media type, else from its first bytes: `mpeg` is `MP3`, `mp4` is `M4A`, `opus` is `OGG`.
+
+When the model is not in the catalog, and the file has more than 400,000 bytes or the model is one of those three, the public list is asked for it, once in a run and without the key.
+
+**The form of a part.** Mono at 16 kHz. These models get Opus in an OGG file (24 kbit/s that the encoder keeps to, `-vbr constrained` in ffmpeg, in packets of 20 ms), named `audio.ogg` with the type `audio/ogg`, of at most 900 seconds: ids that begin with `nvidia/parakeet-tdt`, `voxtral-mini-transcribe` or `qwen/qwen3-asr-`, and `gemini-transcribe-1`, `elevenlabs/scribe-v3`, `Whisper-Large-V3`, `whisper-1` and `microsoft/mai-transcribe-2.5`. Every other model gets a 16-bit WAV of at most 110 seconds, and so do these when ffmpeg cannot write Opus. No part is longer than `max_duration_seconds`.
+
+**Where it is cut.** *Most* is that length. A recording that plays longer gives *g* = the smaller one of 20 and *most* ÷ 10, and is cut into *n* = its seconds ÷ (*most* − *g*) parts, rounded up. Cut *i* is looked for within *g* ÷ 2 seconds on both sides of *i* × seconds ÷ *n*: in the middle of the quietest 0.3 seconds there. The sound is measured in steps of 0.05 seconds as the mean of the squares of its samples, from −1 to 1, and six steps in a row are added up. A sum below 10⁻⁷ counts as 10⁻⁷. Of several that are as quiet, the one nearest to the middle counts.
+
+**One text out of many.**
+
+| `output` | How the parts are put together |
+| --- | --- |
+| `text` | without the spaces around each and without empty ones, joined with a space. Not after a Japanese or Chinese character or `。`, `！`, `？`. |
+| `times`, `srt` | the lines of all parts, each moved by the start of its part. A part without times is one line at its start. When no part has times, it is the plain text with the warning `output-missing`. |
+| `speakers` | The model tells the speakers apart in each part on its own. So each has a heading, `[Part 2, from 14:32]` (`1:02:07` from one hour on, cut to the second), and an empty line stands between two. |
+
+One part alone, as for a kind of file that the model refuses, gives its text like that too, without a heading.
+
+The time and memory that this takes stay small for a recording of an hour: it is decoded once into a temporary file, and only one part is held at a time.
 
 ### A request that is too large
 
@@ -1024,7 +1161,7 @@ Different from the saved model:
 
 ### Long prompts
 
-Some picture, video and sound models limit the length of a prompt. The executors know the limits that were measured, read those of sound models from the catalog, and learn one from a rejection for later runs of the same loaded workflow. A longer prompt is cut at the end of a sentence or word. `promptTrims` in the report lists each cut. A rejected request is not sent again.
+Some picture, video and sound models limit the length of a prompt. The executors know the limits that were measured, read those of sound models from the catalog, and learn one from a rejection for later runs of the same loaded workflow. A longer prompt is cut at the end of a sentence or word, but for `tts`, which [speaks it in parts](#a-long-text-to-speak). `promptTrims` in the report lists each cut. A rejected request is not sent again.
 
 ### Media that a model does not take
 
@@ -1037,7 +1174,7 @@ Some picture, video and sound models limit the length of a prompt. The executors
 
 ## Catalogs
 
-A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors fetch one only for a [text wire into a setting](#text-wires-into-settings), a [voice sample](#a-voice-sample) or a [set of pictures](#picture-sets) of a model that is not in it. Without it nothing that depends on a model is checked, and [some settings](#settings-that-only-some-models-take) are left out with a warning. A model that is not in it is treated as unknown.
+A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors fetch one only for a [text wire into a setting](#text-wires-into-settings), a [voice sample](#a-voice-sample), a [set of pictures](#picture-sets), a [long text to speak](#a-long-text-to-speak) or a [large recording](#a-recording-in-parts) of a model that is not in it. Without it nothing that depends on a model is checked, and [some settings](#settings-that-only-some-models-take) are left out with a warning. A model that is not in it is treated as unknown.
 
 The file is one of these:
 
@@ -1090,6 +1227,8 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `extractaudio`, `soundtrack`, `mixaudio` | `ffmpeg` |
 | `vframes` | `ffmpeg`, `ffprobe` |
 | `tts` with a [voice sample](#a-voice-sample) that goes out as a file and is no WAV | `ffmpeg`. With `ffprobe` a short MP3 stays as it is. |
+| `videosound` with a wire from its `audio` | `ffmpeg` |
+| `transcribe`, `remix` and the video steps with a sound in the graph that is no WAV and [too large](#sounds-that-share-a-request) to go out as it is | `ffmpeg` |
 | `trimvideo`, `combine` with `dedup` on, which is the default | `ffmpeg`, `ffprobe`, an H.264 encoder |
 | `depthshift` | `ffmpeg`, an H.264 encoder |
 | `render3d` | Chromium or Chrome. For a video also `ffmpeg` and an H.264 encoder. |
@@ -1120,7 +1259,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `soundtrack` | Replaces the sound. The pictures, their times and their shape stay as they are, and the sound ends where the last one ends. `loop` repeats a short sound. `keepSound` [adds the new sound to the video's own](#adding-sounds-up). |
 | `mixaudio` | One WAV from several sounds, `together` or in `sequence`. See [adding sounds up](#adding-sounds-up). |
 | `trimvideo` | A part of a clip, made small enough for a request or fitted into a size, as an MP4. See [trimming a video](#trimming-a-video). |
-| `trim`, `extractaudio` | WAV from `start`, [as good as the next step needs](#the-quality-of-a-cut-sound). A `trim` without a length takes 30 seconds, an `extractaudio` everything. |
+| `trim`, `extractaudio` | WAV from `start`, [in full quality](#the-quality-of-a-cut-sound). A `trim` without a length takes 30 seconds, an `extractaudio` everything. |
 | `composite` | Two or more pictures as a PNG: stacked (`over`), side by side (`row`), in a grid (`grid`) or [all on the first one](#pictures-on-the-first-one) (`layer`). At most 8192 pixels a side. |
 | `depthshift` | A seamless loop from a picture and its depth map. |
 | `slice-3d` | Layers of a GLB, a self-contained glTF or a Gaussian PLY as one strip, with a layout and a preview. With `frames` above 1, one strip per pose of the animation `clip`. A PLY has no animation: `frames` above 1 or a `clip` is `invalid-setting`. |
@@ -1134,13 +1273,12 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 
 #### The quality of a cut sound
 
-`trim` and `extractaudio` write 16-bit WAV. The steps that their result is wired to decide the rest, whether those run or not:
+`trim` and `extractaudio` write 16-bit WAV with the rate of their source and one or two channels. Two things can make it less:
 
-| Wired to | Sound |
-| --- | --- |
-| any `transcribe`, `llm` or `lipsync` | 16 kHz mono |
-| else, any step that is not `trim`, `mixaudio`, `soundtrack` or `vlettering` | its own rate with one or two channels. When its samples in base64 would pass 4,482,662 characters, 16 kHz mono. |
-| only `trim`, `mixaudio`, `soundtrack` and `vlettering`, or nothing | its own rate with one or two channels. Above 256 MiB (23 minutes at 48 kHz in stereo), 16 kHz mono, because the result must fit in one text. |
+- A result that goes to a `game` is made to fit into a request: its best [copy](#sounds-that-share-a-request) of at most 4,482,662 characters, else 16 kHz mono.
+- A cut of more than 256 MiB (23 minutes at 48 kHz in stereo) becomes its best mono copy that is not larger, because it must fit in one text. The step then has the warning `sound-reduced`. When all steps that it is wired to are `transcribe`, `llm` or `lipsync`, a cut of more than ten minutes is 16 kHz mono from the start, without a warning.
+
+A step that sends a cut makes [a smaller copy](#sounds-that-share-a-request) of it for its request. The other steps still get the full one.
 
 More than two channels become two. Without ffmpeg, a WAV file that has more becomes 16 kHz mono.
 

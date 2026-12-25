@@ -29,7 +29,7 @@ export const MODEL_KINDS = {
   llm: "chat", vision: "chat", game: "chat", draw2d: "chat", build3d: "chat", decide: "decision", "decide-branch": "decision",
   image: "image", edit: "image", inpaint: "image",
   tvideo: "video", ivideo: "video", vedit: "video", lipsync: "video",
-  music: "audio", remix: "audio", tts: "audio", transcribe: "audio", cleanvoice: "audio",
+  music: "audio", remix: "audio", tts: "audio", transcribe: "audio", cleanvoice: "audio", splitsong: "audio", videosound: "audio",
   model3d: "model3d",
 };
 

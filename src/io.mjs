@@ -275,11 +275,14 @@ function lockedInput(graph, userKey) {
 
 /* ============================== OUTPUTS ============================== */
 
-/** The port that has a step's result. An endpoint and Render 3D fill one of several, and a 3D job need not return a mesh: only the run knows. */
+/** The steps that need not fill their first output, which only the run knows. */
+const FILLS_SOME = ["render3d", "model3d", "splitsong", "videosound"];
+
+/** The port that has a step's result. An endpoint and Render 3D fill one of several, and a 3D job need not return a mesh. */
 export function mainPort(node, out) {
   const ports = outputPorts(node);
   if (node.type === "endpoint") return endpointOutPort(node, out);
-  if (node.type === "render3d" || node.type === "model3d") return ports.find((p) => Object.hasOwn(out, p.name)) ?? ports[0];
+  if (FILLS_SOME.includes(node.type)) return ports.find((p) => Object.hasOwn(out, p.name)) ?? ports[0];
   return ports[0];
 }
 

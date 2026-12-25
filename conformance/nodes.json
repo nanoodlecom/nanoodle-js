@@ -2789,6 +2789,66 @@
     }
    ]
   },
+  "splitsong": {
+   "title": "Split song",
+   "runs": "network",
+   "aliases": [],
+   "portAliases": {},
+   "inputPorts": [
+    "audio"
+   ],
+   "inputPortFamilies": [],
+   "unsupportedInputPorts": [],
+   "wireableFields": [
+    "model",
+    "timeoutMs"
+   ],
+   "outputs": [
+    {
+     "name": "vocals",
+     "type": "audio"
+    },
+    {
+     "name": "drums",
+     "type": "audio"
+    },
+    {
+     "name": "bass",
+     "type": "audio"
+    },
+    {
+     "name": "guitar",
+     "type": "audio"
+    },
+    {
+     "name": "piano",
+     "type": "audio"
+    },
+    {
+     "name": "other",
+     "type": "audio"
+    }
+   ],
+   "extraOutputPorts": [],
+   "outputPortFamilies": [],
+   "required": [
+    {
+     "ports": [
+      "audio"
+     ]
+    }
+   ],
+   "needs": [],
+   "defaultModel": "demucs",
+   "inputs": [],
+   "settings": [
+    {
+     "field": "model",
+     "label": "Model",
+     "kind": "model"
+    }
+   ]
+  },
   "sprite-stack-render": {
    "title": "Sprite stack render",
    "runs": "local",
@@ -2967,6 +3027,12 @@
     }
    ],
    "needs": [],
+   "needsWhen": [
+    {
+     "program": "ffmpeg",
+     "when": "the recording goes in parts and is no WAV"
+    }
+   ],
    "inputs": [],
    "settings": [
     {
@@ -3553,6 +3619,71 @@
      "field": "endSec",
      "label": "Range end (s)",
      "kind": "number"
+    }
+   ]
+  },
+  "videosound": {
+   "title": "Sound for video",
+   "runs": "network",
+   "aliases": [],
+   "portAliases": {},
+   "inputPorts": [
+    "video"
+   ],
+   "inputPortFamilies": [],
+   "unsupportedInputPorts": [],
+   "wireableFields": [
+    "model",
+    "prompt",
+    "timeoutMs"
+   ],
+   "outputs": [
+    {
+     "name": "video",
+     "type": "video"
+    },
+    {
+     "name": "audio",
+     "type": "audio"
+    }
+   ],
+   "extraOutputPorts": [],
+   "outputPortFamilies": [],
+   "required": [
+    {
+     "ports": [
+      "video"
+     ]
+    },
+    {
+     "ports": [
+      "prompt"
+     ],
+     "fields": [
+      "prompt"
+     ]
+    }
+   ],
+   "needs": [],
+   "needsWhen": [
+    {
+     "program": "ffmpeg",
+     "when": "its audio output is wired. Without ffmpeg the step gives only the video"
+    }
+   ],
+   "defaultModel": "mmaudio-v2",
+   "inputs": [
+    {
+     "field": "prompt",
+     "label": "What you want to hear",
+     "kind": "textarea"
+    }
+   ],
+   "settings": [
+    {
+     "field": "model",
+     "label": "Model",
+     "kind": "model"
     }
    ]
   },

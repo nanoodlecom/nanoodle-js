@@ -5,7 +5,7 @@
 import { cleanVoiceMediaSeconds } from "./cleanvoice.mjs";
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { ffmpeg, ffprobe, fileSize, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
+import { ffmpeg, ffprobe, fileSize, isFinal, openOutput, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
 import { isNode } from "./http.mjs";
 import { INLINE_IMAGE_BUDGET } from "./image-fit.mjs";
 import { bytesToDataUrl, dataUrlBytes, mediaBytes, sniffMime } from "./media.mjs";
@@ -16,17 +16,42 @@ const MIN_SECONDS = 0.05;
 /** The bytes that a WAV header of ffmpeg can take before the sound. */
 const WAV_HEADER_ROOM = 128;
 /** What models that listen to speech take: mono at this rate, which is small to send. */
-const SPEECH_RATE = 16000;
-/** The most bytes of WAV that keep the clip's own sound: "full" for a file, "fit" to go out inside a request. */
-const OWN_SOUND_BYTES = { full: 256 * 1024 * 1024, fit: Math.floor(INLINE_IMAGE_BUDGET * 3 / 4) };
+export const SPEECH_RATE = 16000;
+/** Long enough for ten hours of sound on a slow computer. */
+const CUT_MS = 10 * 60 * 1000;
+/** ffmpeg begins to decode this many seconds before a cut: the first frames of an MP3 need the ones before them, and would be silent. */
+const RUN_UP = 1;
+/** The most characters that a cut may have as a data: URL: in a file, which has to fit into one text, and inside a request. */
+const MOST_CHARS = { full: 256 * 1024 * 1024 * 4 / 3, fit: INLINE_IMAGE_BUDGET };
+/** A cut for speech that is longer than this many seconds is small from the start. */
+const LONG_SPEECH = 600;
 
 /**
- * The sound a Trim or Extract audio step writes, from the types of the steps that take it. Steps that work here,
- * and a result that nobody takes, get the clip's own rate with up to two channels.
+ * The sound a Trim or Extract audio step writes, from the types of the steps that take it: the clip's own rate with up to
+ * two channels ("full"), for listening, saving and steps that work here. A request gets a smaller copy (fitted-sound.mjs).
+ * "speech" is the same, but small when it is long. A game carries its sound inside it, so there it has to "fit".
  */
 export function soundFor(consumers) {
-  if (consumers.some((type) => /^(transcribe|llm|lipsync)$/.test(type))) return SPEECH_RATE;
-  return consumers.some((type) => !/^(trim|mixaudio|soundtrack|vlettering)$/.test(type)) ? "fit" : "full";
+  if (consumers.includes("game")) return "fit";
+  return consumers.length && consumers.every((type) => /^(?:transcribe|llm|lipsync)$/.test(type)) ? "speech" : "full";
+}
+
+/** The ways to write so many seconds, the best one first: as they are, then in mono: { rate, channels, chars it takes in a request }. */
+export function soundCopies(seconds, { rate, channels }) {
+  const mono = [Math.min(rate, 44100), 24000, SPEECH_RATE].filter((one) => one <= rate).map((one) => ({ rate: one, channels: 1 }));
+  return [{ rate, channels }, ...mono].map((one) => ({ ...one, chars: seconds * one.rate * one.channels * 2 * 4 / 3 + 100 }));
+}
+
+/** The best of them with at most this many characters, else the smallest. */
+export function soundThatFits(seconds, own, room) {
+  const copies = soundCopies(seconds, own);
+  return copies.find(({ chars }) => chars <= room) ?? copies.at(-1);
+}
+
+/** How to write so many seconds of a clip: `sound` is a rate in Hz for mono, or a word from soundFor. */
+function qualityOf(seconds, own, sound) {
+  if (typeof sound === "number" || (sound === "speech" && seconds > LONG_SPEECH)) return { rate: +sound || SPEECH_RATE, channels: 1 };
+  return soundThatFits(seconds, own, MOST_CHARS[sound] ?? MOST_CHARS.full);
 }
 
 const failed = (message, cause) => new NanoodleError(message, { code: "media-failed", ...(cause ? { cause } : {}) });
@@ -66,7 +91,7 @@ const SAMPLES = {
  * Find the sound in a WAV → { sampleRate, channels, count, sample(i, c): sample i of channel c }, or null
  * when ffmpeg must read it. Samples are read when they are asked for, so a long file costs nothing extra.
  */
-function parseWav(u8) {
+export function parseWav(u8) {
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   const id = (at) => String.fromCharCode(...u8.subarray(at, at + 4));
   let sampleRate = 0, channels = 0, format = null;
@@ -106,22 +131,25 @@ function slice(start, length, duration, fallback) {
   return { start: at, seconds: Math.max(MIN_SECONDS, Math.min(wanted ?? Infinity, duration - at)) };
 }
 
-/**
- * A piece of a WAV with its own sound, when that is no more than `sound` allows (OWN_SOUND_BYTES). Else mono at
- * another rate: linear between the two nearest samples.
- */
-async function cutWav({ sampleRate, channels, count, sample }, start, length, sound, fallback, signal) {
+/** How long the cut of a Trim or Extract audio step is, from a source of `whole` seconds. */
+export function cutLength(type, { start, length }, whole) {
+  const asked = jsNumber(length) > 0 ? jsNumber(length) : type === "trim" ? DEFAULT_TRIM_SECONDS : Infinity;
+  return Math.min(asked, Math.max(0, whole - Math.max(0, jsNumber(start) ?? 0)));
+}
+
+/** A piece of a WAV as `sound` wants it. Another rate is linear between the two nearest samples. `onReduced`: see trimAudioToWav. */
+export async function cutWav({ sampleRate, channels, count, sample }, start, length, sound, fallback, { signal, onReduced } = {}) {
   const { start: at, seconds } = slice(start, length, count / sampleRate, fallback);
   const first = Math.floor(at * sampleRate);
   const last = Math.min(count, first + Math.max(1, Math.floor(seconds * sampleRate))) - 1;
-  const own = (last - first + 1) * channels * 2 <= OWN_SOUND_BYTES[sound];
-  const rate = own ? sampleRate : OWN_SOUND_BYTES[sound] ? SPEECH_RATE : sound, width = own ? channels : 1;
+  const { rate, channels: width } = qualityOf((last - first + 1) / sampleRate, { rate: sampleRate, channels }, sound);
+  if (width < channels && sound === "full") onReduced?.(rate);
   const mean = (i) => {
     let sum = 0;
     for (let c = 0; c < channels; c++) sum += sample(i, c);
     return sum / channels;
   };
-  const read = own ? sample : mean, step = sampleRate / rate, breathe = breather(signal);
+  const read = width === channels ? sample : mean, step = sampleRate / rate, breathe = breather(signal);
   const out = new Float32Array(Math.max(1, Math.floor((last - first + 1) / step)) * width);
   for (let i = 0; i < out.length; i++) {
     if (i % 65536 === 0) await breathe();
@@ -142,22 +170,36 @@ async function secondsOf(file, signal) {
   }
 }
 
-async function cutWithFfmpeg(bytes, url, start, length, sound, fallback, signal) {
+/** The rate and the channels in the header of a WAV that ffmpeg wrote. */
+async function wavHead(file) {
+  const handle = await openOutput(file);
+  try {
+    const { buffer } = await handle.read(new Uint8Array(28), 0, 28, 0), dv = new DataView(buffer.buffer);
+    return { rate: dv.getUint32(24, true), channels: dv.getUint16(22, true) };
+  } finally { await handle.close(); }
+}
+
+async function cutWithFfmpeg(bytes, url, start, length, sound, fallback, { signal, onReduced }) {
   return withTemp(async (dir) => {
     const file = await writeInput(dir, "sound", bytes, url);
     const duration = await secondsOf(file, signal); // unknown: ffmpeg still cuts what there is
     const { start: at, seconds } = slice(start, length, duration, fallback);
-    const out = file + ".out.wav";
-    const write = (quality) => ffmpeg(["-ss", String(at), "-i", file, ...(seconds == null ? [] : ["-t", String(seconds)]),
-      "-vn", ...quality, "-c:a", "pcm_s16le", "-f", "wav", out], { signal });
-    const mono = (rate) => write(["-ac", "1", "-ar", String(rate)]);
+    const out = file + ".out.wav", early = Math.min(at, RUN_UP);
+    const write = (quality, most = Infinity) => ffmpeg(["-ss", (at - early).toFixed(6), "-i", file, "-ss", early.toFixed(6), ...(seconds == null ? [] : ["-t", String(seconds)]),
+      "-vn", ...quality, ...(most < Infinity ? ["-fs", String(most + WAV_HEADER_ROOM)] : []), "-c:a", "pcm_s16le", "-f", "wav", out], { signal, timeoutMs: CUT_MS });
+    const mono = (rate, most) => write(["-ac", "1", "-ar", String(rate)], most);
     try {
-      const most = OWN_SOUND_BYTES[sound];
-      if (most) {
+      if (typeof sound === "number" || (sound === "speech" && seconds > LONG_SPEECH)) await mono(+sound || SPEECH_RATE);
+      else {
         // ffmpeg stops soon after this many bytes, so a file that is not longer is complete.
-        await write(["-af", "aformat=channel_layouts=mono|stereo", "-fs", String(most + WAV_HEADER_ROOM)]);
-        if ((await fileSize(out)) > most + WAV_HEADER_ROOM) await mono(SPEECH_RATE);
-      } else await mono(sound);
+        const most = Math.floor(((MOST_CHARS[sound] ?? MOST_CHARS.full) - 100) * 3 / 4), isWhole = async () => (await fileSize(out)) <= most + WAV_HEADER_ROOM;
+        await write(["-af", "aformat=channel_layouts=mono|stereo"], most);
+        const own = await wavHead(out), long = sound === "speech" && (await fileSize(out)) / own.rate / own.channels / 2 > LONG_SPEECH;
+        const smaller = long ? [SPEECH_RATE] : soundCopies(0, own).slice(1).map(({ rate }) => rate);
+        let rate = null;
+        for (let i = 0; i < smaller.length && (long || !(await isWhole())); i++) await mono(rate = smaller[i], i < smaller.length - 1 ? most : Infinity);
+        if (rate && sound === "full") onReduced?.(rate);
+      }
     } catch (e) {
       if (isFinal(e)) throw e;
       if (/does not contain any stream|no audio|matches no streams/i.test(e.message)) {
@@ -174,25 +216,26 @@ async function cutWithFfmpeg(bytes, url, start, length, sound, fallback, signal)
   });
 }
 
-async function cut(url, start, length, sound, fallback, { fetch, signal }) {
+async function cut(url, start, length, sound, fallback, { fetch, ...io }) {
+  const { signal } = io;
   throwIfAborted(signal);
   const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   throwIfAborted(signal);
   const wav = sniffMime(bytes) === "audio/wav" ? parseWav(bytes) : null;
-  const byFfmpeg = () => cutWithFfmpeg(bytes, String(url?.url ?? url), start, length, sound, fallback, signal);
+  const byFfmpeg = () => cutWithFfmpeg(bytes, String(url?.url ?? url), start, length, sound, fallback, io);
   if (!wav) return bytesToDataUrl(await byFfmpeg(), "audio/wav");
   // ffmpeg knows how to mix more channels down to two. Without it they become one.
-  const piece = wav.channels > 2 && OWN_SOUND_BYTES[sound] ? await byFfmpeg().catch((e) => {
+  const piece = wav.channels > 2 && typeof sound !== "number" ? await byFfmpeg().catch((e) => {
     if (e?.code !== "missing-tool") throw e;
-    return cutWav(wav, start, length, SPEECH_RATE, fallback, signal);
-  }) : await cutWav(wav, start, length, sound, fallback, signal);
+    return cutWav(wav, start, length, SPEECH_RATE, fallback, io);
+  }) : await cutWav(wav, start, length, sound, fallback, io);
   return bytesToDataUrl(piece, "audio/wav");
 }
 
 /**
  * Slice [start, start+length] of a sound as WAV. No length, or 0, means 30 seconds, as in play.html;
- * `wholeIfBlank` makes it the rest of the clip. `sound` is a rate in Hz for mono, or "full" or "fit"
- * for the clip's own sound, which becomes 16 kHz mono when it is too long for that; see soundFor.
+ * `wholeIfBlank` makes it the rest of the clip. `sound` is a rate in Hz for mono, or "full", "speech" or "fit";
+ * see soundFor. `onReduced(rate)` is told when a "full" cut is too long for that and becomes mono.
  */
 export function trimAudioToWav(url, start, length, sound = SPEECH_RATE, { wholeIfBlank = false, ...io } = {}) {
   return cut(url, start, length, sound || SPEECH_RATE, wholeIfBlank ? null : DEFAULT_TRIM_SECONDS, io);
@@ -209,7 +252,7 @@ const SAMPLE_RATE = 24000;
 const SPARE_SECONDS = 0.5;
 
 /** The length of a sound in seconds, NaN when nothing here can tell. */
-async function soundSeconds(bytes, url, signal) {
+export async function soundSeconds(bytes, url, signal) {
   const wav = sniffMime(bytes) === "audio/wav" ? parseWav(bytes) : null;
   if (wav) return wav.count / wav.sampleRate;
   if (!isNode()) return (await cleanVoiceMediaSeconds(url, false)) ?? NaN;
@@ -219,14 +262,14 @@ async function soundSeconds(bytes, url, signal) {
 /** AAC in a bare stream starts almost like an MP3, but names no layer. */
 const isMp3 = (bytes) => sniffMime(bytes) === "audio/mpeg" && (bytes[0] !== 0xff || (bytes[1] & 0x06) !== 0);
 
-/** The first seconds of a sound where no program can run: the page decodes it. */
-async function cutInPage(url, start, seconds, rate) {
+/** A piece of a sound in mono where no program can run: the page decodes it. */
+export async function cutInPage(url, start, seconds, rate) {
   const { AudioContext, OfflineAudioContext } = globalThis, decoder = new AudioContext();
   const sound = await decoder.decodeAudioData(dataUrlBytes(url).bytes.slice().buffer).finally(() => decoder.close());
   const out = new OfflineAudioContext(1, Math.max(1, Math.floor(Math.min(seconds, sound.duration - start) * rate)), rate), source = out.createBufferSource();
   source.buffer = sound;
   source.connect(out.destination);
-  source.start(0, start, seconds);
+  source.start(0, start, Math.min(seconds, sound.duration));
   return bytesToDataUrl(encodeWavMono((await out.startRendering()).getChannelData(0), rate), "audio/wav");
 }
 

@@ -10,13 +10,15 @@ export {
   NanoClient, NODE_TYPES, displayName, materialize, topoSort, wiredFramesFloor, MAX_FRAMES,
   IMG_INPUT_ROLES, deriveInputs, deriveOutputs, deriveSettings, INPUT_SPECS, SETTING_SPECS, planBranches,
   decodeShareUrl, decodeShareFragment, isShareRef, shareFragmentOf,
-  parseNanoInvoice, qrTerminal, qrModules,
+  parseNanoInvoice, qrTerminal, qrModules, PaidParts,
 } from "./index.mjs";
 import type { Catalog, Cost, GraphNode, NanoodleError } from "./index.mjs";
 
 /** One runner per node type, for a host that schedules steps itself. Network runners cost money. */
 export const RUNNERS: Record<string, (node: GraphNode, inputs: Record<string, any>, context: any) => Promise<Record<string, any>>>;
 
+/** Send parts one after another and make one result of them. For a context's own `inParts`, with a store that lasts. */
+export function inParts(job: { store?: import("./index.mjs").PaidParts; name: string; [rest: string]: any }): Promise<any>;
 export function catItem(catalog: Catalog | null | undefined, kind: keyof Catalog, id: string): any | null;
 /** Models that built, played and won the test games on their own. `effort` is sent when the step has none. */
 export const GAME_BUILDERS: Record<string, { games: number; repairs: number; effort?: string }>;

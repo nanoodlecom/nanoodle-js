@@ -143,6 +143,8 @@ export const NODE_TYPES = {
   extractaudio: { title: "Extract audio", inputs: ["video"], outputs: [{ name: "audio", type: "audio" }], local: true },
   transcribe: { title: "Transcribe",   inputs: ["audio"], outputs: [{ name: "text", type: "text" }], network: true },
   cleanvoice: { title: "Clean voice", inputs: ["audio", "video"], outputs: [{ name: "audio", type: "audio" }], network: true, defaultModel: true },
+  splitsong: { title: "Split song",    inputs: ["audio"], outputs: ["vocals", "drums", "bass", "guitar", "piano", "other"].map((name) => ({ name, type: "audio" })), network: true, defaultModel: true },
+  videosound: { title: "Sound for video", inputs: ["video"], outputs: [{ name: "video", type: "video" }, { name: "audio", type: "audio" }], network: true, defaultModel: true },
   // Custom URL — not a NanoGPT call, so `network` stays unset (no API key required).
   // Output port follows the selected route mode (see deriveOutputs / endpointOutPort).
   endpoint: { title: "Custom endpoint", inputs: ["text", "image", "audio", "video"], outputs: [{ name: "text", type: "text" }], extraSourcePorts: ["image", "audio", "video", "images"] },

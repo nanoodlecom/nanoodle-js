@@ -1,0 +1,122 @@
+[
+  {
+    "name": "two-sounds",
+    "note": "sounds that fit one by one but not together share the room, each in the best mono copy that fits into its share",
+    "assets": { "a": { "wav": { "seconds": 30, "rate": 24000, "channels": 2 } }, "b": { "wav": { "seconds": 28, "rate": 24000, "channels": 2 } }, "v": { "mp4": {} } },
+    "graph": {
+      "nodes": [
+        { "id": "a", "type": "aupload", "fields": { "audio": "{{data:a}}" } },
+        { "id": "b", "type": "aupload", "fields": { "audio": "{{data:b}}" } },
+        { "id": "n", "type": "tvideo", "name": "Out", "fields": { "model": "m", "prompt": "p" } }
+      ],
+      "links": [
+        { "id": "1", "from": { "node": "a", "port": "audio" }, "to": { "node": "n", "port": "refaudio" } },
+        { "id": "2", "from": { "node": "b", "port": "audio" }, "to": { "node": "n", "port": "refaudio2" } }
+      ]
+    },
+    "routes": [
+      { "method": "POST", "path": "^/api/generate-video$", "json": { "runId": "r1", "cost": 0.1 } },
+      {
+        "method": "GET",
+        "path": "^/api/video/status",
+        "json": { "data": { "status": "COMPLETED", "output": { "video": { "url": "{{other}}/v.mp4" } } } },
+        "record": false
+      },
+      { "origin": "other", "path": "^/v.mp4$", "record": false, "asset": "v" }
+    ],
+    "expect": {
+      "statuses": { "n": "done" },
+      "report": { "warnings": [{ "code": "sound-reduced", "nodeId": "n", "message": "Sound sent in mono at 24 kHz to fit the size limit." }] },
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/generate-video",
+          "body": {
+            "reference_audios": [{ "$media": "audio/wav", "rate": 24000, "channels": 1, "seconds": 30 }, { "$media": "audio/wav", "rate": 24000, "channels": 1, "seconds": 28 }]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "a-short-one-stays",
+    "note": "a sound that is no larger than its share stays as it is, and what it does not need is there for the other one",
+    "assets": { "a": { "wav": { "seconds": 1, "rate": 8000, "channels": 1 } }, "b": { "wav": { "seconds": 40, "rate": 24000, "channels": 2 } }, "v": { "mp4": {} } },
+    "graph": {
+      "nodes": [
+        { "id": "a", "type": "aupload", "fields": { "audio": "{{data:a}}" } },
+        { "id": "b", "type": "aupload", "fields": { "audio": "{{data:b}}" } },
+        { "id": "n", "type": "tvideo", "name": "Out", "fields": { "model": "m", "prompt": "p" } }
+      ],
+      "links": [
+        { "id": "1", "from": { "node": "a", "port": "audio" }, "to": { "node": "n", "port": "refaudio" } },
+        { "id": "2", "from": { "node": "b", "port": "audio" }, "to": { "node": "n", "port": "refaudio2" } }
+      ]
+    },
+    "routes": [
+      { "method": "POST", "path": "^/api/generate-video$", "json": { "runId": "r1", "cost": 0.1 } },
+      {
+        "method": "GET",
+        "path": "^/api/video/status",
+        "json": { "data": { "status": "COMPLETED", "output": { "video": { "url": "{{other}}/v.mp4" } } } },
+        "record": false
+      },
+      { "origin": "other", "path": "^/v.mp4$", "record": false, "asset": "v" }
+    ],
+    "expect": {
+      "statuses": { "n": "done" },
+      "report": { "warnings": [{ "code": "sound-reduced", "nodeId": "n", "message": "Sound sent in mono at 24 kHz to fit the size limit." }] },
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/generate-video",
+          "body": { "reference_audios": [{ "$media": "audio/wav", "same": "{{data:a}}" }, { "$media": "audio/wav", "rate": 24000, "channels": 1, "seconds": 40 }] }
+        }
+      ]
+    }
+  },
+  {
+    "name": "too-many-seconds",
+    "note": "sounds that do not fit together in their smallest form are refused, and nothing is sent",
+    "assets": { "a": { "wav": { "seconds": 60, "rate": 16000, "channels": 1 } }, "b": { "wav": { "seconds": 60, "rate": 16000, "channels": 1 } } },
+    "graph": {
+      "nodes": [
+        { "id": "a", "type": "aupload", "fields": { "audio": "{{data:a}}" } },
+        { "id": "b", "type": "aupload", "fields": { "audio": "{{data:b}}" } },
+        { "id": "n", "type": "tvideo", "name": "Out", "fields": { "model": "m", "prompt": "p" } }
+      ],
+      "links": [
+        { "id": "1", "from": { "node": "a", "port": "audio" }, "to": { "node": "n", "port": "refaudio" } },
+        { "id": "2", "from": { "node": "b", "port": "audio" }, "to": { "node": "n", "port": "refaudio2" } }
+      ]
+    },
+    "expect": { "exit": 1, "runError": { "$any": true }, "costUsd": 0, "requests": [] }
+  },
+  {
+    "name": "your-own-server",
+    "note": "for a server of your own a cut is made small enough too, and an uploaded sound stays as it is",
+    "assets": { "a": { "wav": { "seconds": 40, "rate": 24000, "channels": 2 } } },
+    "graph": {
+      "nodes": [
+        { "id": "a", "type": "aupload", "fields": { "audio": "{{data:a}}" } },
+        { "id": "t", "type": "trim", "fields": { "length": 40 } },
+        { "id": "n", "type": "endpoint", "name": "Out", "fields": { "url": "{{other}}/cut", "prompt": "p", "mode": "json" } },
+        { "id": "m", "type": "endpoint", "name": "Whole", "fields": { "url": "{{other}}/whole", "prompt": "p", "mode": "json" } }
+      ],
+      "links": [
+        { "id": "1", "from": { "node": "a", "port": "audio" }, "to": { "node": "t", "port": "audio" } },
+        { "id": "2", "from": { "node": "t", "port": "audio" }, "to": { "node": "n", "port": "audio" } },
+        { "id": "3", "from": { "node": "a", "port": "audio" }, "to": { "node": "m", "port": "audio" } }
+      ]
+    },
+    "routes": [{ "origin": "other", "method": "POST", "path": "^/(?:cut|whole)$", "json": { "text": "ok" } }],
+    "expect": {
+      "outputs": { "Out": "ok", "Whole": "ok" },
+      "report": { "warnings": [{ "code": "sound-reduced", "nodeId": "n", "message": "Sound sent in mono at 24 kHz to fit the size limit." }] },
+      "requests": [
+        { "origin": "other", "method": "POST", "path": "/cut", "body": { "audio": { "$media": "audio/wav", "rate": 24000, "channels": 1, "seconds": 40 } } },
+        { "origin": "other", "method": "POST", "path": "/whole", "body": { "audio": { "$media": "audio/wav", "same": "{{data:a}}" } } }
+      ]
+    }
+  }
+]

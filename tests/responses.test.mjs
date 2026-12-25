@@ -225,7 +225,7 @@ test("transcribe with an https source: media download carries NO auth headers, t
   assert.equal(result.get("Transcribe"), "spoken words");
 });
 
-test("transcribe local guard: clips over ~3.5MB refused before any request", async (t) => {
+test("a clip over 3.5 MB that nobody can cut into parts is refused before any request", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
   const bigB64 = Buffer.alloc(3.7 * 1024 * 1024).toString("base64");
@@ -236,8 +236,8 @@ test("transcribe local guard: clips over ~3.5MB refused before any request", asy
     ],
     links: [{ id: "l1", from: { node: "n1", port: "audio" }, to: { node: "n2", port: "audio" } }],
   }, mockOpts(srv));
-  await assert.rejects(wf.run({}), /too big to transcribe directly/);
-  assert.equal(srv.requests.length, 0);
+  await assert.rejects(wf.run({}), /Couldn’t read this sound/);
+  assert.equal(srv.of("POST /api/v1/audio/transcriptions").length, 0);
 });
 
 test("checkBalance helper: POST {} with both auth headers → usd_balance", async (t) => {
