@@ -1,0 +1,158 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { Workflow } from "../src/index.mjs";
+import { findChromium, withChromium } from "../src/chromium.mjs";
+import { NO_WORDS, TOO_MANY_LETTERS, checkWords } from "../src/lettering.mjs";
+import { drawTexture } from "../src/page-drawing.mjs";
+import { linesFor } from "../src/page-assets/lettering/lettering.mjs";
+import { textureRecipe } from "../src/texture-recipe.mjs";
+
+// What the conformance cases can't see: that the checks made before a browser runs agree with the packaged modules,
+// that a stopped browser is gone, that equal recipes are drawn once, and what the npm package holds.
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const windows = process.platform === "win32" && "shell scripts stand in for Chromium";
+const recipe = { v: 1, a: 50, b: -1, mix: 0, seed: 1, size: 256 };
+
+test("recipes are read as the packaged Texture maker reads them", () => {
+  const [source] = /function textureRecipe[\s\S]*?\n}\n/.exec(readFileSync(join(ROOT, "src/page-assets/texture/recipe.mjs"), "utf8"));
+  const original = new Function(`${source}; return textureRecipe;`)();
+  const own = "A".repeat(43), second = { v: 2, a: 50, b: own, pattern: 0.2, surface: 1, wear: 3, seed: 0, size: 512 };
+  const values = [undefined, null, NaN, Infinity, true, "", "1", [1], {}, -2, -1, -0, 0, 0.5, 1, 2, 3, 3.5, 50, 256, 512, 1023, 1024, 4294967295, 4294967296,
+    own, own + own, own + own + own, own + "\n", "A".repeat(42) + "B", "*".repeat(42) + "A"];
+  const recipes = [undefined, null, 0, "x", [], ...[recipe, second].flatMap((base) =>
+    [...Object.keys(base), "other"].flatMap((key) => values.map((value) => ({ ...base, [key]: value }))))];
+  let good = 0;
+  for (const r of recipes) {
+    const expected = original(r);
+    assert.deepEqual(textureRecipe(r), expected, JSON.stringify(r));
+    good += !!expected;
+  }
+  assert.ok(good > 50 && good < recipes.length / 2, `${good} of ${recipes.length} recipes are good`);
+});
+
+test("words are refused early only when the drawing would refuse them, and with its messages", () => {
+  const refusal = (check) => { try { check(); return null; } catch (error) { return error.message; } };
+  const drawing = (text) => refusal(() => linesFor(text, (s) => s.length, () => 1));
+  const early = (text) => refusal(() => checkWords(text));
+  for (const [text, message] of [
+    ["", NO_WORDS], [null, NO_WORDS], [" \t\u0007\r\n\u2028\u00a0\ufeff", NO_WORDS],
+    ["x".repeat(120), null], ["x".repeat(121), TOO_MANY_LETTERS], [`${"ab ".repeat(40)}a`, TOO_MANY_LETTERS],
+    ["1\n2\u20283\u20294\n\n5\n6", null], ["1\n2\n3\n4\n5\n6\n7", TOO_MANY_LETTERS],
+    [`${"x".repeat(60)}   \t  ${"y".repeat(59)}  `, null], [`${"x".repeat(60)}\r\n${"y".repeat(60)}`, null],
+  ]) {
+    assert.equal(early(text), message, JSON.stringify(text));
+    assert.equal(drawing(text), message, JSON.stringify(text));
+  }
+  // Every character that has a composed form, typed in parts.
+  let composed = 0;
+  for (let c = 0; c < 0x110000; c++) {
+    if (c >= 0xac01 && c <= 0xd7a3 && c % 97) continue; // Hangul has thousands that are alike
+    if (c >= 0xd800 && c <= 0xdfff) continue;
+    const letter = String.fromCodePoint(c), parts = letter.normalize("NFD");
+    if (parts === letter || parts.normalize("NFC") !== letter) continue;
+    composed++;
+    const words = parts.repeat(letter.length === 1 ? 120 : 60);
+    if (drawing(words) === null) assert.equal(early(words), null, `U+${c.toString(16)}`);
+  }
+  assert.ok(composed > 1000);
+});
+
+/** A program that stands in for Chromium: it writes its process id to `log`, a line for each start. */
+function standIn(t, script) {
+  const dir = mkdtempSync(join(tmpdir(), "nanoodle-test-")), log = join(dir, "log"), program = join(dir, "chromium"), temp = mkdtempSync(join(dir, "tmp-"));
+  writeFileSync(program, `#!/bin/sh\necho $$ >> '${log}'\n${script}\n`);
+  chmodSync(program, 0o755);
+  const saved = { NANOODLE_CHROME: process.env.NANOODLE_CHROME, TMPDIR: process.env.TMPDIR };
+  Object.assign(process.env, { NANOODLE_CHROME: program, TMPDIR: temp });
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return { temp, pids: () => existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map(Number) : [] };
+}
+const running = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+test("a stop and the two-minute limit end Chromium and remove its profile", { skip: windows }, async (t) => {
+  const browser = standIn(t, "exec sleep 600");
+  const site = { assets: new URL("../src/page-assets/", import.meta.url), page: "page.html", api: "__nanoodle", files: new Map() };
+  const limit = new AbortController(), reason = new Error("stopped by the caller");
+  t.mock.method(AbortSignal, "timeout", (ms) => { assert.equal(ms, 120_000); return limit.signal; });
+  for (const [stop, expected] of [
+    [(caller) => caller.abort(reason), (error) => error === reason],
+    [() => limit.abort(), { code: "timeout", message: "lettering exceeded the two-minute limit" }],
+  ]) {
+    const caller = new AbortController(), starts = browser.pids().length;
+    const work = withChromium("lettering", caller.signal, ({ open }) => open(site));
+    while (browser.pids().length === starts) await sleep(20);
+    assert.equal(readdirSync(browser.temp).length, 1);
+    stop(caller);
+    await assert.rejects(work, expected);
+    assert.deepEqual(readdirSync(browser.temp), []);
+    assert.equal(running(browser.pids().at(-1)), false);
+  }
+});
+
+test("equal recipes in one run are drawn once", { skip: windows }, async (t) => {
+  const chromium = await findChromium();
+  if (!chromium) return t.skip("no chromium discoverable");
+  const browser = standIn(t, `exec '${chromium}' "$@"`);
+  const upload = (id, texture) => ({ id, type: "upload", fields: { texture } });
+  const { nodes } = await Workflow.fromJSON({ nodes: [upload("a", recipe), upload("b", { ...recipe, b: 50, note: "x" }), upload("c", { ...recipe, seed: 2 })], links: [] }).run();
+  assert.equal(browser.pids().length, 2);
+  assert.match(nodes.a.out.image.slice(0, 30), /^data:image\/jpeg;base64,/);
+  assert.ok(nodes.a.out.image === nodes.b.out.image && nodes.a.out.image !== nodes.c.out.image);
+  assert.deepEqual(readdirSync(browser.temp), []);
+});
+
+test("when the step that draws a shared recipe is stopped, a waiting step draws it", { skip: windows }, async (t) => {
+  const chromium = await findChromium();
+  if (!chromium) return t.skip("no chromium discoverable");
+  const browser = standIn(t, `exec '${chromium}' "$@"`);
+  const drawings = new Map(), first = new AbortController(), reason = new Error("first step stopped");
+  const stopped = assert.rejects(drawTexture(recipe, { signal: first.signal, drawings }), (error) => error === reason);
+  const waiting = drawTexture(recipe, { drawings });
+  while (!browser.pids().length) await sleep(20);
+  first.abort(reason);
+  await stopped;
+  assert.match((await waiting).slice(0, 30), /^data:image\/jpeg;base64,/);
+  assert.equal(browser.pids().length, 2);
+});
+
+test("a browser build has no Chromium to start: both features fail with missing-tool", async () => {
+  const { process: real } = globalThis;
+  const run = async (node) => {
+    const workflow = Workflow.fromJSON({ nodes: [{ id: "x", ...node }], links: [] });
+    globalThis.process = undefined;
+    try { return await workflow.run(); } finally { globalThis.process = real; }
+  };
+  await assert.rejects(run({ type: "lettering", fields: { text: "Hi" } }), { code: "missing-tool" });
+  await assert.rejects(run({ type: "upload", fields: { texture: recipe } }), { code: "missing-tool" });
+});
+
+test("the browser build does not load the Chromium driver, and the npm package holds the pages", () => {
+  const reached = new Set(), read = (name) => {
+    if (reached.has(name)) return;
+    reached.add(name);
+    const code = readFileSync(join(ROOT, "src", name), "utf8");
+    for (const [, next] of code.matchAll(/^(?:import|export)\s[^;]*?from\s+"\.\/([\w-]+\.mjs)"/gm)) read(next);
+  };
+  read("browser.mjs");
+  assert.ok(reached.has("nodes.mjs") && reached.has("texture-recipe.mjs"));
+  assert.deepEqual(["chromium.mjs", "page-drawing.mjs", "render3d.mjs"].filter((name) => reached.has(name)), []);
+
+  const [{ files }] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8", shell: process.platform === "win32" }));
+  const packed = new Set(files.map((file) => file.path));
+  for (const folder of ["src/page-assets", "src/render3d-assets"]) {
+    const names = readdirSync(join(ROOT, folder), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name).slice(ROOT.length).replaceAll("\\", "/"));
+    assert.ok(names.length > 1);
+    assert.deepEqual(names.filter((name) => !packed.has(name)), []);
+  }
+});

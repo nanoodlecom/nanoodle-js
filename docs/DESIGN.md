@@ -133,11 +133,15 @@ Source, by task:
 | `estimate` | [Price forecast](ESTIMATE.md) |
 | `media`, `local-media`, `image-ops`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*` | Local 3D |
+| `chromium` | Opens one of our pages in a local Chromium, for `render3d` and `page-drawing` |
+| `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering and Texture maker recipes, drawn by the website's own modules |
 | `browser-media`, `browser-mp4` | Media in the browser |
 
 `bin/nanoodle.mjs` is the command. `args` reads flags, `load` the key and the graph, `run` and `inspect` do the work, `save` writes files, `report` builds the JSON.
 
 [`model-rules.mjs`](../src/model-rules.mjs) holds data only. Python and Rust carry the same tables.
+
+[`src/page-assets`](../src/page-assets/README.md) holds copies from the website. `node scripts/page-assets.mjs ../nanoodle` takes them again, and `--check` compares them. The modules that start Chromium are loaded with `headless()` from [`tools.mjs`](../src/tools.mjs), so that a browser build leaves them out.
 
 ## Money and keys in the code
 

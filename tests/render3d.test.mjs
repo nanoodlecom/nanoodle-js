@@ -6,7 +6,8 @@ import { readFile } from "node:fs/promises";
 import { PassThrough } from "node:stream";
 import { Workflow } from "../src/index.mjs";
 import { unpackGlb } from "../src/gltf-scene.mjs";
-import { render3dSceneFields, render3dMedia, findChromium, waitForDevTools } from "../src/render3d.mjs";
+import { findChromium, waitForDevTools } from "../src/chromium.mjs";
+import { render3dSceneFields, render3dMedia } from "../src/render3d.mjs";
 import { decodePng } from "../src/local-media.mjs";
 import { MP4CAT } from "../src/mp4cat.mjs";
 

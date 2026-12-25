@@ -10,6 +10,7 @@ import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
+import { checkWords } from "./lettering.mjs";
 import { loraParams } from "./lora.mjs";
 import { MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { AUDIO_URL_MODELS, IMG_INPUT_ROLES, ruleFor } from "./model-rules.mjs";
@@ -66,6 +67,7 @@ const SETTINGS_CHECK = {
   vframes: [["stride", "startSec", "endSec"], frameRequest],
   depthshift: [["shiftX", "shiftY"], depthShiftPlan],
   render3d: [RENDER3D_CHECKED, render3dPlan],
+  lettering: [["text"], (f) => checkWords(f.text)],
   "slice-3d": [["preset", "resolution", "slices", "palette", "frames"], slicePlan],
   "sprite-stack-render": [["yaw", "pitch", "scale", "spacing", "turntable", "fps", "duration", "yawStart", "yawEnd"], (f) => {
     startYaw(f);

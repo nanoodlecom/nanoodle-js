@@ -59,7 +59,7 @@ export interface Catalog {
 /* ---------- inputs, outputs, settings ---------- */
 
 export type InputKind = "textarea" | "text" | "choice" | "image" | "audio" | "video" | "model3d";
-export type SettingKind = "model" | "number" | "select" | "boolean" | "textarea" | "text";
+export type SettingKind = "model" | "number" | "select" | "boolean" | "textarea" | "text" | "color";
 
 export interface WorkflowInput {
   /** The name to use in run({ [key]: value }) and in --input. */
@@ -69,12 +69,17 @@ export interface WorkflowInput {
   kind: InputKind;
   label: string;
   optional: boolean;
-  /** The saved value, or the default. */
-  def?: string;
+  /** The saved value, or the default. An Image input that holds a Texture maker recipe has that recipe here. */
+  def?: string | TextureRecipe;
   /** Choice only. */
   options?: string[];
   title: string;
 }
+
+/** What the editor's Texture maker saves: a material, or a mix of `a` and `b`. The step draws its picture when it runs. */
+export type TextureRecipe =
+  | { v: 1; a: number; b: number; mix: number; seed: number; size: 256 | 512 | 1024 }
+  | { v: 2; a: number | string; b: number | string; pattern: number; surface: number; wear: number; seed: number; size: 256 | 512 | 1024 };
 
 export interface WorkflowOutput {
   key: string;

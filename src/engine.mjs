@@ -17,7 +17,7 @@ import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./val
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
 /** Ports whose value is media a later node will fetch or inline. */
-const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|background|model|sheet|paletteImage)$|^(?:img|image|vid|clip|ref|frame)\d*$/;
+const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|background|material|model|sheet|paletteImage)$|^(?:img|image|vid|clip|ref|frame)\d*$/;
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
 
 function mediaOutputKeys(node, out) {
@@ -192,6 +192,7 @@ class GraphRun {
     this.payments = [];
     this.promptTrims = [];
     this.warnings = [];
+    this.drawings = new Map();
     this.cost = { total: 0, exact: true, balance: null };
     this.over = false;
   }
@@ -486,6 +487,7 @@ class GraphRun {
       submitTimeoutMs: client.submitTimeoutMs,
       paysPerCall: this.canPay,
       catalog: this.catalog,
+      drawings: this.drawings, // Texture maker pictures, see page-drawing.mjs
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
       // A wired extra the model cannot take.
       inputDropped: (message) => this.note(step, "input-dropped", message),

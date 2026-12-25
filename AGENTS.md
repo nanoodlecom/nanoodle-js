@@ -87,7 +87,7 @@ node bin/nanoodle.mjs inspect /tmp/starter.json --json
 - **Website.** `llms-full.txt` in [nanoodle](https://github.com/nanoodlecom/nanoodle) copies the README intro and the sections "At a glance", "Install", "Quickstart (library)", "Quickstart (CLI)" and "Supported nodes". Keep those headings. After changing them, run `NANOODLE_JS=<this checkout> node scripts/gen-llms-full.mjs` there. The table under "Supported nodes" must keep its header `| runs | node types |` and five rows.
 - **Links from outside** go to `#install`, `#supported-nodes`, `#render-a-3d-model-locally` and `#make-a-sprite-animation` in the README, and to `docs/`.
 - **The editor and exported apps** contain a build of `src/`. Request changes need [their tests](docs/DESIGN.md#replacing-the-browser-executor).
-- **`src/render3d-assets/`** is the same in the Python repo.
+- **`src/render3d-assets/`** and **`src/page-assets/`** are the same in the other two repos. `conformance/sync.mjs` copies and checks them. `src/page-assets/` comes from the website: `node scripts/page-assets.mjs ../nanoodle`.
 - **[nanoodle-mcp](https://github.com/nanoodlecom/nanoodle-mcp)** pins an exact version of this package. **run-noodle-action** reads `costUsd` and `costExact`.
 - Existing keys of the report and names in `src/index.mjs` are public. Add, do not rename.
 

@@ -15,6 +15,7 @@ export const INPUT_SPECS = {
   // Optional: image-only 3D models run with a photo and no prompt.
   model3d: [{ f: "prompt", label: "3D prompt", kind: "textarea", optional: true }],
   endpoint:[{ f: "prompt", label: "Prompt", kind: "textarea" }],
+  lettering: [{ f: "text", label: "Words", kind: "textarea" }],
 };
 
 // Option lists verbatim from play.html (SIZES line 897, DURATIONS line 3232).
@@ -185,6 +186,12 @@ export const SETTING_SPECS = {
     { f: "layout", label: "Layout", kind: "select", options: ["over", "row", "grid"], def: "over" },
     { f: "gap", label: "Gap (px)", kind: "number", def: "0" },
     { f: "background", label: "Background", kind: "select", options: ["transparent", "dark", "light"], def: "transparent" },
+  ],
+  lettering: [
+    { f: "font", label: "Font", kind: "select", options: ["rounded", "varsity", "slab", "serif", "script", "western", "blackletter", "retro"], def: "rounded" },
+    { f: "finish", label: "Finish", kind: "select", options: ["patch", "thread", "inlay"], def: "patch" },
+    { f: "color", label: "Letter color (when no material is wired)", kind: "color", def: "#efe6d2" },
+    { f: "backgroundColor", label: "Background color (when no background is wired)", kind: "color", def: "#27456b" },
   ],
   soundtrack: [
     { f: "loop", label: "Loop audio to fill video", kind: "boolean", def: false },

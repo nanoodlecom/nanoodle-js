@@ -4,6 +4,7 @@ import { NODE_TYPES, displayName, lockedNode, nodeName, optionalNode, topoSort, 
 import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
 import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
+import { savedFields } from "./texture-recipe.mjs";
 import { MEDIA_INPUT_KINDS, choiceOptions, scalarText, wholeNumber } from "./values.mjs";
 
 export { INPUT_SPECS, SETTING_SPECS, MEDIA_INPUT_KINDS };
@@ -74,7 +75,7 @@ export function deriveInputs(graph, catalog = null) {
   const { fed } = wireIndex(graph);
   const entries = [];
   const mk = (n, field, label, kind, optional, specDef) => {
-    const cur = n.fields[field];
+    const cur = savedFields(n)[field];
     return {
       nodeId: n.id, field, label, kind, optional: !!optional || optionalNode(n),
       def: cur != null && String(cur) !== "" ? scalarText(cur) : specDef,

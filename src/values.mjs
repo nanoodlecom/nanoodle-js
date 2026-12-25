@@ -13,13 +13,13 @@ const TEXT_KINDS = new Set(["textarea", "text", "model", "choice"]);
 // Text the runners read that is not listed as an input or a setting.
 const UNLISTED_TEXT = { choice: ["options", "selected"], inpaint: ["prompt"], endpoint: ["system"] };
 
-/** type → Map(field → "text" | "number"). Other kinds keep whatever the graph stores. */
+/** type → Map(field → "text" | "number" | "color"). Other kinds keep whatever the graph stores. */
 const FIELD_KINDS = new Map();
 for (const type of new Set([...Object.keys(INPUT_SPECS), ...Object.keys(SETTING_SPECS), ...Object.keys(UNLISTED_TEXT)])) {
   const kinds = new Map((UNLISTED_TEXT[type] || []).map((field) => [field, "text"]));
   for (const { f, kind } of [...(INPUT_SPECS[type] || []), ...(SETTING_SPECS[type] || [])]) {
     if (TEXT_KINDS.has(kind)) kinds.set(f, "text");
-    else if (kind === "number") kinds.set(f, "number");
+    else if (kind === "number" || kind === "color") kinds.set(f, kind);
   }
   FIELD_KINDS.set(type, kinds);
 }
@@ -40,6 +40,16 @@ export function jsNumber(value) {
   return Number.isFinite(n) ? n : null;
 }
 
+/** A color as #rrggbb, or null. The # may be missing, so 336699 may have been saved as a number. */
+function hexColor(value) {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  const digits = /^#?([0-9a-f]{6})$/i.exec(String(value).trim());
+  return digits && "#" + digits[1].toLowerCase();
+}
+
+/** How each kind that not every text can be is read (null: it can't), and what messages call it. */
+const READERS = { number: [jsNumber, "a number"], color: [hexColor, "a color such as #efe6d2"] };
+
 /** A stored count, rounded down, or `fallback` when it is not a number. */
 export function wholeNumber(value, fallback) {
   const n = jsNumber(value);
@@ -52,8 +62,8 @@ export function choiceOptions(fields) {
 }
 
 /**
- * Bring a node's stored fields to the types its runner expects, in place. A stored number that
- * does not parse counts as unset. A list or object where text belongs has no single meaning, so
+ * Bring a node's stored fields to the types its runner expects, in place. A stored number or color
+ * that does not parse counts as unset. A list or object where text belongs has no single meaning, so
  * it is refused. Fields in `wired` are left alone: their value is decided upstream.
  */
 export function normalizeFields(node, fields, wired) {
@@ -62,10 +72,10 @@ export function normalizeFields(node, fields, wired) {
   for (const [field, kind] of kinds) {
     const value = fields[field];
     if (value === undefined || wired?.has(field)) continue;
-    if (kind === "number") {
-      const n = jsNumber(value);
-      if (n == null) delete fields[field];
-      else fields[field] = n;
+    if (READERS[kind]) {
+      const read = READERS[kind][0](value);
+      if (read == null) delete fields[field];
+      else fields[field] = read;
     } else if (isObject(value)) {
       throw new NanoodleError(`node ${node.id}: fields.${field} expects text — got ${describe(value)}`,
         { code: "invalid-input", nodeId: node.id });
@@ -92,25 +102,25 @@ function readableValue(node, field, value) {
     try { normalizeTimeoutMs(value, field); return value; } catch { return undefined; }
   }
   const kind = FIELD_KINDS.get(node.type)?.get(field);
-  if (kind === "number") return jsNumber(value) ?? undefined;
+  if (READERS[kind]) return READERS[kind][0](value) ?? undefined;
   if (kind === "text") return isObject(value) ? undefined : scalarText(value);
   return value;
 }
 
 /**
- * A value arriving on a wire that overrides `field`. Unlike a stored value, a number that does not
- * parse is an error: something upstream produced it, and dropping it would bill for another setting.
+ * A value arriving on a wire that overrides `field`. Unlike a stored value, a number or color that
+ * does not parse is an error: something upstream produced it, and dropping it would bill for another setting.
  */
 export function wiredFieldValue(node, field, value) {
   const kind = FIELD_KINDS.get(node.type)?.get(field);
   if (!kind) return value;
   const text = wiredText(value);
   if (kind === "text" || text.trim() === "") return kind === "text" ? text : undefined;
-  const n = jsNumber(text);
-  if (n == null) {
-    throw new NanoodleError(`${field} expects a number — got ${JSON.stringify(text.slice(0, 60))}`, { code: "invalid-setting" });
+  const [read, what] = READERS[kind], result = read(text);
+  if (result == null) {
+    throw new NanoodleError(`${field} expects ${what} — got ${JSON.stringify(text.slice(0, 60))}`, { code: "invalid-setting" });
   }
-  return n;
+  return result;
 }
 
 /** Text ports carry strings, so an object such as a Decide's `decision` arrives as compact JSON. */
@@ -127,7 +137,7 @@ const BOOLEAN_WORDS = new Map([
 
 /**
  * Why a setting override can't run as given, or null. Only what is knowable offline:
- * a number that doesn't parse or is outside its limits, a flag that isn't yes/no, and a value outside a closed
+ * a number or color that doesn't parse, a number outside its limits, a flag that isn't yes/no, and a value outside a closed
  * option list. Model ids and model-dependent lists (sizes, durations) are left to the
  * provider. The value the graph already stores is always accepted.
  */
@@ -137,8 +147,8 @@ export function settingValueProblem(entry, value, node) {
   const s = String(value).trim();
   if (s === "" || s === String(node?.fields?.[entry.field] ?? "").trim()) return null;
   const shown = JSON.stringify(String(value));
-  if (entry.kind === "number" && jsNumber(s) == null) {
-    return `setting "${entry.key}" expects a number — got ${shown}`;
+  if (READERS[entry.kind]?.[0](s) === null) {
+    return `setting "${entry.key}" expects ${READERS[entry.kind][1]} — got ${shown}`;
   }
   if (entry.kind === "number" && (jsNumber(s) < entry.min || jsNumber(s) > entry.max)) {
     return `setting "${entry.key}" expects ${jsNumber(s) < entry.min ? `at least ${entry.min}` : `at most ${entry.max}`} — got ${shown}`;

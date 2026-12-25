@@ -1,0 +1,236 @@
+/**
+ * Runs one of our own pages in a local headless Chromium, for the steps that draw there: render3d,
+ * lettering and Texture maker recipes. The page and what it loads come from a server on this
+ * computer, and the driver talks to it over CDP with Node's built-in WebSocket. Chromium is found
+ * the way ffmpeg is: NANOODLE_CHROME / CHROME_PATH, the Playwright browser cache, then PATH.
+ */
+import { NanoodleError } from "./errors.mjs";
+import { abortReason, throwIfAborted } from "./deadline.mjs";
+
+let cp, fsp, os, path, http, loading;
+function builtins() {
+  return loading ??= Promise.all([
+    import("node:child_process"), import("node:fs/promises"),
+    import("node:os"), import("node:path"), import("node:http"),
+  ]).then(modules => { [cp, fsp, os, path, http] = modules; });
+}
+
+const TIME_LIMIT_MS = 120_000;
+const FILE_TYPES = {
+  html: "text/html; charset=utf-8", js: "text/javascript", mjs: "text/javascript",
+  json: "application/json", woff2: "font/woff2",
+};
+
+export async function findChromium() {
+  await builtins();
+  const { existsSync, readdirSync } = await import("node:fs");
+  const env = process.env.NANOODLE_CHROME || process.env.CHROME_PATH;
+  if (env && existsSync(env)) return env;
+  const cache = path.join(os.homedir(), ".cache", "ms-playwright");
+  try {
+    for (const d of readdirSync(cache).sort().reverse()) {
+      for (const sub of ["chrome-headless-shell-linux64/chrome-headless-shell", "chrome-linux64/chrome", "chrome-mac/Chromium.app/Contents/MacOS/Chromium"]) {
+        const p = path.join(cache, d, sub);
+        if (existsSync(p)) return p;
+      }
+    }
+  } catch { /* no cache */ }
+  for (const name of ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]) {
+    for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+      const p = path.join(dir, name);
+      if (existsSync(p)) return p;
+    }
+  }
+  return null;
+}
+
+// The preflight asks once for all steps, so this names none of them.
+function noChromiumError() {
+  return new NanoodleError(
+    "this step needs a Chromium binary (not found). Set NANOODLE_CHROME to one, " +
+    "install Playwright's Chromium (npx playwright install chromium), or run this graph in the nanoodle browser app.", { code: "missing-tool" });
+}
+
+/** The error a run would end in without Chromium, or null when there is one. */
+export async function missingChromium() {
+  return (await findChromium()) ? null : noChromiumError();
+}
+
+function serve({ assets, files }) {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(async (req, res) => {
+      try {
+        const p = req.url.split("?")[0];
+        const file = files.get(p);
+        const type = file ? file.type : /^(\/[\w-][\w.-]*)+$/.test(p) && FILE_TYPES[p.split(".").pop()];
+        if (req.method !== "GET" || !type) { res.writeHead(404); res.end(); return; }
+        const body = file ? file.bytes : await fsp.readFile(new URL(p.slice(1), assets));
+        res.writeHead(200, { "content-type": type, "x-content-type-options": "nosniff", "cache-control": "no-store" });
+        res.end(body);
+      } catch { res.writeHead(404); res.end(); }
+    });
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => { server.removeListener("error", reject); resolve(server); });
+  });
+}
+
+/** Minimal CDP client over the built-in WebSocket. */
+class Cdp {
+  constructor(ws, step) { this.ws = ws; this.step = step; this.id = 0; this.pending = new Map();
+    const disconnect = () => {
+      for (const { rej } of this.pending.values()) rej(this.disconnected());
+      this.pending.clear();
+    };
+    ws.addEventListener("close", disconnect);
+    ws.addEventListener("error", disconnect);
+    ws.addEventListener("message", (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.id && this.pending.has(m.id)) { const { res, rej } = this.pending.get(m.id); this.pending.delete(m.id); m.error ? rej(new Error(m.error.message)) : res(m.result); }
+    });
+  }
+  disconnected() { return new NanoodleError(`${this.step}: Chromium disconnected`); }
+  send(method, params = {}, sessionId) {
+    if (this.ws.readyState !== WebSocket.OPEN) return Promise.reject(this.disconnected());
+    const id = ++this.id;
+    const msg = { id, method, params };
+    if (sessionId) msg.sessionId = sessionId;
+    return new Promise((res, rej) => { this.pending.set(id, { res, rej }); this.ws.send(JSON.stringify(msg)); });
+  }
+}
+
+export function waitForDevTools(child, signal, step) {
+  return new Promise((res, rej) => {
+    let buf = "";
+    const fail = error => { signal.removeEventListener("abort", onAbort); rej(error); };
+    const onAbort = () => fail(abortReason(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+    child.stderr.on("data", (d) => {
+      if (buf === null) return;
+      buf += d;
+      const m = /DevTools listening on (ws:\/\/\S+)\s/.exec(buf);
+      if (m) { buf = null; signal.removeEventListener("abort", onAbort); res(m[1]); }
+      // Arbitrary stderr chunk boundaries can put the readiness line before a
+      // large burst of diagnostics. Scan first and retain only the trailing bytes.
+      else buf = buf.slice(-8192);
+    });
+    child.once("exit", () => fail(new NanoodleError(`${step}: Chromium exited during startup`)));
+    child.once("error", () => fail(new NanoodleError(`${step}: could not launch Chromium`)));
+    if (signal.aborted) onAbort();
+  });
+}
+
+async function openPage(step, site, signal) {
+  const exe = await findChromium();
+  if (!exe) throw noChromiumError();
+  throwIfAborted(signal);
+  const profile = await fsp.mkdtemp(path.join(os.tmpdir(), "nanoodle-page-"));
+  // Chrome makes a folder for its lock in the temporary folder, and leaves it there when it is killed. In the
+  // profile it goes too. With a longer path Chrome does not start, because a socket's path has 107 characters at most.
+  const env = profile.length + "/org.chromium.Chromium.XXXXXX/SingletonSocket".length <= 107 ? { ...process.env, TMPDIR: profile } : process.env;
+  let server, child, exited, ws;
+  let cleaning;
+  const close = () => cleaning ??= (async () => {
+    signal.removeEventListener("abort", close);
+    try { ws?.close(); } catch { /* gone */ }
+    try { child?.kill("SIGKILL"); } catch { /* gone */ }
+    server?.close();
+    server?.closeAllConnections();
+    await exited;
+    await fsp.rm(profile, { recursive: true, force: true }).catch(() => {});
+  })();
+  try {
+    server = await serve(site);
+    throwIfAborted(signal);
+    const url = `http://127.0.0.1:${server.address().port}/${site.page}`;
+    child = cp.spawn(exe, [
+      "--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
+      `--user-data-dir=${profile}`,
+      "--no-sandbox", "--incognito", "--no-first-run", "--no-proxy-server", "--disable-background-networking",
+      "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "about:blank",
+    ], { env, stdio: ["ignore", "ignore", "pipe"] });
+    exited = new Promise(resolve => child.once("close", resolve));
+    signal.addEventListener("abort", close, { once: true });
+    const wsUrl = await waitForDevTools(child, signal, step);
+    throwIfAborted(signal);
+    ws = new WebSocket(wsUrl);
+    await new Promise((res, rej) => {
+      ws.addEventListener("open", res, { once: true });
+      const fail = () => rej(new NanoodleError(`${step}: could not connect to Chromium`));
+      ws.addEventListener("error", fail, { once: true });
+      ws.addEventListener("close", fail, { once: true });
+    });
+    throwIfAborted(signal);
+    const cdp = new Cdp(ws, step);
+    // The process's initial tab belongs to the incognito context. Creating a
+    // CDP target without a context instead uses the default profile, where
+    // full Chrome can stall on the first navigation.
+    let target;
+    while (!target) {
+      throwIfAborted(signal);
+      const { targetInfos } = await cdp.send("Target.getTargets");
+      target = targetInfos.find(info => info.type === "page" && info.url === "about:blank");
+      if (!target) await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+    const navigation = await cdp.send("Page.navigate", { url }, sessionId);
+    if (navigation.errorText || navigation.isDownload) {
+      throw new NanoodleError(`${step}: page navigation failed: ` + (navigation.errorText || "unexpected download"));
+    }
+    const evaluate = async (expression, { awaitPromise = false } = {}) => {
+      throwIfAborted(signal);
+      const r = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise }, sessionId);
+      throwIfAborted(signal);
+      if (!r.exceptionDetails) return r.result?.value;
+      const desc = r.exceptionDetails.exception?.description || r.exceptionDetails.text || "unknown";
+      throw new NanoodleError(`${step} page error: ` + desc);
+    };
+    // CDP can still evaluate in the old document while navigation commits.
+    // Probe synchronously so a discarded document cannot strand an awaited
+    // browser-side promise, and accept only the document we asked to load.
+    const probe = `(() => {
+      if (location.href !== ${JSON.stringify(url)}) return null;
+      const page = window.${site.api};
+      const loaded = document.readyState === "complete";
+      return { loaded, initialized: !!page, ready: page?.ready, error: page?.error };
+    })()`;
+    for (;;) {
+      let state;
+      try { state = await evaluate(probe); }
+      catch (error) {
+        if (!/Execution context was destroyed|Cannot find context/i.test(error.message)) throw error;
+      }
+      if (state?.error) throw new NanoodleError(`${step}: ` + state.error);
+      if (state?.loaded && !state.initialized) throw new NanoodleError(`${step}: the page did not start`);
+      if (state?.loaded && state.ready) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return { evaluate, close };
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}
+
+/**
+ * Do a step's work in Chromium within two minutes, everything it reads first included, and leave
+ * nothing running or on disk, however it ends.
+ * @param {string} step what messages call the step
+ * @param {AbortSignal | undefined} signal the caller's own
+ * @param {(tools: { signal: AbortSignal, open: (site: { assets: URL, page: string, api: string,
+ *   files: Map<string, { type: string, bytes: Uint8Array }> }) => Promise<Function> }) => Promise<any>} work
+ *   open() loads `page` from the folder `assets`, next to `files` by path, waits until `window[api].ready`
+ *   and resolves to evaluate(expression, { awaitPromise }).
+ */
+export async function withChromium(step, signal, work) {
+  const deadline = AbortSignal.timeout(TIME_LIMIT_MS);
+  const either = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  let page;
+  try {
+    throwIfAborted(either);
+    return await work({ signal: either, open: async (site) => (page = await openPage(step, site, either)).evaluate });
+  } catch (error) {
+    if (signal?.aborted) throw abortReason(signal);
+    if (deadline.aborted) throw new NanoodleError(`${step} exceeded the two-minute limit`, { code: "timeout" });
+    throw error;
+  } finally { await page?.close(); }
+}

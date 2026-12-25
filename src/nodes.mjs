@@ -21,6 +21,8 @@ import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
+import { headless } from "./tools.mjs";
+import { textureRecipe } from "./texture-recipe.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
 export { loraParams } from "./lora.mjs";
@@ -322,7 +324,12 @@ const STEPS = {
   async text(n) { return { text: n.fields.text || "" }; },
 
   // An empty optional upload yields "", which consumers drop (collectPorts).
-  async upload(n) { return { image: articleMedia(n.fields.image || "") }; },
+  async upload(n, inp, ctx) {
+    const recipe = textureRecipe(n.fields.image);
+    if (!recipe) return { image: articleMedia(n.fields.image || "") };
+    const { drawTexture } = await headless(() => import("./page-drawing.mjs"));
+    return { image: await drawTexture(recipe, { signal: ctx?.signal, drawings: ctx?.drawings }) };
+  },
   async aupload(n) { return { audio: articleMedia(n.fields.audio || "") }; },
   async vupload(n) { return { video: articleMedia(n.fields.video || "") }; },
   async mupload(n) { return { model: n.fields.model || "" }; },
@@ -373,11 +380,18 @@ const STEPS = {
   },
 
   async render3d(n, inp, ctx) {
-    // Keep the headless driver and its module-relative assets out of the classic browser bundle.
-    if (!globalThis.process?.versions?.node) throw new NanoodleError("render3d requires a Node.js executor with Chromium", { code: "missing-tool" });
-    const { render3dMedia } = await import("./render3d.mjs");
+    const { render3dMedia } = await headless(() => import("./render3d.mjs"));
     const media = mediaOpts(ctx);
     return render3dMedia(inp.model, n.fields || {}, { ...media, onProgress: ctx && ctx.progress });
+  },
+
+  async lettering(n, inp, ctx) {
+    const { drawLettering } = await headless(() => import("./page-drawing.mjs"));
+    const { text, font, finish, color, backgroundColor } = n.fields, { material, background } = inp;
+    const option = (value) => String(value ?? "").trim().toLowerCase();
+    return {
+      image: await drawLettering({ text, font: option(font), finish: option(finish), color, backgroundColor }, { material, background }, mediaOpts(ctx)),
+    };
   },
 
   async combine(n, inp, ctx) {

@@ -12,6 +12,7 @@ import { checkRequirements, REQUIRED_MEDIA_FIELD } from "./requirements.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { planBranches } from "./branches.mjs";
+import { savedFields } from "./texture-recipe.mjs";
 import { coerceInput, coerceSetting, normalizeFields, settingValueProblem } from "./values.mjs";
 
 export { RunResult };
@@ -314,7 +315,7 @@ export class Workflow {
     const hasNetwork = graph.nodes.some((n) => NODE_TYPES[n.type].network);
 
     // effective fields: graph fields + settings overrides + user inputs
-    const fields = new Map(graph.nodes.map((n) => [n.id, { ...n.fields }]));
+    const fields = new Map(graph.nodes.map((n) => [n.id, savedFields(n)]));
     const fieldsFor = (node) => fields.get(node.id);
     for (const { entry, value } of suppliedSettings) fields.get(entry.nodeId)[entry.field] = coerceSetting(entry, value);
     const conditional = conditionalNodes(graph, order, branches, fieldsFor);

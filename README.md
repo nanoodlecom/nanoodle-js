@@ -265,8 +265,9 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | NanoGPT | llm (incl. vision + audio input), image, edit, inpaint*, vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts, transcribe, cleanvoice§ |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
-**composite** (several pictures into one) and **depthshift** (a picture with a depth map
-into a moving video) are local too. They need no key.
+**composite** (several pictures into one), **depthshift** (a picture with a depth map
+into a moving video) and **lettering** (words cut from cloth or any picture) are local too.
+They need no key.
 
 [Every step with its ports, fields and needs](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-format.md#node-types-and-ports).
 
@@ -285,6 +286,24 @@ Try [joining two shots](https://github.com/nanoodlecom/awesome-noodles/blob/main
 [Try it with the fox](https://nanoodle.com/guide/run-headless#render-3d), which is free.
 Install Chromium, or set `NANOODLE_CHROME` to the path of Chrome or Chromium. For a
 video, install FFmpeg too.
+
+### Draw words and textures locally
+
+`lettering` sews words onto cloth. Wire a picture to `material` or `background` to make the
+letters or the ground from it. An image input can hold a recipe of the editor's Texture maker
+in place of a file, and draws it when it runs. Both are free and need Chromium, like `render3d`.
+Save this as `sign.json`:
+
+```json
+{
+  "nodes": [{ "id": "sign", "type": "lettering", "fields": { "text": "Corner Café" } }],
+  "links": []
+}
+```
+
+```sh
+npx nanoodle run sign.json --input Words="Open late" --set sign.finish=thread --out ./sign
+```
 
 ### Make a sprite animation
 
