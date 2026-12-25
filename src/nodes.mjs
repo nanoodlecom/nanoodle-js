@@ -11,7 +11,7 @@ import { submitRefused } from "./http.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
-import { isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
+import { isDataUrl, MEDIA_INLINE_MAX, requestTooLarge } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
@@ -104,21 +104,22 @@ function equalShare(lengths, room) {
   return room < 0 ? room : Infinity;
 }
 
-const filesTooLarge = (cause) => new NanoodleError("the files of this step are too large to send in one request (~4 MB limit) — "
-  + "use fewer, smaller or shorter ones, or hosted links", { code: "body-too-large", ...(cause ? { cause } : {}) });
-
 /**
  * Send a request with pictures in it. They go out as they are when everything fits. Otherwise the originals are
  * made to fit into the room that the rest of the request leaves, each into the same share of it.
  * @param {{ url: string|null, what: string }[]} pictures
- * @param {number} other characters of the sound, clips and long texts beside them, which are never made smaller
+ * @param {{ audio?: number, video?: number, image?: number, model?: number, text?: number }} beside characters of what
+ *   else is in the request, which is never made smaller
  * @param {(urls: string[]) => Promise} send posts the request
  * @param {(cause?: Error) => Promise<Error>} [refused] the error when it cannot be made to fit
  */
-async function sendPictures(pictures, other, ctx, send, refused) {
+async function sendPictures(pictures, beside, ctx, send, refused) {
+  const other = Object.values(beside).reduce((sum, length) => sum + length, 0);
   const inline = pictures.some((p) => inlineLength(p.url) > 0);
   const share = equalShare(pictures.map((p) => inlineLength(p.url)), INLINE_IMAGE_BUDGET - other);
   const fit = (budget) => Promise.all(pictures.map((p) => fitImage(p.url, ctx, p.what, budget)));
+  // Pictures can be made smaller, so they are only to blame when they have most of the room.
+  const tooLarge = (cause) => requestTooLarge(other > INLINE_IMAGE_BUDGET / 2 ? beside : { ...beside, image: Infinity }, cause);
   let cause;
   if (pictures.every((p) => inlineLength(p.url) <= INLINE_IMAGE_BUDGET)) {
     const urls = await fit(INLINE_IMAGE_BUDGET);
@@ -131,13 +132,13 @@ async function sendPictures(pictures, other, ctx, send, refused) {
       }
     }
   }
-  if (share < MIN_PICTURE) throw (await refused?.(cause)) ?? (inline ? filesTooLarge(cause) : cause);
+  if (share < MIN_PICTURE) throw (await refused?.(cause)) ?? (inline ? tooLarge(cause) : cause);
   let urls;
   try { urls = await fit(Math.min(share, INLINE_IMAGE_BUDGET)); }
   catch (e) {
     if (e?.code !== "body-too-large" || share >= INLINE_IMAGE_BUDGET) throw e;
     // One that could not be redrawn at all has a cause, and says so itself.
-    throw (await refused?.(e)) ?? (e.cause ? e : filesTooLarge(e));
+    throw (await refused?.(e)) ?? (e.cause ? e : tooLarge(e));
   }
   return send(urls);
 }
@@ -492,11 +493,11 @@ const STEPS = {
   },
 
   async trim(n, inp, ctx) {
-    return { audio: await trimAudioToWav(inp.audio, n.fields.start, n.fields.length, 16000, mediaOpts(ctx)) };
+    return { audio: await trimAudioToWav(inp.audio, n.fields.start, n.fields.length, ctx?.sound, mediaOpts(ctx)) };
   },
 
   async extractaudio(n, inp, ctx) {
-    return { audio: await extractAudioToWav(inp.video, n.fields.start, n.fields.length, 16000, mediaOpts(ctx)) };
+    return { audio: await extractAudioToWav(inp.video, n.fields.start, n.fields.length, ctx?.sound, mediaOpts(ctx)) };
   },
 
   async llm(n, inp, ctx) {
@@ -509,15 +510,15 @@ const STEPS = {
     const opts = llmOpts(n);
     if (opts.response_format && !chatModelCan(ctx.catalog, mdl(n), "structured_output")) delete opts.response_format;
     // A chat model reads whole documents, so here the text needs room of its own.
-    const other = (audioPart?.input_audio.data.length ?? 0) + textLength(prompt) + textLength(n.fields.system);
-    const text = await sendPictures(pictures, other, ctx,
+    const beside = { audio: audioPart?.input_audio.data.length ?? 0, text: textLength(prompt) + textLength(n.fields.system) };
+    const text = await sendPictures(pictures, beside, ctx,
       (imgs) => ctx.chat(chatMessages(n, prompt, imgs, audioPart), mdl(n), opts));
     return { text };
   },
 
   async vision(n, inp, ctx) {
     const q = String(n.fields.q ?? "").trim() || "Describe this image.";
-    const text = await sendPictures([{ url: inp.image, what: "image" }], textLength(q), ctx, ([url]) => ctx.chat([{
+    const text = await sendPictures([{ url: inp.image, what: "image" }], { text: textLength(q) }, ctx, ([url]) => ctx.chat([{
       role: "user",
       content: [{ type: "text", text: q }, { type: "image_url", image_url: { url } }],
     }], mdl(n), {}));
@@ -560,7 +561,7 @@ const STEPS = {
       }
     }
     const prompt = promptOf(n, inp);
-    return multiOut(await sendPictures(imgs.map((url) => ({ url, what: "source image" })), 0, ctx, (urls) => {
+    return multiOut(await sendPictures(imgs.map((url) => ({ url, what: "source image" })), {}, ctx, (urls) => {
       const src = urls.length > 1 ? urls : urls[0]; // array → multi-image composite; string → single edit
       return ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: src, extra: imgExtra(n, ctx), multi: true, items: true });
     }));
@@ -588,7 +589,7 @@ const STEPS = {
     const prompt = promptOf(n, inp);
     const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: modelOpts(n), wantAssets: true };
     const pictures = [{ url: inp.image, what: "source image" }, { url: inp.endframe || null, what: "end frame" }];
-    return videoOut(await sendPictures(pictures, 0, ctx, ([image, end]) =>
+    return videoOut(await sendPictures(pictures, {}, ctx, ([image, end]) =>
       ctx.video(mdl(n), prompt, end ? { ...opts, last_image: end } : opts, image)));
   },
 
@@ -630,8 +631,8 @@ const STEPS = {
       else noteDropped(ctx, "keyframe image ignored — this model doesn't take keyframes");
     }
     opts.wantAssets = true;
-    const other = [inp.video, ...(opts.refImages ?? [])].reduce((sum, url) => sum + inlineLength(url), 0);
-    return videoOut(await sendPictures([character, still], other, ctx, ([image, keyframe]) =>
+    const beside = { video: inlineLength(inp.video), image: (opts.refImages ?? []).reduce((sum, url) => sum + inlineLength(url), 0) };
+    return videoOut(await sendPictures([character, still], beside, ctx, ([image, keyframe]) =>
       ctx.video(mdl(n), prompt, keyframe ? { ...opts, keyframes: [{ time: keyframeTimeOf(n), image_url: keyframe }] } : opts, image)));
   },
 
@@ -657,7 +658,7 @@ const STEPS = {
     const picture = needsPortrait ? inp.image : null;
     let portrait; // as it went out last
     const post = (sound) => ctx.video(mdl(n), prompt, { ...audioSourceOpts(sound), ...videoDims(n, ctx), extra: modelOpts(n) }, portrait);
-    const submit = (sound, refused) => sendPictures([{ url: picture, what: "portrait image" }], inlineLength(sound), ctx, ([image]) => {
+    const submit = (sound, refused) => sendPictures([{ url: picture, what: "portrait image" }], { audio: inlineLength(sound) }, ctx, ([image]) => {
       portrait = image;
       return post(sound);
     }, refused);
@@ -756,7 +757,7 @@ const STEPS = {
           : "extra view image(s) ignored — this model takes a single image");
       }
     }
-    const result = await sendPictures(pictures, inlineLength(mesh), ctx, (urls) => ctx.video(model, mods.text ? prompt : "", {
+    const result = await sendPictures(pictures, { model: inlineLength(mesh) }, ctx, (urls) => ctx.video(model, mods.text ? prompt : "", {
       extra: viewKey ? { ...extra, [viewKey]: urls } : extra,
       mediaKind: "model3d",
       wantAssets: true,

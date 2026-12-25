@@ -49,6 +49,8 @@ export async function writeInput(dir, name, bytes, url = "") {
 /** Read what a program wrote. */
 export const readOutput = (file) => fsp.readFile(file);
 
+export const fileSize = async (file) => (await fsp.stat(file)).size;
+
 /* ---------- programs ---------- */
 
 /** Full path of a program on PATH, or null. */

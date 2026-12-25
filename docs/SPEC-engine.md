@@ -364,6 +364,10 @@ An output that the entry does not list is refused with `invalid-setting` before 
 - Times are rounded to the millisecond for subtitles and then cut to the second for `times`. A subtitle without an end lasts until the next one begins, the last one for 3 seconds.
 - When the answer has no times or no speakers, the plain text is handed on with the warning `output-missing`. It was paid for.
 
+### A request that is too large
+
+The message of `body-too-large` names what fills the request, with advice that works for it: a 3D file with its size, whatever pictures go with it, or else the video, the sound, the pictures or the text, whichever takes the most room. Only sound can be cut with a `trim` step, so only a message about sound says that.
+
 ### The language of speech
 
 `language` of a `tts` step is left out in these cases. Spaces around it do not count.
@@ -446,12 +450,24 @@ PNG pictures, PCM WAV sound and matching MP4 clips (`combine` with `dedup` off) 
 | `vframes` | 1 to 48 pictures. From the end, `frame1` is the last picture and each next one is earlier. `gap` is seconds between pictures. `stride` counts pictures instead and wins over `gap`. `startSec` and `endSec` are inclusive. A wire from `frame5` raises the count to 5. |
 | `combine` | Clips play in port order. The first clip sets the size. Others are fitted with black bars. `dedup` leaves out the first picture of each later clip. One clip with sound gives the whole video sound. |
 | `soundtrack` | Replaces the sound. The picture keeps its length. `loop` repeats a short sound. |
-| `trim`, `extractaudio` | 16 kHz mono WAV from `start`. A `trim` without a length takes 30 seconds, an `extractaudio` everything. |
+| `trim`, `extractaudio` | WAV from `start`, [as good as the next step needs](#the-quality-of-a-cut-sound). A `trim` without a length takes 30 seconds, an `extractaudio` everything. |
 | `composite` | Two or more pictures, stacked (`over`), side by side (`row`) or in a grid (`grid`). |
 | `depthshift` | A seamless loop from a picture and its depth map. |
 | `slice-3d` | Layers of a GLB, a self-contained glTF or a Gaussian PLY as one strip, with a layout and a preview. With `frames` above 1, one strip per pose of the animation `clip`. |
 | `sprite-stack-render` | Draws the strip as a turned stack. An animated strip or `turntable` also gives a video. |
 | `render3d` | A picture or a turntable video of a GLB or a self-contained glTF. |
+
+#### The quality of a cut sound
+
+`trim` and `extractaudio` write 16-bit WAV. The steps that their result is wired to decide the rest, whether those run or not:
+
+| Wired to | Sound |
+| --- | --- |
+| any `transcribe`, `llm` or `lipsync` | 16 kHz mono |
+| else, any step that is not `trim` or `soundtrack` | its own rate with one or two channels. When its samples in base64 would pass 4,482,662 characters, 16 kHz mono. |
+| only `trim` and `soundtrack`, or nothing | its own rate with one or two channels. Above 256 MiB (23 minutes at 48 kHz in stereo), 16 kHz mono, because the result must fit in one text. |
+
+More than two channels become two.
 
 The rotation that a camera stored in a picture or clip is applied, as in a browser. A file that cannot be read, a video without sound and a start past the end have the code `media-failed`.
 

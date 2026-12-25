@@ -244,7 +244,7 @@ test("files that do not fit however small the pictures get are refused before an
   const image = await noise(2400, 1600, "jpeg");
   const beside = await send("vedit", {}, { video: inline("video/mp4", 4_475_000), image });
   assert.equal(beside.error?.code, "body-too-large");
-  assert.match(beside.error.message, /files of this step are too large to send in one request/);
+  assert.match(beside.error.message, /^this video is too large to send/, "named after what fills the request");
   const seeThrough = await noise(1200, 1100, "png", { alpha: true });
   const many = await send("edit", {}, Object.fromEntries(Array.from({ length: 8 }, (_, i) => ["image" + (i + 1), seeThrough])));
   assert.equal(many.error?.code, "body-too-large");

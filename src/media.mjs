@@ -301,6 +301,36 @@ export async function mediaFromFile(path, mime) {
   return { data: u8, mime: mime || (/^(?:image|audio|video|model)\//.test(named) ? named : sniffMime(u8)) };
 }
 
+const TOO_LARGE = {
+  model: (length) => `this 3D file is too large to send (${(length * 0.75 / 1048576).toFixed(1)} MB, and about 3 MB fits) — use a smaller file, or give the 3D input a public link to it`,
+  video: () => "this video is too large to send (~4 MB limit of one request) — use a shorter or smaller clip, or a public link to it",
+  audio: () => "this audio is too large to send (~4 MB limit of one request) — shorten it with a Trim audio step, or use a public link to it",
+  image: () => "these pictures are too large to send (~4 MB limit of one request) — use fewer or smaller pictures",
+  file: () => "this file is too large to send (~4 MB limit of one request) — use a smaller one",
+  text: () => "request body is too large (~4 MB max) — shorten the text",
+};
+
+/**
+ * The error for a request over the limit, named after what fills most of it.
+ * @param {{ model?: number, video?: number, audio?: number, image?: number, file?: number, text?: number }} sizes characters.
+ *   A 3D file always gives the name, because the pictures beside it are made to fit.
+ */
+export function requestTooLarge(sizes, cause) {
+  const kind = sizes.model > 0 ? "model" : Object.keys(TOO_LARGE).reduce((most, k) => ((sizes[k] ?? 0) > (sizes[most] ?? 0) ? k : most), "text");
+  return new NanoodleError(TOO_LARGE[kind](sizes[kind]), { code: "body-too-large", ...(cause ? { cause } : {}) });
+}
+
+const kindOf = (dataUrl) => /^data:(model|video|audio|image)\//i.exec(dataUrl)?.[1].toLowerCase() ?? "file";
+
+/** How many characters of each kind of file a JSON body holds, for requestTooLarge. */
+export function inlineSizes(body) {
+  const sizes = {};
+  const add = (kind, length) => { sizes[kind] = (sizes[kind] ?? 0) + length; };
+  for (const [part, model] of body.matchAll(/("model_url":)?"data:[^"]*/g)) add(model ? "model" : kindOf(part.slice(1)), part.length);
+  for (const [part] of body.matchAll(/"input_audio":\{"data":"[^"]*/g)) add("audio", part.length);
+  return sizes;
+}
+
 /**
  * Refuse a data: URL that exceeds NanoGPT's inline body cap.
  * Used at network send sites and when coercing inputs for graphs that call NanoGPT.
@@ -308,9 +338,8 @@ export async function mediaFromFile(path, mime) {
  */
 export function assertInlineMediaSize(url, what = "media") {
   if (isDataUrl(url) && url.length > MEDIA_INLINE_MAX) {
-    throw new NanoodleError(
-      what + ": media is too large to send inline (~4 MB max). nanoodle sends media as base64 in the request body " +
-      "(NanoGPT has no upload endpoint) — use a smaller file.", { code: "body-too-large" });
+    const { message, code } = requestTooLarge({ [kindOf(url)]: url.length });
+    throw new NanoodleError(`${what}: ${message}`, { code });
   }
 }
 

@@ -8,7 +8,10 @@ import {
 } from "./http.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { askedPause, failureReason, jobStage, model3dStatusUrl, parseStatusAssets, statusOf } from "./job-status.mjs";
-import { b64ImageMime, bytesToDataUrl, dataUrlBytes, downloadMedia, isDataUrl, isJsonType, isPageType, mediaTypeOf, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
+import {
+  b64ImageMime, bytesToDataUrl, dataUrlBytes, downloadMedia, inlineSizes, isDataUrl, isJsonType, isPageType, mediaTypeOf,
+  MEDIA_INLINE_MAX, requestTooLarge, TRANSCRIBE_MAX_BYTES,
+} from "./media.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, FIXED_SAMPLING_MODELS, ruleFor } from "./model-rules.mjs";
 import { stringifyInOrder } from "./ordered-json.mjs";
 import { plainText, transcriptJob } from "./transcript.mjs";
@@ -400,7 +403,7 @@ export class NanoClient {
   async _postJson(path, body, io, read, { stringify = JSON.stringify, startsJob } = {}) {
     const payload = stringify(body);
     if (overInlineMax(payload)) {
-      throw new NanoodleError("request body is too large (~4 MB max) — nanoodle sends media inline as base64; use smaller/shorter media", { code: "body-too-large" });
+      throw requestTooLarge(inlineSizes(payload));
     }
     return this._submit(path, { headers: { "Content-Type": "application/json" }, body: payload }, io, read, { startsJob });
   }

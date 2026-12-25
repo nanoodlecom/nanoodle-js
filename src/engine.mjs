@@ -9,6 +9,7 @@ import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startD
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
+import { soundFor } from "./local-media.mjs";
 import { RUNNERS } from "./nodes.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
 import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
@@ -489,6 +490,8 @@ class GraphRun {
       submitTimeoutMs: client.submitTimeoutMs,
       paysPerCall: this.canPay,
       catalog: this.catalog,
+      // How good a cut sound must be for the steps that take it.
+      sound: soundFor(this.outbound.get(n.id).map((link) => this.byId.get(link.to.node)?.type)),
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
       // Something else went out than what was wired or set. It stays in the result.
       note: (code, message) => this.note(step, code, message),
