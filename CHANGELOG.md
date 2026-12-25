@@ -146,6 +146,8 @@
 - **When Chromium ends in the middle of a `game`, `draw2d` or `build3d`, no more repairs are paid for.** Each later playtest failed, and the model was asked to repair a page that nothing was wrong with. You get what is there so far, and the report says why it stopped.
 - A `game`, `draw2d` or `build3d` saved with `format: JSON` asks for it only when the catalog says that the model can give it, like an LLM step.
 - A saved `game` that is neither a page nor a link is refused before the run.
+- With a full Chrome in place of the headless shell, a `game`, `draw2d` or `build3d` page was 557 pixels high while it was tried out. It is 700 now, as everywhere else.
+- Chromium that is there but does not start is `missing-tool`, and one that ends in the middle of a step is `media-failed`. Neither had a code.
 - A `game` with more than 55 MB of sound and other files besides its videos is refused before anything is paid for. Chromium cannot take such a page, so every playtest failed after the build was paid.
 - A video, a sound or a 3D file that is too large for a request can be given to an input that only feeds a `game` or `build3d`. The run was refused before, although these steps never send the file.
 - `game`, `draw2d` and `build3d` turn an SVG, GIF or AVIF into a PNG for the model, make a linked picture smaller too, and keep to the size that the model takes, like every other step.

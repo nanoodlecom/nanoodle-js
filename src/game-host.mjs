@@ -50,7 +50,7 @@ export async function openGameHost({ signal = new AbortController().signal, step
     ws = new WebSocket(await waitForDevTools(child, signal, step));
     await new Promise((resolve, reject) => {
       ws.addEventListener("open", resolve, { once: true });
-      for (const end of ["error", "close"]) ws.addEventListener(end, () => reject(new NanoodleError(step + ": could not connect to Chromium", { code: "media-failed" })), { once: true });
+      for (const end of ["error", "close"]) ws.addEventListener(end, () => reject(new NanoodleError(step + ": could not connect to Chromium", { code: "missing-tool" })), { once: true });
     });
     cdp = new Cdp(ws, step, ({ method, params, sessionId }) => {
       if (method !== "Fetch.requestPaused") return;
@@ -81,9 +81,11 @@ export async function openGameHost({ signal = new AbortController().signal, step
     const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("the page stopped answering (an endless loop?)")), PLAY_TIMEOUT_MS); });
     const run = async () => {
       ({ browserContextId } = await cdp.send("Target.createBrowserContext"));
-      const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", browserContextId, width: 1100, height: 700 });
+      const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", browserContextId });
       ({ sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }));
       pages.set(sessionId, html);
+      // In full Chrome the window has bars, which take their part of the 700.
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
       await cdp.send("Fetch.enable", {}, sessionId);
       await cdp.send("Page.navigate", { url: ADDRESS }, sessionId);
       const expression = `window.__kit && location.href === ${JSON.stringify(ADDRESS)} ? window.__kit[${JSON.stringify(method)}](...${JSON.stringify(args)}) : "loading"`;
