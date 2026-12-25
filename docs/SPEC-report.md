@@ -477,7 +477,7 @@ This is the only list. Anything else that differs is a bug.
 | Pay per run without an account (x402, `--pay`) | yes, with a QR code | yes | no |
 | SIGHUP that was ignored at the start | Node.js forgets it. It is noticed when the parent process ignores SIGHUP, and for `nohup` started from bash, zsh or ksh. | stays ignored | stays ignored |
 | Cost estimate before a run | yes, `estimateGraphCost` | yes, `estimate_graph_cost` | no |
-| Pixels after a picture was decoded or resized | ffmpeg's | Pillow's. A few levels apart | its own. A few levels apart |
+| Pixels after a picture was decoded or resized, except by [the rule for PNG](SPEC-engine.md#how-pictures-are-drawn) | those of ffmpeg, libvips and libavif | Pillow's. A few levels apart | its own. A few levels apart |
 | A video wired where a picture belongs, in a local step other than `lettering` | its first picture is used | `media-failed` | its first picture is used |
 | Line breaks inside an uploaded form field | sent as CRLF | sent as they are | sent as they are |
 | A Slice 3D step with a bad model and a bad palette | either problem may be named first | either problem may be named first | either problem may be named first |

@@ -62,9 +62,11 @@ const REQUIRED = {
 const NEEDS = { vframes: ["ffmpeg"], extractaudio: ["ffmpeg"], soundtrack: ["ffmpeg"], depthshift: ["ffmpeg"], render3d: ["chrome"], lettering: ["chrome"] };
 
 // The same, but only in one case.
+const SVG = [{ program: "chrome", when: "a picture is an SVG" }];
 const NEEDS_WHEN = {
   combine: [{ program: "ffmpeg", when: "dedup is on, which is the default" }],
   upload: [{ program: "chrome", when: "its picture is drawn from a Texture maker recipe, the texture field" }],
+  resize: SVG, composite: SVG, inpaint: SVG, depthshift: SVG, decide: SVG,
 };
 
 // Settings of the run itself, which never take a wire. A wire to one is refused with unsupported-target-port.

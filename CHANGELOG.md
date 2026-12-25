@@ -6,11 +6,17 @@
 - **The Lettering step runs.** `lettering` cuts words from cloth or from a wired picture and sews them onto cloth or another picture. It is free and local, and needs Chromium like `render3d`. Its pictures are the editor's, because the editor's own module draws them.
 - **An image input can hold a Texture maker recipe in place of a picture.** Such a graph used to end with `missing-input`, for example one from a share link, which carries only the recipe. Now the step draws the picture when it runs. That is free, needs Chromium, and happens once for equal recipes in one run. A saved picture, `--input` and a wire win over the recipe. `inspect` shows the recipe as the input's `def`, which is then an object.
 - Settings have a new kind, `color`: six hexadecimal digits, with or without `#`.
+- **`resize`, `inpaint`, `composite`, `depthshift` and `decide` take an SVG.** They used to fail, or to send a mask that did not fit. It is drawn at the size the editor gives it. That needs Chromium. Without it the run is refused before anything is billed when the graph or an input holds the SVG, or when the model makes nothing but SVG. Scripts in an SVG do not run, and nothing is fetched for it.
 
 ### Changed
 - A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
 
 ### Fixed
+- **A PNG that is made much smaller keeps its thin lines.** Every pixel now counts, in `resize`, in `composite` and in the mask of `inpaint`. The pixels of such a picture differ from those of 0.17.
+- **A cut-out gets no dark line at its edge any more** when `resize`, `composite`, `inpaint` or `decide` changes its size.
+- See-through parts of a WebP, GIF or AVIF come out of `resize` black, as in the editor. They used to show the colors stored under them.
+- An animated WebP works in `resize`, `inpaint`, `composite`, `depthshift` and `decide`. Its first picture is used.
+- An SVG that starts with a document type (`<!DOCTYPE svg …>`) is recognised as an SVG and saved as `.svg`.
 - `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
 - `vframes` and `combine` show clips with wide or narrow pixels, such as DV and HDV, in their real shape. They used to come out squeezed or stretched.
 - `vframes` finds the last picture of screen recordings, browser recordings and clips that do not state their length. It used to take an earlier one or fail. Counting back from the end now takes the picture that is on screen at that time, as the editor does.

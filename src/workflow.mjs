@@ -7,7 +7,8 @@ import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, resolveInputK
 import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
-import { MediaRef } from "./media.mjs";
+import { isSvgUrl, MediaRef } from "./media.mjs";
+import { SVG_MODELS } from "./model-rules.mjs";
 import { checkRequirements, REQUIRED_MEDIA_FIELD } from "./requirements.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
@@ -99,6 +100,14 @@ function isEmptyUpload(node, fields, pending) {
 function heldMedia({ from }, byId, fields, pending) {
   const [field] = REQUIRED_MEDIA_FIELD[byId.get(from.node).type] ?? [];
   return field && !pending.get(from.node).has(field) ? fields.get(from.node)[field] : undefined;
+}
+
+/** Is this wire sure to bring an SVG, from an upload step or from a model that makes nothing else? */
+function bringsSvg(link, byId, fields, pending) {
+  const { node, port } = link.from, { type } = byId.get(node);
+  if (type === "upload") return isSvgUrl(heldMedia(link, byId, fields, pending));
+  return ["image", "edit", "inpaint"].includes(type) && /^images?$/.test(port) &&
+    !pending.get(node).has("model") && SVG_MODELS.has(String(fields.get(node).model ?? "").trim());
 }
 
 /** The same failure, saying which step it belongs to. */
@@ -342,7 +351,8 @@ export class Workflow {
       const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l));
       const ports = new Map(wires.map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
       const media = new Map(wires.map((l) => [l.to.port, heldMedia(l, byId, fields, pending)]));
-      const given = { ports, media, pending: pending.get(n.id), catalog: this.catalog };
+      const svg = new Set(wires.filter((l) => bringsSvg(l, byId, fields, pending)).map((l) => l.to.port));
+      const given = { ports, media, svg, pending: pending.get(n.id), catalog: this.catalog };
       try {
         checkRequirements(n.type, { ...n, fields: fields.get(n.id) }, given);
       } catch (e) {

@@ -51,6 +51,12 @@ export const readOutput = (file) => fsp.readFile(file);
 
 /* ---------- programs ---------- */
 
+/** Load a module that draws in Chromium. Those and their assets stay out of the classic browser bundle. */
+export async function headless(load) {
+  if (!globalThis.process?.versions?.node) throw new NanoodleError("this step requires a Node.js executor with Chromium", { code: "missing-tool" });
+  return load();
+}
+
 /** Full path of a program on PATH, or null. */
 export async function findProgram(name) {
   await builtins();

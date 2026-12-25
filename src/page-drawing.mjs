@@ -1,22 +1,24 @@
 /**
- * What the website's own drawing modules make for a step: the words of a Lettering step cut from
- * cloth, and the picture of a Texture maker recipe. page-assets/page.html runs them in Chromium.
+ * What page-assets/page.html makes in Chromium. With the website's own drawing modules: the words of a
+ * Lettering step cut from cloth, and the picture of a Texture maker recipe. By itself: an SVG as pixels.
  */
 import { withChromium } from "./chromium.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { NO_WORDS, TOO_MANY_LETTERS } from "./lettering.mjs";
-import { b64ImageMime, bytesToBase64, mediaBytes } from "./media.mjs";
+import { b64ImageMime, bytesToBase64, bytesToDataUrl, mediaBytes } from "./media.mjs";
 
 const PAGE = { assets: new URL("./page-assets/", import.meta.url), page: "page.html", api: "__nanoodle" };
 const MAX_PICTURE_BYTES = 64 * 1024 * 1024;
 const CODES = { [NO_WORDS]: "missing-input", [TOO_MANY_LETTERS]: "invalid-input" };
 
-async function draw(open, job, input, files = new Map()) {
+async function start(open, files = new Map()) {
   const evaluate = await open({ ...PAGE, files });
-  const { value, error } = await evaluate(`window.__nanoodle.run(${JSON.stringify(job)}, ${JSON.stringify(input)})`, { awaitPromise: true });
-  if (error) throw new NanoodleError(error, { code: CODES[error] ?? "media-failed" });
-  return value;
+  return async (job, input) => {
+    const { value, error } = await evaluate(`window.__nanoodle.run(${JSON.stringify(job)}, ${JSON.stringify(input)})`, { awaitPromise: true });
+    if (error) throw new NanoodleError(error, { code: CODES[error] ?? "media-failed" });
+    return value;
+  };
 }
 
 /** A JPEG data URL of the words in `fields`, cut from the picture `material` and sewn on `background` when they are given. */
@@ -30,7 +32,7 @@ export function drawLettering(fields, pictures, { fetch, signal } = {}) {
       // Chromium looks at the bytes of every picture but an SVG.
       files.set(input[name], { type: b64ImageMime(bytesToBase64(bytes.subarray(0, 6144))), bytes });
     }
-    return draw(open, "lettering", input, files);
+    return (await start(open, files))("lettering", input);
   });
 }
 
@@ -43,7 +45,7 @@ export async function drawTexture(recipe, { signal, drawings = new Map() } = {})
   for (;;) {
     let drawing = drawings.get(key);
     if (!drawing || drawing.signal?.aborted) {
-      drawing = { signal, picture: withChromium("texture recipe", signal, ({ open }) => draw(open, "texture", recipe)) };
+      drawing = { signal, picture: withChromium("texture recipe", signal, async ({ open }) => (await start(open))("texture", recipe)) };
       drawings.set(key, drawing);
     }
     try {
@@ -53,4 +55,17 @@ export async function drawTexture(recipe, { signal, drawings = new Map() } = {})
       if (!drawing.signal?.aborted) throw error;
     }
   }
+}
+
+/**
+ * An SVG as a data URL of `type`: a PNG, or a JPEG on black.
+ * @param {(width: number, height: number) => { cw, ch, dx, dy, dw, dh }} plan gets the size a browser gives the
+ *   SVG, and answers with the size of the picture and where on it the SVG goes
+ */
+export function drawSvg(bytes, type, plan, { signal } = {}) {
+  return withChromium("SVG drawing", signal, async ({ open }) => {
+    const svg = bytesToDataUrl(bytes, "image/svg+xml"), run = await start(open);
+    const { cw, ch, dx, dy, dw, dh } = plan(...await run("svgSize", { svg }));
+    return run("svgPicture", { svg, type, canvas: [cw, ch], place: [dx, dy, dw, dh] });
+  });
 }

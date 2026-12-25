@@ -21,7 +21,7 @@ import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
-import { headless } from "./tools.mjs";
+import { headless } from "./ffmpeg.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";

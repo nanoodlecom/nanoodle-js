@@ -1,7 +1,7 @@
 /** Which programs a local step needs on this computer, and whether they are there. */
-import { NanoodleError } from "./errors.mjs";
-import { findProgram, h264Args, missingProgram } from "./ffmpeg.mjs";
-import { IMG_PORT_RE } from "./graph.mjs";
+import { findProgram, h264Args, headless, missingProgram } from "./ffmpeg.mjs";
+import { EDIT_IMG_RE, IMG_PORT_RE } from "./graph.mjs";
+import { isSvgUrl } from "./media.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { dropsSeam } from "./video-ops.mjs";
 
@@ -22,19 +22,19 @@ const NEEDS = {
   decide: (f, { ports }) => ([...ports].some(([port, ok]) => ok && IMG_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : []),
 };
 
+/** Step type → the ports whose pictures it draws. For an SVG that takes Chromium. */
+const DRAWS = { resize: /^image$/, inpaint: /^(?:image|mask)$/, composite: EDIT_IMG_RE, depthshift: /^(?:image|depth)$/, decide: IMG_PORT_RE };
+
 /**
  * @param {string} type node type
  * @param {object} fields as they will run
- * @param {{ ports: Map<string, boolean>, pending?: Set<string> }} given as for checkRequirements
+ * @param {{ ports: Map<string, boolean>, pending?: Set<string>, svg?: Set<string> }} given as for checkRequirements
+ *   svg: the ports that are sure to get an SVG
  */
-export function neededTools(type, fields, { ports, pending = new Set() }) {
-  return NEEDS[type]?.(fields, { ports, known: (field) => !pending.has(field) }) ?? [];
-}
-
-/** Load a module that draws in Chromium. Those and their assets stay out of the classic browser bundle. */
-export async function headless(load) {
-  if (!globalThis.process?.versions?.node) throw new NanoodleError("this step requires a Node.js executor with Chromium", { code: "missing-tool" });
-  return load();
+export function neededTools(type, fields, { ports, pending = new Set(), svg = new Set() }) {
+  const tools = NEEDS[type]?.(fields, { ports, known: (field) => !pending.has(field) }) ?? [];
+  const saved = type === "inpaint" ? ["image", "mask"].filter((port) => !ports.has(port) && isSvgUrl(fields[port])) : [];
+  return [...svg, ...saved].some((port) => DRAWS[type]?.test(port)) ? [...tools, CHROMIUM] : tools;
 }
 
 /** The error a step would end in without this tool, or null when it is there. */
