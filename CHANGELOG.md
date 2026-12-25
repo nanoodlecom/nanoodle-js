@@ -71,6 +71,9 @@
 - **The estimate of a video step follows its `num_samples`**, and the `fps` that goes out for a blank one.
 - Reference pictures of a video are made smaller when the request would be too large. The step was refused before.
 - **3D files whose link does not say what they are, such as NanoGPT's own links, reach the right output.** Before, a depth map or a mesh could be left out without a word.
+- A link to a saved `game` works when its server says that it is a web page, which is what a game is.
+- A video, a 3D model or a game on your own network can be wired into `game` and `build3d`. It was refused as an image that cannot be read.
+- A Chromium that starts and cannot be reached is `missing-tool` in every step.
 - **A 3D file from your computer works with the Meshy models.** They refused it, because the request named its type.
 - A file of a 3D model that cannot be downloaded no longer costs you the others. A step that needs it stops before it is paid for.
 - When a request is too large, the message names what takes the room: the 3D file, video, sound, pictures or text.

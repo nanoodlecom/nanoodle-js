@@ -28,6 +28,8 @@ export const DEFAULT_MAX_CONCURRENCY = 32;
 
 /** The data inputs that take text, with the address and the kind of result of a custom endpoint. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
 const TEXT_PORT = /^(?:a|b|text|url|mode|multi_prompt|keyframes|element_list)$/;
+/** What a file has to be for a port that takes one: the first part of its type. */
+const kindOfPort = (port) => (/audio/.test(port) ? "audio" : /vid/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
 /** The ports that take a whole list of pictures. */
 const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
 /** The steps that take the link to a sound as a setting too, and the links that they take. */
@@ -433,7 +435,7 @@ class GraphRun {
     }
     if (!paid && !(home && endpoint)) return media;
     if (!home && isLocalLink(this.client.baseUrl)) return media;
-    const kind = /audio|video|^model$/.exec(to.port)?.[0] ?? "image", key = `${kind} ${media}`;
+    const kind = kindOfPort(to.port), key = `${kind} ${media}`;
     const refuse = (why, instead) => { throw new NanoodleError(`NanoGPT can't open ${redactUrl(media)}, which is on your own computer or network, and ${why}. ${instead}, or use a public link`, { code: "download", url: media }); };
     if (!home && !this.isUsersLink(media)) refuse("only an input step or a custom endpoint may bring such a link", "Put the file into an input step");
     const { signal } = this.reading, read = () => withSignal(() => readFileOfKind(media, kind, { fetch: this.client.fetch, signal }), signal);
@@ -606,7 +608,7 @@ class GraphRun {
       video: (model, prompt, opts, imageDataUrl) => client.video(model, prompt, opts, imageDataUrl, io),
       audio: (model, input, extra) => client.audio(model, input, extra, io),
       transcribe: (model, source, language, { fields, link } = {}) => client.transcription(model, source, { language, ...fields }, { ...io, link }),
-      fetchMedia: (url) => client.fetchMediaDataUrl(url, io),
+      fetchMedia: (url, more) => client.fetchMediaDataUrl(url, { ...io, ...more }),
       fileKind: (link, opts) => step.files.kindOf(link, opts),
       // local media (resize/combine/…) and custom endpoints — same fetch + signal as network I/O
       fetch: client.fetch,

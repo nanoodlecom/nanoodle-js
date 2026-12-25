@@ -26,6 +26,24 @@ async function look(link, { baseUrl, from = { type: "upload", port: "image", fie
   return { asked, read, error };
 }
 
+test("a file on the user's own network is read as what its port takes", async (t) => {
+  // A program that is there and is no Chromium: the steps end after the file was read, on every computer.
+  const chrome = process.env.NANOODLE_CHROME;
+  process.env.NANOODLE_CHROME = process.execPath;
+  t.after(() => { if (chrome === undefined) delete process.env.NANOODLE_CHROME; else process.env.NANOODLE_CHROME = chrome; });
+  const link = "http://192.168.1.5/file", START = { "image/png": PNG, "audio/mpeg": "ID3\x04\0\0\0\0\0\0", "video/mp4": "\0\0\0\x18ftypmp42", "model/gltf-binary": "glTF\x02\0\0\0\x0c\0\0\0" };
+  for (const [type, port, input, out, mime] of [["game", "image", "upload", "image", "image/png"], ["game", "audio", "aupload", "audio", "audio/mpeg"], ["game", "vid1", "vupload", "video", "video/mp4"],
+    ["game", "mesh", "mupload", "model", "model/gltf-binary"], ["build3d", "mesh", "mupload", "model", "model/gltf-binary"], ["game", "game", "text", "text", "text/html"]]) {
+    const asked = [];
+    const wf = Workflow.fromJSON({ nodes: [{ id: "f", type: input, fields: { [out]: link } }, { id: "g", type, fields: { model: "m", prompt: "p" } }], links: [{ id: "1", from: { node: "f", port: out }, to: { node: "g", port } }] },
+      { apiKey: "k", fetch: async (url, { method = "GET" } = {}) => { asked.push(`${method} ${url}`); return new Response(START[mime], { headers: { "content-type": mime } }); } });
+    const { code } = (await wf.run().then(() => null, (e) => e)).result.errors[0];
+    // A link in a text may have come from a model, so it is not opened.
+    if (input === "text") assert.deepEqual([asked, code], [[], "download"]);
+    else assert.ok(asked[0] === "GET " + link && code !== "download", `${type}.${port}: ${asked} ${code}`);
+  }
+});
+
 test("the provider gets the file behind a link on the user's own network", async () => {
   for (const link of ["http://192.168.1.5/pic.png", "http://localhost:3000/pic.png", "https://nas.local/pic.png"]) {
     assert.deepEqual(await look(link), { asked: PNG_URL, read: [link], error: null });
