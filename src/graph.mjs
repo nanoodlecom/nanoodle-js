@@ -9,18 +9,28 @@ export const IMG_PORT_RE = /^img\d*$/;      // llm vision references, decide can
 export const EDIT_IMG_RE = /^image\d*$/;    // edit multi-reference: image, image2, ...
 export const VID_PORT_RE = /^vid\d*$/;
 export const CLIP_PORT_RE = /^clip\d*$/;    // combine clips
-export const REF_PORT_RE = /^ref\d*$/;      // tvideo reference images
+export const REF_PORT_RE = /^ref\d*$/;      // reference pictures of the video steps
+export const REF_VIDEO_PORT_RE = /^refvideo\d*$/;
+export const REF_AUDIO_PORT_RE = /^refaudio\d*$/;
 export const FRAME_PORT_RE = /^frame[1-9]\d*$/;  // vframes outputs
 export const MAX_FRAMES = 48;
 
+/** The number at the end of a port name, which orders a family. The first port has none. */
+export function portIdx(port) {
+  const m = /(\d+)$/.exec(port);
+  return m ? +m[1] : 1;
+}
+
+const REFERENCES = [REF_PORT_RE, REF_VIDEO_PORT_RE, REF_AUDIO_PORT_RE];
 const DYNAMIC_INPUTS = new Map([
   ["llm", [IMG_PORT_RE]],
   ["decide", [IMG_PORT_RE]],
   ["edit", [EDIT_IMG_RE]],
   ["composite", [EDIT_IMG_RE]],
   ["model3d", [/^image(?:[2-9]|[1-9][0-9]+)$/]],
-  ["tvideo", [REF_PORT_RE]],
-  ["vedit", [REF_PORT_RE]],
+  ["tvideo", REFERENCES],
+  ["ivideo", REFERENCES],
+  ["vedit", REFERENCES],
   ["combine", [VID_PORT_RE, CLIP_PORT_RE]],
 ]);
 
@@ -70,6 +80,7 @@ export function wiredFramesFloor(graph, nodeId) {
  * flags: local (pure logic / on-device media) | network (calls NanoGPT) | note.
  * defaultModel: runs without a chosen model; every other network step needs one.
  * extraSourcePorts lists runtime outputs that are absent from the standard port list.
+ * A video step lists every input a model can add to it. Which of them a model takes is in video-reference.mjs.
  * Local media: pure-JS first (MP4CAT / PCM-WAV / PNG); ffmpeg on PATH is the heavy fallback.
  */
 export const NODE_TYPES = {
@@ -89,10 +100,10 @@ export const NODE_TYPES = {
   resize:  { title: "Resize / crop",   inputs: ["image"], outputs: [{ name: "image", type: "image" }], local: true },
   vision:  { title: "Vision",          inputs: ["image"], outputs: [{ name: "text", type: "text" }], network: true },
   decide:  { title: "Decide",          inputs: ["text"], outputs: [{ name: "text", type: "text" }, { name: "image", type: "image" }], extraSourcePorts: ["yes", "no", "decision"], network: true }, // img1… candidates (IMG_PORT_RE)
-  tvideo:  { title: "Text→Video",      inputs: [], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
-  ivideo:  { title: "Image→Video",     inputs: ["image", "endframe"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
+  tvideo:  { title: "Text→Video",      inputs: ["presenter_image", "presenter_audio", "guest_image", "guest_audio", "multi_prompt", "keyframes"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
+  ivideo:  { title: "Image→Video",     inputs: ["image", "endframe", "multi_prompt", "element_list", "keyframes"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
   model3d: { title: "3D model",        inputs: ["image", "model"], outputs: [{ name: "model", type: "model3d" }, { name: "depth", type: "image" }, { name: "normals", type: "image" }, { name: "mask", type: "image" }, { name: "points", type: "model3d" }, { name: "assets", type: "text" }], network: true, defaultModel: true },
-  vedit:   { title: "Video edit",      inputs: ["video", "image", "keyframe", "background"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
+  vedit:   { title: "Video edit",      inputs: ["video", "image", "keyframe", "background", "endframe", "audio", "presenter_image", "presenter_audio", "guest_image", "guest_audio"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
   vframes: { title: "Video → frames",  inputs: ["video"], outputs: [{ name: "frame1", type: "image" }], local: true, framesOut: true }, // dynamic frame1..N
   render3d: { title: "Render 3D",      inputs: ["model"], outputs: [{ name: "image", type: "image" }, { name: "video", type: "video" }], local: true },
   combine: { title: "Combine videos",  inputs: [], outputs: [{ name: "video", type: "video" }], local: true },
@@ -100,7 +111,7 @@ export const NODE_TYPES = {
   lettering: { title: "Lettering",     inputs: ["material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
   soundtrack: { title: "Soundtrack",   inputs: ["video", "audio"], outputs: [{ name: "video", type: "video" }], local: true },
   depthshift: { title: "Depth Shift",   inputs: ["image", "depth"], outputs: [{ name: "video", type: "video" }], local: true },
-  lipsync: { title: "Avatar / lipsync", inputs: ["image", "audio"], outputs: [{ name: "video", type: "video" }], network: true },
+  lipsync: { title: "Avatar / lipsync", inputs: ["image", "audio", "audio2"], outputs: [{ name: "video", type: "video" }], network: true },
   music:   { title: "Music",           inputs: [], outputs: [{ name: "audio", type: "audio" }], network: true },
   remix:   { title: "Remix audio",     inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], network: true },
   tts:     { title: "Speech",          inputs: [], outputs: [{ name: "audio", type: "audio" }], network: true },

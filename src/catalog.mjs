@@ -27,6 +27,12 @@ export function modelId(node) {
   return (decides && ruleFor(RETIRED_DECIDE_MODELS, id)) || id;
 }
 
+/** A node's options for its model. Only an object has any: spreading text would send each character as a key. */
+export function modelOpts(node) {
+  const opts = node.fields?.modelOpts;
+  return opts && typeof opts === "object" && !Array.isArray(opts) ? opts : {};
+}
+
 /**
  * True when a video model's PRICING block prices reference images even though its
  * supported_parameters never names the param (minimax-h3 ships that way). A billing

@@ -101,6 +101,9 @@ const avatarInputs = (model) => ({
   ...(avatarRefusesPortrait(cats, model) ? {} : { image: PNG_DATA_URL }),
 });
 
+// A lip-sync model refuses a clip without the sound for the lips.
+const EDIT_INPUTS = { video: "https://media.invalid/in.mp4", audio: "https://media.invalid/voice.mp3" };
+
 // For each empty value: the runner sends the same request as for the field
 // left out, and the estimate prices it the same way (usd, basis, reasons).
 async function assertEmptyAgrees(node, field, inp, values = UNSET) {
@@ -141,7 +144,7 @@ test("pricing-3: an empty duration of a video edit or avatar step is sent and pr
   let checked = 0;
   for (const m of cats.video) {
     checked += await assertEmptyAgrees({ id: "v", type: "vedit", fields: { model: m.id, prompt: "x" } }, "duration",
-      { video: "https://media.invalid/in.mp4" });
+      EDIT_INPUTS);
     checked += await assertEmptyAgrees({ id: "v", type: "lipsync", fields: { model: m.id, prompt: "x" } }, "duration",
       avatarInputs(m.id));
   }
@@ -156,7 +159,7 @@ test("pricing-3: a video edit or avatar step's length that is not sent is only a
   for (const m of cats.video) {
     const pp = (m.supported_parameters && m.supported_parameters.parameters) || {};
     if (pp.duration || pp.seconds || (m.pricing && m.pricing.unit === "input_video_second")) continue;
-    for (const [type, inp] of [["vedit", { video: "https://media.invalid/in.mp4" }],
+    for (const [type, inp] of [["vedit", EDIT_INPUTS],
       ["lipsync", avatarInputs(m.id)]]) {
       const node = { id: "v", type, fields: { model: m.id, prompt: "x" } };
       for (const d of ["1", "3", "10"]) {

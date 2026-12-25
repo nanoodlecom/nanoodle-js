@@ -342,7 +342,7 @@ test("pricing-3: tables a request does not use do not make it a guess", () => {
 
 // Verifier pass 2: Wan 2.7 lists no reference_images parameter and no
 // reference price, but its mode select offers reference-to-video, so the
-// runner sends a wired reference image (nodes.mjs modelRefSpec). Its catalog
+// runner sends a wired reference image (video-reference.mjs). Its catalog
 // bills that mode "5 reference seconds plus generated output seconds" in a
 // text table: 2 s at 720p was quoted $0.20 and billed $0.70.
 test("pricing-3: a reference image the runner sends is priced, with the reference seconds the catalog bills", () => {

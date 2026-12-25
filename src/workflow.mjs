@@ -14,6 +14,7 @@ import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { planBranches } from "./branches.mjs";
 import { savedFields } from "./texture-recipe.mjs";
 import { coerceInput, coerceSetting, normalizeFields, settingValueProblem } from "./values.mjs";
+import { JSON_PORTS } from "./video-reference.mjs";
 
 export { RunResult };
 
@@ -116,9 +117,10 @@ function soundOverLimit(nodes, certain, supplied, inbound, held) {
   return null;
 }
 
-/** What a wire will deliver, when that is known now: the clip an upload step holds. */
-function heldMedia({ from }, byId, fields, pending) {
-  const [field] = REQUIRED_MEDIA_FIELD[byId.get(from.node).type] ?? [];
+/** What a wire will deliver, when that is known now: the clip an upload step holds, or the list a Text step holds for a video step. */
+function heldMedia({ from, to }, byId, fields, pending) {
+  const { type } = byId.get(from.node);
+  const [field] = type === "text" && JSON_PORTS.includes(to.port) ? ["text"] : REQUIRED_MEDIA_FIELD[type] ?? [];
   return field && !pending.get(from.node).has(field) ? fields.get(from.node)[field] : undefined;
 }
 

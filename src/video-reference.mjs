@@ -1,0 +1,391 @@
+/**
+ * The extra inputs of a video step.
+ *
+ * A video model can take more than the picture or clip its step always sends: an end frame, reference
+ * pictures, clips and sounds, a sound for the lips, a second voice, named people. Its catalog entry says
+ * which ones and under what name, and often which job it does with them. The same rules decide what a run
+ * sends, what it refuses before paying and what the estimate counts.
+ *
+ * Twin of the website's scripts/lib/video-reference.js: the functions keep its names and results.
+ */
+import { catItem, pricingAdvertisesRefs, videoInputMods } from "./catalog.mjs";
+import { NanoodleError } from "./errors.mjs";
+import { REF_AUDIO_PORT_RE, REF_PORT_RE, REF_VIDEO_PORT_RE, isInputPort, portIdx } from "./graph.mjs";
+import { isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
+
+/** The names under which entries list their references, by the word a port starts with. */
+export const REF_KEYS = {
+  ref: ["reference_images", "reference_image_urls", "referenceImages"],
+  refvideo: ["reference_videos", "reference_video_urls", "referenceVideos"],
+  refaudio: ["reference_audios", "reference_audio_urls", "reference_audio", "referenceAudios"],
+};
+/** Settings that take a list as JSON text: shots, saved elements, pictures at set moments. */
+export const JSON_PORTS = ["multi_prompt", "element_list", "keyframes"];
+const PEOPLE_PORTS = ["presenter_image", "presenter_audio", "guest_image", "guest_audio"];
+/** Ports whose value a step sends itself, whatever the model. The others come and go with it. */
+const OWN_PORTS = { tvideo: [], ivideo: ["image"], vedit: ["video", "image", "keyframe", "background"], lipsync: ["image", "audio"] };
+/** Models that take an end frame although their entry does not say so. */
+const LAST_FRAME_FAMILIES = /^(minimax-h3|minimax\/h3-max|minimax\/h3-max-turbo|alibaba\/wan-3\.0-prime|alibaba\/wan-3\.0\/image-to-video|google\/gemini-omni-flash\/v1\.1|google\/gemini-omni-flash\/v1\.2)$/i;
+
+const isListPort = (port) => REF_PORT_RE.test(port) || REF_VIDEO_PORT_RE.test(port) || REF_AUDIO_PORT_RE.test(port);
+const portWord = (port) => (isListPort(port) ? port.replace(/\d+$/, "") : port);
+const isVideoExtraPort = (type, port) => !!OWN_PORTS[type] && !OWN_PORTS[type].includes(port) && isInputPort({ type }, port);
+
+/** What an extra port takes: image, video, audio or text. */
+function videoPortType(port) {
+  if (JSON_PORTS.includes(port)) return "text";
+  return REF_VIDEO_PORT_RE.test(port) ? "video" : /audio/.test(port) ? "audio" : "image";
+}
+
+/** The port in words, as the editor shows it. */
+export function portName(port) {
+  const names = {
+    endframe: "end frame", refvideo: "ref video", refaudio: "ref audio", audio2: "right voice",
+    multi_prompt: "shots (JSON)", element_list: "elements (JSON)", keyframes: "keyframes (JSON)",
+    presenter_image: "presenter", presenter_audio: "presenter’s voice", guest_image: "guest", guest_audio: "guest’s voice",
+  };
+  const word = portWord(port), slot = port.slice(word.length);
+  return (names[word] ?? word) + (slot && ` ${slot}`);
+}
+
+/**
+ * A catalog row as the functions here read it. A model without a row has only its id: it gets every wire
+ * under its usual name, because the wires were made for it on purpose.
+ */
+export function videoEntry(catalog, model) {
+  const row = catItem(catalog, "video", model);
+  if (!row) return { id: model };
+  const listed = row.supported_parameters || {}, can = row.capabilities || {}, mods = videoInputMods(catalog, model) ?? [];
+  return {
+    id: row.id, params: listed.parameters || listed, defaults: listed.defaults || {}, pricing: row.pricing || {}, mods,
+    description: row.description || "", startEndFrames: !!can.start_end_frames,
+    t2v: !!can.text_to_video && !(mods.includes("video") && !mods.includes("image")),
+  };
+}
+
+/** The most reference pictures of a model whose entry gives no number. */
+function refMaxFor(model, pricing) {
+  const id = String(model || "");
+  if (/seedance|minimax-h3/i.test(id)) return 9; // of minimax-h3, 5 are included and the others cost extra_reference_image each
+  if (/gemini-omni-flash\/v1\.2/i.test(id)) return 6;
+  if (/luma|ray/i.test(id)) return 4;
+  const included = +pricing?.included_reference_images;
+  return included > 0 ? included : 4;
+}
+
+const isSet = (value) => value != null && value !== "";
+const optionValues = (descriptor) => (Array.isArray(descriptor?.options) ? descriptor.options : []).map((o) => o?.value).filter(isSet).map(String);
+const says = (it, key) => String(it.params[key]?.description || "");
+const listKey = (it, word) => REF_KEYS[word].find((key) => key in it.params) || null;
+/** Is `name` another name for this parameter? */
+const isAlias = (it, key, name) => key === name || !!(it.params[key]?.aliases || []).includes(name);
+
+/**
+ * Does this parameter apply with these options? showWhen names other settings and the values they may have:
+ * the stored one, else the catalog default, else the first option of a list. A setting the entry does not
+ * describe cannot be judged, so it hides nothing.
+ */
+function showWhenOK(showWhen, opts, it) {
+  if (!showWhen || typeof showWhen !== "object") return true;
+  return Object.entries(showWhen).every(([key, allowed]) => {
+    const d = it.params[key];
+    const listed = /^(select|string|text)$/.test(d?.type) && Array.isArray(d.options) && d.options[0] ? d.options[0].value : undefined;
+    const value = isSet(opts?.[key]) ? opts[key] : it.defaults[key] ?? d?.default ?? listed ?? (/^(switch|boolean)$/.test(d?.type) ? false : undefined);
+    return value === undefined || [].concat(allowed).some((a) => String(a) === String(value));
+  });
+}
+
+/** Can this step feed this value of a setting that picks the job (mode, generation_mode, task) or the number of people? */
+export function videoModeOK(type, it, key, value) {
+  const v = String(value), edit = type === "vedit";
+  if (key === "task") return edit || !/^(edit|extend)$/.test(v);
+  if (!/^(mode|generation_mode|people)$/.test(key)) return true;
+  if (/^(two|multi|talking-avatar|lipsync)$/.test(v)) return type === "lipsync";
+  if (/^(edit|video-edit|extend|video-extend|motion-control|hdr)$/.test(v)) return edit; // these start from a clip
+  if (v === "image") return !edit;
+  if (v === "layout-to-render") return false; // no step has a port for its look picture
+  if (v === "text-to-video") return type !== "ivideo" && !edit;
+  if (v === "image-to-video") return type === "ivideo";
+  if (!/^reference(-to-video)?$/.test(v)) return true;
+  if (!edit) return videoTakesRefs(type, it);
+  // On Video edit the clip is what such a mode refers to, unless the entry keeps its clip and its references apart.
+  const clips = listKey(it, "refvideo");
+  return !("videoUrl" in it.params && clips && !isAlias(it, clips, "videoUrl"));
+}
+
+/**
+ * The setting that picks the job: { key, value, def }, or null. `refs`: something is wired into a reference port.
+ * A catalog default this step cannot feed gives way to the job a saved task names, else to the first job the
+ * step can feed, and wired references to the job that uses them.
+ */
+export function videoMode(type, it, opts, refs) {
+  if (type === "lipsync" || !it?.params) return null;
+  const key = ["generation_mode", "mode"].find((k) => optionValues(it.params[k]).some((v) => /-to-video$|^(reference|edit|extend)$/.test(v)));
+  if (!key) return null;
+  const kept = optionValues(it.params[key]).filter((v) => videoModeOK(type, it, key, v));
+  const def = String(it.defaults[key] ?? it.params[key].default ?? "");
+  const saved = String(opts?.[key] ?? ""), task = String(opts?.task || "");
+  let value = def;
+  if (kept.includes(saved)) value = saved;
+  else if (!kept.includes(def) && kept.length) {
+    value = !task ? kept[0] : kept.find((v) => (task === "generate" ? !/(edit|extend)$/.test(v) : v.endsWith(task))) || def; // no such job: the task goes out alone
+  }
+  if (refs && type !== "vedit" && !/^(auto|reference)/.test(value)) value = kept.find((v) => /^reference/.test(v)) || value;
+  return { key, value, def };
+}
+
+/**
+ * Does this step take the model's references? Image→Video only where the entry says what becomes of the start
+ * picture then, or where no other step lists the model.
+ */
+export function videoTakesRefs(type, it) {
+  const keys = Object.keys(REF_KEYS).map((word) => listKey(it, word)).filter(Boolean);
+  // A mode called "reference" hints at pictures too, but an entry that names its media would list them.
+  const hinted = hasReferenceMode(it) && !Object.keys(it.params).some((k) => /^(image|video|audio)_?(data)?_?url$/i.test(k));
+  if (!keys.length && !pricingAdvertisesRefs(it.pricing) && !hinted) return false;
+  if (type !== "ivideo") return type === "tvideo" || type === "vedit";
+  return (!it.t2v && keys.length > 0) || ["imageUrl", "image_url", "start_image", ...keys].some((k) => it.params[k]
+    && /\b(first|start)[^.]*\b(references?|counts?)\b|\binclud[^.]*\b(first|start)|combined with reference/i.test(says(it, k)));
+}
+
+const hasReferenceMode = (it) => optionValues(it.params.mode).some((v) => /^reference\b/i.test(v));
+
+/** How many files the entry allows for a list: a number of its own, or one in the text ("Up to 30 reference images"). */
+export function videoListMax(it, key) {
+  const all = Object.keys(it.params).filter((k) => isAlias(it, k, key)).map((k) => it.params[k] || {});
+  for (const d of all) {
+    const n = +(d.maxItems ?? d.max_items ?? (/^(text|string)$/.test(d.type) ? 0 : d.max));
+    if (n > 0) return n;
+  }
+  const words = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+  const inText = new RegExp(`(?:up to|[–-]|\\bor)\\s*(\\d+|${words.join("|")})\\s+(?:[\\w/]+\\s+){0,3}?(?:images?|photos?|videos?|clips?|files?|audios?|urls?)\\b`, "i");
+  for (const d of all) {
+    const [, n] = inText.exec(d.description || "") || [];
+    if (n) return +n || words.indexOf(n.toLowerCase()) + 2;
+  }
+  const whole = key === listKey(it, "ref") && /\bup to (\d+) (?:reference )?images\b/i.exec(it.description);
+  return whole ? +whole[1] : null;
+}
+
+/**
+ * The extra inputs that this model takes on this step with these options: { port: { key, cap?, required? } }.
+ * A list port is there under its word (ref, refvideo, refaudio). `key` is the name in the request; null is
+ * the request's own field for a sound (audioUrl or audioDataUrl).
+ */
+export function videoPorts(type, it, opts) {
+  const out = {}, edit = type === "vedit";
+  if (!it?.params) return out;
+  const p = it.params, { mods } = it, job = videoMode(type, it, opts);
+  const shown = (key) => showWhenOK(p[key]?.showWhen, opts, it);
+  // "Reference/edit mode", "in image or extend mode": an input for some jobs only.
+  const fits = (key) => {
+    const only = /((?:text|image|reference|edit|extend)(?:(?:\/| or | and )(?:text|image|reference|edit|extend))*) mode\b/i.exec(says(it, key));
+    if (!only || !job?.value || job.value === "auto") return true;
+    const jobs = only[1].toLowerCase(), now = job.value.replace(/^video-|-to-video$/g, "");
+    return jobs.includes(now) || (jobs.includes("reference") && !edit && videoModeOK(type, it, job.key, "reference-to-video"));
+  };
+
+  // One picture the clip ends on. An editor takes it when it lengthens clips; a model that also starts from a
+  // picture has to say so.
+  const last = ["last_image", "end_image", "lastImageUrl"].find((k) => k in p);
+  const lastKey = last === "lastImageUrl" && isAlias(it, last, "last_image") ? "last_image" : last;
+  const ends = type === "ivideo" ? lastKey || it.startEndFrames || LAST_FRAME_FAMILIES.test(String(it.id || ""))
+    : edit && last && (!mods.includes("text") || !mods.includes("image") || (/\bextend/i.test(says(it, last)) && /extend/.test(job?.value)));
+  if (ends && (!last || (shown(last) && fits(last)))) out.endframe = { key: lastKey || "last_image" };
+
+  if (videoTakesRefs(type, it)) for (const word of Object.keys(REF_KEYS)) {
+    const key = listKey(it, word) || (word === "ref" && (pricingAdvertisesRefs(it.pricing) || hasReferenceMode(it)) ? "reference_images" : null);
+    if (!key || !shown(key) || !fits(key)) continue;
+    // Video edit sends its clip as videoUrl. Where that is another name for the list, a second clip would replace the first.
+    if (edit && word === "refvideo" && Object.keys(p).some((k) => isAlias(it, k, "videoUrl") && isAlias(it, k, key))) continue;
+    let cap = videoListMax(it, key) || (word === "ref" ? refMaxFor(it.id, it.pricing) : 3);
+    if (word === "ref" && type === "ivideo") { // the start picture can be one of them, and so can the end frame
+      const text = Object.keys(p).filter((k) => isAlias(it, k, key)).map((k) => says(it, k)).join(" ");
+      if (/images and [^.]*(start|end)[^.]*\bshare\b/i.test(text)) cap -= out.endframe ? 2 : 1;
+      else if (/\binclud[^.]*\b(first|start)|\bstart[^.]*\bcount/i.test(says(it, key))) cap--;
+    }
+    if (word === "refvideo" && edit && /alongside source/i.test(says(it, key))) cap--;
+    out[word] = { key, cap };
+  }
+
+  // Not a list that has to replace the prompt: these steps always send one.
+  for (const key of JSON_PORTS) {
+    if (isVideoExtraPort(type, key) && /^(text|string)$/.test(p[key]?.type) && shown(key) && !/\beither prompt or\b/i.test(says(it, key))) out[key] = { key };
+  }
+  for (const key of PEOPLE_PORTS) if (isVideoExtraPort(type, key) && key in p) out[key] = { key };
+  if (edit && !out.refaudio) {
+    const own = ["audio", "audioUrl", "audio_url"].find((k) => k in p);
+    const lips = !mods.includes("image") && ((mods.includes("audio") && !/audio references?/i.test(it.description)) || /input_audio/.test(it.pricing.unit || ""));
+    if (own ? shown(own) : lips) out.audio = { key: own && !isAlias(it, own, "audioUrl") ? own : null, required: own ? !!p[own].required : !mods.includes("text") };
+  }
+  if (type === "lipsync" && p.left_audio && p.right_audio && shown("right_audio")) {
+    const people = ["people", "generation_mode"].find((k) => optionValues(p[k]).includes("single"));
+    if (!people || !showWhenOK({ [people]: "single" }, opts, it)) out.audio2 = { key: "right_audio", required: true };
+  }
+  return out;
+}
+
+/** The same for a run: a model without a catalog entry gets every wire under its usual name. */
+function videoRunPorts(type, it, opts) {
+  if (it?.params) return videoPorts(type, it, opts);
+  return {
+    endframe: { key: "last_image" }, ref: { key: "reference_images", cap: refMaxFor(it?.id) },
+    refvideo: { key: "reference_videos", cap: 3 }, refaudio: { key: "reference_audios", cap: 3 },
+    audio: { key: null }, audio2: { key: "right_audio" },
+    ...Object.fromEntries([...JSON_PORTS, ...PEOPLE_PORTS].map((key) => [key, { key }])),
+  };
+}
+
+/** The wires that bring something. An optional input that was left empty brings "", and counts as not wired. */
+export const videoFilled = (inp) => Object.keys(inp).filter((port) => isSet(inp[port]));
+
+/**
+ * The model options to send. They name the job when the catalog's default is one this step cannot feed, or when
+ * wired references need another one. Otherwise they are the saved options, untouched.
+ * @param {string[]} wired the ports that bring something
+ */
+export function videoJobOpts(type, it, opts, wired) {
+  const job = videoMode(type, it, opts, wired.some(isListPort));
+  return !job || job.value === String(opts?.[job.key] ?? job.def) ? opts : { ...opts, [job.key]: job.value };
+}
+
+/** The names under which the wired extra inputs replace a saved setting. A saved last_image goes out instead of the wire (client.video). */
+export function videoSentKeys(type, it, opts, wired) {
+  const takes = videoPorts(type, it, opts);
+  return [...new Set(wired.map((port) => takes[portWord(port)]?.key).filter((key) => key && key !== "last_image"))];
+}
+
+/**
+ * The references a price depends on: { refs: pictures and sounds, refImages, refVideos }. Those over the limit are not sent.
+ * @param {string[]} wired the ports that bring something
+ */
+export function videoRefCounts(type, it, opts, wired) {
+  const takes = videoPorts(type, it, opts);
+  const sent = (word) => Math.min(wired.filter((port) => isListPort(port) && portWord(port) === word).length, takes[word]?.cap ?? 0);
+  const refImages = sent("ref");
+  return { refs: refImages + sent("refaudio"), refImages, refVideos: sent("refvideo") };
+}
+
+/** Does a saved setting bring what this port is for? Without its wire it goes out as it is. */
+function isSaved(port, opts) {
+  if (port === "audio2") return isSet(opts?.left_audio) && isSet(opts?.right_audio);
+  return port === "audio" && ["audio", "audioUrl", "audio_url", "audioDataUrl"].some((key) => isSet(opts?.[key]));
+}
+
+/**
+ * What a run cannot do with these wires, or null: { port, why: "missing" | "both" }.
+ * @param {string[]} wired the ports that bring something
+ */
+export function videoWireProblem(type, it, opts, wired) {
+  const ports = videoPorts(type, it, opts), missing = Object.keys(ports).find((port) => ports[port].required && !wired.includes(port) && !isSaved(port, opts));
+  if (missing) return { port: missing, why: "missing" };
+  const both = ports.endframe && wired.includes("endframe") && wired.some((port) => isListPort(port) && ports[portWord(port)]);
+  return both && !/combined with reference/i.test(says(it, "end_image")) ? { port: "endframe", why: "both" } : null;
+}
+
+/**
+ * Throw when the step cannot run with these wires: an input the model cannot do without is missing, two rule each
+ * other out, or a value that is known already cannot be sent. Asked before anything is paid for.
+ * @param {object} opts the saved options
+ * @param {string[]} wired the ports that bring something
+ * @param {Map<string, string>} values what they bring, where that is known
+ */
+export function checkVideoWires(type, it, opts, wired, values) {
+  const problem = videoWireProblem(type, it, opts, wired);
+  if (problem?.why === "missing") {
+    throw new NanoodleError(`This model needs “${portName(problem.port)}”. Connect it or pick another model.`, { code: "missing-input" });
+  }
+  if (problem) throw new NanoodleError("This model takes an end frame or references, not both. Remove one of them.", { code: "unsupported-model-input" });
+  // A file that is not known yet takes its place in a list, as a link. A text that is not known yet is read later.
+  const inp = Object.fromEntries(wired.map((port) => [port, isSet(values.get(port)) ? values.get(port) : videoPortType(port) === "text" ? "" : "https:"]));
+  const files = videoWires(type, it, videoJobOpts(type, it, opts, wired), inp, () => {}).filter(({ kind }) => kind !== "image").map(({ value }) => value);
+  if (type === "vedit") files.push(inp.video);
+  if (files.reduce((sum, file) => sum + (isDataUrl(file) ? file.length : 0), 0) > MEDIA_INLINE_MAX) {
+    throw new NanoodleError("the clips and sounds of this step are too large to send in one request (~4 MB limit) — use fewer or shorter ones, or hosted links", { code: "body-too-large" });
+  }
+}
+
+/** These go out as they are saved in modelOpts, also when something is wired. A wire replaces every other name. */
+const SAVED_FIRST = ["last_image", "audioUrl", "audioDataUrl"];
+
+/** The request's own field for a sound: a link or the file itself. */
+export const soundKey = (sound) => (/^https?:/i.test(sound) ? "audioUrl" : "audioDataUrl");
+
+/** Does a saved value go out in place of what is wired? Says so. */
+export function savedInstead(key, opts, note) {
+  if (!SAVED_FIRST.includes(key) || !Object.hasOwn(opts, key)) return false;
+  note(`${key === "last_image" ? "end frame" : "wired audio"} ignored — the ${key} saved in modelOpts is used instead`);
+  return true;
+}
+
+/** The place of an avatar's own sound when it speaks with two voices. */
+const LEFT_VOICE = { key: "left_audio" };
+
+/** A wired value as the request carries it, or an error when the model cannot take it. */
+function wireValue(type, it, port, { key }, value) {
+  const kind = videoPortType(port), d = it?.params?.[key] || {};
+  if (kind === "text") return jsonList(port, d, value);
+  const text = `${d.label || ""} ${d.description || ""}`;
+  if (kind !== "image" && /\b(https|public)\b/i.test(text) && !/data[ -]ur[il]/i.test(text) && !/^https?:/i.test(value)) {
+    const name = type === "lipsync" && port === "audio" ? "left voice" : portName(port);
+    throw new NanoodleError(`“${name}” only takes a file with a public web link. Connect one made by another step, or pick another model.`, { code: "invalid-input" });
+  }
+  return value;
+}
+
+/** The list as the model takes it (JSON text), or an error that shows what to write. An LLM may fence its answer. */
+function jsonList(port, { placeholder }, value) {
+  let list;
+  try { list = JSON.parse(String(value).trim().replace(/^```\w*\s*|\s*```$/g, "")); } catch { /* not JSON */ }
+  if (Array.isArray(list) && list.length) return JSON.stringify(list);
+  const example = placeholder || (port === "keyframes" ? '[{"image_url":"https://…","frame_index":0}]' : '[{"prompt":"Shot 1"},{"prompt":"Shot 2"}]');
+  throw new NanoodleError(`“${portName(port)}” needs a JSON list, such as ${example}. Fix the text and run again.`, { code: "invalid-input" });
+}
+
+/**
+ * The extra wires a request carries: [{ port, key, kind, list, value }], one for each file, in port order.
+ * @param {object} opts the model options to send, from videoJobOpts
+ * @param {(message: string) => void} note told what is left out
+ */
+export function videoWires(type, it, opts, inp, note) {
+  const wired = videoFilled(inp).filter((port) => isVideoExtraPort(type, port)).sort((a, b) => portIdx(a) - portIdx(b));
+  const ports = videoRunPorts(type, it, opts), out = [], unused = new Set(), files = {};
+  if (type === "lipsync" && ports.audio2 && wired.length) { // two people: the avatar's own sound is the left voice
+    ports.audio = LEFT_VOICE;
+    wired.unshift("audio");
+  }
+  for (const port of wired) {
+    const word = portWord(port), spec = ports[word], kind = videoPortType(port), list = isListPort(port);
+    if (!spec) { unused.add(word); continue; }
+    for (const file of [].concat(inp[port]).filter(Boolean)) {
+      const value = wireValue(type, it, port, spec, file);
+      if (list) (files[word] ??= []).push(value);
+      const key = spec.key ?? soundKey(value);
+      if (list ? files[word].length <= spec.cap : !savedInstead(key, opts, note)) out.push({ port, key, kind, list, value });
+      if (!list) break;
+    }
+  }
+  for (const [word, { length }] of Object.entries(files)) {
+    const { cap } = ports[word];
+    if (length > cap) note(`dropped ${length - cap} reference ${word === "ref" ? "image(s)" : "file(s)"} over this model's limit of ${cap}`);
+  }
+  for (const word of unused) {
+    note(word === "endframe" ? "end frame ignored — this model can't morph"
+      : word === "ref" ? "reference image(s) ignored — this model doesn't support them"
+        : `wired ${videoPortType(word)} ignored — this model doesn't take one`);
+  }
+  return out;
+}
+
+/** The options of client.video with these wires in them, each under the name the model lists. */
+export function withVideoWires(opts, wires) {
+  if (!wires.length) return opts;
+  const out = { ...opts, extra: { ...opts.extra } }, lists = {};
+  for (const { key, kind, list, value } of wires) {
+    if (list) (lists[key] ??= []).push(value);
+    else (SAVED_FIRST.includes(key) ? out : out.extra)[key] = value;
+    if (list && kind === "image") Object.assign(out, { refKey: key, refImages: lists[key] });
+    else if (list) out.extra[key] = lists[key];
+  }
+  return out;
+}

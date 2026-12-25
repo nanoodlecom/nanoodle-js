@@ -972,10 +972,26 @@ test("FLUX.3 is priced by quality, by whether a clip is made or edited, and by r
     pricing: { full_per_second_by_mode_and_resolution: { standard: { "720p": 0.17, "1080p": 0.29 }, extend: { "720p": 0.41, "1080p": 0.53 } },
       draft_per_second_by_mode: { standard: 0.06, extend: 0.12 }, enhance_per_second: 0.29, default_duration: 5, default_resolution: "720p" } }] };
   const line = (type, fields) => priced({ id: "v", type, fields: { model: "flux-3", prompt: "x", ...fields } }, cats);
-  for (const [type, fields, usd] of [["tvideo", {}, 0.85], ["ivideo", { resolution: "1080p", duration: "6" }, 1.74], ["vedit", { duration: "6" }, 2.46], ["vedit", { duration: "6", resolution: "1080p" }, 3.18]]) {
+  for (const [type, fields, usd] of [["tvideo", {}, 0.85], ["ivideo", { resolution: "1080p", duration: "6" }, 1.74]]) {
     near(line(type, fields).strict.usd, usd, `${type} ${JSON.stringify(fields)}`);
   }
-  for (const [type, modelOpts, usd] of [["tvideo", { quality: "draft" }, 0.3], ["vedit", { quality: "draft" }, 0.6], ["tvideo", { quality: "enhance" }, 1.45], ["tvideo", { mode: "extend" }, 2.05]]) {
+  for (const [type, modelOpts, usd] of [["tvideo", { quality: "draft" }, 0.3], ["tvideo", { quality: "enhance" }, 1.45], ["tvideo", { mode: "extend" }, 2.05]]) {
     looseOnly(line(type, { modelOpts }), usd, `${type} ${JSON.stringify(modelOpts)}`);
   }
+  // Nobody says whether the seconds of the clip are billed too.
+  for (const [fields, usd] of [[{ duration: "6" }, 2.46], [{ duration: "6", resolution: "1080p" }, 3.18], [{ modelOpts: { quality: "draft" } }, 0.6]]) {
+    const { loose, strict } = line("vedit", fields);
+    near(loose.usd, usd, JSON.stringify(fields));
+    assert.equal(strict.usd, null, JSON.stringify(fields));
+  }
+});
+
+test("two voices are priced as if they speak in turn, which is a guess", () => {
+  const cats = { video: [{ id: "v/two", supported_parameters: { parameters: { left_audio: { type: "string" }, right_audio: { type: "string" } } }, pricing: { per_second_by_resolution: { "480p": 0.04 }, default_resolution: "480p", minimum_billable_duration: 3, maximum_billable_duration: 64 } }] };
+  const voice = (id, duration) => ({ id, type: "aupload", fields: { duration } }), avatar = { id: "n", type: "lipsync", fields: { model: "v/two", prompt: "x" } };
+  const both = [wire("a", "audio", "n", "audio"), wire("b", "audio", "n", "audio2")];
+  const { loose, strict } = priced(avatar, cats, both, [voice("a", 5), voice("b", 8)]);
+  near(loose.usd, 13 * 0.04);
+  assert.equal(strict.usd, null);
+  near(priced(avatar, cats, both.slice(0, 1), [voice("a", 5)]).strict.usd, 5 * 0.04);
 });

@@ -6,6 +6,7 @@
 - **The Lettering step runs.** `lettering` cuts words from cloth or from a wired picture and sews them onto cloth or another picture. It is free and local, and needs Chromium like `render3d`. Its pictures are the editor's, because the editor's own module draws them.
 - **An image input can hold a Texture maker recipe in place of a picture.** Such a graph used to end with `missing-input`, for example one from a share link, which carries only the recipe. Now the step draws the picture when it runs. That is free, needs Chromium, and happens once for equal recipes in one run. A saved picture, `--input` and a wire win over the recipe. `inspect` shows the recipe as the input's `def`, which is then an object.
 - **A video can be wired into an LLM step.** An `https` link goes out as it is, any other clip inline, up to about 4 MB. With `--catalog`, a model that cannot watch video is refused before anything is paid.
+- **Video steps take every extra input that the model lists**: end frames, reference pictures, clips and sounds, a sound for the lips, a second voice, presenter and guest, and lists of shots, elements or keyframes. Each goes out under the name that the model's catalog entry uses, up to the number the model takes. What is left out is listed as a warning, also an end frame or a sound that gives way to one saved in `modelOpts`.
 - **More settings that only some models take reach the model, as in the editor.** Pictures send `negativePrompt`, `steps`, `guidance` and `promptExpansion` beside `aspect`. Video and Music send `num_samples`. Most need `--catalog`. `inspect` lists them, and `--set` and wires can change them. On `edit` and `inpaint` that holds for `aspect` only, and the others go out as saved.
 - **Every setting that the model does not get as chosen is reported** with the warning `setting-dropped`. In 0.17.2 only a language was. The warning names the setting and the model.
 - **An SVG works in `resize`, `inpaint`, `composite`, `depthshift` and `decide`.** It is drawn at the size the editor gives it, which needs Chromium. Scripts in it do not run, and nothing is fetched for it.
@@ -19,12 +20,15 @@
 - Speech sends its `language` without a catalog too, to the model families that are known to take one. The `ar` that the editor used to fill in for HeyGen still stays out unless somebody picked it. `auto` goes out to a model that lists it and has another default.
 - **With a catalog, a LoRA goes only to a video model that lists one**, and a `reasoningEffort` only to a model that reasons, as in the editor.
 - **A song model that needs lyrics and has none stops the run before it starts**: Mureka Generate Song and Yue2, in Music and Remix. The provider used to refuse the request, after the steps before it were paid.
+- **Wired references ask for the job that uses them**, and a job that the step cannot do is no longer sent.
+- **More problems of a video step stop the run before anything is paid**: a missing sound or second voice, an end frame together with references, a file where the model needs a public link, a list that is not valid JSON, and clips and sounds in the graph that are too large together. Sounds saved in `modelOpts` count, so graphs that give them there keep working.
 - An LLM step with a wired sound or clip is a guess in the estimate, because it is billed by its length. With `strict` it is `unpriced`.
 - A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
 
 ### Fixed
 - **Mirelo SFX makes the number of samples that is saved in the step.** Music and video steps used to make, and bill, two. The file type goes out under the name the model knows, and sound effect models no longer get lyrics or `instrumental`.
 - **The estimate of a video step follows its `num_samples`**, and the `fps` that goes out for a blank one.
+- Reference pictures of a video are made smaller when the request would be too large.
 - **A picture that is made much smaller keeps its thin lines, and a cut-out gets no dark line at its edge.** Every pixel now counts in `resize`, `composite` and `inpaint`, and colors count by their opacity there and in `decide`. The pixels of such a picture differ from those of 0.17.
 - **`vframes`, `combine` and `soundtrack` read uneven clips, screen and browser recordings, and clips that do not state their length.** They used to fail, drop or repeat pictures, or take an earlier picture than the last. Counting back from the end takes the picture that is on screen at that time.
 - `vframes` and `combine` show clips with wide or narrow pixels, such as DV, in their real shape.
@@ -43,8 +47,9 @@
 - **With `strict` the estimate trusts the length of the step before only when that step surely makes it**: an upload, a `render3d`, or a step that sends the length to a model that takes one. It used to call a price certain that followed a length nobody sent, a wired one, or the one saved in an avatar.
 - Clean voice with a sound and a clip wired is priced by the sound, which is what it sends.
 - Seedance Lite is no longer priced at double for its 5-second clip, and FLUX.3 is priced by its quality, by its resolution and as an edit.
-- The estimate uses the rate for a reference video in a video edit (SkyReels V4, PixVerse V6, MiniMax H3 Max). It was priced at about half.
-- A wired end frame wins over a `last_image` left in `modelOpts`.
+- **The estimate uses the catalog's own rate for edits, longer clips, motion from a clip and references**, and adds the fees for reference pictures. An edit was often priced at about half. With a LoRA it uses the LoRA's rates and fees.
+- **An estimate that depends on the length of a wired clip is a guess**, because that length is not known before the run. With `strict` it has no price.
+- The estimate counts only the references that the model takes, and no longer charges reference clips and sounds as pictures. Videos above 30 frames a second get the dearer rate when the catalog has one. Two voices are priced by both lengths, as a guess.
 - `resize` makes see-through parts of a WebP, GIF or AVIF black, as in the editor. They used to show the colors stored under them.
 - The first picture of an animated WebP is used in `resize`, `inpaint`, `composite`, `depthshift` and `decide`.
 - An AVIF file given as an input goes out as `image/avif`, and an SVG that starts with a document type is recognised. They were called a video and text.

@@ -4,11 +4,11 @@ import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { airParams } from "./air.mjs";
 import { audioParams, filledText } from "./audio-params.mjs";
-import { catItem, chatModelCan, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
+import { catItem, chatModelCan, modelId as mdl, modelOpts, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { AUDIO_URL_MODELS, MESH_MODE_MODELS } from "./model-rules.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
-import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
+import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
 import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, soundFormat } from "./media.mjs";
@@ -24,6 +24,7 @@ import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
+import { portName, savedInstead, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withVideoWires } from "./video-reference.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
 export { loraParams } from "./lora.mjs";
@@ -64,11 +65,6 @@ function mediaOpts(ctx) {
     ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
     ...(ctx.signal ? { signal: ctx.signal } : {}),
   };
-}
-
-function portIdx(name) {
-  const m = /(\d+)$/.exec(name);
-  return m ? +m[1] : 1;
 }
 
 /**
@@ -218,12 +214,6 @@ function llmOpts(n, ctx) {
   return o;
 }
 
-/** The model's own keys. Only an object has any: spreading text would send each character as a key. */
-function modelOpts(n) {
-  const opts = n.fields.modelOpts;
-  return opts && typeof opts === "object" && !Array.isArray(opts) ? opts : {};
-}
-
 /** The request keys that the step's settings make (model-settings.mjs, audio-params.mjs), with a warning for each value that is not used. */
 function ownSettings(n, ctx, { send, notSent }) {
   for (const entry of notSent) noteChanged(ctx, "setting-dropped", notSentMessage(entry, mdl(n)));
@@ -240,65 +230,14 @@ function imageRequest(n, ctx) {
   return { size, extra: Object.assign(e, own) };
 }
 
-/**
- * The video step's own settings, for a host that supplies ctx.video, and the same over modelOpts in
- * `extra`, which the client copies into the request as it is.
- */
-function videoOpts(n, ctx) {
-  const own = ownSettings(n, ctx, videoSettings(n, catItem(ctx?.catalog, "video", mdl(n))));
-  return { ...own, extra: { ...modelOpts(n), ...own } };
-}
-
-const videoLora = (n, ctx) => loraParams(n, catItem(ctx?.catalog, "video", mdl(n)));
-
 /** The request keys of a Music, Speech or Remix step. */
 function soundParams(n, ctx) {
   return ownSettings(n, ctx, audioParams(n, catItem(ctx?.catalog, "audio", mdl(n))));
 }
 
-/* ---------- reference-image wire key + cap (mirrors play's modelAllowsRefs) ----------
-   Video models disagree on the ref-array param name AND its size limit; sending the wrong
-   key silently degrades to a plain video, sending too many can over-bill. Resolve the
-   model's REAL key from the catalog and clamp to its declared max. */
-function refMaxFor(model, pricing) {
-  const id = String(model || "");
-  if (/seedance/i.test(id)) return 9;
-  if (/minimax-h3/i.test(id)) return 9; // upstream cap; the first 5 are included, 6-9 bill extra_reference_image each
-  if (/gemini-omni-flash\/v1\.2/i.test(id)) return 6;
-  if (/luma|ray/i.test(id)) return 4;
-  const inc = pricing && +pricing.included_reference_images;
-  if (inc > 0) return inc; // no family entry: the included count is the only number the catalog gives us
-  return 4;
-}
-
-/**
- * {key, cap} for the model's reference-image param, or null when the model is KNOWN
- * not to take refs. Catalog-absent / no-catalog models honor authored wires under the
- * most common spelling (a wrong guess degrades the render, it never double-charges).
- */
-function modelRefSpec(model, ctx) {
-  const keys = ["reference_images", "reference_image_urls", "referenceImages"];
-  const m = catItem(ctx && ctx.catalog, "video", model);
-  if (!m) return { key: "reference_images", cap: refMaxFor(model) };
-  const sp = m.supported_parameters || {}, pp = sp.parameters || sp;
-  const modeOptions = pp.mode && pp.mode.options;
-  const referenceMode = Array.isArray(modeOptions) && modeOptions.some((o) =>
-    o && /^reference\b/i.test(String(o.value != null ? o.value : "")));
-  const key = keys.find((k) => k in pp) ||
-    (referenceMode || pricingAdvertisesRefs(m.pricing) ? "reference_images" : null);
-  if (!key) return null; // known model with no ref-image param, reference mode, or ref pricing
-  const d = pp[key];
-  let cap = null;
-  if (d && typeof d === "object") {
-    const mx = d.max != null ? d.max : d.maxItems != null ? d.maxItems : d.max_items;
-    if (mx != null && +mx > 0) cap = +mx;
-  }
-  return { key, cap: cap != null ? cap : refMaxFor(model, m.pricing) };
-}
-
 /**
  * Multi-view spec for a 3D model: {key, cap, min} or null. Catalog-driven
- * like modelRefSpec — Tripo's line declares `images` (array, 2–4, "use
+ * like the references of a video — Tripo's line declares `images` (array, 2–4, "use
  * instead of image_url", ordered front/left/back/right), Hyper3D declares
  * `image_urls` (1–5). No catalog entry or no declared array param → null:
  * for 3D we never guess a param name.
@@ -315,24 +254,8 @@ function model3dViewSpec(model, ctx) {
   return cap >= Math.max(2, min) ? { key, cap, min } : null;
 }
 
-/** Attach wired refs to video opts under the model's real key, clamped to its cap (twin of the app runtimes: say so, never silently discard). */
-function applyRefs(opts, refs, n, ctx) {
-  if (!refs.length) return;
-  const spec = modelRefSpec(mdl(n), ctx);
-  if (!spec?.key) return noteDropped(ctx, "reference image(s) ignored — this model doesn't support them");
-  opts.refImages = refs.slice(0, spec.cap);
-  opts.refKey = spec.key;
-  if (refs.length > spec.cap) {
-    noteDropped(ctx, "dropped " + (refs.length - spec.cap) + " reference image(s) over this model's limit of " + spec.cap);
-  }
-}
-
 function videoSourceOpts(url) {
   return /^https?:/i.test(url) ? { videoUrl: url } : { videoDataUrl: url };
-}
-
-function audioSourceOpts(url) {
-  return /^https?:/i.test(url) ? { audioUrl: url } : { audioDataUrl: url };
 }
 
 function chatMessages(n, prompt, imgs, clips) {
@@ -382,6 +305,45 @@ async function trimSound(url, cap, trim, ctx) {
 function videoOut(result) {
   if (typeof result === "string") return { video: result };
   return { video: result.url, ...assetOutputs(result.assets, result.url, "video") };
+}
+
+/** The catalog entry of a video step, and its modelOpts with the job that the wires ask for. */
+function videoJob(n, inp, ctx) {
+  const entry = videoEntry(ctx?.catalog, mdl(n));
+  return { entry, saved: videoJobOpts(n.type, entry, modelOpts(n), videoFilled(inp)) };
+}
+
+/**
+ * The settings of a video request: the step's own, for a host that supplies ctx.video, and in `extra` the same
+ * over what is saved. The client copies `extra` into the request as it is.
+ */
+function videoOpts(n, inp, ctx) {
+  const row = catItem(ctx?.catalog, "video", mdl(n)), { saved } = videoJob(n, inp, ctx);
+  const own = ownSettings(n, ctx, videoSettings(n, row, saved));
+  // An avatar has no ports for the files that can come with a video.
+  return { ...own, lora: loraParams(n, row), extra: { ...saved, ...own }, wantAssets: n.type !== "lipsync" };
+}
+
+/** The wires that only some models take, as this one takes them. Says what is left out. */
+function extraWires(n, inp, ctx) {
+  const { entry, saved } = videoJob(n, inp, ctx);
+  return videoWires(n.type, entry, saved, inp, (message) => noteDropped(ctx, message));
+}
+
+/**
+ * Post a video request with its extra wires. All its pictures are made to fit beside its clips and sounds.
+ * @param {{ url: string, what: string }} [pictures.image] the picture the step always sends
+ * @param {{ url: string, what: string }} [pictures.keyframe] a still for one moment of a clip
+ */
+async function sendVideo(n, inp, ctx, opts, { image, keyframe, wires = extraWires(n, inp, ctx) } = {}) {
+  const none = { url: null, what: "" }, prompt = promptOf(n, inp);
+  const stills = wires.filter((wire) => wire.kind === "image"), others = wires.filter((wire) => wire.kind !== "image");
+  const pictures = [image ?? none, keyframe ?? none, ...stills.map(({ port, value }) => ({ url: value, what: portName(port) }))];
+  const other = others.reduce((sum, { value }) => sum + inlineLength(value), inlineLength(opts.videoDataUrl));
+  return videoOut(await sendPictures(pictures, other, ctx, ([first, still, ...rest]) => {
+    const sent = withVideoWires(opts, [...others, ...stills.map((wire, i) => ({ ...wire, value: rest[i] }))]);
+    return ctx.video(mdl(n), prompt, still ? { ...sent, keyframes: [{ time: keyframeTimeOf(n), image_url: still }] } : sent, first);
+  }));
 }
 
 // Article downloads keep same-origin paths to avoid tracking on import. Only
@@ -581,23 +543,15 @@ const STEPS = {
   },
 
   async tvideo(n, inp, ctx) {
-    const prompt = promptOf(n, inp);
-    const opts = { ...videoOpts(n, ctx), lora: videoLora(n, ctx), wantAssets: true };
-    applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx);
-    return videoOut(await ctx.video(mdl(n), prompt, opts, null));
+    return sendVideo(n, inp, ctx, videoOpts(n, inp, ctx));
   },
 
   async ivideo(n, inp, ctx) {
-    const prompt = promptOf(n, inp);
-    const opts = { ...videoOpts(n, ctx), lora: videoLora(n, ctx), wantAssets: true };
-    const pictures = [{ url: inp.image, what: "source image" }, { url: inp.endframe || null, what: "end frame" }];
-    return videoOut(await sendPictures(pictures, 0, ctx, ([image, end]) =>
-      ctx.video(mdl(n), prompt, end ? { ...opts, last_image: end } : opts, image)));
+    return sendVideo(n, inp, ctx, videoOpts(n, inp, ctx), { image: { url: inp.image, what: "source image" } });
   },
 
   async vedit(n, inp, ctx) {
-    const prompt = promptOf(n, inp);
-    const own = videoOpts(n, ctx), extra = own.extra;
+    const opts = { ...videoOpts(n, inp, ctx), ...videoSourceOpts(inp.video) }, { extra } = opts;
     const item = catItem(ctx && ctx.catalog, "video", n.fields.model);
     const sp = item?.supported_parameters || {};
     if (item && !(sp.parameters || sp).background_image) {
@@ -612,14 +566,12 @@ const STEPS = {
     // neither the wire (below) nor a stored modelOpts copy from an earlier
     // keyframes model. Catalog miss: unknowable, the blob rides as authored.
     if (catItem(ctx && ctx.catalog, "video", n.fields.model) && !vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) delete extra.keyframes;
-    const opts = { ...videoSourceOpts(inp.video), ...own, lora: videoLora(n, ctx) };
-    applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx); // ref wires (seedance video-edit family) — same key/cap resolution as tvideo
     // Character image (image+video->video motion-control / replace models, e.g. Wan 2.2 Animate):
     // the wired still rides as imageDataUrl next to the driver video. A model the catalog says
     // takes no image was refused by checkRequirements; catalog miss → send.
-    const character = { url: null, what: "character image" }, still = { url: null, what: "keyframe image" };
+    let image, keyframe;
     if (inp.image) {
-      if (vEditTakesImage(ctx && ctx.catalog, n.fields.model)) character.url = inp.image;
+      if (vEditTakesImage(ctx && ctx.catalog, n.fields.model)) image = { url: inp.image, what: "character image" };
       else noteDropped(ctx, "character image ignored — this model would make a new video from it instead of editing the clip");
     }
     // Keyframe still (models whose catalog declares a `keyframes` array param — LTX-2.5
@@ -629,13 +581,10 @@ const STEPS = {
     // wire left after a swap to a model without the param is never sent; catalog miss →
     // send (the wire was authored deliberately, same stance as the character still).
     if (inp.keyframe) {
-      if (vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) still.url = inp.keyframe;
+      if (vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) keyframe = { url: inp.keyframe, what: "keyframe image" };
       else noteDropped(ctx, "keyframe image ignored — this model doesn't take keyframes");
     }
-    opts.wantAssets = true;
-    const other = [inp.video, ...(opts.refImages ?? [])].reduce((sum, url) => sum + inlineLength(url), 0);
-    return videoOut(await sendPictures([character, still], other, ctx, ([image, keyframe]) =>
-      ctx.video(mdl(n), prompt, keyframe ? { ...opts, keyframes: [{ time: keyframeTimeOf(n), image_url: keyframe }] } : opts, image)));
+    return sendVideo(n, inp, ctx, opts, { image, keyframe });
   },
 
   async lipsync(n, inp, ctx) {
@@ -657,9 +606,12 @@ const STEPS = {
     // Inline sound and picture share one request. The picture gives way; the sound is never cut to
     // make it fit, because the video would end in the middle of a sentence and be paid for.
     const picture = needsPortrait ? inp.image : null;
+    const own = videoOpts(n, inp, ctx), wires = extraWires(n, inp, ctx);
+    // Two people: each voice goes out under its own name, and neither is cut.
+    if (wires.length) return sendVideo(n, inp, ctx, own, { image: { url: picture, what: "portrait image" }, wires });
+    savedInstead(soundKey(inp.audio), own.extra, (message) => noteDropped(ctx, message));
     let portrait; // as it went out last
-    const own = videoOpts(n, ctx);
-    const post = (sound) => ctx.video(mdl(n), prompt, { ...audioSourceOpts(sound), ...own }, portrait);
+    const post = (sound) => ctx.video(mdl(n), prompt, { [soundKey(sound)]: sound, ...own }, portrait);
     const submit = (sound, refused) => sendPictures([{ url: picture, what: "portrait image" }], inlineLength(sound), ctx, ([image]) => {
       portrait = image;
       return post(sound);
@@ -677,7 +629,7 @@ const STEPS = {
         return { video: await submit(sound, () => e) };
       }
       if (TWO_VOICES_RE.test(msg)) {
-        throw new NanoodleError("This avatar model needs two separate audio tracks (multi-speaker). Pick a single-speaker avatar model.", { code: "unsupported-model-input" });
+        throw new NanoodleError("This avatar model needs two separate audio tracks. Wire the second one into the audio2 port (right voice), or pick a single-speaker avatar model.", { code: "unsupported-model-input" });
       }
       throw e;
     }

@@ -10,7 +10,7 @@
  * the value stood in modelOpts and gave way to the step's own; with `filledIn` nobody chose it.
  */
 import { isAirModel } from "./air.mjs";
-import { modelId } from "./catalog.mjs";
+import { modelId, modelOpts } from "./catalog.mjs";
 import { ASPECT_RATIO_MODELS, EXTRA_IMAGE_SIZES, SAMPLE_COUNT_MODELS, ruleFor } from "./model-rules.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber, yesNo } from "./values.mjs";
@@ -167,10 +167,9 @@ const VIDEO_KEYS = [
   ["fps", ["fps", "frames_per_second"]],
 ];
 
-/** For a video step: tvideo, ivideo, vedit or lipsync. */
-export function videoSettings(node, row) {
+/** For a video step: tvideo, ivideo, vedit or lipsync. `copies` are its modelOpts, with the job that its wires ask for (video-reference.mjs). */
+export function videoSettings(node, row, copies = modelOpts(node)) {
   const f = node.fields, sp = row?.supported_parameters, send = {}, notSent = [];
-  const copies = f.modelOpts && typeof f.modelOpts === "object" ? f.modelOpts : {};
   const params = sp?.parameters ?? {};
   // Text→Video and Image→Video always show an aspect and a length, so those go out unlisted too.
   const makesClip = node.type === "tvideo" || node.type === "ivideo";

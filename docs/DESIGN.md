@@ -128,9 +128,10 @@ Source, by task:
 | `graph`, `input-wires`, `share`, `content-url` | Load graphs and links, check wires, decide which links may be fetched with the key |
 | `io`, `io-specs`, `values`, `unset` | Inputs, outputs, settings and how values are read |
 | `nodes`, `requirements`, `model-settings`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
+| `video-reference` | What a video model takes besides its picture or clip, and which job it does. The website has the same functions in `scripts/lib/video-reference.js` |
 | `decide`, `endpoint`, `cleanvoice`, `audio-params`, `air`, `lora`, `image-options` | Request details of single steps |
 | `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
-| `estimate` | [Price forecast](ESTIMATE.md) |
+| `estimate`, `video-price`, `price-tables` | [Price forecast](ESTIMATE.md). `video-price` has the rates of edits, longer clips and references, as the website's `scripts/lib/video-reference.js` does |
 | `media`, `local-media`, `image-ops`, `image-fit`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*` | Local 3D |
 | `chromium` | Opens one of our pages in a local Chromium, for `render3d` and `page-drawing` |

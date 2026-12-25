@@ -98,9 +98,9 @@ test("the clip of a video edit is billed as the reference it is", () => {
   const sp = { parameters: { duration: { default: "5", options: [{ value: "5" }] }, resolution: { default: "720p", options: [{ value: "720p" }] } } };
   const item = (type, pricing, strict = true, more = {}) => estimateGraphCost({ nodes: [{ id: "n", type, fields: { model: "m", prompt: "x" } }], links: [] },
     { video: [{ ...more, id: "m", supported_parameters: sp, pricing: { default_duration: 5, default_resolution: "720p", ...pricing } }] }, { strict }).items[0];
-  // SkyReels V4: the rates with a reference video are higher.
+  // SkyReels V4: the rates with a reference video are higher. They are certain because the entry says what is billed.
   const tiers = { standard_per_second_by_resolution: { "720p": 0.14 }, fast_per_second_by_resolution: { "720p": 0.11 },
-    standard_reference_video_per_second_by_resolution: { "720p": 0.25 }, fast_reference_video_per_second_by_resolution: { "720p": 0.2 }, default_mode: "std" };
+    standard_reference_video_per_second_by_resolution: { "720p": 0.25 }, fast_reference_video_per_second_by_resolution: { "720p": 0.2 }, default_mode: "std", billing: "rate x output seconds; mode=fast uses the fast rates" };
   near(item("tvideo", tiers).usd, 0.7);
   near(item("vedit", tiers).usd, 1.25);
   // PixVerse V6 bills the reference by a length of its own.
