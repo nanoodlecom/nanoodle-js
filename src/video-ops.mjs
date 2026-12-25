@@ -91,6 +91,7 @@ export function endOf(pictures) {
 const DEFAULT_GAP = 0.5;
 /** Up to this many frames, jumping to each one is cheaper than reading the whole clip. */
 const SEEK_FRAMES = 2;
+const NO_FRAMES = "No video frames in the requested range";
 
 /** What a frame step asks for, checked. stride, start and end are undefined when not set. */
 export function frameRequest({ count, gap, dir, stride, startSec, endSec } = {}) {
@@ -137,7 +138,7 @@ async function readFrameTimes(file, signal) {
 /** Frame numbers for a request with a range or a stride: real times decide, whatever the frame rate. */
 function framesInRange(frames, { count, stride, gap, start = 0, end = Infinity, fromEnd }) {
   const inside = frames.map(({ time }, index) => ({ index, time })).filter(({ time }) => time + 1e-9 >= start && time <= end + 1e-9);
-  if (!inside.length) throw failed("no video frames in the requested time range");
+  if (!inside.length) throw failed(NO_FRAMES);
   if (fromEnd) inside.reverse();
   const picked = [];
   let last;
@@ -146,6 +147,27 @@ function framesInRange(frames, { count, stride, gap, start = 0, end = Infinity, 
     picked.push(index);
     last = time;
     if (picked.length === count) break;
+  }
+  return picked;
+}
+
+const isWebm = (bytes) => bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+
+/**
+ * Frame numbers for a time range of a WebM: the picture on screen at each time. A browser gets no list of the pictures in
+ * such a file, so the page cannot count them, and this step gives the same ones.
+ */
+async function framesOnScreen(file, { frames, tick }, { count, gap, start = 0, end = Infinity, fromEnd }, signal) {
+  const { start: clock, pictures } = await readPictures(file, signal), { duration } = await probeClip(file, signal);
+  const length = duration || endOf(pictures);
+  if (!(length > 0)) throw failed("video has no readable duration");
+  const last = Math.min(length - 0.001, end), picked = []; // inside the last picture
+  if (start > last) throw failed(NO_FRAMES);
+  const starts = frames.map(({ ticks }) => ticks * tick - clock - SLACK);
+  for (let i = 0; i < count; i++) {
+    const time = fromEnd ? last - i * gap : start + i * gap;
+    if (time < start - 1e-9 || time > last + 1e-9) break;
+    picked.push(Math.max(0, starts.findLastIndex((at) => at <= time)));
   }
   return picked;
 }
@@ -217,15 +239,16 @@ export async function extractVideoFrames(url, { fetch, onProgress, signal, ...as
   throwIfAborted(signal);
   const want = frameRequest(asked);
   return withTemp(async (dir) => {
-    const file = await inputFile(dir, "video", url, { fetch, signal });
+    const bytes = await mediaBytes(url, { fetch, signal, noPage: true }), file = await writeInput(dir, "video", bytes, linkOf(url));
     const publish = (urls) => Object.fromEntries(urls.map((frame, i) => [`frame${i + 1}`, frame]));
     const readTimes = () => {
       onProgress?.("reading frame timestamps…");
       return readFrameTimes(file, signal);
     };
     if (want.stride !== undefined || want.start !== undefined || want.end !== undefined) {
-      const { frames } = await readTimes();
-      return publish(await saveFrames(file, dir, framesInRange(frames, want), { onProgress, signal }));
+      const times = await readTimes(), byTime = isWebm(bytes) && want.stride === undefined && (want.gap > 0 || want.count === 1);
+      const numbers = byTime ? await framesOnScreen(file, times, want, signal) : framesInRange(times.frames, want);
+      return publish(await saveFrames(file, dir, numbers, { onProgress, signal }));
     }
 
     const { times, start } = await seekTimes(file, want, signal);

@@ -3,7 +3,8 @@
  *
  * Data-only: pass `{ catalog: { chat, image, video, audio, model3d, decision } }` to Workflow with
  * the raw arrays the NanoGPT public catalog endpoints return (/api/v1/models,
- * /api/v1/image-models, …) — the library never fetches them itself. Every gate
+ * /api/v1/image-models, …). The library fetches one itself only where nothing
+ * can run without it (model-lists.mjs). Every other gate
  * is permissive: no catalog, or a model absent from it, changes nothing, so
  * authored graphs keep their behavior offline. A KNOWN-incapable model has the
  * gated knob stripped (mirrors play's chatModelCan / rawCatItem). Wired media it
@@ -19,6 +20,18 @@ export function catItem(catalog, kind, id) {
   const raw = catalog[kind];
   return (Array.isArray(raw) && raw.find((m) => m && m.id === wanted)) || null;
 }
+
+/**
+ * Step type → the catalog list with its models. These are also exactly the steps that NanoGPT bills: a type that is
+ * not here is a free local step, or one that no run takes, such as the `draw` of older graphs.
+ */
+export const MODEL_KINDS = {
+  llm: "chat", vision: "chat", game: "chat", draw2d: "chat", build3d: "chat", decide: "decision", "decide-branch": "decision",
+  image: "image", edit: "image", inpaint: "image",
+  tvideo: "video", ivideo: "video", vedit: "video", lipsync: "video",
+  music: "audio", remix: "audio", tts: "audio", transcribe: "audio", cleanvoice: "audio",
+  model3d: "model3d",
+};
 
 /** A node's model id, trimmed and otherwise verbatim. A Decide step's retired model is its successor. */
 export function modelId(node) {

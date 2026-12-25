@@ -667,6 +667,9 @@
     "size",
     "timeoutMs"
    ],
+   "wireableFieldFamilies": [
+    "^modelOpts\\.[0-9A-Za-z_][0-9A-Za-z_-]*$"
+   ],
    "outputs": [
     {
      "name": "image",
@@ -981,6 +984,9 @@
     "timeoutMs",
     "variations"
    ],
+   "wireableFieldFamilies": [
+    "^modelOpts\\.[0-9A-Za-z_][0-9A-Za-z_-]*$"
+   ],
    "outputs": [
     {
      "name": "image",
@@ -1091,6 +1097,9 @@
     "seed",
     "size",
     "timeoutMs"
+   ],
+   "wireableFieldFamilies": [
+    "^modelOpts\\.[0-9A-Za-z_][0-9A-Za-z_-]*$"
    ],
    "outputs": [
     {
@@ -1210,6 +1219,9 @@
     "resolution",
     "size",
     "timeoutMs"
+   ],
+   "wireableFieldFamilies": [
+    "^modelOpts\\.[0-9A-Za-z_][0-9A-Za-z_-]*$"
    ],
    "outputs": [
     {
@@ -1448,6 +1460,9 @@
     "resolution",
     "size",
     "timeoutMs"
+   ],
+   "wireableFieldFamilies": [
+    "^modelOpts\\.[0-9A-Za-z_][0-9A-Za-z_-]*$"
    ],
    "outputs": [
     {
@@ -2881,7 +2896,9 @@
    "portAliases": {
     "text": "prompt"
    },
-   "inputPorts": [],
+   "inputPorts": [
+    "audio"
+   ],
    "inputPortFamilies": [],
    "unsupportedInputPorts": [],
    "wireableFields": [
@@ -2903,8 +2920,21 @@
    ],
    "extraOutputPorts": [],
    "outputPortFamilies": [],
-   "required": [],
+   "required": [
+    {
+     "ports": [
+      "audio"
+     ],
+     "when": "the model has no voices of its own, and extraJson holds no sample"
+    }
+   ],
    "needs": [],
+   "needsWhen": [
+    {
+     "program": "ffmpeg",
+     "when": "the voice sample is a file of another kind than WAV, for a model that gets the file"
+    }
+   ],
    "inputs": [
     {
      "field": "prompt",
@@ -2974,6 +3004,9 @@
     "resolution",
     "size",
     "timeoutMs"
+   ],
+   "wireableFieldFamilies": [
+    "^modelOpts\\.[0-9A-Za-z_][0-9A-Za-z_-]*$"
    ],
    "outputs": [
     {
@@ -3147,6 +3180,9 @@
     "resolution",
     "size",
     "timeoutMs"
+   ],
+   "wireableFieldFamilies": [
+    "^modelOpts\\.[0-9A-Za-z_][0-9A-Za-z_-]*$"
    ],
    "outputs": [
     {

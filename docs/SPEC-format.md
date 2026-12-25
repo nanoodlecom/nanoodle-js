@@ -67,7 +67,7 @@ A wire goes from an output port to an input port:
 ```
 
 - `id` is optional and ignored.
-- The target can be an input port or a field. A wire into a field replaces the saved value for the run. A blank value that arrives by wire counts as blank. The saved value does not come back. [Two kinds of wire](SPEC-engine.md#wires-that-leave-a-field-alone) leave the field alone. When the wire brings nothing at all, because its step was skipped, the saved value is read as if there were no wire. One that cannot be read then counts as unset.
+- The target can be an input port or a field. A wire into a field replaces the saved value for the run. A blank value that arrives by wire counts as blank. The saved value does not come back. [Two kinds of wire](SPEC-engine.md#wires-that-leave-a-field-alone) leave the field alone. A text for a [setting of a model](SPEC-engine.md#text-wires-into-settings) is read as a person would read it. When the wire brings nothing at all, because its step was skipped, the saved value is read as if there were no wire. One that cannot be read then counts as unset.
 - One input takes one wire. Two wires into one input are refused when both are sure to deliver. They are allowed when a [route or gate](SPEC-engine.md#gates-and-routes) can switch one of them off, or when a source port can stay empty.
 - `onError` and `branch` cannot be wired.
 
@@ -167,6 +167,7 @@ How to read the tables:
 
 - `img1…` stands for `img1`, `img2`, `img3` and so on. The number decides the order. Gaps are fine. The number may be missing for the first one (`img`).
 - `image2…` starts at 2. The first port is `image`.
+- `modelOpts.<key>` stands for one option of the model, such as `modelOpts.quality`. It is a target for wires only. The file keeps the option inside `modelOpts`.
 - Every name under **Fields** can also be the target of a wire, except `branch`, `keyframeTime` and `matchSource`, which are only read from the file.
 - A model may return fewer files than there are output ports.
 - **Needs** says what must be wired or filled in. A run without it is refused with `missing-input`.
@@ -219,17 +220,17 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | `build3d` | Build 3D | image, image2…, mesh | model, image, sheet, report | model, prompt, rounds, reasoningEffort | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `vision` | Vision | image | text | model, q | image |
 | `decide` | Decide | text, img1… | text, image, yes, no, decision | model, mode, question, options, levels, gate, branch | see [Decide](SPEC-engine.md#decide) |
-| `image` | Image | — | image, images | model, prompt, size, variations, seed, sel, aspect, negativePrompt, steps, guidance, promptExpansion, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | prompt |
-| `edit` | Edit | image, image2… | image, images, layers | model, prompt, size, seed, aspect, matchSource, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | image, and a prompt for most models |
-| `inpaint` | Inpaint | image, mask | image, images, layers | model, prompt, image, mask, size, seed, aspect, matchSource, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | image, mask, prompt |
-| `tvideo` | Text→Video | ref1…, refvideo1…, refaudio1…, presenter_image, presenter_audio, guest_image, guest_audio, multi_prompt, keyframes | video, matte, cutout, assets | model, prompt, duration, aspect, size, resolution, fps, num_samples, loraUrl, loraStrength, loras, modelOpts | prompt |
-| `ivideo` | Image→Video | image, endframe, ref1…, refvideo1…, refaudio1…, multi_prompt, element_list, keyframes | video, matte, cutout, assets | model, prompt, duration, aspect, size, resolution, fps, num_samples, loraUrl, loraStrength, loras, modelOpts | image |
-| `vedit` | Video edit | video, image, keyframe, background, endframe, audio, ref1…, refvideo1…, refaudio1…, presenter_image, presenter_audio, guest_image, guest_audio | video, matte, cutout, assets | model, prompt, duration, aspect, size, resolution, fps, num_samples, keyframeTime, loraUrl, loraStrength, loras, modelOpts | video, and audio when the catalog says so |
-| `lipsync` | Avatar / lipsync | image, audio, audio2 | video | model, prompt, duration, aspect, size, resolution, fps, num_samples, modelOpts | audio, and image unless the catalog says otherwise. audio2 for a model with two voices |
+| `image` | Image | — | image, images | model, prompt, size, variations, seed, sel, aspect, negativePrompt, steps, guidance, promptExpansion, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | prompt |
+| `edit` | Edit | image, image2… | image, images, layers | model, prompt, size, seed, aspect, matchSource, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | image, and a prompt for most models |
+| `inpaint` | Inpaint | image, mask | image, images, layers | model, prompt, image, mask, size, seed, aspect, matchSource, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | image, mask, prompt |
+| `tvideo` | Text→Video | ref1…, refvideo1…, refaudio1…, presenter_image, presenter_audio, guest_image, guest_audio, multi_prompt, keyframes | video, matte, cutout, assets | model, prompt, duration, aspect, size, resolution, fps, num_samples, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | prompt |
+| `ivideo` | Image→Video | image, endframe, ref1…, refvideo1…, refaudio1…, multi_prompt, element_list, keyframes | video, matte, cutout, assets | model, prompt, duration, aspect, size, resolution, fps, num_samples, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | image |
+| `vedit` | Video edit | video, image, keyframe, background, endframe, audio, ref1…, refvideo1…, refaudio1…, presenter_image, presenter_audio, guest_image, guest_audio | video, matte, cutout, assets | model, prompt, duration, aspect, size, resolution, fps, num_samples, keyframeTime, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | video, and audio when the catalog says so |
+| `lipsync` | Avatar / lipsync | image, audio, audio2 | video | model, prompt, duration, aspect, size, resolution, fps, num_samples, modelOpts, modelOpts.<key> | audio, and image unless the catalog says otherwise. audio2 for a model with two voices |
 | `model3d` | 3D model | image, image2…, model, reference | model, model2…, depth, normals, mask, points, text, assets | model, prompt, image, modelOpts | what the model takes: image, prompt or model |
 | `music` | Music | — | audio | model, prompt, lyrics, instrumental, duration, num_samples, negative_prompt, seed, response_format, extraJson | prompt, and lyrics for [some models](SPEC-engine.md#sound) |
 | `remix` | Remix audio | audio | audio | model, prompt, lyrics, duration, music_mode, strength, repainting_start, repainting_end, response_format, extraJson | audio, prompt, and lyrics for [some models](SPEC-engine.md#sound) |
-| `tts` | Speech | — | audio | model, prompt, voice, language, speed, instructions, response_format, extraJson | prompt |
+| `tts` | Speech | audio | audio | model, prompt, voice, language, speed, instructions, response_format, extraJson | prompt, and audio for [some models](SPEC-engine.md#a-voice-sample) |
 | `transcribe` | Transcribe | audio | text | model, language, output, url | audio or url |
 | `cleanvoice` | Clean voice | audio, video | audio | model, url | audio, video or url |
 

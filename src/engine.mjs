@@ -17,11 +17,15 @@ import { checkMissingFiles, checkStillRender } from "./missing-outputs.mjs";
 import { feedsGlbStep, moveViews } from "./model3d-request.mjs";
 import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
+import { storedSettings } from "./planned-settings.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
 import { withoutQuietWires } from "./quiet-wires.mjs";
 import { ResultFiles } from "./result-files.mjs";
-import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
+import { settingKit } from "./setting-kit.mjs";
+import { isSettingPort } from "./setting-ports.mjs";
+import { wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
 import { fitWiredModel } from "./wired-model.mjs";
+import { fillWiredSettings } from "./wired-settings.mjs";
 
 /** Steps in flight at once unless the caller says otherwise. The same in every executor. */
 export const DEFAULT_MAX_CONCURRENCY = 32;
@@ -350,20 +354,20 @@ class GraphRun {
   /** The fields of a step with what its wires bring for them, and what its model does not take: `notSent`. */
   wiredFields(n, supplied) {
     let fields = this.fields.get(n.id);
-    // Wires that brought nothing leave the stored value, read as if they were not there.
-    const brought = new Set(supplied.map(({ link }) => link.to.port));
-    for (const link of this.inbound.get(n.id)) {
-      const { port } = link.to;
-      if (isFieldWire(n, link) && !brought.has(port)) fields = { ...fields, [port]: storedFieldValue(n, port, fields[port], this) };
-    }
+    // Wires that brought nothing leave the stored value, read as if they were not there. The text for a setting of the
+    // model is fitted to the model that runs, so it waits, and what is stored can say how large a "portrait" is.
+    const brought = new Set(supplied.map(({ link }) => link.to.port)), texts = new Map();
+    fields = storedSettings(n, fields, this.inbound.get(n.id).filter((link) =>
+      isFieldWire(n, link) && (!brought.has(link.to.port) || isSettingPort(n.type, link.to.port))), this);
     for (const { link, value } of supplied) {
+      const { port } = link.to;
       if (isInput(n, link)) continue;
-      const port = link.to.port;
-      fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
-      if (port === "language") fields.languagePicked = fields.language; // a choice (audio-params.mjs)
+      if (isSettingPort(n.type, port)) texts.set(port, wiredText(value));
+      else fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
     }
     const own = this.fields.get(n.id), fitted = brought.has("model") ? fitWiredModel(n, fields, { catalog: this.catalog, saved: own, wired: brought }) : null;
     if (fitted) ({ fields } = fitted);
+    if (texts.size) fields = fillWiredSettings(n.type, fields, texts, settingKit({ type: n.type, fields }, this.catalog));
     // The floor applies to the resolved frame count, which a wire can override.
     // The extractor still uses the requested stride and range.
     if (n.type === "vframes") {

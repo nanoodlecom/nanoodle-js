@@ -23,11 +23,13 @@ import { checkQrPicture, qrContents } from "./qr-code.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
+import { optionKey } from "./setting-ports.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
 import { transcriptFields, transcriptSource } from "./transcript.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
-import { checkVideoWires, videoEntry } from "./video-reference.mjs";
+import { checkQuote, checkVideoWires, videoEntry } from "./video-reference.mjs";
+import { checkVoiceSample } from "./voice-sample.mjs";
 
 const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio input";
 
@@ -172,14 +174,16 @@ export function plannedPictures(node, fields, pending, catalog) {
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, picture?: () => object, pending?: Set<string>, catalog?: object }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, picture?: () => object, pending?: Set<string>, catalog?: object, model?: string|null }} given
  *   media: what a port will carry, where the graph already holds it.
  *   picture: what is known of the picture on the port `image` (known-picture.mjs).
  *   lists: the ports that bring a list of pictures, with their number, or 0 as long as nobody knows it.
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
+ *   model: the one the step will run, also when a wire is sure to name it. null when nobody knows.
  */
-export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), picture = () => ({}), pending = new Set(), catalog = null }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), picture = () => ({}), pending = new Set(), catalog = null,
+  model = modelId(node) }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -208,8 +212,12 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (type === "lipsync" && known("model") && avatarNeedsPortrait(catalog, f.model) && !has("image")) throw missing(IMAGE);
   if (type === "edit") checkEditImages(f, { known, has, count, lists, catalog });
   for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
-  if (VIDEO_STEPS.has(type) && known("model", "modelOpts")) {
-    checkVideoWires(type, videoEntry(catalog, modelId(node)), modelOpts(node), [...ports.keys()].filter(has), media);
+  if (VIDEO_STEPS.has(type) && known("modelOpts")) {
+    if (model !== null) checkQuote(videoEntry(catalog, model), modelOpts(node));
+    if (known("model") && ![...pending].some(optionKey)) checkVideoWires(type, videoEntry(catalog, modelId(node)), modelOpts(node), [...ports.keys()].filter(has), media);
+  }
+  if (type === "tts" && model !== null) {
+    checkVoiceSample(model, { wired: has("audio"), sound: media.get("audio"), fields: known("extraJson") ? f : undefined, catalog });
   }
   if (type === "composite" && count(EDIT_IMG_RE) < 2) throw missing("composite: wire at least two images");
   if (type === "combine" && count(CLIP_PORT_RE, VID_PORT_RE) < 2) throw missing("wire at least two clips to combine");

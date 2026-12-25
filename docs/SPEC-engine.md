@@ -45,7 +45,10 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A picture, sound or clip wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
 | Media in the graph that is [too large](#size) for `llm`, `remix`, `transcribe` or `inpaint` | `body-too-large` |
 | A sound or clip in the graph for `llm` whose [type](#sounds-and-clips-for-a-chat-model) is unknown | `invalid-input` |
-| Wires of a video step that its model cannot work with | [the codes for video steps](#the-extra-inputs-of-a-video-step) |
+| Wires of a video step that its model cannot work with, or a model that needs a price quote | [the codes for video steps](#the-extra-inputs-of-a-video-step) |
+| A [text wire into a setting](#text-wires-into-settings) that cannot work | `invalid-setting` |
+| A [voice sample](#a-voice-sample) that the model of a `tts` step cannot use | `unsupported-model-input` |
+| No voice sample for a `tts` model that has no other voice | `missing-input` |
 | No API key, and a step calls the provider | `no-key` |
 | A program that a step always needs is not installed, or Chromium when an [SVG](#svg) is sure to come | `missing-tool` |
 | `--out` cannot be written | `output-save-failed` |
@@ -56,7 +59,7 @@ Not checked in advance, because the step may never run or the value is not known
 
 - a step with `onError: "skip"`
 - a step behind a gate or on a route
-- a field that a wire supplies. [`vlettering`](#video-lettering) looks one step further.
+- a field that a wire supplies. [`vlettering`](#video-lettering) and [settings of a model](#text-wires-into-settings) look one step further.
 
 Such a step is checked when its turn comes. A missing key is an exception: it always stops the run.
 
@@ -109,7 +112,7 @@ A `decide` step in yes/no mode can control what follows.
 A wire into a field replaces what is saved there. Two kinds do not:
 
 - One from a `text` step with `optional` on that was left empty. Spaces count as empty. The step then runs as if this wire were not there, whatever is saved in the field.
-- One from the `yes` or `no` of a branching `decide` whose `text` input was missing or blank. It decides whether the step runs. The saved text stays, and the answer goes in only where the field is blank or not text. The answer never becomes the `text` that another `decide` judges, so that one passes on only its answer too.
+- One from the `yes` or `no` of a branching `decide` whose `text` input was missing or blank. It decides whether the step runs. The saved text stays, and the answer goes in only where the field is blank or not text, and never into a [setting that reads texts](#text-wires-into-settings). The answer never becomes the `text` that another `decide` judges, so that one passes on only its answer too.
 
 The input ports of a step have no saved value, so `join.a` gets the empty text or the answer. The `text` input of an `endpoint` counts as its field `prompt` here, except in json mode. The mode is worked out first, from the wired `url` and `mode` as well as the saved ones.
 
@@ -188,7 +191,7 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 | `music`, `remix`, `tts`, `cleanvoice` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
 | `transcribe` | `POST /api/v1/audio/transcriptions`, then `POST /api/transcribe/status` when the answer is a job |
 
-Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.19.0`, `nanoodle-py/0.11.0` or `nanoodle-rs/0.5.0`. The download of a finished result carries `Authorization` without `x-api-key`.
+Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.20.0`, `nanoodle-py/0.11.0` or `nanoodle-rs/0.5.0`. The download of a finished result carries `Authorization` without `x-api-key`.
 
 Spaces and line breaks around the key and the base URL are removed. A key with a control character or a character outside ASCII is refused with `auth`, and a base URL that is not `http` or `https` with `invalid-setting`. Both happen before the run, and the value is not printed. Half of a surrogate pair in a text goes out as an escape such as `\ud83d`.
 
@@ -719,6 +722,7 @@ Wired references then ask for the first possible job that starts with `reference
 | An end frame together with a reference that the model takes on this step, unless the text of `end_image` has `combined with reference` | `unsupported-model-input` |
 | A clip or a sound that is a file, for a key whose `label` or text has `https` or `public` and does not mention data URLs. For two voices the message says left voice or right voice. | `invalid-input` |
 | A list that is not a JSON list with something in it. A code fence around it is removed first. It goes out as compact JSON: no spaces between the parts, letters of all alphabets as they are, and numbers as JavaScript writes them, so `2.0` becomes `2`. | `invalid-input` |
+| The entry has `quote_token` as `required`, and `modelOpts` has none, or a blank one. The message is `This model needs a price quote, which nanoodle can’t ask for yet. Pick another model.` | `invalid-setting` |
 | Clips and sounds that are together over the [limit of a request](#size). Only the files that this step would send count, with the clip of `vedit` among them. Pictures do not count, because they can be made smaller. | `body-too-large` |
 
 **Without an entry.** A model that is not in the catalog gets every wire. The names are `last_image`, `reference_images`, `reference_videos`, `reference_audios`, `audioUrl` or `audioDataUrl`, `left_audio` and `right_audio`, and those of the ports themselves. The limits are the ones above, and no job is added.
@@ -771,8 +775,27 @@ An entry that fits nothing gets a guess from its numbers. Limits and counts, suc
 - `music`, `remix` and `tts` send the settings that are filled in and [that the model takes](#settings-that-only-some-models-take). `speed` 1 is not sent, and `instrumental` only when it is a yes. `extraJson` is added last and can replace any of them, `model` too. Keys that order several songs are removed, because the step keeps one.
 - `remix` sends its source track as `audio`, a link or the file itself. When the catalog entry lists `audio_url`, only a link will do, and it goes out under that name. A file is refused with `unsupported-model-input` before it is sent, and before the run when that is known by then. The result of a `trim` or `extractaudio` is always a file. `minimax/music-cover` takes a link as `audio_url` and a file as `audio`. An `audio_url` in `extraJson` wins over the wire for both.
 - Models with an id that ends in `/generate-song`, `yue2-3b/text-to-music` or `yue2-3b/music-to-music`, in any case, need lyrics, in a `music` and in a `remix` step. When `extraJson` has the key `lyrics`, that value counts, else the field. A blank is refused with `missing-input` before anything is sent. Lyrics that arrive by wire are judged when they arrive.
+- `tts` can copy the voice of a recording. [More below](#a-voice-sample).
 - `cleanvoice` needs a public `http(s)` link. The provider cannot read an inline file.
 - `transcribe` sends a sound and gives its text. [More below](#a-sound-to-transcribe).
+
+### A voice sample
+
+A recording at the port `audio` of `tts` is the voice to copy. The first line that fits says how it goes out:
+
+| Model | Key | As |
+| --- | --- | --- |
+| Its row lists `ref_audio` or `reference_audio`, with or without `_url` at the end, as an object | that name | a link when it ends in `_url`, else the file. The model has no other voice when the entry is `required`. |
+| `voxtral-mini-tts-3-0` | `ref_audio` | the file |
+| `f5-tts` | `ref_audio_url` | a link. It has no other voice. |
+| Any other with a row | — | refused with `unsupported-model-input`: `{model} can’t use a voice sample. Pick another model.` |
+
+- `{model}` is the `name` in the row, else the id. Without a row the run [asks for the list](#text-wires-into-settings) first. When the model is not in it, a wired sample is refused with the message for unknown settings there.
+- *A link* is the `https` link as it is. Anything else is refused with `unsupported-model-input`: `{model} only takes a voice sample by public link. Give the Audio input a link instead of a file, or pick another model.` A link to [your own computer or network](#links-to-this-computer-or-its-network) is one that NanoGPT cannot open.
+- *The file* is its base64 alone, without `data:` in front. A link is downloaded for it, without the key. An MP3 or a WAV of at most 30.5 seconds goes out as it is when its data URL has at most 4,482,662 characters. Everything else becomes a WAV: the first 30 seconds, mono, 16 bits, 24,000 a second. When that leaves something out, the step has the warning `audio-trimmed`. AAC in a bare stream is no MP3, although it starts with the same bits: its layer bits are 0.
+- A sample takes the place of the `voice`, which then does not go out. So does one that `extraJson` has under the key of the table, for these models. The wire wins over `extraJson`.
+- A model without another voice needs the wire or the key in `extraJson`. Otherwise it is refused with `missing-input`: `{model} needs a voice sample. Connect an Audio input with a public link to a recording.`
+- An [optional](SPEC-format.md#fields-that-every-step-accepts) `aupload` that is empty is no sample.
 
 ### A sound to transcribe
 
@@ -858,6 +881,85 @@ An `edit` or `inpaint` with `matchSource: true` keeps the shape of its first pic
 
 The rotation that a camera stored counts. A linked picture is read for its size, without the key, and goes out as the link. When that takes more than ten seconds or does not work, the usual value goes out. A stop ends the wait.
 
+### Text wires into settings
+
+A text on a wire can set what a control of the editor sets: a length, a shape, a voice. It often comes from a chat model, so it is read as a person would: `about 8 seconds` is 8, `portrait` the upright size of the list. That goes for these ports. Every other field takes a wire [as it is](SPEC-io.md#how-values-are-read).
+
+| Steps | Ports |
+| --- | --- |
+| `image` | `size`, `aspect`, `variations`, `seed`, `modelOpts.<key>` |
+| `edit`, `inpaint` | `size`, `aspect`, `seed`, `modelOpts.<key>` |
+| `tvideo`, `ivideo`, `vedit`, `lipsync` | `resolution`, `aspect`, `size`, `duration`, `fps`, `num_samples`, `modelOpts.<key>` |
+| `music` | `duration`, `num_samples`, `seed`, `response_format` |
+| `remix` | `duration`, `response_format`, `music_mode`, `strength`, `repainting_start`, `repainting_end` |
+| `tts` | `voice`, `language`, `speed`, `response_format` |
+| `transcribe` | `language` |
+| `trim`, `extractaudio`, `trimvideo` | `start`, `length` |
+
+`<key>` is one option of the model: ASCII letters, digits, `_` and `-`, without a `-` at the start. A wire into the whole `modelOpts` still brings JSON, and the options go on top of it.
+
+**In which order.** A wired model comes first, and the saved settings are [fitted to it](#settings-when-a-wire-names-the-model). Then the texts are put in: `size`, `aspect` and `resolution`, then the other ports, then the options, and last those options that need another choice (`showWhen`, `applies_to`, `formats`). Ports of the same rank follow the order of the wires in the file. What would go out without the wire is the *saved value* in the rules below. At the end every option goes whose other choice is not made, and again until none is left.
+
+**What a setting takes.** The row of the model in the catalog says it. A setting that the model does not have is left out without a word, so that a wire survives a change of the model. The name in quotes is the one in messages.
+
+| Setting | Takes |
+| --- | --- |
+| `size` of a picture, "size" | The list in `resolutions`. Without one, any text: `1024x1024` ("square"), `1024x1536` ("portrait"), `1536x1024` ("landscape") and `auto` are matched first, with these labels. |
+| `aspect` of a picture, "aspect" | The list in `aspect_ratio`, when it has several and some that are no size |
+| `variations`, "variations" | 1 to `max_output_images`, when that is above 1. With a `fixed_image_count` above 1 the wire does nothing. |
+| `seed`, "Seed" | A whole number |
+| `resolution` of a video, "resolution" | Its list. None when its label has the word `LoRA` and the step has no LoRA, except for `vedit`. |
+| `aspect` of a video, "aspect" | The list of `aspect_ratio`, `orientation` or `resolution_ratio`, the first that the model has. For `tvideo` and `ivideo` without a list `16:9`, `9:16` and `1:1`. |
+| `size` of a video, "size" | Its list |
+| `duration` of a video, "duration" | The list of `duration`, else of `seconds`, for the size that goes out; else the steps of a range, up to 120 of them; else the range; else 5 and 10. A time. |
+| `fps`, "fps" | The list of `fps`, else of `frames_per_second` |
+| `num_samples`, "samples", for music "Samples" | The [numbers that the model takes](#settings-that-only-some-models-take), when its limits are at most 16 apart |
+| `duration` of `music` and `remix`, "Duration (sec)" | `min_duration` to `max_duration`, when the row has both. For `remix` only with a price above 0 in `per_second`. A time. |
+| `response_format`, "Format" | The formats in the row, else `mp3`, `opus`, `aac`, `flac`, `wav`, `pcm`. For `remix` only with formats in the row. |
+| `music_mode`, "What to do with the track" | The list, without `text` |
+| `strength`, "Strength"; `repainting_start`, "Repaint or extend from (sec)"; `repainting_end`, "Repaint or extend to (sec)" | `min` to `max` in the row. The last two are times. |
+| `voice`, "Voice" | The list in `voices`. Also a word without spaces that no model of the catalog lists: a voice of your own. |
+| `language` of `tts`, "Language" | The list in `language.values`, with the default before it when it is not in there |
+| `language` of `transcribe`, "language" | `auto` and `supported_languages`. Without a list any word without spaces. |
+| `speed`, "Speed" | 0.25 to 2 |
+| `start`, "start (sec)"; `length`, "length (sec)" | A number from 0. Times. |
+| An option of a picture model, its key with a capital letter and spaces for `_` | One that the model [declares](#settings-when-a-wire-names-the-model) with several values or a range, unless it has `settings` |
+| An option of a video model, its `label` or else its key | One of the type `select`, `string` or `text` with a list of several, or of the type `number` or `integer`. Not one that is `hidden`, the number of samples, the [job](#the-extra-inputs-of-a-video-step), `task`, the names above, `num_frames`, or a name that starts with `lora`. |
+
+An option that no wire can fill, or that no model of the catalog has, is refused with `invalid-setting`: `A wire can’t set “{setting}” on this model. Remove that wire from the workflow.` One that only other models have is left out.
+
+**How a text is read.** White space becomes single spaces and is taken off both ends. Then the characters `"`, `'`, `*`, `_` and `` ` `` go at both ends, at the end also `.`, `,`, `;` and `!`. When nothing is left, the setting is cleared, and the model uses its default. For a list the first of these that fits counts:
+
+1. The text as it stands is a choice, or it is one without the characters at its ends. Then a choice, then a label, that is the same when case, spaces, `_` and a `-` that no digit follows do not count and `×` and `*` are `x`.
+2. When all choices are numbers (`8`, `8s`, `8 sec`, `2x`, `24 fps`), beside `auto`, `source`, `original` and `default`: the one nearest to the number in the text, the lower one on a tie. Without a number in the text nothing fits, and the next rules are not asked.
+3. When the list has two shapes or more: the choice with the shape in the text.
+4. The only choice with a digit in it that is a word of the text, as it is or without the `p` at its end: `in 720p` and `720` are both `720p`. Any character but `a-z`, `0-9`, `.` and `:` ends a word.
+5. When the text has a size in pixels: the nearest of the choices `1k`, `1.5K`, `4mp` or `1080p`, by the ratio of the pixels, the smaller one on a tie. `4mp` has 4 × 2²⁰ pixels, `1080p` is 1920 × 1080, and `1k` is 1024 × 1024, or 1024 × 576 in a list with a choice such as `720p`.
+
+For a setting without a list the number in the text counts, moved into its limits, and rounded to a whole one for a seed and the type `integer` (halves up). It goes into `modelOpts` as a number, a choice as text.
+
+*The number in a text.* There must be exactly one: `1,000` and `1.5` are one, `1,5` is 1.5, and `16:9` or `2 or 3` are two. A `-` right before it counts when it does not follow a letter, a digit, `_` or `.`. A number before `%` is none. For a time the word right after it, with at most a space and a `-` between, must be a second (`s`, `sec…`, `sek…`, `seg…`, `秒…`), a minute (`m`, `min…`, `分…`) or a millisecond (`ms`, `milli…`), or there is none. So `3 shots` is no time. `1:30`, `1 min 30` and `1m30s` are 90 when they are the whole text. For anything else the word does not matter: `4 images` is 4.
+
+*The shape in a text.* Two numbers with `:`, `/`, `x`, `×` or `*` between them and at most one space on each side, once in the text, and between 1:4 and 4:1. They are pixels as well when both are at least 64 and there is no `:` or `/` between them. Without such numbers one of the words `landscape`, `horizontal`, `wide`, `widescreen` (16:9), `portrait`, `vertical`, `tall` (9:16) or `square`, in a text of at most three words of `a-z`.
+
+*The choice for a shape.* The shape of a choice is a ratio, a size, or a name in the [table of shapes](#the-shape-of-the-source-picture) without `1k` and its like, also behind a resolution as in `720p_9:16`.
+
+- Only choices on the same side count: upright, wide, or square within 2%. So a portrait never becomes a landscape.
+- When some have the resolution of the saved value in front, only those.
+- For a word, when all of them are sizes in pixels, only those with at most 1.05 times the pixels of the saved value (without one 1024 × 1024), or of the smallest when that is larger. So a word does not make a picture dearer.
+- Then those with a shape as near as the nearest: at most 0.03 farther in |ln(a ÷ b)|.
+- Of these the largest with at most 1.05 times the wanted pixels, else the smallest above: the least of *wanted ÷ own*, or of 100 × *own ÷ wanted* for one above. Wanted are the pixels in the text, else those of the saved value. Without any, or on a tie, the nearest shape counts, then the first in the list.
+
+**A shape under another name.** A model may have its shapes in `size`, `aspect` or `resolution`. When a wire into `size` or `aspect` finds no such setting, or one without shapes that does not have the text as a choice while the text names a shape, the other one gets it, if it lists shapes and has no wire of its own. The same goes for the shape of the source, when the other one can follow it. A `size` with steps such as `1k` then also gets the step that the text means by the rules for a list.
+
+**The shape of the source.** `auto`, `match`, or one of `source`, `input`, `input image` and `picture`, with or without `the`, alone or after `match`, `same`, `same as` or `as`, sets `matchSource` for `edit` and `inpaint`, when the list has a choice that [follows the picture](#the-shape-of-the-source-picture) or shapes to measure it against. Any other text that is not blank switches it off.
+
+**What fits nothing** stops the step with `invalid-setting`: `{Setting} got “{value}” from its wire. Use one of these: {choices}.` The value is the text, cut after 60 UTF-16 units, but not inside a character, with `…` behind it. Up to 24 choices are named, with ` …` when there are more. For a list of more than 8 numbers with the same distance, and for limits, the end is `Use one number from {min} to {max}.`, without limits `Use one number.`
+
+**Without the model in the catalog** nobody can say what a text means. So the run asks NanoGPT for the list before its first other request: `/api/v1/image-models`, `/api/v1/video-models` or `/api/v1/audio-models`, without the key, once for each run and only for the kinds that are missing. It is a list that costs nothing. The rows that were given come first. When it has no such model either, or does not come within 30 seconds, the wire is refused with `invalid-setting`: `This model’s settings are not known, so the value from the wire can’t be used. Check your connection or pick another model.` A graph without such a wire asks for no list.
+
+**Before the run** the texts of `text` and `choice` steps without a wire of their own are known, and so is a model that such a step names. Whatever is refused for them, for an option, or for a model that is not known, is refused then.
+
 ### Settings when a wire names the model
 
 A wire into `model` can name another model than the one whose settings are saved in the step. The step is then fitted to the row of this model in the catalog, before its [settings](#settings-that-only-some-models-take) are worked out. Without a row, or when the wire names the saved model, nothing is changed here.
@@ -872,7 +974,7 @@ Different from the saved model:
 
 - An effort of `llm` that is not in `reasoning_efforts`, a list that is not empty, is left to the model, with the warning `setting-dropped`. For the saved model it becomes a listed one.
 - A picture step without an `aspect` counts with the `aspect_ratio` in its saved `modelOpts`. The rules of the table then decide: a listed one stays, any other becomes the first.
-- `edit` and `inpaint` with an automatic shape: when the setting for the shape holds `auto`, `match_input_image` or `adaptive` for the saved model, the wired model gets the shape of the picture as with `matchSource: true`. When a wire brings the setting that holds the shape for the wired model, its value counts instead. Not when `matchSource` is `false`.
+- `edit` and `inpaint` with an automatic shape: when the setting for the shape holds `auto`, `match_input_image` or `adaptive` for the saved model, the wired model gets the shape of the picture as with `matchSource: true`. Not when `matchSource` is `false`.
 
 `format: JSON` is left out for the saved model too when the catalog says that it has no `structured_output`: such an answer is billed and empty.
 
@@ -891,7 +993,7 @@ Some picture, video and sound models limit the length of a prompt. The executors
 
 ## Catalogs
 
-A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors never fetch one. Without it nothing that depends on a model is checked, and [some settings](#settings-that-only-some-models-take) are left out with a warning. A model that is not in it is treated as unknown.
+A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors fetch one only for a [text wire into a setting](#text-wires-into-settings) or a [voice sample](#a-voice-sample) of a model that is not in it. Without it nothing that depends on a model is checked, and [some settings](#settings-that-only-some-models-take) are left out with a warning. A model that is not in it is treated as unknown.
 
 The file is one of these:
 
@@ -943,6 +1045,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | --- | --- |
 | `extractaudio`, `soundtrack`, `mixaudio` | `ffmpeg` |
 | `vframes` | `ffmpeg`, `ffprobe` |
+| `tts` with a [voice sample](#a-voice-sample) that goes out as a file and is no WAV | `ffmpeg`. With `ffprobe` a short MP3 stays as it is. |
 | `trimvideo`, `combine` with `dedup` on, which is the default | `ffmpeg`, `ffprobe`, an H.264 encoder |
 | `depthshift` | `ffmpeg`, an H.264 encoder |
 | `render3d` | Chromium or Chrome. For a video also `ffmpeg` and an H.264 encoder. |
@@ -967,7 +1070,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | Step | Behaviour |
 | --- | --- |
 | `resize` | `fit` keeps the shape and never enlarges. `fill` covers the box and cuts both sides equally. `exact` ignores the shape. A PNG stays a PNG. Other pictures become JPEG, or PNG when some of the result is see-through. At most 8192 pixels a side. |
-| `vframes` | 1 to 48 pictures. From the end, `frame1` is the last picture and each next one is what is on screen `gap` seconds earlier. From the start, each is the first picture at or after its time. `stride` counts pictures instead and wins over `gap`. `startSec` and `endSec` are inclusive. A wire from `frame5` raises a lower count to 5, `0` too. Without such a wire a count outside 1 to 48 is refused as it was given. |
+| `vframes` | 1 to 48 pictures. From the end, `frame1` is the last picture and each next one is what is on screen `gap` seconds earlier. From the start, each is the first picture at or after its time. `stride` counts pictures instead and wins over `gap`. `startSec` and `endSec` are inclusive. A range of a WebM is [different](#reading-a-clip). A wire from `frame5` raises a lower count to 5, `0` too. Without such a wire a count outside 1 to 48 is refused as it was given. |
 | `combine` | Clips play in port order. The first clip sets the size, as it is shown. Others are fitted with black bars. `dedup` leaves out the first picture of each later clip, and its sound. Pictures keep their times. One clip with sound gives the whole video sound. |
 | `soundtrack` | Replaces the sound. The pictures, their times and their shape stay as they are, and the sound ends where the last one ends. `loop` repeats a short sound. `keepSound` [adds the new sound to the video's own](#adding-sounds-up). |
 | `mixaudio` | One WAV from several sounds, `together` or in `sequence`. See [adding sounds up](#adding-sounds-up). |
@@ -1102,6 +1205,10 @@ The first one stops the run before it starts when the [picture is known](#pictur
 A clip is even for certain when its video stream states a length and `avg_frame_rate` equals `r_frame_rate`. Then `combine` and `soundtrack` go by the stated numbers, so that a normal clip takes no extra pass. Matroska and WebM never state the length of a stream, and can state one rate for uneven pictures. An uneven MP4 with B-frames can state a length that ends before its last picture: use the longer of the two.
 
 **`vframes`.** Without `startSec`, `endSec` and `stride`, counting back starts at the time of the last picture. The picture for `i` gaps back is the last one that starts at or before that time minus `i × gap`, or the first picture when there is none. Counting forward stops at the last picture.
+
+A range (`startSec` or `endSec`) of a WebM, which starts with the bytes `1a 45 df a3`, goes by the clock as in a browser, which gets no list of its pictures. The last time is `endSec`, but at most a millisecond before the end of the clip. Counting back starts there, counting forward at `startSec`, and each next time is one `gap` further, as long as it is inside the range. The picture for a time is the one on screen: the last that starts at or before it. So one picture can come twice. This does not go for a `stride`, nor for a `gap` of 0 with more than one picture.
+
+A range without a picture is `media-failed`: `No video frames in the requested range`.
 
 **`combine`.**
 

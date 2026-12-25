@@ -78,7 +78,7 @@ Its `duration` is taken as the length of the sound or clip that it hands on, in 
 - an `aupload`, a `vupload` or a `render3d`
 - a step that sends the length to a model whose entry in the list takes one
 
-It is a guess when a wire sets the `duration`, `model`, `modelOpts` or `extraJson` of that step, or when its `modelOpts` or `extraJson` can change the length. It is always a guess behind an avatar, which can last as long as its voice instead.
+It is a guess when a wire sets the `duration`, `model`, `modelOpts`, one of its options, or `extraJson` of that step, or when its `modelOpts` or `extraJson` can change the length. It is always a guess behind an avatar, which can last as long as its voice instead.
 
 ### Lengths of video
 
@@ -104,6 +104,6 @@ It is a guess when a wire sets the `duration`, `model`, `modelOpts` or `extraJso
 
 ### Always a guess
 
-- A wire sets the model, length, size, frame rate, number or free settings. The saved value is priced.
+- A wire sets the model, length, size, shape, frame rate, number, free settings or an option of the model. A text that a Text or Choice step without a wire of its own holds is [read as in the run](SPEC-engine.md#text-wires-into-settings), and that value is priced. It is still a guess, because a run can be given another text. Otherwise the saved value is priced.
 - The list has the same model id twice with different prices. The dearest counts.
 - The list bills in a way that the estimate does not know.

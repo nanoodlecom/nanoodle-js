@@ -151,6 +151,15 @@ export const AUDIO_FORMAT_MODELS = [
 export const AUDIO_LANGUAGE_RE = /qwen[^/]*tts|seed-(?:speech-)?tts|^async\/tts-pro|^heygen\/heygen-voice/i;
 /** Of those → the language that the editor used to fill in by itself. The others have a default, which is "Auto" or blank. */
 export const FILLED_IN_LANGUAGES = [[/^heygen\/heygen-voice/i, "ar"]];
+/**
+ * Speech models that copy the voice of a recording although the catalog does not say so → the key it goes out under. link:
+ * only as a public link. only: they have no voices of their own. The catalog also calls Zonos 2 and Chatterbox voice
+ * cloners, but the provider refuses them.
+ */
+export const VOICE_SAMPLES = {
+  "voxtral-mini-tts-3-0": { key: "ref_audio", link: false, only: false },
+  "f5-tts": { key: "ref_audio_url", link: true, only: true },
+};
 /** Keys that order more than one track. The steps keep one, so none is ever sent. */
 export const SONG_COUNT_RE = /^n$|^number_of_songs$|generation_count|num_?songs|song_?count/i;
 /** Covers a hosted source given as audio_url; other remix models take it as audio. */

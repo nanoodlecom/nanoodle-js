@@ -19,21 +19,22 @@ const NO_OPTION = new RegExp("^(?:resolutions|aspect_ratio|image_size|seed|loras
 /**
  * The settings that an image model declares in its supported_parameters: name → { values } (a list of
  * texts), { min, max } or {} (anything goes), with the default. `only` is the other choice that one needs:
- * its name ("size" is the step's own) and the values that will do.
+ * its name ("size" is the step's own) and the values that will do. `hidden`: the editor does not offer it. Each of
+ * its values comes with inputs and prices of its own.
  */
 export function declaredOptions(parameters) {
   const listed = Object.entries(parameters || {}).filter(([, d]) => d != null && typeof d === "object");
   const texts = (list) => (Array.isArray(list) ? list.filter((v) => typeof v === "string" && v) : []);
   const range = (d) => {
     const min = d.min ?? d.minimum, max = d.max ?? d.maximum;
-    return typeof min === "number" && typeof max === "number" && max > min ? { min, max, default: d.default } : null;
+    return typeof min === "number" && typeof max === "number" && max > min ? { min, max, int: d.type === "integer", default: d.default } : null;
   };
   const out = {};
   for (const [name, d] of listed) {
     if (NO_OPTION.test(name)) continue;
     const values = [d, d.values, d.options].map(texts).find((list) => list.length);
     // Without a default there is one more choice: a blank leaves it to the model.
-    if (values) out[name] = { values: values.length > 1 && d.default == null ? ["", ...values] : values, default: d.default };
+    if (values) out[name] = { values: values.length > 1 && d.default == null ? ["", ...values] : values, default: d.default, hidden: !!d.settings };
     else if (d.type === "boolean" || d.type === "string") out[name] = { default: d.default };
     else if (range(d)) out[name] = range(d);
   }

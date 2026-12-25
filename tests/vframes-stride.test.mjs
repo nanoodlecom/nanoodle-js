@@ -100,7 +100,7 @@ test("off-grid bounds stop in-range in either direction without padding", async 
   assert.deepEqual(await indices(await extractVideoFrames(v, { ...options, dir: "start" })), [2, 4]);
   assert.deepEqual(await indices(await extractVideoFrames(v, { ...options, dir: "end" })), [5, 3]);
   assert.deepEqual(await indices(await extractVideoFrames(v, { count: 3, stride: 1, dir: "end" })), [23, 22, 21]);
-  await assert.rejects(extractVideoFrames(v, { startSec: 0.02, endSec: 0.03 }), /no video frames/);
+  await assert.rejects(extractVideoFrames(v, { startSec: 0.02, endSec: 0.03 }), /No video frames/);
   await assert.rejects(extractVideoFrames(v, { startSec: 0.8, endSec: 0.2 }), /endSec/);
 });
 

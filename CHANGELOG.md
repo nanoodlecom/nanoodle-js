@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.20.0 (unreleased)
+
+### Added
+- **A text on a wire can set a length, a size, a shape, a voice or an option of the model**, as in the editor. An LLM that answers `about 8 seconds` makes a clip of 8 seconds, and `portrait` takes the upright size that the model lists. A picture or video step has a new port for each option of its model, `modelOpts.<key>`, such as `modelOpts.quality`. A text that fits nothing stops the step before its request, and the message lists the choices. When a Text or Choice step holds the text, the whole run is refused before anything is paid.
+- **`tts` can copy the voice of a recording**, wired to its new port `audio`. Models that open the recording themselves need a public link. For the others the file goes along, at most its first 30 seconds. A model that cannot copy a voice is refused before anything is paid, and so is F5 without a recording.
+- The estimate prices the length, size or option that a wired Text or Choice step sets. Such a price stays a guess.
+
+### Changed
+- **A wire into a setting such as `size`, `duration` or `voice` no longer passes its text on as it is.** It becomes a value that the model offers, or stops the step. A number outside the limits is moved into them. To know what the model offers, a run without `--catalog` asks NanoGPT for its public list of models first, without the key. That is free. A graph without such a wire asks for nothing.
+- **A video model that needs a price quote is refused before anything is paid.** The provider rejects it without the token. A token that is saved in `modelOpts` still goes out.
+- `vframes` with a time range takes the pictures of a WebM as a browser shows them at `startSec` and each `gap` after it. Those of an MP4 are counted as before.
+- When a wire names the model, an automatic shape stays automatic, also when another wire sets the shape.
+
 ## 0.19.0 (unreleased)
 
 ### Added

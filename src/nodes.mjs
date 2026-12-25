@@ -36,6 +36,7 @@ import { orPlain, plainQr } from "./qr-code.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { transcriptFields, transcriptSource, transcriptText } from "./transcript.mjs";
 import { portName, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withVideoWires } from "./video-reference.mjs";
+import { withVoiceSample } from "./voice-sample.mjs";
 import { framePlayer } from "./game-frame.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
 import { make } from "./makers.mjs";
@@ -768,7 +769,11 @@ const STEPS = {
 
   async tts(n, inp, ctx) {
     const text = promptOf(n, inp);
-    return { audio: await ctx.audio(mdl(n), text, soundParams(n, ctx)) };
+    const params = await withVoiceSample(n, inp.audio, soundParams(n, ctx), {
+      ...mediaOpts(ctx), catalog: ctx?.catalog, trim: ctx.trimAudio,
+      onCut: () => noteChanged(ctx, "audio-trimmed", "only the first 30 s of the voice sample were used: that is enough to copy a voice"),
+    });
+    return { audio: await ctx.audio(mdl(n), text, params) };
   },
 
   async remix(n, inp, ctx) {

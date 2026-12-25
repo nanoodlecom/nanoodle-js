@@ -172,6 +172,7 @@ test("the node tables in SPEC-format.md are conformance/nodes.json", () => {
       assert.deepEqual(names(outputs).sort(), expected.sort(), type + " output ports");
       const known = new Set([...node.settings, ...node.inputs, ...(node.conditionalSettings ?? [])].map((s) => s.field).concat(node.wireableFields));
       for (const common of ["timeoutMs", "optional"]) known.delete(common);
+      if (node.wireableFieldFamilies?.some((p) => new RegExp(p).test("modelOpts.quality"))) known.add("modelOpts.<key>");
       // Fields that only the file can set, so that nodes.json does not list them.
       for (const fixed of { decide: ["branch"], vedit: ["keyframeTime"], edit: ["matchSource"], inpaint: ["matchSource"] }[type] ?? []) known.add(fixed);
       assert.deepEqual(names(fields).sort(), [...known].sort(), type + " fields");

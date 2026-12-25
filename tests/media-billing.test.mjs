@@ -185,9 +185,9 @@ test("MiniMax H3 Hyper leaves a wired duration unpriced instead of quoting the s
   server.script("POST /api/generate-video", { json: { runId: "h3-wired-offline-fixture" } });
   server.script("GET /api/video/status", { json: { status: "COMPLETED", output: { url: "https://cdn.example/fixture.mp4" } } });
   const graph = h3Video("tvideo", { duration: "4" });
-  graph.nodes.push({ id: "seconds", type: "choice", fields: { options: "4\n15", selected: "15" } });
+  graph.nodes.push({ id: "seconds", type: "choice", fields: { options: "4\n10", selected: "10" } });
   graph.links.push({ from: { node: "seconds", port: "text" }, to: { node: "h3", port: "duration" } });
   await Workflow.fromJSON(graph, mockOpts(server, { catalog: h3Catalog })).run({});
-  assert.equal(server.of("POST /api/generate-video")[0].json.duration, "15");
+  assert.equal(server.of("POST /api/generate-video")[0].json.duration, "10");
   assert.equal(estimateGraphCost(graph, h3Catalog).unpriced, 1);
 });

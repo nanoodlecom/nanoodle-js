@@ -26,10 +26,10 @@ export function extraParams(f) {
 
 /* ---- what only some models take ---- */
 
-const wordList = (values) => (Array.isArray(values) && values.length && values.every((v) => typeof v === "string") ? values : null);
+export const wordList = (values) => (Array.isArray(values) && values.length && values.every((v) => typeof v === "string") ? values : null);
 
 /** The file types a catalog row lists, and the request key they go out under. */
-function catalogFormat(sp) {
+export function catalogFormat(sp) {
   const upload = sp.upload_audio_format?.options;
   const values = Array.isArray(upload) ? upload.map((o) => o?.value ?? o).filter((v) => v && typeof v === "string") : [];
   if (values.length) {
@@ -44,7 +44,7 @@ function catalogFormat(sp) {
 const isAuto = (language) => /^\s*auto\s*$/i.test(language);
 
 /** What a remix model can do with a track. "text" is not among it: that writes a new song from the prompt. */
-const trackModes = (sp) => (Array.isArray(sp?.music_mode) ? sp.music_mode.filter((mode) => mode !== "text") : []);
+export const trackModes = (sp) => (Array.isArray(sp?.music_mode) ? sp.music_mode.filter((mode) => mode !== "text") : []);
 
 /**
  * The step's own settings as request keys: { send, notSent }, as in model-settings.mjs. `row` is the

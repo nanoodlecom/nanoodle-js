@@ -2,11 +2,13 @@
  * Sound: cutting a piece out of a clip as 16-bit WAV. Common WAV files are read here, with the
  * same slice as play.html; everything else, and the sound of a video, goes through ffmpeg.
  */
+import { cleanVoiceMediaSeconds } from "./cleanvoice.mjs";
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, ffprobe, fileSize, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
+import { isNode } from "./http.mjs";
 import { INLINE_IMAGE_BUDGET } from "./image-fit.mjs";
-import { bytesToDataUrl, mediaBytes, sniffMime } from "./media.mjs";
+import { bytesToDataUrl, dataUrlBytes, mediaBytes, sniffMime } from "./media.mjs";
 import { jsNumber } from "./values.mjs";
 
 const DEFAULT_TRIM_SECONDS = 30;
@@ -129,17 +131,21 @@ async function cutWav({ sampleRate, channels, count, sample }, start, length, so
   return encodeWavMono(out, rate, width);
 }
 
+/** How long a file says it is, in seconds. NaN without ffprobe, and for one that does not say. */
+async function secondsOf(file, signal) {
+  try {
+    const { format } = await ffprobe(["-show_entries", "format=duration"], file, { signal });
+    return parseFloat(format?.duration);
+  } catch (e) {
+    if (isFinal(e) && e.code !== "missing-tool") throw e;
+    return NaN;
+  }
+}
+
 async function cutWithFfmpeg(bytes, url, start, length, sound, fallback, signal) {
   return withTemp(async (dir) => {
     const file = await writeInput(dir, "sound", bytes, url);
-    let duration = NaN;
-    try {
-      const { format } = await ffprobe(["-show_entries", "format=duration"], file, { signal });
-      duration = parseFloat(format?.duration);
-    } catch (e) {
-      // Without ffprobe, or for a file that does not say, ffmpeg still cuts what there is.
-      if (isFinal(e) && e.code !== "missing-tool") throw e;
-    }
+    const duration = await secondsOf(file, signal); // unknown: ffmpeg still cuts what there is
     const { start: at, seconds } = slice(start, length, duration, fallback);
     const out = file + ".out.wav";
     const write = (quality) => ffmpeg(["-ss", String(at), "-i", file, ...(seconds == null ? [] : ["-t", String(seconds)]),
@@ -195,4 +201,49 @@ export function trimAudioToWav(url, start, length, sound = SPEECH_RATE, { wholeI
 /** The same for the sound of a video, up to its end unless a length is given. */
 export function extractAudioToWav(url, start, length, sound = SPEECH_RATE, io = {}) {
   return trimAudioToWav(url, start, length, sound, { ...io, wholeIfBlank: true });
+}
+
+/** What voice models take: mono at this rate. */
+const SAMPLE_RATE = 24000;
+/** This much more than the limit still goes out whole. */
+const SPARE_SECONDS = 0.5;
+
+/** The length of a sound in seconds, NaN when nothing here can tell. */
+async function soundSeconds(bytes, url, signal) {
+  const wav = sniffMime(bytes) === "audio/wav" ? parseWav(bytes) : null;
+  if (wav) return wav.count / wav.sampleRate;
+  if (!isNode()) return (await cleanVoiceMediaSeconds(url, false)) ?? NaN;
+  return withTemp(async (dir) => secondsOf(await writeInput(dir, "sound", bytes, url), signal));
+}
+
+/** AAC in a bare stream starts almost like an MP3, but names no layer. */
+const isMp3 = (bytes) => sniffMime(bytes) === "audio/mpeg" && (bytes[0] !== 0xff || (bytes[1] & 0x06) !== 0);
+
+/** The first seconds of a sound where no program can run: the page decodes it. */
+async function cutInPage(url, start, seconds, rate) {
+  const { AudioContext, OfflineAudioContext } = globalThis, decoder = new AudioContext();
+  const sound = await decoder.decodeAudioData(dataUrlBytes(url).bytes.slice().buffer).finally(() => decoder.close());
+  const out = new OfflineAudioContext(1, Math.max(1, Math.floor(Math.min(seconds, sound.duration - start) * rate)), rate), source = out.createBufferSource();
+  source.buffer = sound;
+  source.connect(out.destination);
+  source.start(0, start, seconds);
+  return bytesToDataUrl(encodeWavMono((await out.startRendering()).getChannelData(0), rate), "audio/wav");
+}
+
+/**
+ * A recording as a data: URL for a model that copies its voice. An MP3 or WAV that is short enough and has at most `most`
+ * characters stays as it is. Anything else becomes a mono WAV of its first `seconds`.
+ * @param {{ seconds: number, most: number, onCut?: () => void, trim?: typeof trimAudioToWav }} how onCut: told when a part was left
+ *   out. trim: a cutter of the host's own
+ */
+export async function sampleFile(url, { seconds, most, onCut, trim = isNode() ? trimAudioToWav : cutInPage, fetch, signal }) {
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true }), length = await soundSeconds(bytes, url, signal);
+  if (length <= seconds + SPARE_SECONDS && (isMp3(bytes) || sniffMime(bytes) === "audio/wav")) {
+    const file = bytesToDataUrl(bytes);
+    if (file.length <= most) return file;
+  }
+  const piece = await trim(bytesToDataUrl(bytes), 0, seconds, SAMPLE_RATE, { fetch, signal });
+  const isFull = () => piece.length * 3 / 4 >= seconds * SAMPLE_RATE * 2;
+  if (length > seconds + SPARE_SECONDS || (Number.isNaN(length) && isFull())) onCut?.();
+  return piece;
 }

@@ -46,7 +46,7 @@
 
 import { fieldValue, wholeNumber } from "./values.mjs";
 import { EDIT_IMG_RE, isInputPort } from "./graph.mjs";
-import { catItem, modelId, model3dInputMods, modelOpts } from "./catalog.mjs";
+import { catItem, MODEL_KINDS, modelId, model3dInputMods, modelOpts } from "./catalog.mjs";
 import { model3dViews, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { imageModelOpts } from "./image-options.mjs";
@@ -56,6 +56,8 @@ import { audioSettings, extraParams } from "./audio-params.mjs";
 import { imageSettings, videoSettings } from "./model-settings.mjs";
 import { blockPrice, blockTariffs, megapixelPrice, sourceSize } from "./area-pricing.mjs";
 import { takesLora } from "./lora.mjs";
+import { withKnownSettings } from "./planned-settings.mjs";
+import { optionKey } from "./setting-ports.mjs";
 import { _num, guess, pickByRes, pickObjByRes, probed, quietly, tierEntry, videoLoraOn } from "./price-tables.mjs";
 import { guessClipLength, videoJobUsd, videoListedUsd, videoRefFeeUsd } from "./video-price.mjs";
 import { REF_KEYS, videoEntry, videoJobOpts, videoPorts, videoRefCounts, videoSentKeys } from "./video-reference.mjs";
@@ -70,25 +72,6 @@ function pricedModelId(node) {
   if (node.type === "cleanvoice") return CLEANVOICE_DEFAULT_MODEL;
   return "";
 }
-
-// node type → pricing "kind" == which catalog it's priced from + which unit fn.
-// Mirrors the app's SETTING_MODEL_KIND. This set is exactly the billable
-// (network) node types; a type absent here is a free local node and costs $0.
-//
-// The retired `draw` type is deliberately absent. It priced as "chat" until
-// 2026-07-22, when NanoGPT dropped the gemini-omni chat-image contract. The
-// loader now treats `draw` as an unknown type: it warns on load and throws
-// UnsupportedNodeError at run(), before any network call. So a `draw` node in a
-// legacy graph never spends, and pricing it would quote a caller for a call
-// that cannot happen. It contributes $0 and is not counted as `unpriced`,
-// because "we could not price it" is the wrong report — it is not billable.
-const PRICE_KIND = {
-  llm: "chat", vision: "chat", game: "chat", draw2d: "chat", build3d: "chat", decide: "decision", "decide-branch": "decision",
-  image: "image", edit: "image", inpaint: "image",
-  tvideo: "video", ivideo: "video", vedit: "video", lipsync: "video",
-  music: "audio", remix: "audio", tts: "audio", transcribe: "audio", cleanvoice: "audio",
-  model3d: "model3d",
-};
 
 // Fallback assumptions when a run's real quantity isn't knowable up front.
 const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, videoFps: 30 };
@@ -1082,7 +1065,7 @@ function model3dRunPrice(pricing, used) {
 /** Which pricing kinds a graph touches — so a caller fetches only the catalogs it needs. */
 export function graphModelKinds(graph) {
   const kinds = new Set();
-  for (const n of (graph && graph.nodes) || []) { const k = PRICE_KIND[n.type]; if (k) kinds.add(k); }
+  for (const n of (graph && graph.nodes) || []) { const k = MODEL_KINDS[n.type]; if (k) kinds.add(k); }
   return kinds;
 }
 
@@ -1141,9 +1124,9 @@ function sourceSeconds(node, graph, ...ports) {
 // Whether what a step hands on is sure to be as long as its `duration` says: an upload, a render3d, or a step
 // that sends the length (`sent`) to a model whose row takes one. An avatar can last as long as its voice instead.
 function keepsLength(node, row, sent, graph) {
-  if ((graph.links || []).some((l) => l.to && l.to.node === node.id && /^(?:duration|model|modelOpts|extraJson)$/.test(l.to.port))) return false;
+  if ((graph.links || []).some((l) => l.to && l.to.node === node.id && /^(?:duration|model|modelOpts|modelOpts\..*|extraJson)$/.test(l.to.port))) return false;
   const f = node.fields || {}, sp = row?.supported_parameters;
-  switch (PRICE_KIND[node.type]) {
+  switch (MODEL_KINDS[node.type]) {
     case undefined: return ["aupload", "vupload", "render3d"].includes(node.type);
     case "audio": return !!sp && sent != null && emptyFreeForm(f.extraJson, true);
     case "video": return node.type !== "lipsync" && sent != null
@@ -1355,7 +1338,7 @@ function imageStepUsd(node, m, graph, size) {
 // catalog entry for node.fields.model (null → unpriceable). `graph` is needed
 // only to detect wired reference-image ports (video ref tier).
 function nodeUnitUsd(node, catItem, graph) {
-  const kind = PRICE_KIND[node.type]; if (!kind) return null;
+  const kind = MODEL_KINDS[node.type]; if (!kind) return null;
   const id = pricedModelId(node); if (!id) return null;
   const m = catItem; if (!m) return null;
   const pricing = m.pricing, f = node.fields || {};
@@ -1734,7 +1717,7 @@ const untracked = (pricing) => (pricing && TRACKED.get(pricing)) || pricing;
 
 // Whether a price field can apply to this node's request (see videoFieldApplies).
 function fieldApplies(node, model, graph) {
-  const kind = PRICE_KIND[node.type], f = node.fields || {};
+  const kind = MODEL_KINDS[node.type], f = node.fields || {};
   const links = (graph && Array.isArray(graph.links)) ? graph.links : [];
   const wired = (re) => links.some((l) => l.to && l.to.node === node.id && re.test(l.to.port));
   const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
@@ -1796,7 +1779,7 @@ function pricedNode(node, model, graph) {
         if (!read.has(k) && !promoReference(p, k) && isPriceField(k, p[k]) && applies(k)) guess(`the catalog's ${k} is not part of this estimate`);
       }
       // A usage-billed model's per-image estimate leaves out what references add.
-      if (PRICE_KIND[node.type] === "image" && node.type !== "image" && /usage/i.test(String(p.billing || ""))) {
+      if (MODEL_KINDS[node.type] === "image" && node.type !== "image" && /usage/i.test(String(p.billing || ""))) {
         guess("the model bills actual usage, and the reference images add to it");
       }
     }
@@ -1835,10 +1818,10 @@ const CHECKED_BY_CATALOG = new Set(["image", "edit", "model3d", "tvideo", "ivide
 // out. These are the settings the pricing reads. The prompt and the other text
 // a chat or decision model reads are left out: their length is a forecast
 // either way.
-const PRICED_SETTINGS = new Set(["model", "duration", "resolution", "fps", "num_samples", "size", "variations", "maxTokens",
+const PRICED_SETTINGS = new Set(["model", "duration", "resolution", "aspect", "fps", "num_samples", "size", "variations", "maxTokens",
   "modelOpts", "extraJson", "loras", "loraUrl", "loraStrength", "mode", "branch", "inputVideoSeconds"]);
 function wiredSetting(node, graph) {
-  return ((graph && graph.links) || []).some((l) => l.to && l.to.node === node.id && PRICED_SETTINGS.has(l.to.port)
+  return ((graph && graph.links) || []).some((l) => l.to && l.to.node === node.id && (PRICED_SETTINGS.has(l.to.port) || optionKey(l.to.port))
     && (!isInputPort(node, l.to.port) || (node.type === "model3d" && l.to.port === "model" && l.from && l.from.port === "text")));
 }
 
@@ -1887,7 +1870,8 @@ function sendsFreeForm(node) {
  */
 export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
   const strict = !!(opts && opts.strict);
-  const nodes = (graph && Array.isArray(graph.nodes)) ? graph.nodes : [];
+  // The texts on wires into settings are the saved ones. The run can be given others, so such a step stays a guess.
+  const nodes = (graph && Array.isArray(graph.nodes)) ? withKnownSettings(graph, catalogs) : [];
   const byKind = {};
   for (const kind of ["chat", "decision", "image", "video", "audio", "model3d"]) {
     const arr = Array.isArray(catalogs[kind]) ? catalogs[kind] : [];
@@ -1903,7 +1887,7 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
   const ofKnownLength = new Set();
   const made = { ...graph, ofKnownLength, nodes: nodes.map((n) => {
     if (isUnset(n.fields?.duration)) return n;
-    const kind = PRICE_KIND[n.type], settings = { video: (n, m) => videoSettings(n, m, videoRun(n, m, graph).jobOpts), audio: audioSettings }[kind];
+    const kind = MODEL_KINDS[n.type], settings = { video: (n, m) => videoSettings(n, m, videoRun(n, m, graph).jobOpts), audio: audioSettings }[kind];
     const m = settings && byKind[kind].get(pricedModelId(n))?.[0];
     const { send } = m ? settings(n, m) : { send: {} }, duration = send.duration ?? send.seconds;
     if (keepsLength(n, m, duration, graph)) ofKnownLength.add(n.id);
@@ -1912,7 +1896,7 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
   let usd = 0, priced = 0, unpriced = 0, guessed = 0, exact = true;
   const items = [];
   for (const n of nodes) {
-    const kind = PRICE_KIND[n.type]; if (!kind) continue;   // free/local node
+    const kind = MODEL_KINDS[n.type]; if (!kind) continue;   // free/local node
     const id = pricedModelId(n);
     const entries = id ? byKind[kind].get(String(id)) : null;
     const m = entries ? entries[0] : null;

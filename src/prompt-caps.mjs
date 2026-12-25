@@ -87,7 +87,7 @@ export const PROMPT_CAPS = {
   },
 };
 
-// node type → which catalog its model comes from. Same split as estimate.mjs's PRICE_KIND, minus
+// node type → which catalog its model comes from. Same split as MODEL_KINDS (catalog.mjs), minus
 // the types that take no prompt (transcribe) — chat is present so promptCap can say "no" for it:
 // an LLM's own limit is tokens, and it is never the node being fitted.
 const CAP_KIND = {

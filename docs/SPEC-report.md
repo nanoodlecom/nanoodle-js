@@ -492,7 +492,7 @@ A warning does not stop `inspect`. The codes in the first row refuse a run.
 | `setting-dropped` | A chosen setting did not go out as it is. It was left out, or it gave way to a value that the model offers, that the step itself holds or that the next step can open. The message names the setting and says what to do. See [which settings go out](SPEC-engine.md#settings-that-only-some-models-take). |
 | `output-missing` | The paid answer lacks what the step was set to give, such as times, speakers or a 3D file. The rest of it is handed on. |
 | `image-resized` | A picture was too large to send, or larger than the model takes, so a copy with fewer pixels went out. The message has both sizes. |
-| `audio-trimmed` | The provider takes only a shorter sound for this model, so the first part went out. The message has the seconds that were used. |
+| `audio-trimmed` | Only the first part of a sound went out, because the provider takes no more for this model, or because it is enough to copy a voice. The message has the seconds that were used. |
 | `download` | A file beside the main result, or one of several pictures, could not be collected. Its link is in `url`. The step still counts as done. |
 | `graph` | Another remark about the graph. |
 

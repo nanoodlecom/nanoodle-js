@@ -85,7 +85,7 @@ const isAlias = (it, key, name) => key === name || !!(it.params[key]?.aliases ||
  * the stored one, else the catalog default, else the first option of a list. A setting the entry does not
  * describe cannot be judged, so it hides nothing.
  */
-function showWhenOK(showWhen, opts, it) {
+export function showWhenOK(showWhen, opts, it) {
   if (!showWhen || typeof showWhen !== "object") return true;
   return Object.entries(showWhen).every(([key, allowed]) => {
     const d = it.params[key];
@@ -287,6 +287,13 @@ export function videoWireProblem(type, it, opts, wired) {
   if (missing) return { port: missing, why: "missing" };
   const both = ports.endframe && wired.includes("endframe") && wired.some((port) => isListPort(port) && ports[portWord(port)]);
   return both && !/combined with reference/i.test(says(it, "end_image")) ? { port: "endframe", why: "both" } : null;
+}
+
+/** The provider refuses such a model without the token of a price quote. A saved one that has a token still goes out. */
+export function checkQuote(it, opts) {
+  if (it.params?.quote_token?.required && !String(opts.quote_token || "").trim()) {
+    throw new NanoodleError("This model needs a price quote, which nanoodle can’t ask for yet. Pick another model.", { code: "invalid-setting" });
+  }
 }
 
 /**

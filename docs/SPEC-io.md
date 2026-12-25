@@ -70,7 +70,7 @@ The codes are `unknown-setting`, `ambiguous-name`, `wired` and `locked`. An inpu
 
 ## How values are read
 
-These rules hold for saved values, for `--input` and `--set`, and for values that arrive by wire.
+These rules hold for saved values, for `--input` and `--set`, and for values that arrive by wire. A text on a wire into a [setting of a model](SPEC-engine.md#text-wires-into-settings), or into the `start` or `length` of a cut, is read in another way.
 
 | Kind | Rule |
 | --- | --- |
@@ -93,7 +93,7 @@ What happens to a value that cannot be used:
 
 A choice that is not in the list goes to the step unchanged, whether it was saved or wired. `clipAxis` of `render3d`, `upAxis` of `slice-3d` and `output` of `transcribe` are then refused with `invalid-setting`. `background` of `render3d` and `composite` can be a color such as `#ff8800`. An unknown `mode` of `decide` is `pick`, and with an unknown `dir` a `vframes` step begins at the start.
 
-A wired number is checked against the limits as it arrived. `0`, `-1`, `49` or `100` on `frames` of a `vframes` step fails the step. It is not moved into the range first.
+Any other wired number is checked against the limits as it arrived. `0`, `-1`, `49` or `100` on `frames` of a `vframes` step fails the step. It is not moved into the range first.
 
 `--set` always accepts the value that is already saved.
 

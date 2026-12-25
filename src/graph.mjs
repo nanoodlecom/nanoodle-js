@@ -3,6 +3,7 @@ import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { planBranches } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues, staticCompetingInputIssues } from "./input-wires.mjs";
+import { isSettingPort } from "./setting-ports.mjs";
 
 /* Dynamic input-port families also used by the runners to collect their values. */
 export const IMG_PORT_RE = /^img\d*$/;      // llm vision references, decide candidates
@@ -129,7 +130,7 @@ export const NODE_TYPES = {
   lipsync: { title: "Avatar / lipsync", inputs: ["image", "audio", "audio2"], outputs: [{ name: "video", type: "video" }], network: true },
   music:   { title: "Music",           inputs: [], outputs: [{ name: "audio", type: "audio" }], network: true },
   remix:   { title: "Remix audio",     inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], network: true },
-  tts:     { title: "Speech",          inputs: [], outputs: [{ name: "audio", type: "audio" }], network: true },
+  tts:     { title: "Speech",          inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], network: true },
   trim:    { title: "Trim audio",      inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], local: true },
   mixaudio: { title: "Mix audio",      inputs: [], outputs: [{ name: "audio", type: "audio" }], local: true }, // audio, audio2, … (SOUND_PORT_RE)
   trimvideo: { title: "Trim video",    inputs: ["video"], outputs: [{ name: "video", type: "video" }], local: true },
@@ -198,7 +199,7 @@ function isTargetPort(target, port) {
   return isInputPort(target, port) ||
     INPUT_SPECS[target.type]?.some(spec => spec.f === port) ||
     SETTING_SPECS[target.type]?.some(spec => spec.f === port) ||
-    EXTRA_WIRED_FIELDS.get(target.type)?.includes(port) ||
+    EXTRA_WIRED_FIELDS.get(target.type)?.includes(port) || isSettingPort(target.type, port) ||
     (port === "timeoutMs" && !NODE_TYPES[target.type].note);
 }
 

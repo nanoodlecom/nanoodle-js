@@ -370,7 +370,7 @@ test("media saved in a 3D step's modelOpts goes out unless the views or the mesh
   assert.equal(priced(bare("m/flat"), cats, meshLink, [mesh]).strict.usd, 0.6);
 });
 
-test("a wire into a priced setting replaces the saved value at run time, so the item is a guess", () => {
+test("a wire into a priced setting can bring another value at run time, so the item is a guess", () => {
   const video = { video: [{ id: "v/secs", supported_parameters: { parameters: { duration: { type: "integer" } } }, pricing: { per_second: 0.1 } }] };
   const text = { id: "t", type: "text", fields: { text: "20" } };
   const tv = { id: "v", type: "tvideo", fields: { model: "v/secs", prompt: "x", duration: "5" } };
@@ -378,7 +378,7 @@ test("a wire into a priced setting replaces the saved value at run time, so the 
     const p = priced(tv, video, [{ from: { node: "t", port: "text" }, to: { node: "v", port } }], [text]);
     assert.equal(p.strict.usd, null, port);
     assert.ok(has(p, /wire sets/), `${port}: ${p.loose.guesses.join("; ")}`);
-    near(p.loose.usd, 0.5, port);
+    near(p.loose.usd, port === "duration" ? 1 : 0.5, port); // the length that the saved text sets: 10 is nearest
   }
   // A wired prompt is the step's input, not one of its priced settings.
   const prompt = priced(tv, video, [{ from: { node: "t", port: "text" }, to: { node: "v", port: "prompt" } }], [text]);
