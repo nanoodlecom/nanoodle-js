@@ -24,7 +24,7 @@ import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
-import { portName, savedInstead, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withVideoWires } from "./video-reference.mjs";
+import { portName, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withVideoWires } from "./video-reference.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
 export { loraParams } from "./lora.mjs";
@@ -609,7 +609,6 @@ const STEPS = {
     const own = videoOpts(n, inp, ctx), wires = extraWires(n, inp, ctx);
     // Two people: each voice goes out under its own name, and neither is cut.
     if (wires.length) return sendVideo(n, inp, ctx, own, { image: { url: picture, what: "portrait image" }, wires });
-    savedInstead(soundKey(inp.audio), own.extra, (message) => noteDropped(ctx, message));
     let portrait; // as it went out last
     const post = (sound) => ctx.video(mdl(n), prompt, { [soundKey(sound)]: sound, ...own }, portrait);
     const submit = (sound, refused) => sendPictures([{ url: picture, what: "portrait image" }], inlineLength(sound), ctx, ([image]) => {

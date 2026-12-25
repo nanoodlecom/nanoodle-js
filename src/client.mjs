@@ -573,6 +573,11 @@ export class NanoClient {
     if (opts.audioDataUrl) body.audioDataUrl = opts.audioDataUrl;
     if (opts.lora) Object.assign(body, opts.lora); // LoRA params (lora_url_1.. for LTX video)
     if (opts.extra) Object.assign(body, opts.extra); // fields.modelOpts — per-model knobs incl. seed
+    // What a wire brings wins over a copy saved in modelOpts, a link and a file being two names for one thing.
+    for (const names of [["imageDataUrl"], ["last_image"], ["videoUrl", "videoDataUrl"], ["audioUrl", "audioDataUrl"]]) {
+      const given = names.map((name) => ({ ...opts, imageDataUrl })[name]);
+      if (given.some(Boolean)) names.forEach((name, i) => { if (given[i]) body[name] = given[i]; else delete body[name]; });
+    }
     // node-owned dims win over stale modelOpts copies (twin of the app runtime)
     if (opts.duration) body.duration = opts.duration;
     if (opts.aspect_ratio) body.aspect_ratio = opts.aspect_ratio;

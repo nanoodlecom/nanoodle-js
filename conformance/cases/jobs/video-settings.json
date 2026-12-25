@@ -566,21 +566,18 @@
   },
   {
     "name": "end-frame",
-    "note": "a last_image in modelOpts goes out instead of a wired end frame, also an empty one, and a warning says so",
+    "note": "a wired end frame wins over a last_image in modelOpts",
     "graph": {
       "nodes": [
         {"id": "still", "type": "text", "fields": {"text": "https://cdn.example/i.png"}},
         {"id": "end", "type": "text", "fields": {"text": "https://cdn.example/end.png"}},
         {"id": "a", "type": "ivideo", "fields": {"model": "m1", "prompt": "a", "modelOpts": {"last_image": "https://cdn.example/old.png"}}},
-        {"id": "b", "type": "ivideo", "fields": {"model": "m1", "prompt": "b", "modelOpts": {"last_image": ""}}},
-        {"id": "c", "type": "ivideo", "fields": {"model": "m1", "prompt": "c", "modelOpts": {"last_image": "https://cdn.example/old.png"}}}
+        {"id": "b", "type": "ivideo", "fields": {"model": "m1", "prompt": "b", "modelOpts": {"last_image": "https://cdn.example/old.png"}}}
       ],
       "links": [
         {"id": "1", "from": {"node": "still", "port": "text"}, "to": {"node": "a", "port": "image"}},
         {"id": "2", "from": {"node": "end", "port": "text"}, "to": {"node": "a", "port": "endframe"}},
-        {"id": "3", "from": {"node": "still", "port": "text"}, "to": {"node": "b", "port": "image"}},
-        {"id": "4", "from": {"node": "end", "port": "text"}, "to": {"node": "b", "port": "endframe"}},
-        {"id": "5", "from": {"node": "still", "port": "text"}, "to": {"node": "c", "port": "image"}}
+        {"id": "3", "from": {"node": "still", "port": "text"}, "to": {"node": "b", "port": "image"}}
       ]
     },
     "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}},
@@ -590,14 +587,11 @@
       {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false}
     ],
     "expect": {
-      "statuses": {"a": "done", "b": "done", "c": "done"},
+      "statuses": {"a": "done", "b": "done"},
       "requests": [
-        {"path": "/api/generate-video", "bodyExact": {"model": "m1", "prompt": "a", "imageDataUrl": "https://cdn.example/i.png", "last_image": "https://cdn.example/old.png"}},
-        {"path": "/api/generate-video", "bodyExact": {"model": "m1", "prompt": "b", "imageDataUrl": "https://cdn.example/i.png", "last_image": ""}},
-        {"path": "/api/generate-video", "bodyExact": {"model": "m1", "prompt": "c", "imageDataUrl": "https://cdn.example/i.png", "last_image": "https://cdn.example/old.png"}}
-      ],
-      "warnings": ["input-dropped", "input-dropped"],
-      "report": {"warnings": {"$contains": {"nodeId": "a", "code": "input-dropped", "message": {"$re": "end frame.*last_image.*modelOpts"}}}}
+        {"path": "/api/generate-video", "bodyExact": {"model": "m1", "prompt": "a", "imageDataUrl": "https://cdn.example/i.png", "last_image": "https://cdn.example/end.png"}},
+        {"path": "/api/generate-video", "bodyExact": {"model": "m1", "prompt": "b", "imageDataUrl": "https://cdn.example/i.png", "last_image": "https://cdn.example/old.png"}}
+      ]
     }
   },
   {

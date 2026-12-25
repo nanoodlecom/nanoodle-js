@@ -461,7 +461,7 @@ An input counts as wired when it brings something. `null` and an empty text do n
 
 Lists are in port order.
 
-**A wire and a saved value.** When `modelOpts` has a value under the name in the table, the wire replaces it. Three names are the other way round: `last_image`, `audioUrl` and `audioDataUrl`. There the value in `modelOpts` goes out, an empty text too, and what the wire brings does not. The warning `input-dropped` says so. This also holds for the port `audio` of `lipsync`. Two different names never replace each other: with a saved `audioUrl` and a wired file, `audioUrl` and `audioDataUrl` both go out.
+**A wire and a saved value.** When `modelOpts` has a value under the name in the table, the wire replaces it. The same holds for what every video step sends by itself: `imageDataUrl`, the clip and the sound. A link and a file are two names for one thing there: a wired sound replaces a saved `audioUrl` and a saved `audioDataUrl`, and a wired clip a saved `videoUrl` and a saved `videoDataUrl`. A saved value goes out when nothing is wired. Other names never replace each other.
 
 **When a model takes them**
 

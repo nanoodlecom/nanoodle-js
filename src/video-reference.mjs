@@ -249,7 +249,7 @@ export function videoJobOpts(type, it, opts, wired) {
   return !job || job.value === String(opts?.[job.key] ?? job.def) ? opts : { ...opts, [job.key]: job.value };
 }
 
-/** The names under which the wired extra inputs replace a saved setting. A saved last_image goes out instead of the wire (client.video). */
+/** The names under which the wired extra inputs replace a saved setting. */
 export function videoSentKeys(type, it, opts, wired) {
   const takes = videoPorts(type, it, opts);
   return [...new Set(wired.map((port) => takes[portWord(port)]?.key).filter((key) => key && key !== "last_image"))];
@@ -305,18 +305,11 @@ export function checkVideoWires(type, it, opts, wired, values) {
   }
 }
 
-/** These go out as they are saved in modelOpts, also when something is wired. A wire replaces every other name. */
-const SAVED_FIRST = ["last_image", "audioUrl", "audioDataUrl"];
+/** The request's own fields: client.video lets them win over a copy in modelOpts. */
+const OWN_FIELDS = ["last_image", "audioUrl", "audioDataUrl"];
 
 /** The request's own field for a sound: a link or the file itself. */
 export const soundKey = (sound) => (/^https?:/i.test(sound) ? "audioUrl" : "audioDataUrl");
-
-/** Does a saved value go out in place of what is wired? Says so. */
-export function savedInstead(key, opts, note) {
-  if (!SAVED_FIRST.includes(key) || !Object.hasOwn(opts, key)) return false;
-  note(`${key === "last_image" ? "end frame" : "wired audio"} ignored — the ${key} saved in modelOpts is used instead`);
-  return true;
-}
 
 /** The place of an avatar's own sound when it speaks with two voices. */
 const LEFT_VOICE = { key: "left_audio" };
@@ -361,7 +354,7 @@ export function videoWires(type, it, opts, inp, note) {
       const value = wireValue(type, it, port, spec, file);
       if (list) (files[word] ??= []).push(value);
       const key = spec.key ?? soundKey(value);
-      if (list ? files[word].length <= spec.cap : !savedInstead(key, opts, note)) out.push({ port, key, kind, list, value });
+      if (!list || files[word].length <= spec.cap) out.push({ port, key, kind, list, value });
       if (!list) break;
     }
   }
@@ -383,7 +376,7 @@ export function withVideoWires(opts, wires) {
   const out = { ...opts, extra: { ...opts.extra } }, lists = {};
   for (const { key, kind, list, value } of wires) {
     if (list) (lists[key] ??= []).push(value);
-    else (SAVED_FIRST.includes(key) ? out : out.extra)[key] = value;
+    else (OWN_FIELDS.includes(key) ? out : out.extra)[key] = value;
     if (list && kind === "image") Object.assign(out, { refKey: key, refImages: lists[key] });
     else if (list) out.extra[key] = lists[key];
   }
