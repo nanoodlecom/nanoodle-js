@@ -11,6 +11,7 @@ import { EDIT_IMG_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFra
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
 import { soundFor } from "./local-media.mjs";
 import { mediaBytes } from "./media.mjs";
+import { feedsGlbStep, moveViews } from "./model3d-request.mjs";
 import { checkMissingFiles, checkStillRender } from "./missing-outputs.mjs";
 import { RUNNERS } from "./nodes.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
@@ -20,7 +21,7 @@ import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./val
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
 /** Ports whose value is media a later node will fetch or inline. */
-const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|background|model|sheet|paletteImage)$|^(?:img|image|vid|clip|ref|frame)\d*$/;
+const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|background|model|reference|sheet|paletteImage)$|^(?:img|image|vid|clip|ref|frame)\d*$/;
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
 
 function mediaOutputKeys(node, out) {
@@ -329,8 +330,8 @@ class GraphRun {
 
   /** Sort wired values into port inputs and field overrides. */
   async resolveInputs(n, supplied) {
-    const inp = {};
-    let fields = this.fields.get(n.id);
+    let inp = {}, fields = this.fields.get(n.id);
+    const { model: chosen } = fields;
     // Wires that brought nothing leave the stored value, read as if they were not there.
     const brought = new Set(supplied.map(({ link }) => link.to.port));
     for (const link of this.inbound.get(n.id)) {
@@ -348,6 +349,7 @@ class GraphRun {
         if (port === "language") fields.languagePicked = fields.language; // a choice (speechLanguage)
       }
     }
+    if (n.type === "model3d" && fields.model !== chosen) inp = moveViews(inp, chosen, fields.model, this.catalog);
     // The floor applies to the resolved frame count, which a wire can override.
     // The extractor still uses the requested stride and range.
     if (n.type === "vframes") {
@@ -523,6 +525,7 @@ class GraphRun {
       catalog: this.catalog,
       // How good a cut sound must be for the steps that take it.
       sound: soundFor(this.outbound.get(n.id).map((link) => this.byId.get(link.to.node)?.type)),
+      wantsGlb: feedsGlbStep(this.outbound.get(n.id), (id) => this.byId.get(id)?.type),
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
       // Something else went out than what was wired or set. It stays in the result.
       note: (code, message) => this.note(step, code, message),

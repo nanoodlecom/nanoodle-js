@@ -4,13 +4,14 @@ import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { airParams } from "./air.mjs";
 import { audioParams, extraParams, filledText, remixMode, remixParams, speechLanguage } from "./audio-params.mjs";
-import { catItem, chatModelCan, frameRateKey, listsAspectRatio, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, model3dReturns, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
+import { catItem, chatModelCan, frameRateKey, listsAspectRatio, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, model3dReturns, LOWPOLY, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { ASPECT_RATIO_MODELS, ruleFor } from "./model-rules.mjs";
 import { submitRefused } from "./http.mjs";
+import { checkJsonSettings, glbSetting, placePictures, planPictures } from "./model3d-request.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
-import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
+import { choiceOptions, jsNumber, modelOpts, wholeNumber } from "./values.mjs";
 import { isDataUrl, MEDIA_INLINE_MAX, requestTooLarge } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
@@ -210,12 +211,6 @@ function llmOpts(n) {
   return o;
 }
 
-/** The model's own keys. Only an object has any: spreading text would send each character as a key. */
-function modelOpts(n) {
-  const opts = n.fields.modelOpts;
-  return opts && typeof opts === "object" && !Array.isArray(opts) ? opts : {};
-}
-
 /** The size an image request sends: the node's, else 1024x1024 when it is blank or zero (isUnset), as the estimate prices it. */
 function imageSize(n) { return isUnset(n.fields.size) ? "1024x1024" : n.fields.size; }
 
@@ -305,25 +300,6 @@ function modelRefSpec(model, ctx) {
     if (mx != null && +mx > 0) cap = +mx;
   }
   return { key, cap: cap != null ? cap : refMaxFor(model, m.pricing) };
-}
-
-/**
- * Multi-view spec for a 3D model: {key, cap, min} or null. Catalog-driven
- * like modelRefSpec — Tripo's line declares `images` (array, 2–4, "use
- * instead of image_url", ordered front/left/back/right), Hyper3D declares
- * `image_urls` (1–5). No catalog entry or no declared array param → null:
- * for 3D we never guess a param name.
- */
-function model3dViewSpec(model, ctx) {
-  const m = catItem(ctx && ctx.catalog, "model3d", model);
-  if (!m) return null;
-  const sp = m.supported_parameters || {}, pp = sp.parameters || sp;
-  const key = ["images", "image_urls"].find((k) => pp[k]?.type === "array");
-  if (!key) return null;
-  const d = pp[key];
-  const cap = Number.isSafeInteger(d.maxItems) ? d.maxItems : 4;
-  const min = Number.isSafeInteger(d.minItems) ? Math.max(1, d.minItems) : 2;
-  return cap >= Math.max(2, min) ? { key, cap, min } : null;
 }
 
 /** Attach wired refs to video opts under the model's real key, clamped to its cap (twin of the app runtimes: say so, never silently discard). */
@@ -722,10 +698,10 @@ const STEPS = {
   // model on the `model` wire and receive it as the `model_url` parameter.
   async model3d(n, inp, ctx) {
     const model = String((n.fields && n.fields.model) || "").trim() || MODEL3D_IMAGE_DEFAULT;
-    const mods = model3dInputMods(ctx && ctx.catalog, model);
-    const { returns, picture } = model3dReturns(ctx?.catalog, model);
+    const catalog = ctx?.catalog;
+    const mods = model3dInputMods(catalog, model);
+    const { returns, picture } = model3dReturns(catalog, model);
     const prompt = promptOf(n, inp);
-    const image = mods.image ? (inp.image || n.fields.image || "") : "";
     const mesh = mods.mesh ? (inp.model || "") : "";
     if (inp.model && !mods.mesh) {
       noteDropped(ctx, "This model generates from scratch — the model wire stays, but this run ignores it.");
@@ -733,37 +709,33 @@ const STEPS = {
     if (prompt && !mods.text && ctx && ctx.progress) {
       ctx.progress("This model takes an image only — the prompt stays, but this run ignores it.");
     }
-    const extra = { ...modelOpts(n) };
-    if (mesh) extra.model_url = mesh; // the wire wins over a static modelOpts copy
-    // Multi-view (Edge Styles S4): image2… wires are ordered views for the
-    // models whose catalog declares an images/image_urls array. The array
-    // REPLACES the single image (the catalog's own "use instead of"
-    // wording; verified live on tripo3d/v2.5). Below the declared minimum
-    // or on a single-image model the extra wires are ignored, with a note.
-    let pictures = [{ url: image || null, what: "source image" }], viewKey = null;
-    const views = collectPorts(inp, EDIT_IMG_RE);
-    if (!mesh && mods.image && views.length > 1) {
-      const spec = model3dViewSpec(model, ctx);
-      if (spec && views.length >= spec.min) {
-        // Do not mix wired views with a stale input saved under another model.
-        for (const key of ["images", "image_urls", "imageDataUrl", "image_url"]) delete extra[key];
-        viewKey = spec.key;
-        pictures = views.slice(0, spec.cap).map((url) => ({ url, what: "view image" }));
-        if (views.length > spec.cap) {
-          noteDropped(ctx, "dropped " + (views.length - spec.cap) + " view image(s) over this model's limit of " + spec.cap);
-        }
-      } else {
-        noteDropped(ctx, spec
-          ? "this model needs at least " + spec.min + " views for multi-view — using the first image only"
-          : "extra view image(s) ignored — this model takes a single image");
+    const wired = { image: n.fields.image, ...inp };
+    const ports = Object.keys(wired).filter((port) => EDIT_IMG_RE.test(port) && wired[port]).map(portIdx).sort((a, b) => a - b);
+    const plan = planPictures({ catalog, model, wired: ports, mesh: !!mesh, reference: !!inp.reference });
+    if (plan.left) noteDropped(ctx, `${plan.left} view image(s) left out — without a model catalog nanoodle cannot tell how this model takes them`);
+    const settings = { ...modelOpts(n) };
+    if (mesh) {
+      settings.model_url = mesh; // the wire wins over a static modelOpts copy
+      if (model === LOWPOLY) settings.input_mode = "mesh";
+    }
+    const glb = ctx?.wantsGlb ? glbSetting(settings, catalog, model) : null;
+    if (glb) {
+      settings[glb.key] = glb.value;
+      if (!Array.isArray(glb.was) && n.fields.modelOpts?.[glb.key] != null) {
+        noteChanged(ctx, "setting-dropped", `the format "${glb.was}" was not sent, because the next step opens GLB. Remove its wire to get ${glb.was}`);
       }
     }
+    checkJsonSettings(placePictures(settings, plan, () => null, null), catalog, model);
+    // The wired pictures go out in this order: the single one or the views, then the reference.
+    const sent = [...new Set([...(plan.image == null ? [] : [plan.image]), ...plan.views.map((v) => v.port)])];
+    const pictures = sent.map((port) => ({ url: wired[port === 1 ? "image" : "image" + port], what: plan.views.length ? "view image" : "source image" }));
+    if (plan.reference) pictures.push({ url: inp.reference, what: "reference image" });
     const result = await sendPictures(pictures, { model: inlineLength(mesh) }, ctx, (urls) => ctx.video(model, mods.text ? prompt : "", {
-      extra: viewKey ? { ...extra, [viewKey]: urls } : extra,
+      extra: placePictures(settings, plan, (port) => urls[sent.indexOf(port)], urls[sent.length]),
       mediaKind: "model3d",
       wantAssets: true,
       returns,
-    }, viewKey ? null : urls[0]));
+    }, plan.image == null ? null : urls[sent.indexOf(plan.image)]));
     if (typeof result === "string") return { model: result };
     const { url, assets, text } = result;
     return { ...(url ? { model: url } : {}), ...assetOutputs(assets, url, "model3d", { picture, report: returns?.includes("json") }), ...(text ? { text } : {}) };

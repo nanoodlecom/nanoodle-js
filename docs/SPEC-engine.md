@@ -353,7 +353,7 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 - `ivideo` sends `image` as the first picture. `endframe`, when wired, is always sent as the last one.
 - `vedit` sends the clip, and `keyframe` with `keyframeTime` in seconds. `background` must be a public `https` link, with MP4 output.
 - `lipsync` sends the sound and a portrait. Some models need no portrait. The catalog says which.
-- `model3d` sends a picture, a prompt or a mesh, depending on the model. Without a model it uses `tripo3d/v2.5`, which takes a picture only.
+- `model3d` sends pictures, a prompt or a mesh, depending on the model. [More below](#what-a-3d-model-is-given). Without a model it uses `tripo3d/v2.5`, which takes a picture only.
 
 ### Sound
 
@@ -394,6 +394,40 @@ An output that the entry does not list is refused with `invalid-setting` before 
 
 The message of `body-too-large` names what fills the request, with advice that works for it: a 3D file with its size, whatever pictures go with it, or else the video, the sound, the pictures or the text, whichever takes the most room. Only sound can be cut with a `trim` step, so only a message about sound says that.
 
+### What a 3D model is given
+
+A single picture goes out as `imageDataUrl`: the one wired to `image`, else the one stored in the step. A 3D file on the `model` port goes out as `model_url` to a model that takes one. `hyper3d/lowpoly` also gets `input_mode: "mesh"` then. It is the only such model that runs without a 3D file, unless `input_mode` is `mesh` in its settings.
+
+**Several pictures.** `image`, `image2`, `image3` … are views of one object. The model takes them under the first of these keys that its catalog entry lists as an array: `images`, `image_urls`, `view_images`, `multiview_image_urls`. The entry also tells whether the ports stand for sides:
+
+| The entry | The ports | The request |
+| --- | --- | --- |
+| lists sides in `items.properties.view.enum` | `image` is the front, `image2` the first side in the list, and so on | `imageDataUrl` with the front, and a list of `{ "view", "image_url" }` with the others. A side can be left out. A stored setting `view_<side>` gives way to the wire. |
+| has a text like `front, left, back, right` in the description of the key | in that order | the list, in that order. No side before the last one can be left out. |
+| names no sides | in port order | the list. The first wired picture takes the first place. |
+
+A list takes the place of `images`, `image_urls`, `imageDataUrl` and `image_url` in the settings. A single picture is never sent as a list.
+
+These are refused before anything is paid, because the result would lack a picture:
+
+| Problem | Code |
+| --- | --- |
+| The model names sides, and `image` is not there. A prompt does not change that. | `missing-input` |
+| A side is missing in a fixed order | `missing-input` |
+| Fewer pictures than `minItems` | `missing-input` |
+| More pictures than the model takes: `maxItems`, or 4 without it, or the number of named sides, or one | `unsupported-model-input` |
+| A 3D file and several pictures, unless the key is `multiview_image_urls` | `unsupported-model-input` |
+
+Without a catalog entry the key is not known, and it is not guessed: only the first picture is sent, and `input-dropped` tells about the others. `image` must be there.
+
+**A model from a wire.** The ports still show the sides of the model that is chosen in the step. When both that model and the one that runs name their sides, each picture goes to the port with its side on the one that runs. A side that this one lacks stops the step with `unsupported-model-input`.
+
+**A reference picture.** `reference` guides the look, or marks the parts. It goes out under the first of these keys that the entry lists: `texture_image`, `texture_image_url`, `style_image`, `ref_image`. When that is `texture_image_url`, several views go out, and the entry lists `texture_image_urls`, it goes out as a list with one item under that key. A model that lists none of them, or no entry, is refused with `unsupported-model-input`.
+
+**Settings.** A setting in `modelOpts` that the entry lists as `array` or `object` and that is still text has a mistake in its JSON. It is refused with `invalid-setting`.
+
+**The format.** When the `model` output is wired to the `model` port of a `render3d` or `slice-3d`, the model is asked for as GLB, which those open. The setting is one whose key is `format`, ends in `_format` or is `target_formats`, and whose `options` have `glb` in any letter case. Its value now is the one in `modelOpts`, else the one in `supported_parameters.defaults`, else its own `default`. When there is one and it is not GLB, a single choice becomes GLB, and GLB is added to a list. When a single choice was made in `modelOpts`, the warning `setting-dropped` tells so.
+
 ### The language of speech
 
 `language` of a `tts` step is left out in these cases. Spaces around it do not count.
@@ -417,6 +451,7 @@ Some picture, video and sound models limit the length of a prompt. The executors
 | --- | --- |
 | The catalog says that the model cannot take this kind: a picture or sound for `llm`, `vision` or `decide`, a portrait for `lipsync`, a character image for `vedit`, a picture for `model3d`, a file for a `remix` model that takes only links | Refused with `unsupported-model-input` before anything is paid |
 | Extras: references or a keyframe that the model does not list, pictures over its limit, a mesh for a model that builds from scratch | Left out, with the warning `input-dropped` |
+| Pictures for `model3d` that the model cannot take [as they are wired](#what-a-3d-model-is-given) | Refused before anything is paid |
 | The model is not in the catalog, or there is no catalog | Sent. References go out in the way that is known for the model family. |
 
 ## Catalogs

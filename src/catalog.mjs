@@ -67,6 +67,8 @@ export function chatModelCan(catalog, model, flag) {
 // Image→3D (Tripo) takes a photo only. Hunyuan Rapid takes text and an optional image.
 // Mesh processors can be run offline from a saved graph without fetching the model list.
 export const MODEL3D_IMAGE_DEFAULT = "tripo3d/v2.5";
+/** It thins out a mesh, or makes one from a prompt or pictures. */
+export const LOWPOLY = "hyper3d/lowpoly";
 const MODEL3D_TEXT_DEFAULT = "wavespeed-ai/hunyuan-3d-v3.1-rapid";
 
 export function model3dInputMods(catalog, id) {
@@ -80,7 +82,7 @@ export function model3dInputMods(catalog, id) {
     if (mods.length) return { image: mods.includes("image"), text: mods.includes("text"), mesh: mods.includes("3d") };
   }
   if (id === "hyper3d/rigging") return { image: true, text: false, mesh: true };
-  if (id === "hyper3d/lowpoly") return { image: true, text: true, mesh: true };
+  if (id === LOWPOLY) return { image: true, text: true, mesh: true };
   if (id === "tripo3d/segment") return { image: false, text: false, mesh: true };
   if (id === MODEL3D_IMAGE_DEFAULT) return { image: true, text: false, mesh: false };
   if (id === MODEL3D_TEXT_DEFAULT) return { image: true, text: true, mesh: false };

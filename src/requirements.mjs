@@ -4,7 +4,7 @@
  */
 import { airParams } from "./air.mjs";
 import { extraParams, remixTrack } from "./audio-params.mjs";
-import { catItem, chatModelCan, model3dInputMods, modelId, MODEL3D_IMAGE_DEFAULT, videoInputMods } from "./catalog.mjs";
+import { catItem, chatModelCan, model3dInputMods, modelId, LOWPOLY, MODEL3D_IMAGE_DEFAULT, videoInputMods } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
@@ -18,7 +18,8 @@ import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
-import { choiceOptions, jsNumber } from "./values.mjs";
+import { checkJsonSettings, placePictures, planPictures } from "./model3d-request.mjs";
+import { choiceOptions, jsNumber, modelOpts } from "./values.mjs";
 import { transcriptFields, transcriptSource } from "./transcript.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
 
@@ -191,7 +192,7 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
   }
   checkHeldMedia(type, f, { media, ports, known, catalog });
   if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), catalog });
-  if (type === "model3d" && known("model")) checkModel3d(f, { known, has, count, hasPortOrField, catalog });
+  if (type === "model3d" && known("model")) checkModel3d(f, { known, has, ports, count, hasPortOrField, catalog });
   if (PROMPT_STEPS.has(type) && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
 
   const step = { ...node, type, fields: f };
@@ -273,20 +274,21 @@ function checkDecide(f, { known, has, images, catalog }) {
   }
 }
 
-function checkModel3d(f, { has, count, hasPortOrField, catalog }) {
-  const takes = model3dInputMods(catalog, String(f.model || "").trim() || MODEL3D_IMAGE_DEFAULT);
-  if (takes.mesh) {
-    if (!has("model")) throw missing("Connect a model first.");
-    return;
-  }
-  if (!takes.image && count(EDIT_IMG_RE)) {
+function checkModel3d(f, { known, has, ports, count, hasPortOrField, catalog }) {
+  const model = String(f.model || "").trim() || MODEL3D_IMAGE_DEFAULT;
+  const takes = model3dInputMods(catalog, model), mesh = takes.mesh && has("model");
+  if (!takes.image && !takes.mesh && count(EDIT_IMG_RE)) {
     throw unsupported("this 3D model takes text only — remove the image wire, or pick a model that takes pictures");
   }
-  const image = takes.image && hasPortOrField("image"), prompt = takes.text && hasPortOrField("prompt");
+  const wired = [...ports.keys()].filter((port) => EDIT_IMG_RE.test(port) && has(port)).map((port) => +port.slice(5) || 1);
+  if (!ports.has("image") && filled(f.image)) wired.push(1);
+  const plan = planPictures({ catalog, model, wired: wired.sort((a, b) => a - b), mesh, reference: has("reference") });
+  if (known("modelOpts")) checkJsonSettings(placePictures(modelOpts({ fields: f }), plan, () => null, null), catalog, model);
+  if (mesh) return;
+  // One of them also makes a mesh from a prompt or pictures.
+  if (takes.mesh && (model !== LOWPOLY || (known("modelOpts") && modelOpts({ fields: f }).input_mode === "mesh"))) throw missing("Connect a model first.");
+  const image = takes.image && wired.length > 0, prompt = takes.text && hasPortOrField("prompt");
   if (!image && !prompt) {
     throw missing(!takes.text ? "Connect an image first." : !takes.image ? "Add a prompt first." : "Add a prompt or connect an image first.");
-  }
-  if (takes.image && !image && count(EDIT_IMG_RE)) {
-    throw missing("connect the first view to the image port before adding other views");
   }
 }

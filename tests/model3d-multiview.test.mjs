@@ -6,8 +6,8 @@ import { startMockServer, mockOpts, PNG_DATA_URL } from "./harness/mock-server.m
 // model3d multi-view (Edge Styles S4): image2… wires are ordered views
 // for models whose catalog declares an images/image_urls array (Tripo
 // line: `images`, 2–4, "use instead of image_url"; Hyper3D: image_urls).
-// The array replaces the single imageDataUrl; below the model's minimum
-// or on single-image models the extra wires are ignored with a note.
+// The array replaces the single imageDataUrl. More pictures than the model
+// takes, or fewer than its list needs, stop the step before it is paid for.
 // Live-verified on tripo3d/v2.5 (run vid_mwr7echc1ac47d48a885): a body
 // carrying only `images: [front, side]` completed, and the GLB's
 // geometry consumed BOTH views — a red disc (front) × blue slab (side)
@@ -61,17 +61,18 @@ test("two views ride the declared images array instead of imageDataUrl", async (
   assert.equal(body.imageDataUrl, undefined);
 });
 
-test("five views clamp to the declared max of 4, with a drop note", async (t) => {
-  const { body, notes } = await runViews(t, 5, tripoCatalog);
-  assert.equal(body.images.length, 4);
-  assert.ok(notes.some((m) => /dropped 1 view image/.test(m)), notes.join(" | "));
+test("five views are refused by a model that takes 4", async (t) => {
+  await assert.rejects(runViews(t, 5, tripoCatalog), { code: "unsupported-model-input", message: /at most 4 pictures/ });
 });
 
-test("single-image model: extra views ignored with a note, primary rides imageDataUrl", async (t) => {
-  const { body, notes } = await runViews(t, 3, singleCatalog);
-  assert.equal(body.images, undefined);
+test("single-image model: several views are refused", async (t) => {
+  await assert.rejects(runViews(t, 3, singleCatalog), { code: "unsupported-model-input", message: /takes one picture, and 3 are wired/ });
+});
+
+test("a model that no catalog knows gets the first image, with a note about the others", async (t) => {
+  const { body, notes } = await runViews(t, 3, undefined);
   assert.equal(body.imageDataUrl, PNG_DATA_URL);
-  assert.ok(notes.some((m) => /extra view image\(s\) ignored/.test(m)), notes.join(" | "));
+  assert.ok(notes.some((m) => /2 view image\(s\) left out/.test(m)), notes.join(" | "));
 });
 
 test("one view only: the ordinary single-image path, no array", async (t) => {
@@ -96,13 +97,10 @@ test("image_urls keeps port order and replaces stale input fields", async (t) =>
   assert.equal(body.seed, 42);
 });
 
-test("below the view minimum or without an array declaration, keep the first image", async (t) => {
-  for (const spec of [{ type: "array", minItems: 3 }, { type: "string" }]) {
+test("fewer views than the list needs, or no list at all, are refused", async (t) => {
+  for (const [spec, message] of [[{ type: "array", minItems: 3 }, /at least 3 pictures/], [{ type: "string" }, /takes one picture/]]) {
     const catalog = structuredClone(tripoCatalog);
     catalog.model3d[0].supported_parameters.parameters.images = spec;
-    const { body, notes } = await runViews(t, 2, catalog);
-    assert.equal(body.imageDataUrl, PNG_DATA_URL);
-    assert.equal(body.images, undefined);
-    assert.ok(notes.some((m) => /needs at least 3 views|extra view image/.test(m)));
+    await assert.rejects(runViews(t, 2, catalog), { message });
   }
 });

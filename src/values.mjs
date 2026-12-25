@@ -189,3 +189,9 @@ export function coerceInput(entry, value, mediaOpts) {
   }
   return value == null ? value : String(value);
 }
+
+/** The model's own keys. Only an object has any: spreading text would send each character as a key. */
+export function modelOpts(node) {
+  const opts = node.fields.modelOpts;
+  return opts && typeof opts === "object" && !Array.isArray(opts) ? opts : {};
+}

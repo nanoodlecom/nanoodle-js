@@ -47,6 +47,7 @@
 import { wholeNumber } from "./values.mjs";
 import { REF_PORT_RE, EDIT_IMG_RE, isInputPort } from "./graph.mjs";
 import { catItem, frameRateKey, pricingAdvertisesRefs, model3dInputMods } from "./catalog.mjs";
+import { model3dViews, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
 import { cleanVoiceEstSeconds, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
@@ -1022,7 +1023,7 @@ function model3dInputPrice(model, node, graph) {
   if (!keys.some((k) => /^(?:text|image|multiview):/.test(k))) return null;
   const f = node.fields || {};
   const { views, mods, viewsGo } = model3dInputs(model, node, graph);
-  const wired = views.size > 1 ? "multiview" : (views.size || String(f.image || "").trim()) ? "image" : "text";
+  const wired = views.size > 1 ? "multiview" : views.size ? "image" : "text";
   const input = !mods.image || wired === "text" ? "text" : wired === "multiview" && viewsGo ? "multiview" : "image";
   if (input === wired) return model3dInputTable(model, f, input);
   const sent = model3dInputTable(model, f, input);
@@ -1040,8 +1041,8 @@ function model3dInputPrice(model, node, graph) {
 // What the 3D runner does with the wired inputs (nodes.mjs model3d): a wired
 // mesh goes out only to a model that takes one, and replaces modelOpts'
 // model_url. The wired views go out as one list only to a model that takes
-// images and declares a view list they reach the minimum of, and not beside a
-// mesh; that list replaces every image key in modelOpts. Else one image goes
+// images and declares a view list, and beside a mesh only under a key made for
+// that; the list replaces every image key in modelOpts. Else one image goes
 // out and those modelOpts keys stay.
 function model3dInputs(model, node, graph) {
   const views = new Set();
@@ -1051,13 +1052,11 @@ function model3dInputs(model, node, graph) {
     if (l.to.port === "model") meshWired = true;
   }
   const mods = model3dInputMods({ model3d: [model] }, model.id);
-  const sp = model.supported_parameters || {}, pp = sp.parameters || sp;
-  const list = ["images", "image_urls"].map((k) => pp[k]).find((d) => d && d.type === "array");
-  const min = list && Number.isSafeInteger(list.minItems) ? Math.max(1, list.minItems) : 2;
-  const cap = list && Number.isSafeInteger(list.maxItems) ? list.maxItems : 4;
+  if (String((node.fields || {}).image || "").trim()) views.add("image"); // a wire replaces the stored one
+  const list = model3dViews(model);
   const meshGoes = mods.mesh && meshWired;
-  const viewsGo = mods.image && views.size > 1 && !!list && cap >= Math.max(2, min) && views.size >= min && !meshGoes;
-  return { views, mods, viewsGo, meshGoes };
+  const viewsGo = mods.image && views.size > 1 && !!list && views.size >= list.min && views.size <= list.max && (!meshGoes || list.key === "multiview_image_urls");
+  return { views, mods, viewsGo, meshGoes, viewKey: list && list.key };
 }
 function model3dInputTable(model, f, input) {
   const p = model.pricing || {}, by = p.per_run_by_variant;
@@ -1551,7 +1550,7 @@ function nodeUnitUsd(node, catItem, graph) {
     // With one price for every input and the run, media cannot change the price.
     const onePrice = new Set([...vals, _num((untracked(pricing) || {}).per_run)].filter((v) => v != null)).size <= 1;
     // The views the runner sends replace every image key, and a mesh it sends replaces model_url.
-    const replaced = new Set([...(sends.viewsGo ? ["images", "image_urls", "imageDataUrl", "image_url"] : []), ...(sends.meshGoes ? ["model_url"] : [])]);
+    const replaced = new Set([...(sends.viewsGo ? [...SINGLE_PICTURE_KEYS, sends.viewKey] : []), ...(sends.meshGoes ? ["model_url"] : [])]);
     freeFormGuesses(f.modelOpts, "modelOpts", {
       model: id,
       media: vals.length && Math.min(...vals) !== Math.max(...vals)

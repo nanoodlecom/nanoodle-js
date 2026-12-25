@@ -311,13 +311,11 @@ test("a 3D model priced by input is priced for the input the runner sends, not e
   const tp = priced(t, textOnly, wire("image"), [src]);
   assert.equal(tp.strict.usd, null);
   near(tp.loose.usd, 0.6);   // never below what was quoted for the wired image
-  // Two views to a model whose entry asks for at least three: one image goes out.
+  // Two views to a model whose entry asks for at least three: a run refuses them.
   const three = { model3d: [{ id: "m/views", supported_parameters: { parameters: { images: { type: "array", minItems: 3, maxItems: 4 } } },
     pricing: { per_run: 0.6, per_run_by_variant: by, default_variant: "image:standard" } }] };
   const v = { id: "n", type: "model3d", fields: { model: "m/views", prompt: "a chair" } };
-  const two = await sentBody(v, three, { image: PNG_DATA_URL, image2: PNG_DATA_URL });
-  assert.equal("images" in two, false);
-  assert.equal(typeof two.imageDataUrl, "string");
+  assert.equal(await sentBody(v, three, { image: PNG_DATA_URL, image2: PNG_DATA_URL }), null);
   const vp = priced(v, three, wire("image", "image2"), [src]);
   assert.equal(vp.strict.usd, null);
   near(vp.loose.usd, 0.9);
@@ -336,11 +334,12 @@ test("media saved in a 3D step's modelOpts goes out unless the views or the mesh
   const src = { id: "u", type: "upload", fields: { image: PNG_DATA_URL } };
   const wire = (...ports) => ports.map((p) => ({ from: { node: "u", port: "image" }, to: { node: "n", port: p } }));
   const n = { id: "n", type: "model3d", fields: { model: "m/views", prompt: "a chair", modelOpts: { images: saved } } };
-  // Two views fall short of the minimum: one image goes out, and the saved list with it.
-  const two = await sentBody(n, three, { image: PNG_DATA_URL, image2: PNG_DATA_URL });
-  assert.equal(typeof two.imageDataUrl, "string");
-  assert.equal(two.images.length, 4);
-  assert.equal(two.images[0], saved[0]);
+  // A single picture goes out, and the saved list with it.
+  const one = await sentBody(n, three, { image: PNG_DATA_URL });
+  assert.equal(typeof one.imageDataUrl, "string");
+  assert.deepEqual(one.images, saved);
+  // Two views fall short of the minimum: a run refuses them.
+  assert.equal(await sentBody(n, three, { image: PNG_DATA_URL, image2: PNG_DATA_URL }), null);
   assert.equal(priced(n, three, wire("image", "image2"), [src]).strict.usd, null);
   // Three views reach it and replace the saved list: the catalog's price.
   const views = await sentBody(n, three, { image: PNG_DATA_URL, image2: PNG_DATA_URL, image3: PNG_DATA_URL });
@@ -555,15 +554,13 @@ test("a tier the catalog does not list, or a length past a per-length table, goe
 });
 
 test("a 3D input with no price of its own is still priced at least at the run price", async () => {
-  // Text and image rows only: two views with no view list go out as one image, and the step has no multiview row.
+  // Text and image rows only: a run refuses two views without a view list, and the step has no multiview row.
   const pricing = { per_run: 0.8, per_run_by_variant: { "text:standard": 0.4, "image:standard": 0.6 }, default_variant: "image:standard" };
   const src = { id: "u", type: "upload", fields: { image: PNG_DATA_URL } };
   const wire = (...ports) => ports.map((p) => ({ from: { node: "u", port: "image" }, to: { node: "n", port: p } }));
   const n = { id: "n", type: "model3d", fields: { model: "m/rows", prompt: "a chair" } };
   const both = { model3d: [{ id: "m/rows", modalities: ["text", "image"], pricing }] };
-  const body = await sentBody(n, both, { image: PNG_DATA_URL, image2: PNG_DATA_URL });
-  assert.equal(typeof body.imageDataUrl, "string");
-  assert.equal("images" in body, false);
+  assert.equal(await sentBody(n, both, { image: PNG_DATA_URL, image2: PNG_DATA_URL }), null);
   const views = priced(n, both, wire("image", "image2"), [src]);
   assert.equal(views.strict.usd, null);
   assert.equal(views.loose.basis, "guess");
