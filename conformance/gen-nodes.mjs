@@ -11,6 +11,7 @@ if (!existsSync(at("../src/graph.mjs"))) {
   console.error("gen-nodes.mjs needs the nanoodle-js source. Run it there, then copy nodes.json with sync.mjs.");
   process.exit(2);
 }
+const { RUN_IF } = await import("../src/branches.mjs");
 const { NODE_TYPES, MAX_FRAMES, isInputPort, materialize, wireIssue } = await import("../src/graph.mjs");
 const { INPUT_SPECS, SETTING_SPECS } = await import("../src/io-specs.mjs");
 const { SPLIT_MAX, SPLIT_NAMES } = await import("../src/split-text.mjs");
@@ -33,6 +34,7 @@ const REQUIRED = {
   mupload: [{ ports: ["model"], fields: ["model", "url"], unless: "optional" }],
   dupload: [{ ports: ["document"], fields: ["document"], unless: "optional" }],
   split: [{ ports: ["text"], when: "missing is stop" }],
+  compare: [{ ports: ["text"] }, { ports: ["value"], fields: ["value"] }],
   resize: [{ ports: ["image"] }],
   mask: [{ ports: ["image"] }],
   vision: [{ ports: ["image"] }],
@@ -200,6 +202,7 @@ function describe(type) {
     unsupportedInputPorts: inputs.names.filter((p) => wire("text", "text", type, p) === "unsupported-target-port"),
     wireableFields: target.names.filter((p) => !inputs.names.includes(p)),
     ...(optionPorts(type).length ? { wireableFieldFamilies: optionPorts(type) } : {}),
+    runIf: !wire("text", "text", type, RUN_IF),
     outputs: main,
     extraOutputPorts: sources.names.filter((p) => !main.some((o) => o.name === p) && !sources.families.some((f) => new RegExp(f).test(p))),
     outputPortFamilies: sources.families,

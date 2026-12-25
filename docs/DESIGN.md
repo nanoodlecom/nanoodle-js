@@ -124,7 +124,7 @@ Source, by task:
 | Files in `src/` | Task |
 | --- | --- |
 | `index`, `browser`, `index.d.mts`, `browser.d.mts` | What the package exports, and its types |
-| `workflow`, `engine`, `branches`, `run-result`, `deadline` | Prepare a run, schedule steps, routes and gates, results, time limits |
+| `workflow`, `engine`, `branches`, `run-only-if`, `run-result`, `deadline` | Prepare a run, schedule steps, routes, gates and "run only if", results, time limits |
 | `graph`, `input-wires`, `quiet-wires`, `share`, `content-url` | Load graphs and links, check wires, decide which wires leave a field alone and which links may be fetched with the key |
 | `io`, `io-specs`, `values`, `unset` | Inputs, outputs, settings and how values are read |
 | `nodes`, `requirements`, `known-picture`, `model-settings`, `source-shape`, `wired-model`, `picture-size`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
@@ -141,7 +141,7 @@ Source, by task:
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering, QR codes in a material and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
 | `vlettering` | Video lettering: passes pictures between the page and ffmpeg |
 | `qr-code` | What the code of a `qr` step holds, and its black and white look |
-| `documents`, `split-text` | Reading and checking the file of a Document input, and what a Split text step takes out of a text |
+| `documents`, `split-text`, `compare` | Reading and checking the file of a Document input, what a Split text step takes out of a text, and what a Compare answers |
 | `browser-media`, `browser-mp4` | Media in the browser |
 | `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
 | `data-url` | Files as text, for Node and for pages |

@@ -5,6 +5,7 @@
  */
 import { catItem, MODEL_KINDS, modelId, modelOpts } from "./catalog.mjs";
 import { declaredOptions, fitOptions } from "./image-options.mjs";
+import { TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
 import { chatSettings, choicesOf, fromList, shapeField } from "./model-settings.mjs";
 import { isAutomatic } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
@@ -28,6 +29,7 @@ function forChat(fields, row) {
   const { notSent } = chatSettings({ fields }, row), fitted = { ...fields };
   if (notSent.length) delete fitted.reasoningEffort;
   if (row.capabilities && !row.capabilities.reasoning) delete fitted.showThinking;
+  if (TEMPERATURE_LOCKED_RE.test(row.id)) delete fitted.temperature;
   return { fields: fitted, notSent: notSent.map((entry) => ({ ...entry, used: null })) };
 }
 

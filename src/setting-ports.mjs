@@ -7,10 +7,11 @@ const PIECE = ["start", "length"];
 const SETTING_PORTS = {
   image: ["size", "aspect", "variations", "seed"], edit: ["size", "aspect", "seed"], inpaint: ["size", "aspect", "seed"],
   tvideo: VIDEO, ivideo: VIDEO, vedit: VIDEO, lipsync: VIDEO,
-  music: ["duration", "num_samples", "seed", "response_format"],
+  music: ["duration", "num_samples", "seed", "response_format", "instrumental"],
   remix: ["duration", "response_format", "music_mode", "strength", "repainting_start", "repainting_end"],
   tts: ["voice", "language", "speed", "response_format"], transcribe: ["language"],
   trim: PIECE, extractaudio: PIECE, trimvideo: PIECE,
+  llm: ["temperature", "showThinking"], resize: ["width", "height"],
 };
 
 /** The steps that also take a wire into one option of their model, on the port modelOpts.<its key>. */

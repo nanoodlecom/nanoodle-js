@@ -17,6 +17,9 @@ export function ruleFor(table, word) {
 /** Chat models without sampling or thinking controls: temperature and reasoning_effort are left out. */
 export const FIXED_SAMPLING_MODELS = new Set(["google/gemini-4-carbon"]);
 
+/** Chat models whose temperature NanoGPT ignores: OpenAI's reasoning models but not their chat versions, its search models, and the one above. */
+export const TEMPERATURE_LOCKED_RE = /(^|\/)(azure-)?o[134](-|$)|(^|\/)gpt-5(?![.\d-]*chat)|(^|\/)gpt-latest$|-search-preview$|^google\/gemini-4-carbon$/;
+
 /* ---- Decide (catalog.mjs) ---- */
 
 /** Decision models NanoGPT took away → the one that took over. */

@@ -42,9 +42,9 @@ function unlessInterrupted(work, { signal }) {
   })]);
 }
 
-function skipExplanation({ reason, gatedBy, error }) {
+function skipExplanation({ reason, gatedBy, byRunIf, error }) {
   if (reason === "error") return `after failing: ${error}`;
-  if (reason === "branch") return "— its branch was not chosen";
+  if (reason === "branch") return byRunIf ? "— “run only if” said no" : "— its branch was not chosen";
   return `— gate ${gatedBy} said no`;
 }
 

@@ -69,6 +69,7 @@ A wire goes from an output port to an input port:
 - `id` is optional and ignored.
 - The target can be an input port or a field. A wire into a field replaces the saved value for the run. A blank value that arrives by wire counts as blank. The saved value does not come back. [Two kinds of wire](SPEC-engine.md#wires-that-leave-a-field-alone) leave the field alone. A text for a [setting of a model](SPEC-engine.md#text-wires-into-settings) is read as a person would read it. When the wire brings nothing at all, because its step was skipped, the saved value is read as if there were no wire. One that cannot be read then counts as unset.
 - One input takes one wire. Two wires into one input are refused when both are sure to deliver. They are allowed when a [route or gate](SPEC-engine.md#gates-and-routes) can switch one of them off, or when a source port can stay empty.
+- `runIf` is an input port of every type but `text`, `choice`, `upload`, `aupload`, `vupload`, `mupload`, `dupload` and `comment`. It only decides [whether the step runs](SPEC-engine.md#run-only-if), so it takes any number of wires, from any output port but the `document` of a `dupload`. It is no field.
 - `onError` and `branch` cannot be wired.
 
 ### Files in the graph
@@ -194,7 +195,8 @@ How to read the tables:
 - `img1…` stands for `img1`, `img2`, `img3` and so on. The number decides the order. Gaps are fine. The number may be missing for the first one (`img`).
 - `image2…` starts at 2. The first port is `image`.
 - `modelOpts.<key>` stands for one option of the model, such as `modelOpts.quality`. It is a target for wires only. The file keeps the option inside `modelOpts`.
-- Every name under **Fields** can also be the target of a wire, except `branch`, `keyframeTime`, `matchSource` and `names`, which are only read from the file.
+- Every name under **Fields** can also be the target of a wire, except `branch`, `keyframeTime`, `matchSource`, `names` and `op`.
+- [`runIf`](#a-wire), an input port of almost every type, is not in the tables.
 - A model may return fewer files than there are output ports.
 - **Needs** says what must be wired or filled in. A run without it is refused with `missing-input`.
 
@@ -213,6 +215,7 @@ These run on your computer and cost nothing. Some need [another program](SPEC-en
 | `mupload` | 3D input | — | model | model | model or url |
 | `dupload` | Document input | — | document, text | document | document |
 | `split` | Split text | text | one for each [name](#split-text) | names, missing | text, and a name |
+| `compare` | Compare | text | yes, no | op, value | text, value |
 | `resize` | Resize / crop | image | image | mode, width, height | image |
 | `vframes` | Video → frames | video | frame1…frame48 | frames, gap, dir, startSec, endSec, stride | video |
 | `combine` | Combine videos | clip1…, vid1… | video | dedup | two clips |
@@ -263,7 +266,7 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | `cleanvoice` | Clean voice | audio, video | audio | model, url | audio, video or url |
 
 - A video model takes some of the ports of its step, not all. [The catalog says which](SPEC-engine.md#the-extra-inputs-of-a-video-step).
-- On `model3d`, a text wire into `model` picks the model, also one from a `split` or a `decide`, whatever its port is called. A 3D wire into `model` supplies a mesh to work on.
+- On `model3d`, a text wire into `model` picks the model, also one from a `split`, a `compare` or a `decide`, whatever its port is called. A 3D wire into `model` supplies a mesh to work on.
 - A model takes only some of these fields. [Which ones go out](SPEC-engine.md#settings-that-only-some-models-take) is up to its row in the catalog, which can also give `num_samples` another name.
 - `edit` and `inpaint` may hold `steps`, `guidance` and `promptExpansion` too. They go out like those of `image`, but they are no settings and take no wire.
 - `assets` is JSON text that lists every companion file with its label, link and kind.

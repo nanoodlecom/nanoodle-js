@@ -10,7 +10,7 @@ import { isQuietText } from "./quiet-wires.mjs";
 import { settingKit } from "./setting-kit.mjs";
 import { isSettingPort, optionKey } from "./setting-ports.mjs";
 import { chosenOption, scalarText, storedFieldValue } from "./values.mjs";
-import { checkOptionWire, fillWiredSettings, unread } from "./wired-settings.mjs";
+import { checkOptionWire, checkSwitchWire, fillWiredSettings, unread } from "./wired-settings.mjs";
 import { fitWiredModel } from "./wired-model.mjs";
 import { isUnknownSampler } from "./voice-sample.mjs";
 
@@ -55,11 +55,11 @@ const settingWires = (type, wires) => wires.filter(({ to }) => isSettingPort(typ
 
 /**
  * Does this step wait for the list with its model? Without it nothing says how to read a text for a setting, or whether
- * the model takes a voice sample.
+ * the model takes a voice sample. The settings of a chat model are always the same.
  */
 export function lacksList(type, model, wires, catalog) {
   const kind = MODEL_KINDS[type], hasSample = type === "tts" && wires.some(({ to }) => to.port === "audio");
-  if (!kind || !(settingWires(type, wires).length || (hasSample && isUnknownSampler(model, catalog)))) return false;
+  if (!kind || type === "llm" || !(settingWires(type, wires).length || (hasSample && isUnknownSampler(model, catalog)))) return false;
   return model === undefined ? !catalog?.[kind]?.length : model !== "" && !catItem(catalog, kind, model);
 }
 
@@ -80,6 +80,12 @@ export function plannedSettings(node, saved, model, wires, textOf, catalog) {
     if (text != null) texts.set(port, text);
   }
   return { fields: fillWiredSettings(node.type, fields, texts, kit), known };
+}
+
+/** Throw when one of these wires, which bring the yes or no of a step, goes into a switch of this model. */
+export function refuseAnswers(type, fields, model, wires, catalog) {
+  const into = settingWires(type, wires), own = { ...fields, model }, kit = into.length ? settingKit({ type, fields: own }, catalog) : null;
+  if (kit) for (const { to } of into) checkSwitchWire(to.port, kit, own);
 }
 
 /** The steps of a graph for the estimate, with the model and the settings that such inputs give them. */

@@ -1,6 +1,6 @@
 import { NanoodleError } from "./errors.mjs";
 import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
-import { planBranches } from "./branches.mjs";
+import { RUN_IF, planBranches, takesRunIf } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues, staticCompetingInputIssues } from "./input-wires.mjs";
 import { isSettingPort } from "./setting-ports.mjs";
@@ -107,6 +107,7 @@ export const NODE_TYPES = {
   choice:  { title: "Choice",          inputs: [], outputs: [{ name: "text", type: "text" }], local: true },
   join:    { title: "Join",            inputs: ["a", "b"], outputs: [{ name: "text", type: "text" }], local: true },
   split:   { title: "Split text",      inputs: ["text"], outputs: [], local: true }, // an output for each of its names (outputPorts)
+  compare: { title: "Compare",         inputs: ["text"], outputs: [{ name: "yes", type: "text" }, { name: "no", type: "text" }], local: true }, // the text comes out of one of the two
   llm:     { title: "LLM",             inputs: ["audio", "video", "document"], outputs: [{ name: "text", type: "text" }], network: true },
   game:    { title: "Game",            inputs: ["game", "audio"], outputs: [{ name: "game", type: "game" }, { name: "image", type: "image" }, { name: "map", type: "image" }, { name: "cast", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … pictures to use (EDIT_IMG_RE), mesh, mesh2, … 3D models (MESH_PORT_RE), vid1, vid2, … videos (VID_PORT_RE)
   draw2d:  { title: "Draw 2D",         inputs: ["drawing"], outputs: [{ name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "layout", type: "text" }, { name: "report", type: "text" }], network: true }, // image, image2, … what it should look like (EDIT_IMG_RE)
@@ -188,8 +189,8 @@ export function isFieldWire(target, { from, to }, source) {
   if (!isInputPort(target, to.port)) return true;
   // The editor uses the same name for a mesh input and the model picker.
   // A text/Choice wire selects a generator, a 3D output supplies geometry.
-  // Every output of these two is text, whatever it is called.
-  return target.type === "model3d" && to.port === "model" && (from.port === "text" || ["split", "decide"].includes(source?.type));
+  // Every output of these three is text, whatever it is called.
+  return target.type === "model3d" && to.port === "model" && (from.port === "text" || ["split", "decide", "compare"].includes(source?.type));
 }
 
 /** The outputs of a step, its main one first. Those of a Split text step are called like what it takes. */
@@ -206,11 +207,12 @@ function isSourcePort(source, port) {
 }
 
 function isTargetPort(target, port) {
+  if (target.type === "compare" && port === "op") return false; // a text that names none of the ways would count as "at least"
   return isInputPort(target, port) ||
     INPUT_SPECS[target.type]?.some(spec => spec.f === port) ||
     SETTING_SPECS[target.type]?.some(spec => spec.f === port) ||
     EXTRA_WIRED_FIELDS.get(target.type)?.includes(port) || isSettingPort(target.type, port) ||
-    (port === "timeoutMs" && !NODE_TYPES[target.type].note);
+    (port === "timeoutMs" && !NODE_TYPES[target.type].note) || (port === RUN_IF && takesRunIf(target.type));
 }
 
 /** Report the first problem with a link, using the same checks on load and before a run. */

@@ -13,7 +13,7 @@ Three rules come before all others:
 1. **Load.** Read the file or link, apply [older spellings](SPEC-format.md#older-files), collect warnings.
 2. **Check.** Look for everything that is sure to fail. See [checks](#checks-before-a-run).
 3. **Run.** A step starts when all its wires have settled. It does not wait for unrelated steps.
-4. **Collect.** Steps without an outgoing wire are the outputs.
+4. **Collect.** The [outputs](SPEC-io.md#outputs) are the steps whose result nothing uses.
 5. **Save.** The command line writes files and prints the report.
 
 At most 32 steps work at the same time (`--max-concurrency`). A step that waits for another one does not count. A step that waits for a job at the provider does.
@@ -39,6 +39,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A picture, sound, video or 3D file saved as a data URL without any content, or a saved `game` that is neither a page nor a link | `invalid-input` |
 | A [document](#documents) that cannot be read, is too large, or is a PDF whose text is wired | `invalid-input`, `body-too-large` |
 | A `split` without names, or one whose [text is known](#split-text) and lacks what it takes | `invalid-setting`, `missing-input`, `invalid-input` |
+| A `compare` without a wire into `text` or without a value, or one whose value or [known text](#checks-before-a-run) [cannot be compared](#compare) | `missing-input`, `invalid-setting`, `invalid-input` |
 | A picture that is [known](#pictures-that-are-known-before-the-run) to have no see-through parts for a `mask` that goes by transparency, or to be too small for a [`qr`](#qr-codes) | `media-failed` |
 | Words for `lettering` that are [too many](#lettering-and-texture-maker-recipes), or a text that is too long for a [`qr`](#qr-codes) | `invalid-input` |
 | Words for `vlettering` that all [start after the film ends](#video-lettering) | `invalid-input` |
@@ -48,7 +49,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | Media in the graph that is [too large](#size) for `llm`, `remix`, `transcribe` or `inpaint` | `body-too-large` |
 | A sound or clip in the graph for `llm` whose [type](#sounds-and-clips-for-a-chat-model) is unknown | `invalid-input` |
 | Wires of a video step that its model cannot work with, or a model that needs a price quote | [the codes for video steps](#the-extra-inputs-of-a-video-step) |
-| A [text wire into a setting](#text-wires-into-settings) that cannot work | `invalid-setting` |
+| A [text wire into a setting](#text-wires-into-settings) that cannot work, or a `yes` or `no` wired into a switch | `invalid-setting` |
 | A [voice sample](#a-voice-sample) that the model of a `tts` step cannot use | `unsupported-model-input` |
 | No voice sample for a `tts` model that has no other voice | `missing-input` |
 | No API key, and a step calls the provider | `no-key` |
@@ -57,15 +58,15 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 
 A wire decides, also when it brings a blank. So an `upload` without a file that is marked `optional` leaves the port it is wired to empty: `image` and `mask` of `inpaint` and `image` of `model3d` are then missing, although the step holds a picture of its own. That is known before the run, and the run is refused before an earlier step is paid.
 
-**What a wire brings** is known when it comes from a `text`, a `choice` or the `text` of a `dupload` without a wire of its own, and is the only wire into its port. The `document` of such a `dupload` is known too. That counts for the `model` of every step, which is then checked as if it was saved there, [fitted](#settings-when-a-wire-names-the-model), for the [settings of a model](#text-wires-into-settings), and for [`vlettering`](#video-lettering), [`dupload`](#documents) and [`split`](#split-text). A text that leaves the field [alone](#wires-that-leave-a-field-alone) does not count as a wire.
+**What a wire brings** is known when it comes from a `text`, a `choice` or the `text` of a `dupload` without a wire of its own, and is the only wire into its port. The `document` of such a `dupload` is known too. That counts for the `model` of every step, which is then checked as if it was saved there, [fitted](#settings-when-a-wire-names-the-model), for the [settings of a model](#text-wires-into-settings), and for [`vlettering`](#video-lettering), [`dupload`](#documents), [`split`](#split-text) and [`compare`](#compare). A text that leaves the field [alone](#wires-that-leave-a-field-alone) does not count as a wire.
 
 Not checked in advance, because the step may never run or the value is not known yet:
 
 - a step with `onError: "skip"`
-- a step behind a gate or on a route
+- a step behind a gate or on a route, or with [`runIf`](#run-only-if) unless one of these wires is sure to open it
 - a field that any other wire supplies
 
-Such a step is checked when its turn comes. A missing key is an exception: it always stops the run.
+Such a step is checked when its turn comes. Three things are looked for in it all the same: a missing key, a `yes` or `no` wired into a switch, and two wires that compete for one input whatever is answered.
 
 ## Step statuses
 
@@ -74,7 +75,7 @@ Such a step is checked when its turn comes. A missing key is an exception: it al
 | `done` | It worked. |
 | `error` | It failed, or a step it depends on failed. |
 | `gated` | A Decide gate that answered no. It ran and may have cost money. |
-| `skipped` | It did not run, or it failed with `onError: "skip"`. `skipReason` says why: `gated`, `branch` (also for [another kind of result](#custom-endpoints) of a custom endpoint) or `error`. A comment is always `skipped`, without a reason. |
+| `skipped` | It did not run, or it failed with `onError: "skip"`. `skipReason` says why: `gated`, `branch` (also when [`runIf`](#run-only-if) said no, and for [another kind of result](#custom-endpoints) of a custom endpoint) or `error`. A comment is always `skipped`, without a reason. |
 
 ### Failures
 
@@ -90,7 +91,7 @@ With `onError: "skip"` on a step:
 - A step whose every wire comes from such failures fails with `inputs-skipped`.
 - A run in which every output was lost this way fails. The run then has the code of the original failure.
 - It does not hide a time limit of the whole run, or Ctrl-C.
-- It does nothing on a Decide with `branch`, because both routes would be lost.
+- It does nothing on a Decide with `branch` or on a `compare`, because both routes would be lost.
 
 Any other value of `onError` means nothing.
 
@@ -103,20 +104,35 @@ A `decide` step in yes/no mode can control what follows.
 | `gate: true` | Steps after it run. | The step is `gated`. Everything after it is `skipped` and costs nothing. |
 | `branch: true` | Steps wired to `yes` run. | Steps wired to `no` run. |
 
+A [`compare`](#compare) step always works like a Decide with `branch: true`: it answers on its port `yes` or on its port `no`. These two are the steps that *answer* below.
+
 - A closed gate is a result, not a failure. The run succeeds. The output it held back is `null`.
 - On a route, the chosen port passes on the text that was judged. When there was none, it has only the answer, `yes` or `no`, which [leaves a filled-in field alone](#wires-that-leave-a-field-alone). Steps on the other route are `skipped` with the reason `branch`.
 - A step after both routes runs with the one that was taken. Wires from both sides may lead into one input, because only one side runs.
-- When two wires bring a value into one input for every set of answers with which a step runs, the graph is refused with `competing-input-wires` before anything is paid. Every set is tried for up to 8 branching Decides. With more of them, or for a step that a gate can switch off, the step fails when the run gets there.
+- When two wires bring a value into one input for every set of answers with which a step runs, the graph is refused with `competing-input-wires` before anything is paid. Every set is tried for up to 8 steps that answer. With more of them, or for a step that a gate or a blank wire into [`runIf`](#run-only-if) can switch off, the step fails when the run gets there.
 - With `branch`, an answer that is not a probability between 0 and 1 fails the step with `decide-branch`. Neither route opens.
 - Only `true` and `"true"` switch `gate` on. `yes` and `no` ports need `branch: true`.
 - When both a real failure and a closed gate reach a step, it is an `error`.
+
+### Run only if
+
+A wire into the port `runIf` says whether the step runs, and nothing else. It brings no value, changes no field and does not count as an input.
+
+- **Two sets of wires.** The first are the wires into `runIf`. The second are, of the others, those from the `yes` or `no` of a step that answers, or, when there are none, those from steps that have a set of their own. The step runs when each of its sets has an open wire. A set without wires asks nothing.
+- **Closed** is a wire from the port that was not chosen, one from a step that was passed over because of these sets, and one into `runIf` that brings nothing or a blank text. A list is blank when all its items are. Every other wire is open. So any text opens `runIf`, also `no` or `false`: only a `yes` or `no` port carries an answer.
+- A step that is not run has the status `skipped` and the reason `branch`. When its `runIf` wires were closed, the progress event has `byRunIf: true`. It costs nothing, and steps that need it do not run either.
+- The step waits for these wires as for any other. When the step before one of them failed, this one fails with `upstream-failed`, unless one of its sets is closed. When it failed with `onError: "skip"`, the wire is closed. A closed gate before it closes the step as `gated`.
+- An `optional` input that was left empty closes the wire. That is known before the run. So a graph in which such a wire would let two wires compete for one input is not refused.
+- A step that only leads to `runIf` ports is still an [output](SPEC-io.md#outputs), unless the wire takes its answer.
+
+A graph without a wire into `runIf` and without a step that answers runs every step.
 
 ### Wires that leave a field alone
 
 A wire into a field replaces what is saved there. Two kinds do not:
 
 - One from the `text` of a `text` or `dupload` step with `optional` on that was left empty. Spaces count as empty. The step then runs as if this wire were not there, whatever is saved in the field.
-- One from the `yes` or `no` of a branching `decide` whose `text` input was missing or blank. It decides whether the step runs. The saved text stays, and the answer goes in only where the field is blank or not text, and never into a [setting that reads texts](#text-wires-into-settings). The answer never becomes the `text` that another `decide` judges, so that one passes on only its answer too.
+- One from the `yes` or `no` of a branching `decide` or a `compare` whose `text` input was missing or blank. It decides whether the step runs. The saved text stays, and the answer goes in only where the field is blank or not text, and never into a [setting that reads texts](#text-wires-into-settings). The answer never becomes the `text` that another `decide` or `compare` judges. A `decide` then passes on only its answer too.
 
 The input ports of a step have no saved value, so `join.a` gets the empty text or the answer. The `text` input of an `endpoint` counts as its field `prompt` here, except in json mode. The mode is worked out first, from the wired `url` and `mode` as well as the saved ones.
 
@@ -195,7 +211,7 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 | `music`, `remix`, `tts`, `cleanvoice` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
 | `transcribe` | `POST /api/v1/audio/transcriptions`, then `POST /api/transcribe/status` when the answer is a job |
 
-Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.20.0`, `nanoodle-py/0.11.0` or `nanoodle-rs/0.5.0`. The download of a finished result carries `Authorization` without `x-api-key`.
+Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.21.0`, `nanoodle-py/0.11.0` or `nanoodle-rs/0.5.0`. The download of a finished result carries `Authorization` without `x-api-key`.
 
 Spaces and line breaks around the key and the base URL are removed. A key with a control character or a character outside ASCII is refused with `auth`, and a base URL that is not `http` or `https` with `invalid-setting`. Both happen before the run, and the value is not printed. Half of a surrogate pair in a text goes out as an escape such as `\ud83d`.
 
@@ -464,7 +480,7 @@ A blank `aspect` goes out as the first one in the list, unless `modelOpts` has a
 - Where the table names a default, a value in the list goes out in the spelling of the list. Spaces around it do not count. The default is not sent, and any other value is left out.
 - A list of formats or languages that is empty, or holds something other than text, counts as not there.
 
-**Text** (`llm`). A row whose `capabilities` do not have `reasoning` leaves `reasoningEffort` out. Where the row has `reasoning_efforts`, a list that is not empty, and the effort is not in it, the first of these that the list has goes out instead: the row's `reasoning.default_effort`, `medium`, the first entry. A first entry `none` is not used, because it would switch the thinking off: then no effort goes out, and the model's default applies. `default` always means that no effort is sent. Without such a row the effort goes out as it was saved.
+**Text** (`llm`). A row whose `capabilities` do not have `reasoning` leaves `reasoningEffort` out. Where the row has `reasoning_efforts`, a list that is not empty, and the effort is not in it, the first of these that the list has goes out instead: the row's `reasoning.default_effort`, `medium`, the first entry. A first entry `none` is not used, because it would switch the thinking off: then no effort goes out, and the model's default applies. `default` always means that no effort is sent. Without such a row the effort goes out as it was saved. Some models have a temperature of their own, and NanoGPT ignores another one: those whose id fits `(^|/)(azure-)?o(1|3|4)(-|$)|(^|/)gpt-5(?![.\d-]*chat)|(^|/)gpt-latest$|-search-preview$|^google/gemini-4-carbon$`. A wire into `temperature` does nothing there.
 
 **Number of samples** (`tvideo`, `ivideo`, `vedit`, `lipsync` and `music`). Every sample is billed.
 
@@ -895,11 +911,13 @@ A text on a wire can set what a control of the editor sets: a length, a shape, a
 | `image` | `size`, `aspect`, `variations`, `seed`, `modelOpts.<key>` |
 | `edit`, `inpaint` | `size`, `aspect`, `seed`, `modelOpts.<key>` |
 | `tvideo`, `ivideo`, `vedit`, `lipsync` | `resolution`, `aspect`, `size`, `duration`, `fps`, `num_samples`, `modelOpts.<key>` |
-| `music` | `duration`, `num_samples`, `seed`, `response_format` |
+| `music` | `duration`, `num_samples`, `seed`, `response_format`, `instrumental` |
 | `remix` | `duration`, `response_format`, `music_mode`, `strength`, `repainting_start`, `repainting_end` |
 | `tts` | `voice`, `language`, `speed`, `response_format` |
 | `transcribe` | `language` |
 | `trim`, `extractaudio`, `trimvideo` | `start`, `length` |
+| `llm` | `temperature`, `showThinking` |
+| `resize` | `width`, `height` |
 
 `<key>` is one option of the model: ASCII letters, digits, `_` and `-`, without a `-` at the start. A wire into the whole `modelOpts` still brings JSON, and the options go on top of it.
 
@@ -928,12 +946,16 @@ A text on a wire can set what a control of the editor sets: a length, a shape, a
 | `language` of `transcribe`, "language" | `auto` and `supported_languages`. Without a list any word without spaces. |
 | `speed`, "Speed" | 0.25 to 2 |
 | `start`, "start (sec)"; `length`, "length (sec)" | A number from 0. Times. |
+| `width`, "width (px)"; `height`, "height (px)" | A whole number from 1 |
+| `temperature`, "temperature" | 0 to 2. None for a [model with a temperature of its own](#settings-that-only-some-models-take). |
+| `showThinking`, "show thinking" | A switch. None when the row says that the model has no `reasoning`. |
+| `instrumental`, "Instrumental (no vocals)" | A switch. None for a [sound effect model](#settings-that-only-some-models-take). |
 | An option of a picture model, its key with a capital letter and spaces for `_` | One that the model [declares](#settings-when-a-wire-names-the-model) with several values or a range, unless it has `settings` |
-| An option of a video model, its `label` or else its key | One of the type `select`, `string` or `text` with a list of several, or of the type `number` or `integer`. Not one that is `hidden`, the number of samples, the [job](#the-extra-inputs-of-a-video-step), `task`, the names above, `num_frames`, or a name that starts with `lora`. |
+| An option of a video model, its `label` or else its key | One of the type `select`, `string` or `text` with a list of several, of the type `number` or `integer`, or a switch: `switch` or `boolean`. Not one that is `hidden`, the number of samples, the [job](#the-extra-inputs-of-a-video-step), `task`, the names above, `num_frames`, or a name that starts with `lora`. |
 
 An option that no wire can fill, or that no model of the catalog has, is refused with `invalid-setting`: `A wire can’t set “{setting}” on this model. Remove that wire from the workflow.` One that only other models have is left out.
 
-**How a text is read.** White space becomes single spaces and is taken off both ends. Then the characters `"`, `'`, `*`, `_` and `` ` `` go at both ends, at the end also `.`, `,`, `;` and `!`. When nothing is left, the setting is cleared, and the model uses its default. For a list the first of these that fits counts:
+**How a text is read.** White space becomes single spaces and is taken off both ends. Then the characters `"`, `'`, `*`, `_` and `` ` `` go at both ends, at the end also `.`, `,`, `;` and `!`. When nothing is left, the setting is cleared, and the model uses its default. Only a switch then stays as it is saved. For a list the first of these that fits counts:
 
 1. The text as it stands is a choice, or it is one without the characters at its ends. Then a choice, then a label, that is the same when case, spaces, `_` and a `-` that no digit follows do not count and `×` and `*` are `x`.
 2. When all choices are numbers (`8`, `8s`, `8 sec`, `2x`, `24 fps`), beside `auto`, `source`, `original` and `default`: the one nearest to the number in the text, the lower one on a tie. Without a number in the text nothing fits, and the next rules are not asked.
@@ -943,7 +965,9 @@ An option that no wire can fill, or that no model of the catalog has, is refused
 
 For a setting without a list the number in the text counts, moved into its limits, and rounded to a whole one for a seed and the type `integer` (halves up). It goes into `modelOpts` as a number, a choice as text.
 
-*The number in a text.* There must be exactly one: `1,000` and `1.5` are one, `1,5` is 1.5, and `16:9` or `2 or 3` are two. A `-` right before it counts when it does not follow a letter, a digit, `_` or `.`. A number before `%` is none. For a time the word right after it, with at most a space and a `-` between, must be a second (`s`, `sec…`, `sek…`, `seg…`, `秒…`), a minute (`m`, `min…`, `分…`) or a millisecond (`ms`, `milli…`), or there is none. So `3 shots` is no time. `1:30`, `1 min 30` and `1m30s` are 90 when they are the whole text. For anything else the word does not matter: `4 images` is 4.
+A switch is on for `yes`, `on`, `true` and `1`, and off for `no`, `off`, `false` and `0`, in any case. It is saved as `true` or `false`. A wire from the `yes` or `no` of a step that [answers](#gates-and-routes) cannot turn one. It brings the text that was judged, and on the other answer the step does not run. So it is refused before anything is paid, also for a step that may not run: `A yes or no only decides whether a step runs, so it can’t turn “{setting}” on or off. Connect it to “run only if” instead.` When an earlier step names the model, the text is read when it comes.
+
+*The number in a text.* There must be exactly one: `1,000` and `1.5` are one, `1,5` is 1.5, and `16:9` or `2 or 3` are two. A `.` or `,` right before it is its decimal point, unless it follows a letter, a digit, `_`, `.` or `,`: `.5` and `,5` are 0.5, `Nr.5` and `...5` are 5. After such a point the digits may have no other separator. A `-`, `−` (U+2212) or `–` (U+2013) right before all this counts when it does not follow a letter, a digit, `_` or `.`: `−5` and `-.5` are negative, `GPT-4` is 4. Letters are ASCII here. A number before `%` is none. For a time the word right after it, with at most a space and a `-` between, must be a second (`s`, `sec…`, `sek…`, `seg…`, `秒…`), a minute (`m`, `min…`, `分…`) or a millisecond (`ms`, `milli…`), or there is none. So `3 shots` is no time. `1:30`, `1 min 30` and `1m30s` are 90 when they are the whole text. For anything else the word does not matter: `4 images` is 4.
 
 *The shape in a text.* Two numbers with `:`, `/`, `x`, `×` or `*` between them and at most one space on each side, once in the text, and between 1:4 and 4:1. They are pixels as well when both are at least 64 and there is no `:` or `/` between them. Without such numbers one of the words `landscape`, `horizontal`, `wide`, `widescreen` (16:9), `portrait`, `vertical`, `tall` (9:16) or `square`, in a text of at most three words of `a-z`.
 
@@ -959,9 +983,9 @@ For a setting without a list the number in the text counts, moved into its limit
 
 **The shape of the source.** `auto`, `match`, or one of `source`, `input`, `input image` and `picture`, with or without `the`, alone or after `match`, `same`, `same as` or `as`, sets `matchSource` for `edit` and `inpaint`, when the list has a choice that [follows the picture](#the-shape-of-the-source-picture) or shapes to measure it against. Any other text that is not blank switches it off.
 
-**What fits nothing** stops the step with `invalid-setting`: `{Setting} got “{value}” from its wire. Use one of these: {choices}.` The value is the text, cut after 60 UTF-16 units, but not inside a character, with `…` behind it. Up to 24 choices are named, with ` …` when there are more. For a list of more than 8 numbers with the same distance, and for limits, the end is `Use one number from {min} to {max}.`, without limits `Use one number.`
+**What fits nothing** stops the step with `invalid-setting`: `{Setting} got “{value}” from its wire. Use one of these: {choices}.` The value is the text, cut after 60 UTF-16 units, but not inside a character, with `…` behind it. Up to 24 choices are named, with ` …` when there are more. For a list of more than 8 numbers with the same distance, and for limits, the end is `Use one number from {min} to {max}.`, without limits `Use one number.`, for a switch `Use yes or no.`
 
-**Without the model in the catalog** nobody can say what a text means. So the run asks NanoGPT for the list before its first other request: `/api/v1/image-models`, `/api/v1/video-models` or `/api/v1/audio-models`, without the key, once for each run and only for the kinds that are missing. It is a list that costs nothing. The rows that were given come first. When it has no such model either, or does not come within 30 seconds, the wire is refused with `invalid-setting`: `This model’s settings are not known, so the value from the wire can’t be used. Check your connection or pick another model.` A graph without such a wire asks for no list.
+**Without the model in the catalog** nobody can say what a text means, except for `llm`. So the run asks NanoGPT for the list before its first other request: `/api/v1/image-models`, `/api/v1/video-models` or `/api/v1/audio-models`, without the key, once for each run and only for the kinds that are missing. It is a list that costs nothing. The rows that were given come first. When it has no such model either, or does not come within 30 seconds, the wire is refused with `invalid-setting`: `This model’s settings are not known, so the value from the wire can’t be used. Check your connection or pick another model.` A graph without such a wire asks for no list.
 
 **Before the run** every wire into an option is checked, and every text that is [known](#checks-before-a-run) by then. A model that no list has is refused then too, unless all these wires may bring nothing. When its list is asked for, the other checks of the step wait for it, and still come before the first request that costs money.
 
@@ -971,7 +995,7 @@ A wire into `model` can name another model than the one whose settings are saved
 
 Left out without a warning:
 
-- `llm`: `format` when `structured_output` is `false`, and `showThinking` when `reasoning` is `false`.
+- `llm`: `format` when `structured_output` is `false`, `showThinking` when `reasoning` is `false`, and `temperature` when the model has [one of its own](#settings-that-only-some-models-take).
 - `image`, `edit` and `inpaint`: every key of `modelOpts` that the model does not declare in `supported_parameters`, with a value that it offers. A list of texts, or one under `values` or `options`, names the values. A range has `min` and `max`, or `minimum` and `maximum`. `"type": "boolean"` and `"type": "string"` take anything. These are no such settings: `resolutions`, `aspect_ratio`, `image_size`, `seed`, `loras`, `markup`, `negative_prompt`, `num_inference_steps`, `guidance_scale` and `enable_prompt_expansion`, names that start with `max_`, `min_`, `fixed_`, `target_`, `exact_`, `quote_`, `input_`, `optional_` or `prompt_`, and names that end in `_algorithms`, `_dimensions` or `_constraints`.
 - A setting with `applies_to` or `formats` needs one of those values in the choice that offers them, which can be `size`. The settings that a model lists under one value of a choice, such as `gif`, need that value. For all this the saved `size` counts.
 - `tvideo`, `ivideo`, `vedit` and `lipsync`: every key of `modelOpts` that is blank or has no entry in the parameters of the model, and every key whose [`showWhen`](#the-extra-inputs-of-a-video-step) does not hold with the options that are left, in their order. When an entry of the type `select`, `string` or `text` lists values, any other value goes too if the list has only one. Else it becomes the default, or the first in the list when the model names none, or the nearest when the default is not in the list.
@@ -1096,7 +1120,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 
 #### The quality of a cut sound
 
-`trim` and `extractaudio` write 16-bit WAV. The steps that their result is wired to decide the rest, whether those run or not:
+`trim` and `extractaudio` write 16-bit WAV. The steps that their result is wired to decide the rest, whether those run or not. A wire into `runIf` does not count:
 
 | Wired to | Sound |
 | --- | --- |
@@ -1460,6 +1484,25 @@ The last three fail the `dupload` step. They stop the run before it starts, unle
 - The `messages` of the request may have 4,613,734 bytes as JSON in UTF-8. When there are more, the step is refused with `body-too-large` and `This step would send more than about 4 MB. Use a smaller document, or fewer files next to it.` Pictures beside the document are [made smaller](#size) first. When the document, the typed prompt, the system prompt and a saved sound and clip alone are more than that, the run does not start.
 
 The document goes nowhere else. A wire from `document` into a prompt would pay for megabytes of base64, so it is [refused](SPEC-format.md#what-the-loader-refuses).
+
+## Compare
+
+A `compare` step answers yes or no without a model, and costs nothing. It [routes](#gates-and-routes) like a Decide with `branch: true`. `op` says how the text is compared with `value`: `at least`, `at most`, `equals` or `contains`. The text comes from a model, so nothing about it can be relied on. White space is what JavaScript's `\s` matches, U+FEFF included. It is taken off both ends of the text and of the value first.
+
+**Numbers.** Every `%` is taken out, and the rest is read as [the number in a text](#text-wires-into-settings), not as a time: `8 points` is 8, `85%` is 85, `8/10` is none. `at least` and `at most` need a number on both sides. `equals` compares numbers when the value looks like one: `^[-−–]?[\d.,]+ ?%?$`. When both sides have a number and it is the same, the answer is yes.
+
+**Words.** Both sides in lower case, with every run of white space as one space. `contains` looks for the value anywhere in the text, also within a word. `equals`, whose answer is not yes by number, also takes the characters `"`, `'`, `*`, `_`, `` ` `` and spaces off both ends, at the end also `.`, `,`, `;` and `!`, unless nothing is left then. So `**Yes.**` equals `yes`.
+
+**The result.** The text goes on through the port `yes` or `no`. When it is blank, the answer itself does, which [leaves a filled-in field alone](#wires-that-leave-a-field-alone). `decision` has `branch` (`yes` or `no`), `bare` (`true` when the text was blank, else `false`) and `saw`: the number that was compared, written as JavaScript does, or else the text, cut like the [value in a message](#text-wires-into-settings).
+
+| Problem | Code | Message |
+| --- | --- | --- |
+| No wire into `text`, or one that brings nothing. A blank text with `at least` or `at most` | `missing-input` | `There is no text to compare.` |
+| A blank value | `invalid-setting` | `Type what to compare with.` |
+| A value without a number for `at least` or `at most` | `invalid-setting` | `“{value}” is not one number. Type one number to compare with.` |
+| A text without a number for `at least` or `at most` | `invalid-input` | `“{text}” is not one number, so it can’t be compared. Have the step before answer with a number only.` |
+
+The value and the text in a message are cut the same way. The run does not start when it is sure to end like this. The step takes no more time than in line with the length of the text.
 
 ## Split text
 

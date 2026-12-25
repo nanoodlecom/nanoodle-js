@@ -1,3 +1,4 @@
+import { isAnswer, isRunIf } from "./branches.mjs";
 import { model3dInputMods, takesNoPrompt } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { displayName, lockedNode, nodeName, optionalNode, outputPorts, topoSort, wiredFramesFloor, MAX_FRAMES, soundPorts } from "./graph.mjs";
@@ -59,8 +60,7 @@ function wireIndex(graph) {
   return {
     fed: (id, port) => into.has(id) && into.get(id).has(port),
     ports: (id) => [...into.get(id) ?? []],
-    hasOutgoing: (id) => from.has(id),
-    /** The graph restricted to wires leaving `id`, for wiredFramesFloor. */
+    /** The graph restricted to wires leaving `id`. */
     outgoing: (id) => ({ links: from.get(id) || [] }),
   };
 }
@@ -275,16 +275,17 @@ function lockedInput(graph, userKey) {
 
 /* ============================== OUTPUTS ============================== */
 
-/** The port that has a step's result. An endpoint and Render 3D fill one of several, and a 3D job need not return a mesh: only the run knows. */
+/** The port that has a step's result. An endpoint, Render 3D and Compare fill one of several, and a 3D job need not return a mesh: only the run knows. */
 export function mainPort(node, out) {
   const ports = outputPorts(node);
   if (node.type === "endpoint") return endpointOutPort(node, out);
-  if (node.type === "render3d" || node.type === "model3d") return ports.find((p) => Object.hasOwn(out, p.name)) ?? ports[0];
+  if (["render3d", "model3d", "compare"].includes(node.type)) return ports.find((p) => Object.hasOwn(out, p.name)) ?? ports[0];
   return ports[0];
 }
 
 /**
- * Output nodes = nodes with outputs and no outgoing link (sinks).
+ * Output nodes = nodes with outputs and no outgoing link (sinks). A wire into "run only if" uses nothing, unless it
+ * takes the answer of a step.
  * Keyed by display name; duplicates suffixed " 2", " 3" in topological order. Always also
  * addressable by node id (handled at result-build time).
  * @returns [{ key, nodeId, type, ports }]
@@ -295,7 +296,7 @@ export function deriveOutputs(graph) {
   const wires = wireIndex(graph);
   const sinks = ordered.filter((n) => {
     if (n.unknown) return false;
-    return outputPorts(n).length > 0 && !wires.hasOutgoing(n.id);
+    return outputPorts(n).length > 0 && !wires.outgoing(n.id).links.some((link) => !isRunIf(link) || isAnswer(link, n));
   });
   // Every sink's id addresses it, so no other sink may take that id as its key.
   const reserved = new Map();

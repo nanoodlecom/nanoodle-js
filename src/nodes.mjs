@@ -28,6 +28,7 @@ import { dropsSeam } from "./video-ops.mjs";
 import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
+import { compareText } from "./compare.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 import { checkDocumentFits, documentText, documentTooMuch, withDocument } from "./documents.mjs";
 import { splitText } from "./split-text.mjs";
@@ -456,6 +457,8 @@ const STEPS = {
   },
 
   async split(n, inp) { return splitText(n.fields, inp.text); },
+
+  async compare(n, inp) { return compareText(n.fields, inp.text); },
 
   // ---- local media (pure-JS first like the browser; ffmpeg soft fallback) ----
 

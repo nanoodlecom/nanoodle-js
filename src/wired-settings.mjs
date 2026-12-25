@@ -10,7 +10,7 @@ import { NanoodleError } from "./errors.mjs";
 import { choicesOf } from "./model-settings.mjs";
 import { OPTION_STEPS, optionKey } from "./setting-ports.mjs";
 import { shapeOf, sidesOf } from "./source-shape.mjs";
-import { jsNumber } from "./values.mjs";
+import { jsNumber, yesNo } from "./values.mjs";
 
 const refusal = (message) => new NanoodleError(message, { code: "invalid-setting" });
 export const unread = () => refusal("This model’s settings are not known, so the value from the wire can’t be used. Check your connection or pick another model.");
@@ -18,17 +18,19 @@ export const unread = () => refusal("This model’s settings are not known, so t
 /* ---- what a text says ---- */
 
 /**
- * The one number in a text: "8", "8 seconds", "about 8s". With `time`, minutes count too ("1:30", "2 min").
+ * The one number in a text: "8", "8 seconds", "about 8s", ".5". With `time`, minutes count too ("1:30", "2 min").
  * null when there is none, more than one, or one of something else: "3 shots" is no length.
  */
-function numberIn(text, time) {
+export function numberIn(text, time) {
   const s = text.toLowerCase(), clock = time && /^\s?(\d{1,2})(?::([0-5]\d)|\s?m(?:in[a-z]*)?\.?\s?(\d+)\s?s?(?:ec[a-z]*)?\.?)\s?$/.exec(s);
   if (clock) return clock[1] * 60 + +(clock[2] ?? clock[3]);
   const [found, second] = s.matchAll(/\d+(?:[.,]\d+)*/g);
   if (!found || second) return null;
   const [digits] = found, rest = s.slice(found.index + digits.length);
-  const size = +(/^\d{1,3}(?:,\d{3})+$/.test(digits) ? digits.replaceAll(",", "") : digits.replace(",", "."));
-  const x = /(?:^|[^\w.])-$/.test(s.slice(0, found.index).slice(-2)) ? -size : size;
+  // What stands right before the digits. Three characters hold a point, a sign, and what is before those.
+  const before = s.slice(Math.max(0, found.index - 3), found.index), head = before.replace(/(^|[^\w.,])[.,]$/, "$1");
+  const size = +(head !== before ? `.${digits}` : /^\d{1,3}(?:,\d{3})+$/.test(digits) ? digits.replaceAll(",", "") : digits.replace(",", "."));
+  const x = /(?:^|[^\w.])[-−–]$/.test(head) ? -size : size;
   if (!Number.isFinite(x) || /^\s?%/.test(rest)) return null;
   const unit = (time && /^\s?-?([a-zà-ÿ秒分]+)/.exec(rest)?.[1]) || "s";
   if (/^(?:s|se[ckg].*|秒.*)$/.test(unit)) return x;
@@ -127,11 +129,12 @@ function choiceFor(text, { options, time, saved }) {
 /** Options that have a port of their own, or that follow from what is wired in. */
 const NO_OPTION_WIRE = /^(?:task|duration|seconds|aspect_ratio|resolution|resolution_ratio|size|orientation|fps|frames_per_second|num_frames)$|^lora(?:_|$)/;
 
-/** What a wire can put into an option of the model: its choices, or a number. null for a switch, a set, a free text and those above. */
+/** What a wire can put into an option of the model: its choices, a number, or on and off. null for a set, a free text and those above. */
 function optionTakes({ entry, jobKey }, key) {
   const d = Object.hasOwn(entry.params, key) ? entry.params[key] : null;
   if (!d || typeof d !== "object" || d.hidden || NO_OPTION_WIRE.test(key) || key === entry.pricing.multiplier_parameter || key === jobKey) return null;
   if (d.type === "number" || d.type === "integer") return { min: d.min, max: d.max, int: d.type === "integer" };
+  if (d.type === "switch" || d.type === "boolean") return { onoff: true };
   const options = choicesOf(d);
   return options.length && /^(?:select|string|text)$/.test(d.type) ? { options } : null;
 }
@@ -147,10 +150,24 @@ export function checkOptionWire(port, kit) {
   throw refusal(`A wire can’t set “${label}” on this model. Remove that wire from the workflow.`);
 }
 
+/**
+ * Refuse a wire from the yes or no of a step into a switch, before anything is paid. It brings the text that was judged,
+ * and on the other answer the step does not run at all.
+ */
+export function checkSwitchWire(port, kit, fields) {
+  const key = optionKey(port), d = key ? optionTakes(kit, key) : kit.settings(fields).find((own) => own.port === port);
+  if (!d?.onoff) return;
+  const label = key ? kit.entry.params[key].label || key : d.label;
+  throw refusal(`A yes or no only decides whether a step runs, so it can’t turn “${label}” on or off. Connect it to “run only if” instead.`);
+}
+
+/** The start of a long text for a message, never with half an emoji at its end. */
+export const shortText = (text) => (text.length > 60 ? text.slice(0, 60).replace(/[\ud800-\udbff]$/, "") + "…" : text);
+
 /** What stops the step when the text of a wire fits nothing. */
-function misfit({ label, options = [], min, max }, text) {
-  const got = text.length > 60 ? text.slice(0, 60).replace(/[\ud800-\udbff]$/, "") + "…" : text; // never half an emoji
-  const says = (what) => refusal(`${label[0].toUpperCase()}${label.slice(1)} got “${got}” from its wire. Use ${what}.`);
+function misfit({ label, options = [], min, max, onoff }, text) {
+  const says = (what) => refusal(`${label[0].toUpperCase()}${label.slice(1)} got “${shortText(text)}” from its wire. Use ${what}.`);
+  if (onoff) return says("yes or no");
   const values = options.map(([v]) => v).filter(Boolean), numbers = values.map(Number);
   const isRow = values.length > 8 && numbers.every((x, i) => Number.isFinite(x) && (!i || x - numbers[i - 1] === numbers[1] - numbers[0]));
   if (values.length && !isRow) return says(`one of these: ${values.slice(0, 24).join(", ")}${values.length > 24 ? " …" : ""}`);
@@ -164,18 +181,21 @@ function withinLimits(x, { min, max, int }) {
   return Math.min(hi, Math.max(lo, int ? Math.round(x) : x));
 }
 
-function stripped(text) {
+/** A text without the characters of `marks` around it, and without .,;! at its end. */
+export function without(marks, text) {
+  const after = `${marks}.,;!`;
   let from = 0, to = text.length;
-  while (from < to && "\"'*_`".includes(text[from])) from++;
-  while (to > from && "\"'*_`.,;!".includes(text[to - 1])) to--;
-  return text.slice(from, to).trim();
+  while (from < to && marks.includes(text[from])) from++;
+  while (to > from && after.includes(text[to - 1])) to--;
+  return text.slice(from, to);
 }
+export const MARKS = "\"'*_`";
 
 const FROM_SOURCE = /^(?:auto|match|(?:match|same|same as|as)?[ _]?(?:the )?(?:source|input|input image|picture))$/i;
 
 /**
  * The fields of a step with the texts of its setting wires put in. Throws `invalid-setting` for the first text that fits
- * nothing. A blank text clears the setting. One for a setting that the model does not have is left out.
+ * nothing. A blank text clears the setting, but leaves a switch as it is. One for a setting that the model does not have is left out.
  * @param {string} type step type
  * @param {object} saved the fields without these wires, fitted to the model that runs
  * @param {Map<string, string>} texts port → text
@@ -191,7 +211,7 @@ export function fillWiredSettings(type, saved, texts, kit) {
   const rank = (port) => (/^(?:size|aspect|resolution)$/.test(port) ? 0 : !optionKey(port) ? 1 : showWhenOf(optionKey(port)) ? 3 : 2);
   for (const port of [...texts.keys()].sort((a, b) => rank(a) - rank(b))) {
     checkOptionWire(port, kit);
-    const key = optionKey(port), raw = texts.get(port).replace(/\s+/g, " ").trim(), text = stripped(raw), settings = kit.settings(fields);
+    const key = optionKey(port), raw = texts.get(port).replace(/\s+/g, " ").trim(), text = without(MARKS, raw).trim(), settings = kit.settings(fields);
     const takes = key ? optionTakes(kit, key) : null;
     const own = !key ? settings.find((d) => d.port === port)
       : takes && takes.options?.length !== 1 && kit.applies(showWhenOf(key), fields) ? { port, label: entry.params[key].label || key, saved: opts[key], ...takes } : null;
@@ -211,7 +231,10 @@ export function fillWiredSettings(type, saved, texts, kit) {
       continue;
     }
     let value = "";
-    if (text && d.options) {
+    if (d.onoff) {
+      if (!text) continue;
+      value = yesNo(text);
+    } else if (text && d.options) {
       value = d.options.some(([v]) => v === raw) ? raw : choiceFor(text, d);
       if (value == null && (d.free || d.own?.(text))) value = text;
     } else if (text) {
@@ -222,7 +245,7 @@ export function fillWiredSettings(type, saved, texts, kit) {
     if (d.match != null && text) fields.matchSource = false;
     if (key && value === "") delete opts[key];
     else if (key) opts[key] = value;
-    else fields[d.port] = String(value);
+    else fields[d.port] = d.onoff ? value : String(value);
     if (d.port === "language") fields.languagePicked = value; // a wired language is a choice (audio-params.mjs)
     if (step != null) fields[port] = step;
   }

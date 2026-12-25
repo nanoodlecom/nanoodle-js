@@ -7,6 +7,7 @@ import { LONGEST_MIX, MIX_TOO_LONG, NO_SOUND, startOf } from "./audio-mix.mjs";
 import { extraParams, remixTrack } from "./audio-params.mjs";
 import { catItem, chatModelCan, model3dInputMods, modelId, modelOpts, MODEL3D_IMAGE_DEFAULT, takesNoPrompt, videoInputMods } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
+import { checkCompareValue, compareText } from "./compare.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { checkDocument, checkKnownRequest } from "./documents.mjs";
 import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
@@ -208,6 +209,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   }
 
   if (type === "split") checkSplit(f, { ports, media, known });
+  if (type === "compare") checkCompare(f, { ports, media, known });
   if (type === "game" && known("game") && filled(f.game) && !/^\s*(?:<|data:|https?:)/i.test(f.game)) {
     throw new NanoodleError("the saved game is neither a page nor a link to one — choose the .html file again", { code: "invalid-input" });
   }
@@ -324,6 +326,14 @@ function checkSplit(f, { ports, media, known }) {
   checkNames(f);
   const text = ports.has("text") ? media.get("text") : "";
   if (text !== undefined && known("missing")) splitText(f, text);
+}
+
+/** Compare fails for sure without a text, with a value that fits none, and with a text that is known by now and can't be compared. */
+function checkCompare(f, { ports, media, known }) {
+  if (!ports.has("text")) throw missing("There is no text to compare.");
+  if (!known("value")) return;
+  checkCompareValue(f);
+  if (media.get("text") !== undefined) compareText(f, media.get("text") ?? "");
 }
 
 /** A document needs a model that the catalog says reads one. Others would be paid for an answer about nothing. */

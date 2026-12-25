@@ -132,6 +132,7 @@ A step can return more than its main output, and all of it was paid for. So ever
 | `slice-3d` | `image`, `layout` |
 | `sprite-stack-render` | `video`, when something moves |
 | `decide` | `decision`, and in the mode `pick` the picture it picked as `image` |
+| `compare` | `decision` |
 | `game` | `image`, `map`, `cast`, `report` |
 | `draw2d` | `sheet`, `layout`, `report` |
 | `build3d` | `image`, `sheet`, `report` |
@@ -139,7 +140,7 @@ A step can return more than its main output, and all of it was paid for. So ever
 | `split` | its other [names](SPEC-format.md#split-text), also those with an empty text |
 | `vframes` | `frame2`, `frame3`, … For an output step they are in `frameFiles` instead. |
 
-- The main output is the first port of the step. For `endpoint` and `render3d` it is the port that was filled, and for `model3d` the first one that was: a job need not return a mesh.
+- The main output is the first port of the step. For `endpoint`, `render3d` and `compare` it is the port that was filled, and for `model3d` the first one that was: a job need not return a mesh.
 - A port that only repeats something is left out: `images`, whose pictures are listed one by one, the `yes` and `no` of `decide`, and the `image` of `decide` in the other modes, which is a picture it was asked about.
 - `layout`, `layers`, `assets` and `decision` are text in JSON. In `extraOutputs` they are the text itself. From `--save-step` they are `.json` files. The `text` of `model3d` and `dupload`, the `report` of `game`, `draw2d` and `build3d`, and all results of `split`, whatever they are called, are `.txt` files.
 - `assets` lists all companion files with their links, also those without a port of their own. The links can be signed, so keep the report private.
@@ -512,7 +513,7 @@ The libraries call your function while a run works. Each event has a type, the s
 | `prompt-trimmed` | A prompt was shortened. | `from`, `to`, `cap` |
 | `node-done` | A step finished. | `ms`, `costUsd` |
 | `node-gated` | A gate answered no. | `message`, `yes`, `costUsd` |
-| `node-skipped` | A step was left out, or failed with `onError: "skip"`. | `reason`, and `gatedBy`, `error`, `code` when they apply |
+| `node-skipped` | A step was left out, or failed with `onError: "skip"`. | `reason`, and `gatedBy`, `error`, `code` when they apply. `byRunIf: true` when [`runIf`](SPEC-engine.md#run-only-if) said no, and not the route |
 | `node-error` | A step failed. | `error`, `code` |
 
 JavaScript writes the fields as above. Python uses the same words with underscores (`node_id`, `cost_usd`), and names the remark `node-note`. Rust has an `Event` type with these names.

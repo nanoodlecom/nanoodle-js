@@ -165,7 +165,7 @@ image and the audio list in the same way.
 
 A wire that brings a text, from a `text`, `split` or `llm` step for example, can set a
 length, a shape, a voice or an option of the model, such as `duration`, `size` or
-`modelOpts.quality`. The text is
+`modelOpts.quality`, and turn a switch such as `instrumental`. The text is
 [read as a person would](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#text-wires-into-settings):
 `about 8 seconds` is 8. A run without the list gets it from NanoGPT first, which is free.
 
@@ -274,7 +274,7 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 
 | runs | node types |
 |---|---|
-| local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, comment |
+| local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, compare, comment |
 | local 3D rendering | slice-3d, sprite-stack-render, render3d |
 | local media† | resize, vframes, combine, soundtrack, trim, trimvideo, extractaudio, mixaudio |
 | NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint*, vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts (also in the voice of a recording), transcribe, cleanvoice§, game¶, draw2d¶, build3d¶ |
@@ -284,6 +284,11 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 code, also on a picture), **depthshift** (a picture with a depth map into a moving video),
 **lettering** (words cut from cloth or any picture) and **vlettering** (words that move, alone
 or over a clip) are local too. They need no key.
+
+**compare** answers yes or no without a model: is the number in a text high enough, or is a
+word in it. Wire its `yes` or `no` into `runIf`, a port of almost every step, and that step
+[only runs](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#run-only-if)
+for that answer.
 
 [Every step with its ports, fields and needs](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-format.md#node-types-and-ports).
 

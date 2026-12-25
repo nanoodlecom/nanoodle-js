@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.0 (unreleased)
+
+### Added
+- **"Run only if".** Almost every step has a new input port, `runIf`. A wire into it decides whether the step runs, and nothing else. The `yes` or `no` of a branching Decide or a Compare opens it for that answer. Any other wire opens it when something comes: a text that is not blank, or a file. Several wires are fine, and one open one is enough. A step that does not run costs nothing and is `skipped` with the reason `branch`. The progress event then has `byRunIf: true`.
+- **New step `compare`**: yes or no without a model. It reads the one number in a text and says whether it is at least, at most or equal to yours, or looks for a word. The text goes on through `yes` or `no`, as from a branching Decide. It is free. One that is sure to fail is refused before anything is paid.
+- **A text on a wire turns a switch**: the switches among the options of a model, `instrumental` of `music` and `showThinking` of `llm`. `yes`, `on`, `true` and `1` are on, `no`, `off`, `false` and `0` are off, a blank text leaves the saved value, and anything else stops the step. The `yes` or `no` of a step cannot turn one, because it brings the text that was judged. Such a graph is refused before anything is paid.
+- `planBranches()` also routes `compare` and `runIf`, and has `byRunIf(id)`.
+
+### Changed
+- **A wire into `temperature` of `llm` and into `width` and `height` of `resize` reads its text as a person would**, like the other settings: `about 1.5` is 1.5, and `800 px` is 800. A number outside the limits is moved into them. It used to fail the step. A chat model with a temperature of its own ignores the wire.
+- **A wire into `instrumental` needs the list of sound models**, which a run without `--catalog` asks for, as for the other settings of a song. Another word than yes or no used to count as no, and now stops the step.
+- **The number in a text on a wire can start with its point or comma, and a minus can be the real one or a short dash**: `.5` is 0.5, and `−5` and `–5` are -5. They used to be 5.
+- When a wire names a chat model with a temperature of its own, the saved temperature is left out.
+- **An empty required input no longer stops the run when its step may not run**, for example a blank prompt on one side of a Decide. If that side is chosen, the step fails then, and sends nothing.
+
 ## 0.20.0 (unreleased)
 
 ### Added

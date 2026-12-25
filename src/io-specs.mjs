@@ -170,6 +170,10 @@ export const SETTING_SPECS = {
   ],
   // Its names are no setting: they are the outputs that the wires start from.
   split: [{ f: "missing", label: "If one is missing", kind: "select", options: ["stop", "empty"], def: "stop" }],
+  compare: [
+    { f: "op", label: "Yes, if the text", kind: "select", options: ["at least", "at most", "equals", "contains"], def: "at least" },
+    { f: "value", label: "This number or word", kind: "text" },
+  ],
   join: [{ f: "sep", label: "Separator (use \\n for a line break)", kind: "text", def: " " }],
   inpaint: [
     { f: "model", label: "Model", kind: "model" },

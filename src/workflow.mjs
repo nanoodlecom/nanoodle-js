@@ -15,12 +15,13 @@ import { withModelLists } from "./model-lists.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
 import { moveViews } from "./model3d-request.mjs";
 import { checkRequirements, meshSource, plannedPictures, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
-import { broughtTo, lacksList, plannedModel, plannedSettings, refuseUnread, sureText } from "./planned-settings.mjs";
+import { broughtTo, lacksList, plannedModel, plannedSettings, refuseAnswers, refuseUnread, sureText } from "./planned-settings.mjs";
 import { orPlain } from "./qr-code.mjs";
 import { knownPicture } from "./known-picture.mjs";
+import { opensRunIf } from "./run-only-if.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
-import { planBranches } from "./branches.mjs";
+import { isAnswer, isRunIf, planBranches } from "./branches.mjs";
 import { savedFields } from "./texture-recipe.mjs";
 import { coerceInput, coerceSetting, normalizeFields, settingValueProblem, wiredFieldValue } from "./values.mjs";
 import { JSON_PORTS } from "./video-reference.mjs";
@@ -103,9 +104,9 @@ const CHECKED_LATER = {
 
 /** Does this file only feed such steps? */
 function isCheckedLater({ nodeId, field }, outbound, byId) {
-  const ports = CHECKED_LATER[byId.get(nodeId)?.type], destinations = outbound.get(nodeId);
-  return !!ports && destinations.length > 0 && destinations.every(({ from, to }) =>
-    from.port === field && ports[to.port.replace(/\d+$/, "")]?.includes(byId.get(to.node)?.type));
+  const ports = CHECKED_LATER[byId.get(nodeId)?.type] ?? {}, destinations = outbound.get(nodeId);
+  return destinations.length > 0 && destinations.every((link) => isRunIf(link)
+    || (link.from.port === field && ports[link.to.port.replace(/\d+$/, "")]?.includes(byId.get(link.to.node)?.type)));
 }
 
 /** An optional media input left empty: its wire will deliver a blank, not a file. */
@@ -393,7 +394,8 @@ export class Workflow {
 
     const order = topoSort(graph); // throws naming cyclic nodes
     const branches = planBranches(graph, order.map(n => n.id));
-    const inbound = linksBy("to", graph), outbound = linksBy("from", graph);
+    const arriving = linksBy("to", graph), outbound = linksBy("from", graph);
+    const inbound = new Map([...arriving].map(([id, links]) => [id, links.filter((link) => !isRunIf(link))])); // the wires that bring something
     const hasNetwork = graph.nodes.some((n) => NODE_TYPES[n.type].network);
 
     // effective fields: graph fields + settings overrides + user inputs
@@ -404,9 +406,14 @@ export class Workflow {
       own[entry.field] = coerceSetting(entry, value);
       if (entry.field === "language") own.languagePicked = own.language; // a choice (audio-params.mjs)
     }
-    const conditional = conditionalNodes(graph, order, branches, fieldsFor);
-    const inputConflict = staticCompetingInputIssues(graph, order, branches, fieldsFor, conditional)[0];
-    if (inputConflict) throw new NanoodleError(inputConflict, { code: COMPETING_INPUT_WIRES });
+    let conditional;
+    const checkJoins = (brings) => {
+      const known = { fieldsFor, brings };
+      conditional = conditionalNodes(graph, order, known);
+      const [conflict] = staticCompetingInputIssues(graph, order, branches, known, conditional);
+      if (conflict) throw new NanoodleError(conflict, { code: COMPETING_INPUT_WIRES });
+    };
+    checkJoins();
     for (const { entry, value } of suppliedInputs) {
       // Mixed/network graphs keep the ~4 MB inline cap so we fail before spending on an
       // oversize body. Local-only graphs never POST media.
@@ -423,7 +430,15 @@ export class Workflow {
       if (!suppliedInputs.some(({ entry }) => entry.nodeId === n.id)) own.model = source;
       own.url = "";
     }
-    this._fillInputs(fields, new Set(suppliedInputs.map(({ entry }) => entry)), defaults);
+    const blank = this._fillInputs(fields, new Set(suppliedInputs.map(({ entry }) => entry)), defaults);
+
+    // Now it is known which wires into "run only if" start at an input that was left empty.
+    if (graph.links.some(isRunIf)) {
+      const known = { stepOf: (id) => byId.get(id), fieldsOf: (id) => fields.get(id), isFilled: (id) => inbound.get(id).length > 0 };
+      checkJoins((link) => opensRunIf(link, known));
+    }
+    const lacking = blank.find(({ nodeId }) => !conditional.has(nodeId));
+    if (lacking) throw new NanoodleError(`missing required input "${lacking.key}" (${lacking.nodeId}.${lacking.field})`, { code: "missing-input", nodeId: lacking.nodeId });
 
     // A wired timeout is read when it arrives.
     for (const n of graph.nodes) if (!pending.get(n.id).has("timeoutMs")) forNode(n.id, () => normalizeTimeoutMs(fields.get(n.id).timeoutMs, `node ${n.id} timeoutMs`));
@@ -434,28 +449,32 @@ export class Workflow {
     const textOf = ({ from }) => sureText(byId.get(from.node), from.port, fields.get(from.node), inbound.get(from.node).length > 0);
     const modelOf = (n) => plannedModel(fields.get(n.id), fieldWires(n), textOf);
     const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(({ from }) => !isEmptyUpload(byId.get(from.node), fields, pending)), catalog);
-    // A Decide can pass on nothing but its answer, an optional text can be blank, and an endpoint can return something else.
+    // A Decide or Compare can pass on nothing but its answer, an optional text can be blank, and an endpoint can return something else.
     const bringsText = (wire) => {
       const source = byId.get(wire.from.node), text = textOf(wire);
       if (text !== undefined) return text !== null;
-      return !["decide", "endpoint"].includes(source.type) && !optionalNode(source) && fields.get(source.id).onError !== "skip";
+      return !["decide", "compare", "endpoint"].includes(source.type) && !optionalNode(source) && fields.get(source.id).onError !== "skip";
     };
     const missingLists = [...new Set(graph.nodes.filter(isUnlisted).map((n) => MODEL_KINDS[n.type]))];
+    for (const n of graph.nodes) {
+      const answers = inbound.get(n.id).filter((l) => isAnswer(l, byId.get(l.from.node))), model = modelOf(n);
+      if (answers.length && model !== undefined) forNode(n.id, () => refuseAnswers(n.type, fields.get(n.id), model, answers, catalog));
+    }
     const tools = [], films = [];
     const isStill = (id) => byId.get(id).type === "render3d" && !pending.get(id).has("mode") && fields.get(id).mode !== "video";
     for (const n of certain) {
       const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l, byId.get(l.from.node)));
       const ports = new Map(wires.map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
-      const media = new Map(wires.map((l) => [l.to.port, n.type === "split" ? textOf(l) : heldMedia(l, byId, fields, pending)]));
+      const media = new Map(wires.map((l) => [l.to.port, ["split", "compare"].includes(n.type) ? textOf(l) : heldMedia(l, byId, fields, pending)]));
       const svg = new Map(wires.map((l) => [l.to.port, svgFrom(l, byId, fields, pending)]).filter(([, from]) => from));
       const lists = new Map();
       for (const { from, to } of wires) {
         // Two sides of a Decide can share the port: then one that nobody knows leaves it open.
         if (from.port === "images" && lists.get(to.port) !== 0) lists.set(to.port, plannedPictures(byId.get(from.node), fields.get(from.node), pending.get(from.node), catalog));
       }
-      // The editor looks this far ahead for a film, which may stand behind steps that cost money. The other two are free,
+      // The editor looks this far ahead for a film, which may stand behind steps that cost money. The others are free,
       // and what they cannot do is certain.
-      const looksAhead = ["vlettering", "dupload", "split"].includes(n.type);
+      const looksAhead = ["vlettering", "dupload", "split", "compare"].includes(n.type);
       const brought = looksAhead ? forNode(n.id, () => broughtFields(n, fieldWires(n), textOf, fields.get(n.id))) : {};
       const model = modelOf(n), stored = fields.get(n.id), unlisted = isUnlisted(n), isWaiting = unlisted && !isLast;
       let set = { fields: stored, known: new Set() };
@@ -481,7 +500,7 @@ export class Workflow {
     }
     const supplied = new Set(suppliedInputs.map(({ entry }) => entry.nodeId));
     const tooLong = soundOverLimit(graph.nodes, certain, supplied, inbound, (wire) => heldMedia(wire, byId, fields, pending));
-    return { graph, byId, order, branches, inbound, outbound, fields, tools, films, tooLong, missingLists, hasNetwork, defaults };
+    return { graph, byId, order, branches, arriving, inbound, outbound, fields, tools, films, tooLong, missingLists, hasNetwork, defaults };
   }
 
   _resolveInputs(inputs) {
@@ -529,8 +548,9 @@ export class Workflow {
     return resolved;
   }
 
-  /** Backfill input defaults and refuse a required input that is still empty. */
+  /** Backfill input defaults. Returns the required inputs that are still empty. */
   _fillInputs(fields, explicit, defaults) {
+    const blank = [];
     for (const entry of this.inputs) {
       const own = fields.get(entry.nodeId);
       const v = own[entry.field];
@@ -539,11 +559,9 @@ export class Workflow {
       // the def only backfills when the key wasn't supplied at all (the app's prefilled textarea)
       if (entry.optional && (explicit.has(entry) || !defaults)) continue;
       if (defaults && entry.def != null && String(entry.def) !== "") own[entry.field] = entry.def;
-      else if (!entry.optional) {
-        throw new NanoodleError(`missing required input "${entry.key}" (${entry.nodeId}.${entry.field})`,
-          { code: "missing-input", nodeId: entry.nodeId });
-      }
+      else if (!entry.optional) blank.push(entry);
     }
+    return blank;
   }
 
   /** Turn what the engine did into a RunResult, or a RunError when an output failed. */

@@ -34,6 +34,7 @@ Get the lists from the provider's public model pages, such as `https://nano-gpt.
 - A price with the basis `"catalog"` can rest on an assumed length, as the table shows. Then `exact` is `false`.
 - An `exact` price can still differ from the bill. What was really charged is `costUsd` in the result.
 - Local steps and custom endpoints have no entry.
+- Every other step counts, also one that a Decide, a Compare or a wire into `runIf` may keep from running. So the run can cost less.
 
 `estimateGraphCost(graph, catalogs, { strict: true })` leaves guesses out of `usd` and counts them as `unpriced`. It also treats every step with something in `modelOpts` or `extraJson` as a guess. Use it when you charge other people.
 

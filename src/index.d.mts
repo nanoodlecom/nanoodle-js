@@ -147,7 +147,7 @@ export interface NodeRun {
   ms?: number | null;
   /** The provider's job id, also kept on a failure, so that a paid job can be traced. */
   runId?: string | null;
-  /** Why a step was skipped: behind a closed gate, on a branch not taken (or wired to what a custom endpoint did not return), or failed with onError "skip". */
+  /** Why a step was skipped: behind a closed gate, on a branch not taken (or not run by its "run only if", or wired to what a custom endpoint did not return), or failed with onError "skip". */
   skipReason?: "gated" | "branch" | "error";
   /** The Decide step that closed the gate. */
   gatedBy?: string;
@@ -212,7 +212,7 @@ export type ProgressEvent =
   | { type: "node-done"; nodeId: string; name: string; ms: number; costUsd: number | null }
   | { type: "node-error"; nodeId: string; name: string; error: string; code?: ErrorCode }
   | { type: "node-gated"; nodeId: string; name: string; message: string; yes: number | null; costUsd: number | null }
-  | { type: "node-skipped"; nodeId: string; name: string; reason: "gated" | "branch" | "error"; gatedBy?: string; error?: string; code?: ErrorCode };
+  | { type: "node-skipped"; nodeId: string; name: string; reason: "gated" | "branch" | "error"; gatedBy?: string; /** "Run only if" shut it, and not its branch. */ byRunIf?: true; error?: string; code?: ErrorCode };
 
 /** A Nano invoice of a 402 answer. */
 export interface NanoInvoice {
@@ -510,8 +510,10 @@ export interface BranchPlan {
   isRouted(id: string): boolean;
   /** The wires that deliver, or null when the step's branch was not chosen. */
   activeLinks(id: string, outFor: (id: string) => Record<string, any> | null | undefined): GraphLink[] | null;
+  /** Of a step that activeLinks gave null for: was it "run only if" that shut it? */
+  byRunIf(id: string): boolean;
 }
-/** How Decide steps route a graph, or null when none does. `order` is the ids in topological order. */
+/** How yes or no answers and the port runIf route a graph, or null when nothing does. `order` is the ids in topological order. */
 export function planBranches(graph: Graph, order: string[]): BranchPlan | null;
 
 /* ---------- prompt limits ---------- */

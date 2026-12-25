@@ -3,7 +3,7 @@
  * `maxConcurrency` at a time. Workflow.run() resolves names, values and preflight checks first
  * (workflow.mjs); what a step does is in nodes.mjs.
  */
-import { isBranchDecider } from "./branches.mjs";
+import { answersYesNo, isRunIf } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { endpointResolveTarget } from "./endpoint.mjs";
@@ -283,19 +283,20 @@ class GraphRun {
   /** Wait for the step's wires. Returns the values they carry, or null when the step is skipped. */
   async gather(step) {
     const { n, rec } = step;
-    let inbound = this.inbound.get(n.id);
-    for (const l of inbound) await this.settled.get(l.from.node);
+    let active = this.arriving.get(n.id);
+    for (const l of active) await this.settled.get(l.from.node);
     if (this.branches) {
-      inbound = this.branches.activeLinks(n.id, (id) => (this.nodes[id]?.status === "done" ? this.nodes[id].out : null));
-      if (inbound === null) { this.skip(step, "branch"); return null; }
+      // A step that failed and was skipped for it has given nothing, so it opens no "run only if".
+      active = this.branches.activeLinks(n.id, (id) => (this.nodes[id].status === "done" || this.nodes[id].skipReason === "error" ? this.nodes[id].out : null));
+      if (active === null) { this.skip(step, "branch", this.branches.byRunIf(n.id) ? { byRunIf: true } : {}); return null; }
     }
-    const supplied = [], skipped = [];
+    const inbound = active.filter((link) => !isRunIf(link)), supplied = [], skipped = [];
     let failed = null, gatedBy = null, offRoute = false;
-    for (const link of inbound) {
+    for (const link of active) {
       const source = this.nodes[link.from.node];
       if (source.status === "done") {
         const value = source.out?.[link.from.port];
-        if (value != null) supplied.push({ link, value });
+        if (value != null && !isRunIf(link)) supplied.push({ link, value });
       } else if (source.skipReason === "error") skipped.push(link.from.node);
       else if (source.status === "gated") gatedBy ??= link.from.node;
       else if (source.gatedBy) gatedBy ??= source.gatedBy;
@@ -317,7 +318,7 @@ class GraphRun {
       this.skip(step, "gated", { gatedBy });
       return null;
     }
-    const unanswered = this.unansweredWire(inbound);
+    const unanswered = this.unansweredWire(active);
     if (unanswered && !this.outbound.get(unanswered.from.node).some((link) => this.carries(link))) {
       throw new NanoodleError(`${this.nameOf(unanswered.from.node)} returned no ${unanswered.from.port}, which this step is wired to — `
         + "wire the output that it did return, or change its mode", { code: "missing-input" });
@@ -620,7 +621,7 @@ class GraphRun {
       catalog: this.catalog,
       drawings: this.drawings, // Texture maker pictures, see page-drawing.mjs
       // How good a cut sound must be for the steps that take it.
-      sound: soundFor(this.outbound.get(n.id).map((link) => this.byId.get(link.to.node)?.type)),
+      sound: soundFor(this.outbound.get(n.id).filter((link) => !isRunIf(link)).map((link) => this.byId.get(link.to.node)?.type)),
       textWired: this.outbound.get(n.id).some((link) => link.from.port === "text"),
       wantsGlb: feedsGlbStep(this.outbound.get(n.id), (id) => this.byId.get(id)?.type),
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
@@ -670,7 +671,7 @@ class GraphRun {
     this.errors.push({ ...error, message });
     // fields.onError:"skip" — a failed (or timed-out) node is recorded and skipped; its
     // dependents see undefined ports. A run-level abort/timeout is never skipped.
-    if (this.fields.get(n.id).onError === "skip" && !isBranchDecider(n) && !this.signal.aborted) {
+    if (this.fields.get(n.id).onError === "skip" && !answersYesNo(n) && !this.signal.aborted) {
       rec.skippedOnError = true; // older name for skipReason "error"; nanoodle-mcp bills by it
       rec.out = {};
       this.skip(step, "error", { error: message, ...code });
