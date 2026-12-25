@@ -7,7 +7,7 @@ import { audioParams, filledText, remixTrack } from "./audio-params.mjs";
 import { catItem, chatModelCan, modelId as mdl, modelOpts, model3dInputMods, model3dReturns, MODEL3D_IMAGE_DEFAULT, takesNoPrompt, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { MESH_MODE_MODELS } from "./model-rules.mjs";
-import { checkJsonSettings, glbSetting, placePictures, planPictures } from "./model3d-request.mjs";
+import { checkJsonSettings, glbSetting, meshFor, placePictures, planPictures } from "./model3d-request.mjs";
 import { withKinds } from "./model3d-result.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx, soundPorts } from "./graph.mjs";
@@ -820,7 +820,7 @@ const STEPS = {
     const mods = model3dInputMods(catalog, model);
     const { returns, picture } = model3dReturns(catalog, model);
     const prompt = promptOf(n, inp);
-    const mesh = mods.mesh === false ? "" : inp.model || "";
+    const mesh = mods.mesh === false ? "" : meshFor(model, inp.model || "");
     if (inp.model && mods.mesh === false) {
       noteDropped(ctx, "This model generates from scratch — the model wire stays, but this run ignores it.");
     }

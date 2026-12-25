@@ -13,6 +13,9 @@ export const SINGLE_PICTURE_KEYS = ["images", "image_urls", "imageDataUrl", "ima
 const missing = (message) => new NanoodleError(message, { code: "missing-input" });
 const unsupported = (message) => new NanoodleError(message, { code: "unsupported-model-input" });
 
+/** The wired 3D file as this model takes it. Meshy refuses a data URL that names a 3D type. */
+export const meshFor = (model, url) => (model.startsWith("meshy/") ? url.replace(/^\s*data:[^,]*?(;base64)?,/i, "data:application/octet-stream$1,") : url);
+
 const paramsOf = (row) => row?.supported_parameters?.parameters || row?.supported_parameters || {};
 
 /**
