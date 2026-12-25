@@ -315,9 +315,11 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 ### Pictures
 
 - `image` sends model, prompt, size and the number of pictures (`variations`). `sel` picks the one on the port `image`, counted from 0. All of them are on `images`.
-- `edit` sends its pictures in port order. The order can carry meaning: for a try-on model, `image` is the person and `image2` the garment.
+- `edit` sends its pictures in port order. The order can carry meaning. These models need both of the first two pictures: `flux-pro/v1/vto`, `google/virtual-try-on` and `bria/virtual-try-on` a person and a garment, `bria/product-holding` a person and a product. When one is missing, the step is refused before it is paid for (`missing-input`). So is a list of several pictures in one of these places (`invalid-input`).
 - `inpaint` puts the mask on black at the size of the picture. White is repainted.
-- `aspect` goes out as `aspect_ratio`, as given, from all three. It goes to a model whose catalog entry has a list `aspect_ratio` with two or more ratios that are not all in its list `resolutions` too. In that case `size` already carries the shape. A blank ratio does not count. `bria/fibo-generate-1.5/text-to-image` gets it without a catalog as well. An `aspect_ratio` in `modelOpts` wins, unless it is blank.
+- `aspect` goes out as `aspect_ratio`, as given, from all three. It goes to a model whose catalog entry has a list `aspect_ratio` with two or more ratios that are not all in its list `resolutions` too. In that case `size` already carries the shape. A blank ratio does not count. `bria/fibo-generate-1.5/text-to-image` gets it without a catalog as well. An `aspect_ratio` in `modelOpts` goes out only from a step without an `aspect`. It also tells that a model outside the catalog takes a shape: the step's own `aspect` then replaces it.
+- A model with `prompt_length.status` `not_applicable` in the catalog works from the picture alone, such as one that removes the background. `edit` and `inpaint` need no instruction for it, and send none, also when the step holds one.
+- A model that needs a picture, a mask, a sound or a clip that the step has no input for is not refused, even when the catalog tells. The provider decides.
 - `modelOpts` adds the model's own keys. It cannot replace the model, prompt, size, count, picture or mask.
 
 ### Video and 3D

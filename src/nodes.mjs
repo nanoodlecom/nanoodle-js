@@ -4,11 +4,11 @@ import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { airParams } from "./air.mjs";
 import { audioParams, extraParams, filledText, speechLanguage } from "./audio-params.mjs";
-import { catItem, chatModelCan, frameRateKey, listsAspectRatio, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
+import { catItem, chatModelCan, frameRateKey, listsAspectRatio, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, takesNoPrompt, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, ruleFor } from "./model-rules.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
-import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
+import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredLists, deliveredPorts, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
 import { audioFormat, isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
 import {
@@ -179,6 +179,11 @@ function promptOf(n, inp) {
   return String(inp.prompt ?? n.fields.prompt ?? "").trim();
 }
 
+/** The instruction for a picture, none for a model that works from the picture alone. */
+function imagePrompt(n, inp, ctx) {
+  return takesNoPrompt(ctx.catalog, mdl(n)) ? "" : promptOf(n, inp);
+}
+
 /**
  * Wired audio data: URL → OpenAI-style inline input_audio part (base64 body, no data: prefix).
  * Callers must inline https URLs first (ctx.fetchMedia) — the spec mandates base64 bytes, and
@@ -219,17 +224,17 @@ function modelOpts(n) {
 /** The size an image request sends: the node's, else 1024x1024 when it is blank or zero (isUnset), as the estimate prices it. */
 function imageSize(n) { return isUnset(n.fields.size) ? "1024x1024" : n.fields.size; }
 
-/** Per-call image extras: model knobs, LoRA, seed, AIR and shape. A shape in the knobs wins over the step's. */
+/** Per-call image extras: model knobs, LoRA, seed, AIR and shape. The step's own shape wins over one in the knobs. */
 function imgExtra(n, ctx) {
   const e = { ...imageModelOpts(n.fields.modelOpts), ...loraParams(n) };
   const seed = jsNumber(n.fields.seed);
   if (seed != null) e.seed = seed;
   Object.assign(e, airParams(n));
-  const standard = ruleFor(ASPECT_RATIO_MODELS, mdl(n));
-  if (!filledText(e.aspect_ratio) && (standard || listsAspectRatio(ctx?.catalog, mdl(n)))) {
-    const shape = isUnset(n.fields.aspect) ? standard : String(n.fields.aspect);
-    if (shape) e.aspect_ratio = shape;
-  }
+  const standard = ruleFor(ASPECT_RATIO_MODELS, mdl(n)), kept = filledText(e.aspect_ratio);
+  // A shape among the knobs also tells that a model takes one, when no catalog does.
+  const takesShape = standard || listsAspectRatio(ctx?.catalog, mdl(n)) || (kept && !catItem(ctx?.catalog, "image", mdl(n)));
+  if (takesShape && !isUnset(n.fields.aspect)) e.aspect_ratio = String(n.fields.aspect);
+  else if (standard && !kept) e.aspect_ratio = standard;
   return e;
 }
 
@@ -562,7 +567,7 @@ const STEPS = {
         imgs = imgs.slice(0, cap);
       }
     }
-    const prompt = promptOf(n, inp);
+    const prompt = imagePrompt(n, inp, ctx);
     return multiOut(await sendPictures(imgs.map((url) => ({ url, what: "source image" })), 0, ctx, (urls) => {
       const src = urls.length > 1 ? urls : urls[0]; // array → multi-image composite; string → single edit
       return ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: src, extra: imgExtra(n, ctx), multi: true, items: true });
@@ -572,7 +577,7 @@ const STEPS = {
   async inpaint(n, inp, ctx) {
     const source = inp.image != null ? inp.image : n.fields.image;
     const rawMask = inp.mask != null ? inp.mask : n.fields.mask;
-    const prompt = promptOf(n, inp);
+    const prompt = imagePrompt(n, inp, ctx);
     // Match play.html maskToSource: composite mask onto black at the source's pixel size.
     // ctx.maskToSource lets a browser host inject its canvas compositor (handles JPEG/WebP
     // sources the pure-PNG path can't, where ffmpeg isn't an option).
@@ -787,7 +792,7 @@ const STEPS = {
  * Every runner checks its requirements first, so callers that drive one directly are covered too.
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
-  checkRequirements(type, n, { ports: deliveredPorts(inp), catalog: ctx?.catalog });
+  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), catalog: ctx?.catalog });
   if (NODE_TYPES[type].network || type === "endpoint") return run(n, inp, ctx);
   try {
     return await run(n, inp, ctx);

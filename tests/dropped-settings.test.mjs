@@ -59,7 +59,7 @@ test("Image, Edit and Inpaint send the shape to a model that lists sizes and rat
   };
   for (const type of ["image", "edit", "inpaint"]) {
     assert.equal(await shape(type, tiers), "9:16", type);
-    assert.equal(await shape(type, tiers, { modelOpts: { aspect_ratio: "1:1" } }), "1:1", type + ": modelOpts wins");
+    assert.equal(await shape(type, tiers, { modelOpts: { aspect_ratio: "1:1" } }), "9:16", type + ": the step wins over modelOpts");
     assert.equal(await shape(type, tiers, { aspect: "" }), undefined, type + ": nothing chosen");
     assert.equal(await shape(type, null), undefined, type + ": no catalog");
     assert.equal(await shape(type, { resolutions: ["1:1", "9:16"], aspect_ratio: ["", "9:16"] }), undefined, type + ": size has it");

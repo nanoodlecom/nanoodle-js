@@ -53,6 +53,11 @@ export function listsAspectRatio(catalog, model) {
   return ratios.length > 1 && !(Array.isArray(resolutions) && ratios.every((r) => resolutions.includes(r)));
 }
 
+/** Does the catalog say that this image model works from the picture alone, such as one that removes the background? */
+export function takesNoPrompt(catalog, model) {
+  return catItem(catalog, "image", model)?.supported_parameters?.prompt_length?.status === "not_applicable";
+}
+
 /** The key under which a video model lists its frame rate, or null. `params`: supported_parameters.parameters. */
 export function frameRateKey(params) {
   return params?.fps ? "fps" : params?.frames_per_second ? "frames_per_second" : null;

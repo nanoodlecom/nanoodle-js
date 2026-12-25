@@ -28,7 +28,7 @@ A field is an input when callers are meant to fill it and no wire feeds it. Step
 | `upload`, `aupload`, `vupload`, `mupload` | `image`, `audio`, `video`, `model` |
 | `llm` | `prompt`, and `system`, which is optional |
 | `image`, `tvideo`, `music`, `remix`, `tts` | `prompt` |
-| `inpaint` | `prompt`, `image` and `mask`. White in the mask marks what to repaint. |
+| `inpaint` | `prompt`, `image` and `mask`. White in the mask marks what to repaint. `prompt` is optional when the catalog says that the model takes none. |
 | `model3d` | `prompt` or `image` or both, depending on the model |
 | `endpoint` | `prompt`. Optional when the `text` port is wired. |
 

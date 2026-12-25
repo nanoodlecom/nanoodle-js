@@ -35,6 +35,9 @@ export const ASPECT_RATIO_MODELS = { "bria/fibo-generate-1.5/text-to-image": "1:
  */
 export const IMG_INPUT_ROLES = {
   "flux-pro/v1/vto": ["person", "garment"],
+  "google/virtual-try-on": ["person", "garment"],
+  "bria/virtual-try-on": ["person", "garment"],
+  "bria/product-holding": ["person", "product"],
 };
 
 /* ---- LoRA (lora.mjs) ---- */

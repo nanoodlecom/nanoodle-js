@@ -1,4 +1,4 @@
-import { model3dInputMods } from "./catalog.mjs";
+import { model3dInputMods, takesNoPrompt } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { NODE_TYPES, displayName, lockedNode, nodeName, optionalNode, topoSort, wiredFramesFloor, MAX_FRAMES } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
@@ -95,7 +95,7 @@ export function deriveInputs(graph, catalog = null) {
       continue;
     }
     if (n.type === "inpaint") {
-      if (!fed(n.id, "prompt")) entries.push(mk(n, "prompt", "What to paint in", "textarea", false));
+      if (!fed(n.id, "prompt")) entries.push(mk(n, "prompt", "What to paint in", "textarea", !fed(n.id, "model") && takesNoPrompt(catalog, n.fields.model)));
       // image and/or mask surface whenever not wired (SPEC-io). The app's combined brush widget
       // captures both at once when neither is wired; the library derives two plain image inputs —
       // dropping the mask half would make such graphs un-runnable (the sink needs a mask, and

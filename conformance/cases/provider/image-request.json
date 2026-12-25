@@ -485,7 +485,7 @@
   },
   {
     "name": "aspect-in-model-options",
-    "note": "an aspect_ratio in modelOpts wins over the step's own",
+    "note": "the step's own aspect wins over an aspect_ratio in modelOpts",
     "assets": { "pic": { "png": [8, 6, "#ff0000"] } },
     "catalog": { "image": [{ "id": "m", "supported_parameters": { "resolutions": ["1k", "2k"], "aspect_ratio": ["auto", "1:1", "16:9", "9:16"] } }] },
     "graph": {
@@ -506,14 +506,14 @@
       "requests": [
         {
           "path": "/v1/images/generations",
-          "bodyExact": { "model": "m", "prompt": "cat", "size": "2k", "n": 1, "response_format": "b64_json", "aspect_ratio": "1:1" }
+          "bodyExact": { "model": "m", "prompt": "cat", "size": "2k", "n": 1, "response_format": "b64_json", "aspect_ratio": "9:16" }
         }
       ]
     }
   },
   {
     "name": "aspect-blank-in-model-options",
-    "note": "a blank one does not",
+    "note": "also when that one is blank",
     "assets": { "pic": { "png": [8, 6, "#ff0000"] } },
     "catalog": { "image": [{ "id": "m", "supported_parameters": { "resolutions": ["1k", "2k"], "aspect_ratio": ["auto", "1:1", "16:9", "9:16"] } }] },
     "graph": {
@@ -541,7 +541,7 @@
   },
   {
     "name": "fibo-aspect-in-model-options",
-    "note": "the same for FIBO 1.5, which has a shape of its own when nothing is set",
+    "note": "without an aspect in the step the one in modelOpts goes out, also for FIBO 1.5, which has a shape of its own when nothing is set",
     "assets": { "pic": { "png": [8, 6, "#ff0000"] } },
     "graph": {
       "nodes": [
