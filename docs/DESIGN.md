@@ -134,6 +134,7 @@ Source, by task:
 | `media`, `local-media`, `image-ops`, `image-fit`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*` | Local 3D |
 | `chromium` | Opens one of our pages in a local Chromium, for `render3d` and `page-drawing` |
+| `public-link` | The `url` of an Image, Audio or Video input, and which hosts are not public |
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
 | `browser-media`, `browser-mp4` | Media in the browser |
 

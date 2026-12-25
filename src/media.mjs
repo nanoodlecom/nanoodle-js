@@ -1,6 +1,6 @@
 import { NanoodleError } from "./errors.mjs";
 import { throwIfAborted } from "./deadline.mjs";
-import { discard, download, retryGet } from "./http.mjs";
+import { discard, download, fetchDownload, retryGet } from "./http.mjs";
 
 /** NanoGPT's edge rejects request bodies over ~4.5 MB; media rides inline as base64 (no upload endpoint). */
 export const MEDIA_INLINE_MAX = 4.4 * 1024 * 1024;
@@ -285,7 +285,7 @@ export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, si
   if (typeof fetchFn !== "function") throw new NanoodleError("can't download media: no fetch available", { code: "download" });
   try {
     return await retryGet(() => download(async (get) => {
-      const r = await fetchFn(url, { signal: get.signal, ...get.options });
+      const r = await fetchDownload(fetchFn, url, { signal: get.signal, ...get.options });
       if (!r.ok) {
         throw new NanoodleError(`couldn't download ${what} (${r.status}): ${redactUrl(url)}`, { code: "download", status: r.status });
       }
@@ -296,7 +296,7 @@ export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, si
       const bytes = await get.read(r, (total) => { if (total > maxBytes) throw tooLarge(what, maxBytes); });
       // For a file that goes into a request: a page is what a server sends when it has no file to give.
       if (noPage && (!bytes.length || isPageType(mediaTypeOf(r)))) {
-        throw new NanoodleError(`couldn't download ${what}: ${redactUrl(url)} answered with ${bytes.length ? "a page or message" : "nothing"} instead of a file`, { code: "download" });
+        throw noFile(what, url, bytes);
       }
       return { bytes, response: r };
     }, { fetch: fetchFn, signal, what: `${what} from ${redactUrl(url)}`, idleMs }), signal);
@@ -308,11 +308,17 @@ export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, si
   }
 }
 
+const noFile = (what, url, bytes) =>
+  new NanoodleError(`couldn't download ${what}: ${redactUrl(url)} answered with ${bytes.length ? "a page or message" : "nothing"} instead of a file`, { code: "download", url: String(url) });
+
 const tooLarge = (what, maxBytes) =>
   new NanoodleError(`${what} exceeds ${Math.round(maxBytes / 1024 / 1024)} MiB`, { code: "media-failed", tooLarge: true });
 
-/** The bytes behind a media value: a data: URL, a web link (fetched without credentials) or a MediaRef. */
-export async function mediaBytes(value, { fetch, signal, what = "media", maxBytes } = {}) {
+/**
+ * The bytes behind a media value: a data: URL, a web link (fetched without credentials) or a MediaRef.
+ * `noPage`: a link that brings a page or nothing is a failed download. A file counts, whatever type the server gives it.
+ */
+export async function mediaBytes(value, { fetch, signal, what = "media", maxBytes, noPage = false } = {}) {
   const url = value?.url ?? value;
   if (url == null || url === "") throw new NanoodleError("no media input", { code: "missing-input" });
   if (isDataUrl(url)) {
@@ -324,7 +330,9 @@ export async function mediaBytes(value, { fetch, signal, what = "media", maxByte
   if (typeof url !== "string" || !/^https?:/i.test(url)) {
     throw new NanoodleError(`${what} must be a data: or http(s) URL`, { code: "invalid-input" });
   }
-  return (await downloadMedia(url, { ...(fetch ? { fetch } : {}), signal, what, maxBytes })).bytes;
+  const { bytes, response } = await downloadMedia(url, { ...(fetch ? { fetch } : {}), signal, what, maxBytes });
+  if (noPage && (!bytes.length || (isPageType(mediaTypeOf(response)) && sniffMime(bytes) === "application/octet-stream"))) throw noFile(what, url, bytes);
+  return bytes;
 }
 
 /**

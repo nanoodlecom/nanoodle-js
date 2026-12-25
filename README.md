@@ -207,6 +207,9 @@ await wf.run({ Image: "https://example.com/photo.jpg" });      // link
 await wf.run({ Image: bytesUint8Array });                      // bytes
 ```
 
+A saved graph can hold such a link in the `url` of an image, audio or video input. There it has
+to start with `https://`, and it must not lead to your own computer or network.
+
 Files travel inside the request, so they are limited to about 4.4 MB (3.5 MB for
 Transcribe). Larger pictures are compressed, and made smaller only when that is not enough.
 `result.warnings` then has both sizes. Other files are refused before paying.

@@ -27,7 +27,7 @@ export function drawLettering(fields, pictures, { fetch, signal } = {}) {
     const input = { ...fields }, files = new Map();
     for (const [name, url] of Object.entries(pictures)) {
       if (!url) continue;
-      const bytes = await mediaBytes(url, { fetch, signal, what: `the ${name} picture`, maxBytes: MAX_PICTURE_BYTES });
+      const bytes = await mediaBytes(url, { fetch, signal, what: `the ${name} picture`, maxBytes: MAX_PICTURE_BYTES, noPage: true });
       input[name] = `/${name}`;
       // Chromium looks at the bytes of every picture but an SVG.
       files.set(input[name], { type: b64ImageMime(bytesToBase64(bytes.subarray(0, 6144))), bytes });

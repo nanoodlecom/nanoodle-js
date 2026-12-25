@@ -142,7 +142,7 @@ The first route that fits answers. Without one the answer is 404 and the case fa
 | Key | Meaning |
 | --- | --- |
 | `path` | Required. Regular expression on path and query. |
-| `method`, `origin` | `origin` is `"base"` or `"other"`. Left out, both fit. |
+| `method`, `origin` | `origin` is `"base"` or `"other"`. Left out, both fit. A host name such as `"files.example"` plays that host for requests to `http://files.example/`, which arrive through the proxy variables. |
 | `match` | Regular expression on the raw body. |
 | `body` | A matcher on the JSON body, for what a regular expression cannot see, such as the size of a picture. |
 | `header` | `{ "range": "^bytes" }`: regular expressions on request headers. |

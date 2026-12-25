@@ -144,7 +144,7 @@ async function writePicture(dir, name, stored, url, signal) {
 
 /** Upright pixels of any picture. */
 export async function loadPixels(url, { fetch, signal } = {}, breathe = breather(signal)) {
-  const bytes = await mediaBytes(url, { fetch, signal });
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   return await ownPixels(bytes, { signal, breathe }) ?? withTemp(async (dir) => {
     const { file, turn } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     const out = file + ".out.png";
@@ -290,7 +290,7 @@ function assertOutputSize(w, h) {
 export async function resizeCropImage(url, mode, width, height, { fetch, signal } = {}) {
   throwIfAborted(signal);
   const target = resizeTarget(width, height);
-  const bytes = await mediaBytes(url, { fetch, signal });
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   const planFor = (w, h) => {
     const plan = resizePlan(w, h, mode || "fit", target.width, target.height);
     assertOutputSize(plan.cw, plan.ch);
@@ -327,7 +327,7 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
  * Needs ffmpeg (decisions without images never touch this).
  */
 export async function fitImageJpeg(url, maxDim, budget, { fetch, signal } = {}) {
-  const bytes = await mediaBytes(url, { fetch, signal });
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   return withTemp(async (dir) => {
     const { file, turn, w: sw, h: sh } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     let s = Math.min(1, maxDim / Math.max(sw, sh));
@@ -366,8 +366,8 @@ export async function maskToSource(maskUrl, sourceUrl, { fetch, signal } = {}) {
   throwIfAborted(signal);
   if (!maskUrl) throw new NanoodleError("couldn't read the mask", { code: "missing-input" });
   if (!sourceUrl) throw new NanoodleError("couldn't read the source image", { code: "missing-input" });
-  const source = await mediaBytes(sourceUrl, { fetch, signal });
-  const mask = await mediaBytes(maskUrl, { fetch, signal });
+  const source = await mediaBytes(sourceUrl, { fetch, signal, noPage: true });
+  const mask = await mediaBytes(maskUrl, { fetch, signal, noPage: true });
   /** Name the picture that failed, unless something else ended the work. */
   const reading = async (what, work) => {
     try { return await work(); }

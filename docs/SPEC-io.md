@@ -32,7 +32,7 @@ A field is an input when callers are meant to fill it and no wire feeds it. Step
 | `model3d` | `prompt` or `image` or both, depending on the model. The picture is optional when the model also takes a prompt or a mesh, the prompt when it also takes a picture. |
 | `endpoint` | `prompt`. Optional when `text`, `image`, `audio` or `video` is wired, in every mode. |
 
-An input is required unless the list says otherwise or the step has `optional: true`. A saved value fills a required input, so you only have to supply what is empty. A [Texture maker recipe](SPEC-format.md#texture-maker-recipes) in an `upload` is a saved value too. A required input with no value stops the run with `missing-input` before anything is sent.
+An input is required unless the list says otherwise or the step has `optional: true`. A saved value fills a required input, so you only have to supply what is empty. The [public link](SPEC-format.md#public-links) in the `url` of an `upload`, `aupload` or `vupload` is a saved value too, and so is a [Texture maker recipe](SPEC-format.md#texture-maker-recipes) in an `upload`. A required input with no value stops the run with `missing-input` before anything is sent.
 
 ## Input names
 

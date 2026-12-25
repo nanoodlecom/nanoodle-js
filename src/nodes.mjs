@@ -23,6 +23,7 @@ import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 import { headless } from "./ffmpeg.mjs";
+import { inputMedia } from "./public-link.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
@@ -399,12 +400,12 @@ const STEPS = {
   // An empty optional upload yields "", which consumers drop (collectPorts).
   async upload(n, inp, ctx) {
     const recipe = textureRecipe(n.fields.image);
-    if (!recipe) return { image: articleMedia(n.fields.image || "") };
+    if (!recipe) return { image: articleMedia(inputMedia("upload", n.fields)) };
     const { drawTexture } = await headless(() => import("./page-drawing.mjs"));
     return { image: await drawTexture(recipe, { signal: ctx?.signal, drawings: ctx?.drawings }) };
   },
-  async aupload(n) { return { audio: articleMedia(n.fields.audio || "") }; },
-  async vupload(n) { return { video: articleMedia(n.fields.video || "") }; },
+  async aupload(n) { return { audio: articleMedia(inputMedia("aupload", n.fields)) }; },
+  async vupload(n) { return { video: articleMedia(inputMedia("vupload", n.fields)) }; },
   async mupload(n) { return { model: n.fields.model || "" }; },
 
   async choice(n) {

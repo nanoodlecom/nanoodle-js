@@ -26,9 +26,9 @@ const { CHARACTER_SLICE_DEFAULTS } = await import("../src/sprite-slices.mjs");
 //   when     only in this case
 // "no wire and no field" for a requirement is a certain failure, so it is refused before any request.
 const REQUIRED = {
-  upload: [{ ports: ["image"], fields: ["image", "texture"], unless: "optional" }],
-  aupload: [{ ports: ["audio"], fields: ["audio"], unless: "optional" }],
-  vupload: [{ ports: ["video"], fields: ["video"], unless: "optional" }],
+  upload: [{ ports: ["image"], fields: ["image", "url", "texture"], unless: "optional" }],
+  aupload: [{ ports: ["audio"], fields: ["audio", "url"], unless: "optional" }],
+  vupload: [{ ports: ["video"], fields: ["video", "url"], unless: "optional" }],
   mupload: [{ ports: ["model"], fields: ["model"], unless: "optional" }],
   resize: [{ ports: ["image"] }],
   vision: [{ ports: ["image"] }],

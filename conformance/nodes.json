@@ -40,7 +40,8 @@
       "audio"
      ],
      "fields": [
-      "audio"
+      "audio",
+      "url"
      ],
      "unless": "optional"
     }
@@ -2413,6 +2414,7 @@
      ],
      "fields": [
       "image",
+      "url",
       "texture"
      ],
      "unless": "optional"
@@ -2678,7 +2680,8 @@
       "video"
      ],
      "fields": [
-      "video"
+      "video",
+      "url"
      ],
      "unless": "optional"
     }

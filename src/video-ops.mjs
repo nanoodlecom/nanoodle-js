@@ -17,7 +17,7 @@ const badSetting = (message) => new NanoodleError(message, { code: "invalid-sett
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 
 const linkOf = (value) => String(value?.url ?? value);
-const inputFile = async (dir, name, url, io) => writeInput(dir, name, await mediaBytes(url, io), linkOf(url));
+const inputFile = async (dir, name, url, io) => writeInput(dir, name, await mediaBytes(url, { ...io, noPage: true }), linkOf(url));
 const outputUrl = async (file, mime) => bytesToDataUrl(await readOutput(file), mime);
 
 /* ---------- reading a clip ---------- */
@@ -251,7 +251,7 @@ export async function concatVideos(urls, dedup = true, { fetch, onProgress, sign
   throwIfAborted(signal);
   const load = (i) => {
     onProgress?.(`loading clip ${i + 1}/${urls.length}…`);
-    return mediaBytes(urls[i], { fetch, signal });
+    return mediaBytes(urls[i], { fetch, signal, noPage: true });
   };
   let clips = null;
   if (!dedup) {

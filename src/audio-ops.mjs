@@ -139,7 +139,7 @@ async function cutWithFfmpeg(bytes, url, start, length, rate, fallback, signal) 
 
 async function cut(url, start, length, rate, fallback, { fetch, signal }) {
   throwIfAborted(signal);
-  const bytes = await mediaBytes(url, { fetch, signal });
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   throwIfAborted(signal);
   const wav = sniffMime(bytes) === "audio/wav" ? parseWav(bytes) : null;
   const piece = wav ? await cutWav(wav, start, length, rate, fallback, signal)

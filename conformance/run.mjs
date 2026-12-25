@@ -440,7 +440,7 @@ function clip(v) {
   return s.length > 700 ? s.slice(0, 700) + "…" : s;
 }
 const view = (r) => ({
-  method: r.method, path: r.path, ...(r.origin === "other" ? { origin: "other" } : {}), auth: hasAuth(r), ...(r.record ? {} : { record: false }),
+  method: r.method, path: r.path, ...(r.origin === "base" ? {} : { origin: r.origin }), auth: hasAuth(r), ...(r.record ? {} : { record: false }),
   ...(r.body !== undefined ? { body: r.body } : r.form ? { form: r.form } : r.text ? { bodyText: r.text } : {}),
 });
 const hasAuth = (r) => !!(r.headers.authorization || r.headers["x-api-key"]);
@@ -631,12 +631,12 @@ async function judge({ c, command, run, mock, requests, expect: e, cwd, outDir, 
   // These hold for every case. The key goes to the base URL only and is never printed.
   if (key && key.trim().length > 5) {
     const secret = key.trim();
-    for (const r of state.requests) if (r.origin === "other" && [r.path, r.text, JSON.stringify(r.headers)].some((s) => s.includes(secret))) {
+    for (const r of state.requests) if (r.origin !== "base" && [r.path, r.text, JSON.stringify(r.headers)].some((s) => s.includes(secret))) {
       add("credentials", "the API key never reaches {{other}}", `${r.method} ${r.path}`, "the provider key was sent to another origin");
     }
     if (run.stdout.includes(secret) || run.stderr.includes(secret)) add("credentials", "the API key is not printed", run.stdout.includes(secret) ? "found on stdout" : "found on stderr");
   }
-  if (e.noCredentialsAtOther) for (const r of state.requests) if (r.origin === "other" && (hasAuth(r) || r.headers.cookie || r.headers["proxy-authorization"])) {
+  if (e.noCredentialsAtOther) for (const r of state.requests) if (r.origin !== "base" && (hasAuth(r) || r.headers.cookie || r.headers["proxy-authorization"])) {
     add("credentials", "no credential of any kind reaches {{other}}", `${r.method} ${r.path}`);
   }
   for (const r of state.requests) if (r.body !== undefined) {
