@@ -1,8 +1,11 @@
 /**
  * An edit that keeps the shape of its picture (fields.matchSource). A model with an automatic choice gets
  * that one. Any other gets the listed shape nearest to the picture, which is known when the step runs.
+ * Also the size and shape of a step for a model that a wire names (listedShape).
  */
+import { filledText } from "./audio-params.mjs";
 import { aspectRatios, catItem, imageSizes, modelId } from "./catalog.mjs";
+import { OWN_SIZES, ruleFor } from "./model-rules.mjs";
 
 /** Shapes this close to the nearest one count as equally near, as a difference of ln(width / height). */
 const NEAR = 0.03;
@@ -43,6 +46,27 @@ function nearestShape(shapes, { w, h }, saved) {
   }));
   const least = Math.min(...rated.map((s) => s.off));
   return rated.filter((s) => s.off <= least + NEAR).sort((a, b) => a.grown - b.grown || a.off - b.off)[0].value;
+}
+
+/**
+ * A saved size or shape for a model that lists others: one that it lists stays, any other becomes its first.
+ * When that is "auto", pixels whose exact ratio is listed become that ratio: 1920x1080 is 16:9.
+ */
+function listedValue(saved, listed) {
+  if (!listed.length || listed.includes(String(saved))) return saved;
+  const [, w, h] = listed[0] === "auto" && /^(\d+)\s*[x×*]\s*(\d+)$/i.exec(String(saved ?? "").trim()) || [];
+  return listed.find((value) => { const shape = shapeOf(value); return shape?.pixels === null && shape.ratio === w / h; }) ?? listed[0];
+}
+
+/** The size and aspect saved for one model, moved to what the model in the fields lists: the ones that it has a list for. */
+export function listedShape(catalog, fields) {
+  const model = modelId({ fields }), sizes = imageSizes(catalog, model), ratios = aspectRatios(catalog, model);
+  // An older graph keeps its shape among the settings.
+  const aspect = filledText(fields.aspect) ? fields.aspect : fields.modelOpts?.aspect_ratio;
+  return {
+    ...(sizes.length ? { size: listedValue(fields.size, [...sizes, ...ruleFor(OWN_SIZES, model) ?? []]) } : {}),
+    ...(ratios.length ? { aspect: listedValue(aspect, ratios) } : {}),
+  };
 }
 
 /** Do the fields leave the shape to the model they are saved for? Only its own control for it counts. */

@@ -40,6 +40,9 @@ export const IMG_INPUT_ROLES = {
   "bria/product-holding": ["person", "product"],
 };
 
+/** Sizes that a model takes besides those that the catalog lists. The editor offers them too (source-shape.mjs). */
+export const OWN_SIZES = { "gpt-image-2.6-flare": ["960x960"], "gpt-image-2.6-sunburst": ["960x960"] };
+
 /** The longest long and short side of a picture, for models that say so in their description only (picture-size.mjs). */
 export const PICTURE_SIDES = { "bytedance/dreamactor-v2": [1920, 1080] };
 

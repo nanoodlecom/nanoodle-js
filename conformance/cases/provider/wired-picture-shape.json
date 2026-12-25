@@ -73,7 +73,7 @@
   },
   {
     "name": "size-auto-beside-a-shape",
-    "note": "a size auto next to a chosen shape is no such wish: the shape stays",
+    "note": "a size auto next to a chosen shape is no such wish: the shape stays, and the size becomes the first one of the next model",
     "assets": {"wide": {"png": [64, 36, "#ff0000"]}, "tall": {"png": [36, 64, "#0000ff"]}, "photo": {"png": [40, 30, "#00ff00"]}},
     "catalog": {
       "image": [
@@ -93,7 +93,7 @@
       ]
     },
     "routes": [{"path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:photo}}"}], "cost": 0.02}}],
-    "expect": {"statuses": {"n": "done"}, "requests": [{"body": {"size": "auto", "aspect_ratio": "4:3"}}]}
+    "expect": {"statuses": {"n": "done"}, "requests": [{"body": {"size": "1k", "aspect_ratio": "4:3"}}]}
   },
   {
     "name": "chosen-shape",
@@ -121,7 +121,7 @@
   },
   {
     "name": "flag-off",
-    "note": "somebody who turned it off meant it",
+    "note": "somebody who turned it off meant it: the picture is not looked at, and the first size of the next model goes out",
     "assets": {"wide": {"png": [64, 36, "#ff0000"]}, "tall": {"png": [36, 64, "#0000ff"]}, "photo": {"png": [40, 30, "#00ff00"]}},
     "catalog": {
       "image": [
@@ -141,11 +141,11 @@
       ]
     },
     "routes": [{"path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:photo}}"}], "cost": 0.02}}],
-    "expect": {"statuses": {"n": "done"}, "requests": [{"body": {"size": "auto", "aspect_ratio": {"$absent": true}}}]}
+    "expect": {"statuses": {"n": "done"}, "requests": [{"body": {"size": "1024x1024", "aspect_ratio": {"$absent": true}}}]}
   },
   {
     "name": "saved-model-not-listed",
-    "note": "an auto of an unknown model says nothing",
+    "note": "an auto of an unknown model says nothing about the shape, and the next model has no such size",
     "assets": {"wide": {"png": [64, 36, "#ff0000"]}, "tall": {"png": [36, 64, "#0000ff"]}, "photo": {"png": [40, 30, "#00ff00"]}},
     "catalog": {"image": [{"id": "new", "supported_parameters": {"max_input_images": 4, "resolutions": ["1024x1024", "720x1280", "1280x720"]}}]},
     "graph": {
@@ -160,7 +160,7 @@
       ]
     },
     "routes": [{"path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:photo}}"}], "cost": 0.02}}],
-    "expect": {"statuses": {"n": "done"}, "requests": [{"body": {"size": "auto", "aspect_ratio": {"$absent": true}}}]}
+    "expect": {"statuses": {"n": "done"}, "requests": [{"body": {"size": "1024x1024", "aspect_ratio": {"$absent": true}}}]}
   },
   {
     "name": "flag-on",

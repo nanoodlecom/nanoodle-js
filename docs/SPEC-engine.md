@@ -391,12 +391,20 @@ The rotation that a camera stored counts. A linked picture is read for its size,
 
 ### Settings when a wire names the model
 
-A wire into `model` can name another model than the one whose settings are saved in the step. What the catalog says that this model does not have is left out, without a warning:
+A wire into `model` can name another model than the one whose settings are saved in the step. The step is then fitted to what the catalog says about this model, without a warning. What the model does not have is left out:
 
 - `llm`: `format` when `structured_output` is `false`, `reasoningEffort` and `showThinking` when `reasoning` is `false`, and a `reasoningEffort` that is not in `reasoning_efforts`, when that list has entries.
 - `image`, `edit` and `inpaint`: every key of `modelOpts` that the model does not declare in `supported_parameters`, with a value that it offers. A list of texts, or one under `values` or `options`, names the values. A range has `min` and `max`, or `minimum` and `maximum`. `"type": "boolean"` and `"type": "string"` take anything. These are no such settings: `resolutions`, `aspect_ratio`, `image_size`, `seed`, `loras`, `markup`, `negative_prompt`, `num_inference_steps`, `guidance_scale` and `enable_prompt_expansion`, names that start with `max_`, `min_`, `fixed_`, `target_`, `exact_`, `quote_`, `input_`, `optional_` or `prompt_`, and names that end in `_algorithms`, `_dimensions` or `_constraints`.
 - A setting with `applies_to` or `formats` needs one of those values in the choice that offers them, which can be `size`. The settings that a model lists under one value of a choice, such as `gif`, need that value.
 - `edit` and `inpaint` with an automatic shape: when the control for the shape of the saved model holds `auto`, `match_input_image` or `adaptive`, the wired model gets the shape of the picture as with `matchSource: true`. Not when `matchSource` is `false`.
+
+The size and the shape of `image`, `edit` and `inpaint` become ones that the wired model lists:
+
+- `size` stays when it is in `resolutions`. Any other, also an empty one, becomes the first entry. When that is `auto` and the saved size is in pixels, such as `1920x1080`, a listed ratio that is exactly the same shape (`16:9`) goes out instead.
+- `aspect` does the same with the ratios of a model that takes one beside its size (see Pictures). A step without an `aspect` counts with the `aspect_ratio` in its saved `modelOpts`. So a wired model that takes a shape always gets one.
+- `gpt-image-2.6-flare` and `gpt-image-2.6-sunburst` also take `960x960`, which the catalog does not list.
+- This comes before the shape of the source picture is looked for. A size that a wire brings is held to the same list.
+- A model whose entry has no `resolutions` gets the size as it is.
 
 The model that is saved in the step gets what is saved with it. So does a model that is not in the catalog. `format: JSON` is left out for a saved model too when the catalog says that it has no `structured_output`: such an answer is billed and empty.
 

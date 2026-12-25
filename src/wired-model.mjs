@@ -1,10 +1,11 @@
 /**
  * A wire can name another model than the one whose settings are saved in the step. What that model is
- * known not to have is left out for the run. A model that the catalog does not list keeps everything.
+ * known not to have is left out for the run, and a size or shape that it does not list becomes one that it
+ * does. A model that the catalog does not list keeps everything.
  */
 import { catItem, chatModelCan, modelId, reasoningEfforts } from "./catalog.mjs";
 import { declaredOptions, fitOptions } from "./image-options.mjs";
-import { leavesShapeToModel } from "./source-shape.mjs";
+import { leavesShapeToModel, listedShape } from "./source-shape.mjs";
 
 /**
  * A copy of the fields for the model that a wire named.
@@ -15,11 +16,13 @@ export function fitWiredModel(node, fields, { catalog, saved, wired }) {
   return FITS[node.type]?.(fields, catalog, { saved, wired }) ?? fields;
 }
 
-/** The settings in modelOpts were chosen for the saved model. */
+/** The size, the shape and the settings in modelOpts were chosen for the saved model. */
 function image(fields, catalog, { saved, wired }) {
   const item = catItem(catalog, "image", fields.model);
-  if (!item || wired.has("modelOpts") || modelId({ fields }) === modelId({ fields: saved })) return fields;
-  return { ...fields, modelOpts: fitOptions(fields.modelOpts, declaredOptions(item.supported_parameters), fields.size) };
+  if (!item || modelId({ fields }) === modelId({ fields: saved })) return fields;
+  const fitted = { ...fields, ...listedShape(catalog, fields) };
+  if (!wired.has("modelOpts")) fitted.modelOpts = fitOptions(fields.modelOpts, declaredOptions(item.supported_parameters), fields.size);
+  return fitted;
 }
 
 /** A shape that the saved model picks from the picture is a wish: the next model may name it differently. */
