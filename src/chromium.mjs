@@ -99,7 +99,7 @@ export class Cdp {
       else if (m.method) onEvent?.(m);
     });
   }
-  disconnected() { return new NanoodleError(`${this.step}: Chromium disconnected`); }
+  disconnected() { return new NanoodleError(`${this.step}: Chromium disconnected`, { code: "media-failed" }); }
   send(method, params = {}, sessionId) {
     if (this.ws.readyState !== WebSocket.OPEN) return Promise.reject(this.disconnected());
     const id = ++this.id;
@@ -124,8 +124,8 @@ export function waitForDevTools(child, signal, step) {
       // large burst of diagnostics. Scan first and retain only the trailing bytes.
       else buf = buf.slice(-8192);
     });
-    child.once("exit", () => fail(new NanoodleError(`${step}: Chromium exited during startup`)));
-    child.once("error", () => fail(new NanoodleError(`${step}: could not launch Chromium`)));
+    child.once("exit", () => fail(new NanoodleError(`${step}: Chromium exited during startup`, { code: "media-failed" })));
+    child.once("error", () => fail(new NanoodleError(`${step}: could not launch Chromium`, { code: "media-failed" })));
     if (signal.aborted) onAbort();
   });
 }

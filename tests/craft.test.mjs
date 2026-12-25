@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 import { Workflow } from "../src/index.mjs";
 import { openGameHost } from "../src/game-host.mjs";
 import { craft, craftCodeOf, craftFinished, craftReport, inspectCraft } from "../src/craft.mjs";
+import { buildGame } from "../src/game.mjs";
 import { gamePage, unpackGame } from "../src/game-kit.mjs";
+import { NanoodleError } from "../src/errors.mjs";
 import { stageKit } from "../src/stage-kit.mjs";
 import { readNote, writeNote } from "../src/png-note.mjs";
 import { trianglePoses } from "../src/sprite-model.mjs";
@@ -197,6 +199,35 @@ test("a failed improvement keeps the drawing that is paid for", async () => {
   const { code, stopped } = await craft({ kind: "draw2d", brief: "a dot", chat, play: fake(() => ""), patchling });
   assert.equal(code, SMALL);
   assert.match(stopped, /no credits/);
+});
+
+test("no repair is paid for once the browser has ended", async (t) => {
+  const gone = () => Promise.reject(new NanoodleError("game: Chromium disconnected", { code: "media-failed" }));
+  const answers = (...list) => { const asked = []; return { asked, chat: async (messages) => { asked.push(messages); return list[asked.length - 1]; } }; };
+  await t.test("a drawing that was never seen", async () => {
+    const { asked, chat } = answers("```js\n" + SMALL + "\n```");
+    await assert.rejects(craft({ kind: "draw2d", brief: "a dot", chat, play: gone, patchling }), /Chromium disconnected/);
+    assert.equal(asked.length, 1);
+  });
+  await t.test("a drawing whose repair was not seen", async () => {
+    const { asked, chat } = answers("```js\n" + SMALL + "\n```", diffOf("const size = 1;", "const size = 2;"));
+    const seen = fake(() => "too small");
+    let plays = 0;
+    const { code, stopped } = await craft({ kind: "draw2d", brief: "a dot", chat, play: (...how) => (plays++ ? gone() : seen(...how)), patchling });
+    assert.deepEqual([code, asked.length, plays], [SMALL, 2, 2]);
+    assert.match(stopped, /Chromium disconnected/);
+  });
+  await t.test("a change", async () => {
+    const { asked, chat } = answers();
+    await assert.rejects(craft({ kind: "draw2d", brief: "bigger", start: SMALL, chat, play: gone, patchling }), /the change could not be made: .*Chromium disconnected/);
+    assert.equal(asked.length, 0);
+  });
+  await t.test("a game", async () => {
+    const { asked, chat } = answers("```html\n<canvas></canvas>\n```");
+    const { html, stopped } = await buildGame({ brief: "walk", chat, play: gone, patchling });
+    assert.deepEqual([html, asked.length], ["<canvas></canvas>", 1]);
+    assert.match(stopped, /Chromium disconnected/);
+  });
 });
 
 test("a game with a 3D model carries the kit, and comes apart again", () => {

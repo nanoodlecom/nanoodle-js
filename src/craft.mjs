@@ -63,10 +63,11 @@ export function craftCodeOf(reply, kind) {
 /** Run the code and say what holds. */
 export async function inspectCraft(play, code, kind, { art = {}, extras } = {}) {
   const k = KINDS[kind];
-  let out;
+  let out, gone = "";
   try { out = (await play(craftPage(code, { art, three: !!k.three }), k.method, [extras])) || {}; } catch (error) {
     if (error?.code === "missing-tool" || error?.name === "AbortError") throw error;
     out = { errors: [String(error?.message || error).slice(0, 300)] };
+    if (error?.code) [gone] = out.errors; // what the code does wrong has no code: the browser itself has ended
   }
   // The code is a model's work: take files from its page only as files, never as an address.
   const isText = (value, form) => typeof value === "string" && form.test(value);
@@ -74,7 +75,7 @@ export async function inspectCraft(play, code, kind, { art = {}, extras } = {}) 
   if (!isText(out.model, /^[A-Za-z0-9+/=]+$/)) delete out.model;
   const errors = out.errors || [], made = !!(out.image && (k.three ? out.model : out.sheet)), checks = { runs: made, clean: !errors.length }, why = {};
   for (const name of Object.keys(k.checks).slice(2)) { checks[name] = out.found?.[name]?.ok === true; if (!checks[name]) why[name] = out.found?.[name]?.why || ""; }
-  return { ...out, errors, checks, why, score: Object.values(checks).filter(Boolean).length };
+  return { ...out, errors, checks, why, gone, score: Object.values(checks).filter(Boolean).length };
 }
 export const craftFinished = (r) => Object.values(r.checks).every(Boolean);
 
@@ -138,8 +139,10 @@ export async function craft({ kind, brief, start, about = "", art = {}, images =
     if (!code) throw new NanoodleError(`the model answered without code for a ${k.what}. Try again, or choose a stronger model`, { code: "empty-result" });
   }
   progress("looking at it…"); live.stage("look");
-  let best = { code, result: await test(code) }, wish = start ? brief : "", reviewed = !!start, trouble = "", stopped = "";
-  for (let round = 1; round <= rounds; round++) {
+  let best = { code, result: await test(code) }, wish = start ? brief : "", reviewed = !!start, trouble = "";
+  // Without the browser no repair can be checked, so none is paid for.
+  let stopped = best.result.gone;
+  for (let round = 1; round <= rounds && !stopped; round++) {
     signal?.throwIfAborted();
     const failing = !craftFinished(best.result);
     if (!wish && !failing && reviewed) break;
@@ -166,11 +169,12 @@ export async function craft({ kind, brief, start, about = "", art = {}, images =
     if (!next || next === best.code) { trouble = left || "\nYour last diff changed nothing."; continue; }
     progress("looking at it again…"); live.stage(wish && round === 1 ? "look" : "again", { round, rounds });
     const result = await test(next);
+    stopped = result.gone;
     if (result.score >= best.result.score || (wish && result.checks.runs)) { best = { code: next, result }; trouble = left; wish = ""; }
     else trouble = "\nYour last diff made it worse and was undone:\n" + craftReport(result, kind).split("\n").filter((line) => /^(?:FAIL|error)/.test(line)).join("\n");
   }
   live.end();
-  if (wish) throw new NanoodleError("the change could not be made: " + (trouble.trim() || "the model sent no edit"), { code: "empty-result" });
+  if (wish) throw new NanoodleError("the change could not be made: " + (stopped || trouble.trim() || "the model sent no edit"), { code: "empty-result" });
   if (!best.result.checks.runs) throw new NanoodleError(`the ${k.what} does not run: ` + (best.result.errors[0] || "unknown error"), { code: "empty-result" });
   return { ...best, stopped };
 }

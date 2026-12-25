@@ -22,10 +22,11 @@ const MOST_MESSAGES = 100_000, HEAR_EVERY_MS = 200;
 const OUTPUTS = { game: ["game", "image", "map", "cast", "report"], draw2d: ["image", "sheet", "layout", "report"], build3d: ["model", "image", "sheet", "report"] };
 const FILE_OUTPUT = { game: /^data:text\/html;base64,[A-Za-z0-9+/]+=*$/, model: /^data:model\/gltf-binary;base64,[A-Za-z0-9+/]+=*$/, image: /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/ };
 const METHODS = { game: ["info", "basics", "view", "play", "replay", "sheet", "survey"], draw2d: ["drawing"], build3d: ["sculpture", "survey"] };
-const LIVE = { stage: "string", usual: "object", round: "number", rounds: "number", passed: "number", checks: "number", thinking: "number", lines: "number", code: "string", picture: "string", label: "string" };
+const LIVE = { stage: "string", round: "number", rounds: "number", passed: "number", checks: "number", thinking: "number", lines: "number", code: "string", picture: "string", label: "string" };
 
 /** The loop page itself went wrong. That ends the step, also when it comes up in the middle of an answer. */
 class LoopError extends NanoodleError {}
+const isNumbers = (value) => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const only = (value, keys) => isRecord(value) && Object.keys(value).every((key) => keys.includes(key));
 
@@ -95,7 +96,7 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
   signal.throwIfAborted();
   const loop = await openLoop(html, signal);
   const given = new Set(), failures = new Map(), pages = new Map();
-  let plays, chats = 0, chatting = false, messages = 0, working = 0;
+  let plays, opened = false, chats = 0, chatting = false, messages = 0, working = 0;
 
   let fail;
   const broken = new Promise((_, reject) => { fail = reject; });
@@ -114,10 +115,12 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
     try { return await Promise.race([loop.evaluate(expression), late, broken]); } finally { clearTimeout(timer); }
   };
   /** A long text of the page, piece by piece. */
+  const count = (more) => { if ((messages += more) > MOST_MESSAGES) refuse("too much"); };
   const take = async (text) => {
     if (!only(text, ["text", "length"]) || !Number.isSafeInteger(text.text) || !Number.isSafeInteger(text.length) || text.length < 0 || text.length > MOST_TEXT) refuse("a text of another shape");
     const parts = [];
     for (let at = 0; at < text.length;) {
+      count(1);
       const part = await evaluate(`__makers.take(${text.text}, ${at})`);
       if (typeof part !== "string" || !part || at + part.length > text.length) refuse("a text of another length");
       parts.push(part);
@@ -153,16 +156,17 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
       if (plays || typeof three !== "boolean" || !Number.isSafeInteger(size)) refuse("another browser");
       plays = host.open(three, size);
       await plays;
+      opened = true;
       return null;
     },
     async play({ page, method, args }) {
-      if (!plays || !METHODS[type].includes(method) || !Array.isArray(args)) refuse("a play of another kind");
+      if (!opened || !METHODS[type].includes(method) || !Array.isArray(args)) refuse("a play of another kind");
       const { play } = await plays;
       const value = await play(await pageOf(page), method, args);
       return value === undefined ? null : JSON.stringify(value);
     },
     async chat(message) {
-      const fault = chatFault(message, pickedEffort(job.effort)) || (chatting ? "two chats at once" : !plays ? "a chat before a browser" : ++chats > limit ? `more than ${limit} chats` : "");
+      const fault = chatFault(message, pickedEffort(job.effort)) || (chatting ? "two chats at once" : !opened ? "a chat before a browser" : ++chats > limit ? `more than ${limit} chats` : "");
       if (fault) refuse(fault);
       chatting = true;
       const { id, model, effort, stream } = message;
@@ -216,10 +220,14 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
     await evaluate(`__makers.start(${JSON.stringify(job)})`);
     for (;;) {
       const list = JSON.parse(await evaluate("__makers.next()", true));
-      if ((messages += list.length) > MOST_MESSAGES) refuse("too much");
+      if (!Array.isArray(list) || !list.length) refuse("nothing, although it was waited for");
+      count(list.length);
       for (const message of list) {
         if (message.type === "progress") { if (typeof message.message !== "string") refuse("a remark of another shape"); host.progress(message.message); }
-        else if (message.type === "live") host.live(Object.fromEntries(Object.entries(message.info).filter(([key, value]) => typeof value === LIVE[key] && (key !== "picture" || /^data:image\//.test(value)))));
+        else if (message.type === "live") {
+          if (typeof message.info?.stage !== "string") refuse("a live report of nothing");
+          host.live(Object.fromEntries(Object.entries(message.info).filter(([key, value]) => (key === "usual" ? isNumbers(value) : typeof value === LIVE[key] && (key !== "picture" || /^data:image\//.test(value))))));
+        }
         else if (message.type === "end") return await finish(message);
         else handle(message).catch(fail);
       }

@@ -79,7 +79,7 @@ export function wholeNumber(value, fallback) {
 
 /** The options of a Choice node, one per line. */
 export function choiceOptions(fields) {
-  return String(fields?.options || "").split("\n").map((s) => s.trim()).filter(Boolean);
+  return typeof fields?.options === "object" ? [] : String(fields?.options || "").split("\n").map((s) => s.trim()).filter(Boolean);
 }
 
 /**
