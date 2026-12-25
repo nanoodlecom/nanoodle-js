@@ -21,7 +21,7 @@ export const FIXED_SAMPLING_MODELS = new Set(["google/gemini-4-carbon"]);
 
 /**
  * Image models that take their shape as aspect_ratio beside the size, also when no catalog says so →
- * the shape sent when the step has none. For the others see listsAspectRatio (catalog.mjs): a leftover
+ * the shape sent when the step has none. For the others see aspectRatios (catalog.mjs): a leftover
  * fields.aspect must not go to a model that is not known to take it.
  */
 export const ASPECT_RATIO_MODELS = { "bria/fibo-generate-1.5/text-to-image": "1:1" };
@@ -39,6 +39,9 @@ export const IMG_INPUT_ROLES = {
   "bria/virtual-try-on": ["person", "garment"],
   "bria/product-holding": ["person", "product"],
 };
+
+/** The longest long and short side of a picture, for models that say so in their description only (picture-size.mjs). */
+export const PICTURE_SIDES = { "bytedance/dreamactor-v2": [1920, 1080] };
 
 /* ---- LoRA (lora.mjs) ---- */
 

@@ -134,7 +134,7 @@ How to read the tables:
 
 - `img1…` stands for `img1`, `img2`, `img3` and so on. The number decides the order. Gaps are fine. The number may be missing for the first one (`img`).
 - `image2…` starts at 2. The first port is `image`.
-- Every name under **Fields** can also be the target of a wire, except `branch` and `keyframeTime`, which are only read from the file.
+- Every name under **Fields** can also be the target of a wire, except `branch`, `keyframeTime` and `matchSource`, which are only read from the file.
 - A model may return fewer files than there are output ports.
 - **Needs** says what must be wired or filled in. A run without it is refused with `missing-input`.
 
@@ -176,8 +176,8 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | `vision` | Vision | image | text | model, q | image |
 | `decide` | Decide | text, img1… | text, image, yes, no, decision | model, mode, question, options, levels, gate, branch | see [Decide](SPEC-engine.md#decide) |
 | `image` | Image | — | image, images | model, prompt, size, variations, seed, sel, aspect, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | prompt |
-| `edit` | Edit | image, image2… | image, images, layers | model, prompt, size, seed, aspect, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | image, and a prompt for most models |
-| `inpaint` | Inpaint | image, mask | image, images, layers | model, prompt, image, mask, size, seed, aspect, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | image, mask, prompt |
+| `edit` | Edit | image, image2… | image, images, layers | model, prompt, size, seed, aspect, matchSource, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | image, and a prompt for most models |
+| `inpaint` | Inpaint | image, mask | image, images, layers | model, prompt, image, mask, size, seed, aspect, matchSource, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | image, mask, prompt |
 | `tvideo` | Text→Video | ref1… | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, fps, loraUrl, loraStrength, loras, modelOpts | prompt |
 | `ivideo` | Image→Video | image, endframe | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, fps, loraUrl, loraStrength, loras, modelOpts | image |
 | `vedit` | Video edit | video, image, keyframe, background, ref1… | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, fps, keyframeTime, loraUrl, loraStrength, loras, modelOpts | video |

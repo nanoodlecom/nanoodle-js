@@ -42,15 +42,22 @@ export function pricingAdvertisesRefs(pricing) {
   return !!(mm && mm.reference_to_video != null);
 }
 
+const filledTexts = (list) => (Array.isArray(list) ? list.filter((v) => typeof v === "string" && v !== "") : []);
+
+/** The sizes that the catalog lists for an image model, [] when it says nothing. */
+export function imageSizes(catalog, model) {
+  return filledTexts(catItem(catalog, "image", model)?.supported_parameters?.resolutions);
+}
+
 /**
- * Does this image model take a shape as aspect_ratio beside its size? True when its row lists two or
- * more ratios and they are not just its sizes over again: then `size` carries the shape already
- * (FIBO Edit 1.5). A blank entry stands for "not set".
+ * The shapes that this image model takes as aspect_ratio beside its size, [] for none. It must list two
+ * or more, and not just its sizes over again: then `size` carries the shape already (FIBO Edit 1.5). A
+ * blank entry stands for "not set".
  */
-export function listsAspectRatio(catalog, model) {
-  const { aspect_ratio: listed, resolutions } = catItem(catalog, "image", model)?.supported_parameters || {};
-  const ratios = Array.isArray(listed) ? listed.filter((r) => typeof r === "string" && r !== "") : [];
-  return ratios.length > 1 && !(Array.isArray(resolutions) && ratios.every((r) => resolutions.includes(r)));
+export function aspectRatios(catalog, model) {
+  const ratios = filledTexts(catItem(catalog, "image", model)?.supported_parameters?.aspect_ratio);
+  const sizes = imageSizes(catalog, model);
+  return ratios.length > 1 && !ratios.every((r) => sizes.includes(r)) ? ratios : [];
 }
 
 /** Does the catalog say that this image model works from the picture alone, such as one that removes the background? */

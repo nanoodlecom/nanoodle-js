@@ -345,7 +345,7 @@ class GraphRun {
         if (port === "language") fields.languagePicked = fields.language; // a choice (speechLanguage)
       }
     }
-    if (brought.has("model")) fields = fitWiredModel(n, fields, this.catalog);
+    if (brought.has("model")) fields = fitWiredModel(n, fields, { catalog: this.catalog, saved: this.fields.get(n.id), wired: brought });
     // The floor applies to the resolved frame count, which a wire can override.
     // The extractor still uses the requested stride and range.
     if (n.type === "vframes") {

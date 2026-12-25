@@ -2,14 +2,38 @@
  * A wire can name another model than the one whose settings are saved in the step. What that model is
  * known not to have is left out for the run. A model that the catalog does not list keeps everything.
  */
-import { catItem, chatModelCan, reasoningEfforts } from "./catalog.mjs";
+import { catItem, chatModelCan, modelId, reasoningEfforts } from "./catalog.mjs";
+import { declaredOptions, fitOptions } from "./image-options.mjs";
+import { leavesShapeToModel } from "./source-shape.mjs";
 
-/** A copy of the fields for the model that a wire named. */
-export function fitWiredModel(node, fields, catalog) {
-  return FITS[node.type]?.(fields, catalog) ?? fields;
+/**
+ * A copy of the fields for the model that a wire named.
+ * @param {object} saved the fields before any wire replaced one
+ * @param {Set<string>} wired the ports that a wire brought something to
+ */
+export function fitWiredModel(node, fields, { catalog, saved, wired }) {
+  return FITS[node.type]?.(fields, catalog, { saved, wired }) ?? fields;
+}
+
+/** The settings in modelOpts were chosen for the saved model. */
+function image(fields, catalog, { saved, wired }) {
+  const item = catItem(catalog, "image", fields.model);
+  if (!item || wired.has("modelOpts") || modelId({ fields }) === modelId({ fields: saved })) return fields;
+  return { ...fields, modelOpts: fitOptions(fields.modelOpts, declaredOptions(item.supported_parameters), fields.size) };
+}
+
+/** A shape that the saved model picks from the picture is a wish: the next model may name it differently. */
+function edit(fields, catalog, given) {
+  const fitted = image(fields, catalog, given);
+  if (fields.matchSource === false || modelId({ fields }) === modelId({ fields: given.saved })
+      || !leavesShapeToModel(catalog, { ...fields, model: given.saved.model })) return fitted;
+  return { ...fitted, matchSource: true };
 }
 
 const FITS = {
+  image,
+  edit,
+  inpaint: edit,
   llm(fields, catalog) {
     const fitted = { ...fields }, { model } = fields;
     if (!chatModelCan(catalog, model, "structured_output")) delete fitted.format;

@@ -7,8 +7,10 @@
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, ffprobe, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
-import { bytesToDataUrl, mediaBytes, sniffMime } from "./media.mjs";
+import { isNode } from "./http.mjs";
+import { bytesToDataUrl, dataUrlBytes, isSvg, mediaBytes, sniffMime } from "./media.mjs";
 import { decodePngPixels } from "./png-decoder.mjs";
+import { sharpPicture } from "./sharp-picture.mjs";
 import { orientImage, pngOrientation, takeJpegOrientation } from "./sprite-orientation.mjs";
 import { wholeNumber } from "./values.mjs";
 import { deflate } from "./zlib.mjs";
@@ -218,14 +220,14 @@ function assertOutputSize(w, h) {
 }
 
 /**
- * Resize/crop an image URL. mode: fit | fill | exact. A PNG stays a PNG and needs no other program;
- * anything else comes back as a JPEG. The size is only limited in pixels: whether the result fits
- * into a request is up to the step that sends it.
+ * Resize/crop an image URL. mode: fit | fill | exact. A PNG stays a PNG and needs no other program.
+ * Anything else comes back as a JPEG, or as a PNG when some of it is see-through. The size is only
+ * limited in pixels: whether the result fits into a request is up to the step that sends it.
  */
 export async function resizeCropImage(url, mode, width, height, { fetch, signal } = {}) {
   throwIfAborted(signal);
   const target = resizeTarget(width, height);
-  const bytes = await mediaBytes(url, { fetch, signal });
+  let bytes = await mediaBytes(url, { fetch, signal });
   const planFor = (w, h) => {
     const plan = resizePlan(w, h, mode || "fit", target.width, target.height);
     assertOutputSize(plan.cw, plan.ch);
@@ -239,15 +241,32 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
     await drawImage(canvas, img, { x: p.dx, y: p.dy, w: p.dw, h: p.dh }, { breathe });
     return canvasPng(canvas);
   }
+  const drawing = isSvg(bytes) && isNode();
+  if (drawing) {
+    // ffmpeg reads no vector drawing. This one is drawn at the size that the plan needs, so it stays sharp.
+    const picture = await sharpPicture(bytes), { dw, dh } = planFor(picture.w, picture.h);
+    bytes = dataUrlBytes(await picture.draw({ w: Math.max(1, Math.round(dw)), h: Math.max(1, Math.round(dh)) })).bytes;
+  }
   return withTemp(async (dir) => {
-    const { file, turn, w, h } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
+    const { file, turn, w, h } = await writePicture(dir, "image", bytes, drawing ? "" : String(url?.url ?? url), signal);
     const { cw, ch, dw, dh } = planFor(w, h);
     const scale = dw === cw && dh === ch ? [`scale=${cw}:${ch}`]
       : [`scale=${cw}:${ch}:force_original_aspect_ratio=increase`, `crop=${cw}:${ch}:exact=1`];
-    const out = file + ".out.jpg";
-    await ffmpeg(["-i", file, "-vf", [...turn, ...scale].join(","), "-frames:v", "1", "-q:v", "2", out], { signal });
-    return bytesToDataUrl(await readOutput(out), JPEG);
+    const draw = async (out, ...more) => {
+      await ffmpeg(["-i", file, "-vf", [...turn, ...scale].join(","), "-frames:v", "1", ...more, out], { signal });
+      return readOutput(out);
+    };
+    if (sniffMime(bytes) !== JPEG) {
+      const png = await draw(file + ".out.png", "-pix_fmt", "rgba");
+      if (seeThrough(await decodePng(png, false, breather(signal)))) return bytesToDataUrl(png, PNG);
+    }
+    return bytesToDataUrl(await draw(file + ".out.jpg", "-q:v", "2"), JPEG);
   });
+}
+
+function seeThrough({ rgba }) {
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return true;
+  return false;
 }
 
 /* ---------- fitting a picture into a request (more in image-fit.mjs) ---------- */

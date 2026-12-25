@@ -36,7 +36,7 @@ export function base64ToBytes(b64) {
 }
 
 /** Sniff an image's format from its base64 magic bytes (mirrors the nanoodle app runtime). */
-/** What follows a BOM, the XML declaration and comments. One pass: one pattern for it all can take forever. */
+/** What follows a BOM, the XML declaration, a document type and comments. One pass: one pattern for it all can take forever. */
 function afterProlog(text) {
   let at = text.startsWith("\xef\xbb\xbf") ? 3 : 0;
   const skipBlank = () => { while (/\s/.test(text[at] ?? "")) at++; };
@@ -47,10 +47,13 @@ function afterProlog(text) {
     at = end + 1;
     skipBlank();
   }
-  while (text.startsWith("<!--", at)) {
-    const end = text.indexOf("-->", at + 4);
+  while (text.startsWith("<!", at)) {
+    const comment = text.startsWith("<!--", at);
+    let end = text.indexOf(comment ? "-->" : ">", at + 2);
+    // A document type may hold declarations of its own: <!DOCTYPE svg [ <!ENTITY … > ]>
+    if (!comment && text.slice(at, end).includes("[")) end = text.indexOf(">", Math.max(end, text.indexOf("]", at)));
     if (end < 0) return "";
-    at = end + 3;
+    at = end + (comment ? 3 : 1);
     skipBlank();
   }
   return text.slice(at);
@@ -68,6 +71,11 @@ export function b64ImageMime(b64) {
     if (/^<svg(?:\s|\/?>)/i.test(afterProlog(head))) return "image/svg+xml";
   } catch { /* malformed/unknown base64 keeps the raster fallback */ }
   return "image/png";
+}
+
+/** Is this a vector drawing? */
+export function isSvg(bytes) {
+  return b64ImageMime(bytesToBase64(bytes.subarray(0, 6144))) === "image/svg+xml";
 }
 
 const EXT_MIME = {

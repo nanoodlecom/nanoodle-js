@@ -249,6 +249,23 @@ Encoders differ a little, so near a limit two executors may end up with differen
 
 When the size in pixels changed, the warning `image-resized` gives both sizes. When only the file changed, a progress remark says so. Some pictures are refused instead of made smaller: the one for `inpaint`, because it must match its mask, and references (`ref1…`). `decide` has limits of its own.
 
+### Pictures as the model takes them
+
+This comes before the size of the request, and before anything is paid for the step. The result counts as the original in the section above. Links are never touched, and neither is what a custom endpoint gets.
+
+**Kinds.** Models read PNG, JPEG and WebP. A picture given as data that says it is something else (`image/gif`, `image/svg+xml`, `image/avif`, …) is drawn as a PNG, with its see-through parts. It keeps its size, but its longer side is at most 4096 pixels. That of an SVG is at least 1024 too: a small drawing is enlarged from its lines, not from its pixels. When it cannot be drawn, the step fails with `media-failed`, or with `missing-tool`.
+
+**Limits.** A picture given as data that is larger than its model takes is made smaller, never larger, and keeps its shape. The warning is `image-resized`. The limits come from the catalog entry:
+
+| Limit | From |
+| --- | --- |
+| Width and height | `supported_parameters.input_image_constraints.provider`: `max_width`, `max_height`. Else `pricing.max_input_width` and `max_input_height`, as 3D models have them. The limits under `route` do not count. |
+| Pixels | `max_total_pixels` in the same place |
+| Pixels of the result | `supported_parameters.max_output_pixels`, divided by the square of the factor of an upscaler. The factor counts when `size` is `scale`: `modelOpts.upscale_factor`, else `fixed_upscale_factor`, else the default of `upscale_factor`, else 1. |
+| 1920 pixels on the longer and 1080 on the shorter side | `bytedance/dreamactor-v2`, also without a catalog |
+
+The longer side is the largest whole number within all limits, where a limit in pixels is first lowered by 0.2%, for rounding. The shorter side follows and is rounded, a half upwards. The copy is a JPEG with a quality of about 92, or a PNG when some of it is see-through. A picture whose size cannot be read goes out as it is. The mask of `inpaint` gets the size of the picture that goes out.
+
 ### A sound that is too long for an avatar
 
 The sound of `lipsync` is never cut to make it fit. When it does not fit beside the smallest version of the picture, or not even without a picture, the step fails with `body-too-large` before anything is sent. The message says how many seconds would fit, and that many do. The picture is to blame only when it leaves no room for one second.
@@ -320,6 +337,7 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 - `aspect` goes out as `aspect_ratio`, as given, from all three. It goes to a model whose catalog entry has a list `aspect_ratio` with two or more ratios that are not all in its list `resolutions` too. In that case `size` already carries the shape. A blank ratio does not count. `bria/fibo-generate-1.5/text-to-image` gets it without a catalog as well. An `aspect_ratio` in `modelOpts` goes out only from a step without an `aspect`. It also tells that a model outside the catalog takes a shape: the step's own `aspect` then replaces it.
 - A model with `prompt_length.status` `not_applicable` in the catalog works from the picture alone, such as one that removes the background. `edit` and `inpaint` need no instruction for it, and send none, also when the step holds one.
 - A model that needs a picture, a mask, a sound or a clip that the step has no input for is not refused, even when the catalog tells. The provider decides.
+- `matchSource: true` in `edit` and `inpaint` asks for the shape of the first picture. See below.
 - `modelOpts` adds the model's own keys. It cannot replace the model, prompt, size, count, picture or mask.
 
 ### Video and 3D
@@ -352,11 +370,33 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 
 The last case is for saved graphs. For such models the editor used to fill in the first language by itself, which is `ar` for HeyGen. An English text must not be asked for in Arabic, so the model then detects the language. A language counts as picked when the field `languagePicked` has the same value, which is what the editor now saves beside a language that somebody chose, or when it comes from a wire. Speech has no [setting](SPEC-io.md) for it, so `--set` answers `unknown-setting`. In an older graph, put `{"language": "ar"}` into `extraJson` to ask for that language all the same. A `language` there always goes out, and no warning is given.
 
+### The shape of the source picture
+
+An `edit` or `inpaint` with `matchSource: true` keeps the shape of its first picture. Any other value is the same as none. The control for the shape is `aspect` when the model takes one beside its size (see Pictures), else `size`. Its choices come from the catalog. Without an entry the saved values go out.
+
+1. When the choices have `auto`, `match_input_image` or `adaptive`, the first of these goes out. The picture is not looked at.
+2. Otherwise the shapes among the choices count: `1024x1536` (also with `*` or `×`), `2:3`, and the names in the table. `1k`, `2k` and the like are sizes. When all have the same ratio, rounded to two decimals, the saved value goes out.
+3. Each shape is as far off as the difference between ln(width ÷ height) of it and of the picture. Those within 0.03 of the nearest one stay.
+4. Of these, the one whose pixels are closest to those of the saved value goes out, by the ratio of the two numbers. A bare ratio such as `2:3` has no pixels, and counts as equal. Then the nearest shape decides, then the order of the list.
+
+| Name | Pixels |
+| --- | --- |
+| `square`, `square_hd` | 1024 × 1024, 1536 × 1536 |
+| `portrait`, `landscape` | 1024 × 1536, 1536 × 1024 |
+| `portrait_4_3`, `landscape_4_3` | 1024 × 1365, 1365 × 1024 |
+| `portrait_16_9`, `landscape_16_9` | 1080 × 1920, 1920 × 1080 |
+| `1k`, `2k`, `4k`, `8k`, only as the saved value | 1024, 2048, 4096 and 8192 square |
+
+The rotation that a camera stored counts. A linked picture is read for its size, without the key, and goes out as the link. When that takes more than ten seconds or does not work, the saved value goes out. A stop ends the wait.
+
 ### Settings when a wire names the model
 
 A wire into `model` can name another model than the one whose settings are saved in the step. What the catalog says that this model does not have is left out, without a warning:
 
 - `llm`: `format` when `structured_output` is `false`, `reasoningEffort` and `showThinking` when `reasoning` is `false`, and a `reasoningEffort` that is not in `reasoning_efforts`, when that list has entries.
+- `image`, `edit` and `inpaint`: every key of `modelOpts` that the model does not declare in `supported_parameters`, with a value that it offers. A list of texts, or one under `values` or `options`, names the values. A range has `min` and `max`, or `minimum` and `maximum`. `"type": "boolean"` and `"type": "string"` take anything. These are no such settings: `resolutions`, `aspect_ratio`, `image_size`, `seed`, `loras`, `markup`, `negative_prompt`, `num_inference_steps`, `guidance_scale` and `enable_prompt_expansion`, names that start with `max_`, `min_`, `fixed_`, `target_`, `exact_`, `quote_`, `input_`, `optional_` or `prompt_`, and names that end in `_algorithms`, `_dimensions` or `_constraints`.
+- A setting with `applies_to` or `formats` needs one of those values in the choice that offers them, which can be `size`. The settings that a model lists under one value of a choice, such as `gif`, need that value.
+- `edit` and `inpaint` with an automatic shape: when the control for the shape of the saved model holds `auto`, `match_input_image` or `adaptive`, the wired model gets the shape of the picture as with `matchSource: true`. Not when `matchSource` is `false`.
 
 The model that is saved in the step gets what is saved with it. So does a model that is not in the catalog. `format: JSON` is left out for a saved model too when the catalog says that it has no `structured_output`: such an answer is billed and empty.
 
@@ -434,7 +474,7 @@ PNG pictures, PCM WAV sound and matching MP4 clips (`combine` with `dedup` off) 
 
 | Step | Behaviour |
 | --- | --- |
-| `resize` | `fit` keeps the shape and never enlarges. `fill` covers the box and cuts both sides equally. `exact` ignores the shape. A PNG stays a PNG. Other pictures become JPEG. At most 8192 pixels a side. |
+| `resize` | `fit` keeps the shape and never enlarges. `fill` covers the box and cuts both sides equally. `exact` ignores the shape. A PNG stays a PNG. Other pictures become JPEG, or PNG when some of the result is see-through. At most 8192 pixels a side. |
 | `vframes` | 1 to 48 pictures. From the end, `frame1` is the last picture and each next one is earlier. `gap` is seconds between pictures. `stride` counts pictures instead and wins over `gap`. `startSec` and `endSec` are inclusive. A wire from `frame5` raises the count to 5. |
 | `combine` | Clips play in port order. The first clip sets the size. Others are fitted with black bars. `dedup` leaves out the first picture of each later clip. One clip with sound gives the whole video sound. |
 | `soundtrack` | Replaces the sound. The picture keeps its length. `loop` repeats a short sound. |

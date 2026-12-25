@@ -8,8 +8,10 @@ import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { isFinal } from "./ffmpeg.mjs";
 import { isNode } from "./http.mjs";
-import { loadPixels, MAX_IMAGE_DIM, resizeCropImage, resizePlan } from "./image-ops.mjs";
-import { bytesToDataUrl, isDataUrl, mediaBytes, MEDIA_INLINE_MAX, sniffMime } from "./media.mjs";
+import { encodePngRgba, loadPixels, MAX_IMAGE_DIM, resizeCropImage, resizePlan } from "./image-ops.mjs";
+import { bytesToDataUrl, isDataUrl, isSvg, mediaBytes, MEDIA_INLINE_MAX, sniffMime } from "./media.mjs";
+import { headerSize } from "./picture-size.mjs";
+import { sharpPicture } from "./sharp-picture.mjs";
 
 /** Room for one picture in a request, less some for the rest of the JSON around it (model, prompt, options). */
 export const INLINE_IMAGE_BUDGET = MEDIA_INLINE_MAX - 128 * 1024;
@@ -18,7 +20,12 @@ export const INLINE_IMAGE_BUDGET = MEDIA_INLINE_MAX - 128 * 1024;
 const SIDES = [4096, 2896, 2048, 1448, 1024, 724, 512];
 /** JPEG qualities to try at each size, out of 100. */
 const QUALITIES = [92, 80];
-const PNG = "image/png", JPEG = "image/jpeg";
+const PNG = "image/png", JPEG = "image/jpeg", SVG = "image/svg+xml";
+const VECTOR = /^data:image\/svg/i;
+/** The kinds that models read. */
+const READ_BY_MODELS = [PNG, JPEG, "image/webp"];
+/** A picture of another kind is drawn with at most this long a side, a vector drawing also with at least that. */
+const DRAWN_MOST = 4096, DRAWN_LEAST = 1024;
 
 /** The sizes to try, largest first: its own, unless that is more than any decoder here takes, then smaller ones. */
 function sizesFor({ w, h }) {
@@ -37,10 +44,18 @@ function sizesFor({ w, h }) {
 const hasCanvas = () => typeof createImageBitmap === "function"
   && (typeof OffscreenCanvas === "function" || typeof document !== "undefined");
 
-async function canvasPicture(bytes) {
+const imageElement = (url) => new Promise((done, failed) => {
+  const image = new Image();
+  image.onload = () => done(image);
+  image.onerror = () => failed(new NanoodleError("couldn't read that image", { code: "media-failed" }));
+  image.src = url;
+});
+
+async function canvasPicture(bytes, url) {
   const mime = sniffMime(bytes);
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: mime }));
-  const natural = { w: bitmap.width, h: bitmap.height };
+  // Browsers make no bitmap from a vector drawing, only an image element.
+  const bitmap = VECTOR.test(url) || isSvg(bytes) ? await imageElement(bytesToDataUrl(bytes, SVG)) : await createImageBitmap(new Blob([bytes], { type: mime }));
+  const natural = { w: bitmap.naturalWidth ?? bitmap.width, h: bitmap.naturalHeight ?? bitmap.height };
   const paint = ({ w, h }) => {
     const canvas = typeof OffscreenCanvas === "function" ? new OffscreenCanvas(w, h)
       : Object.assign(document.createElement("canvas"), { width: w, height: h });
@@ -81,25 +96,11 @@ async function canvasPicture(bytes) {
   };
 }
 
-async function sharpPicture(bytes) {
-  const { default: sharp } = await import("sharp");
-  const open = () => sharp(bytes, { failOn: "error" });
-  const { autoOrient: { width: w, height: h }, hasAlpha } = await open().metadata();
-  return {
-    w, h,
-    opaque: !hasAlpha || (await open().stats()).isOpaque,
-    async draw(size, quality) {
-      const image = open().autoOrient().resize(size.w, size.h, { fit: "fill" });
-      const made = await (quality ? image.jpeg({ quality }) : image.png({ compressionLevel: 9 })).toBuffer();
-      return bytesToDataUrl(made, quality ? JPEG : PNG);
-    },
-  };
-}
-
-/** This one keeps the kind of file: a PNG stays a PNG, anything else becomes a JPEG. So one try at each size. */
+/** This one picks the kind of file itself: PNG or JPEG for the kinds that models read, PNG for all others. So one try at each size. */
 async function plainPicture(bytes, url, io) {
-  const { w, h } = await loadPixels(url, io);
-  return { w, h, opaque: false, draw: (size) => resizeCropImage(url, "exact", size.w, size.h, io) };
+  const { w, h, rgba } = await loadPixels(url, io);
+  const source = READ_BY_MODELS.includes(sniffMime(bytes)) ? url : bytesToDataUrl(await encodePngRgba(w, h, rgba), PNG);
+  return { w, h, opaque: false, draw: (size) => resizeCropImage(source, "exact", size.w, size.h, io) };
 }
 
 /** The ways to read this picture here, best first. */
@@ -154,6 +155,66 @@ export async function fitImageInline(url, { budget = INLINE_IMAGE_BUDGET, fetch,
   throw new NanoodleError(
     `image is too large to send inline (~4 MB max) and couldn't be resized down (${failure?.message ?? failure}) — use a smaller image`,
     { code: typeof failure?.code === "string" && isFinal(failure) ? failure.code : "body-too-large", cause: failure });
+}
+
+/**
+ * A picture given as data, as a model takes it: one that is no PNG, JPEG or WebP is drawn to a PNG, and
+ * one over the model's limit is made smaller. Everything else, and every link, comes back unchanged.
+ * @param {{ limit?: ((size: { w: number, h: number }) => { w: number, h: number })|null, fetch?: typeof fetch,
+ *   signal?: AbortSignal, onShrink?: (sizes: { from: { w: number, h: number }, to: { w: number, h: number } }) => void }} [options]
+ *   limit: see picture-size.mjs.
+ */
+export async function modelImage(url, { limit, fetch, signal, onShrink } = {}) {
+  const [, kind] = /^data:(image\/[\w.+-]+)/i.exec(url ?? "") ?? [];
+  if (!kind) return url;
+  const readable = READ_BY_MODELS.includes(kind.toLowerCase().replace("/jpg", "/jpeg"));
+  if (readable && !limit) return url;
+  const bytes = await mediaBytes(url);
+  const known = readable && headerSize(bytes);
+  if (readable && (!known || limit(known).w === known.w)) return url;
+  let failure;
+  for (const open of waysToOpen(bytes)) {
+    try {
+      const picture = await open(bytes, url, { fetch, signal });
+      const from = readable ? { w: picture.w, h: picture.h } : drawnSize(picture, VECTOR.test(url) || isSvg(bytes));
+      const to = limit?.(from) ?? from;
+      const made = await picture.draw(to, readable && picture.opaque ? QUALITIES[0] : null);
+      if (!made) continue;
+      if (to.w !== from.w || to.h !== from.h) onShrink?.({ from, to });
+      return made;
+    } catch (e) {
+      throwIfAborted(signal);
+      failure = e;
+    }
+  }
+  // The model may still take one that is only too large.
+  if (readable) return url;
+  throw new NanoodleError(`models read PNG, JPEG and WebP pictures, and this one (${kind}) could not be turned into a PNG`
+    + `${failure ? ` (${failure.message ?? failure})` : ""} — save it as a PNG first`,
+    { code: failure?.code === "missing-tool" ? "missing-tool" : "media-failed", cause: failure });
+}
+
+/** The size at which a picture of another kind is drawn. */
+function drawnSize({ w, h }, vector) {
+  const long = Math.max(w, h);
+  const scale = Math.min(DRAWN_MOST, vector ? Math.max(DRAWN_LEAST, long) : long) / long;
+  return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) };
+}
+
+/** Upright size of the picture behind a link or in a data: URL, or null when it cannot be read. */
+export async function pictureSize(url, { fetch, signal } = {}) {
+  try {
+    const bytes = await mediaBytes(url, { fetch, signal, what: "the picture" });
+    const size = headerSize(bytes);
+    if (size) return size;
+    for (const open of waysToOpen(bytes)) {
+      try {
+        const { w, h } = await open(bytes, bytesToDataUrl(bytes), { fetch, signal });
+        return { w, h };
+      } catch { throwIfAborted(signal); }
+    }
+  } catch { throwIfAborted(signal); }
+  return null;
 }
 
 /** The length of the smallest data: URL that fitImageInline can make of a picture. One that it cannot redraw stays as long as it is. */
