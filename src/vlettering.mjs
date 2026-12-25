@@ -75,7 +75,7 @@ function programs(signal) {
 
 /** What the page sends its pictures to. `broken` rejects as soon as the encoder has failed. */
 function filmWriter(file, streams, signal) {
-  let fps, pictures = 0, input, written, fail;
+  let fps, pictures = 0, taken = 0, requests = 0, opening, written, fail;
   const broken = new Promise((_, reject) => { fail = reject; });
   const begin = async (size) => {
     fps = size.fps;
@@ -88,17 +88,23 @@ function filmWriter(file, streams, signal) {
   };
   return {
     broken,
-    async add(size, picture) {
-      input ??= await begin(size);
-      try {
-        // One piece after the other: the page draws no faster than ffmpeg writes.
-        for await (const part of picture) await new Promise((next, stop) => { input.write(part, (e) => (e ? stop(e) : next())); });
-      } catch (e) { await written; throw e; } // the encoder's own words come first
-      pictures++;
+    /** Take one picture. When its request breaks off, it comes again in another one, and goes on after the bytes that ffmpeg has. */
+    async add({ picture, ...size }, body) {
+      const request = ++requests, input = await (opening ??= begin(size));
+      let skip = picture < pictures ? Infinity : taken;
+      for await (const part of body) {
+        if (request !== requests) return;
+        const fresh = part.subarray(Math.min(skip, part.length));
+        skip -= part.length - fresh.length;
+        taken += fresh.length;
+        // One piece after the other: the page draws no faster than ffmpeg writes. The encoder's own words come first.
+        if (fresh.length) await new Promise((next, stop) => { input.write(fresh, (e) => (e ? stop(e) : next())); }).catch(async (e) => { await written; throw e; });
+      }
+      if (picture === pictures) { pictures++; taken = 0; }
     },
     /** Resolves to the length of the film in seconds. */
     async finish() {
-      input.end();
+      (await opening).end();
       await written;
       return pictures / fps;
     },

@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import http from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import { setTimeout as sleep } from "node:timers/promises";
 import { findChromium, withChromium } from "../src/chromium.mjs";
 import { SETTING_SPECS } from "../src/io-specs.mjs";
@@ -10,6 +12,7 @@ import { start } from "../src/page-drawing.mjs";
 import { finishKey, LIVING } from "../src/page-assets/lettering/card.mjs";
 import { pagesFrom } from "../src/page-assets/lettering/film.mjs";
 import { QUICKER } from "../src/page-assets/vlettering.mjs";
+import { drawFilm } from "../src/vlettering.mjs";
 
 // What the conformance cases can't see: that the checks made before a run agree with the website's modules, and that
 // drawing without a graphics chip was made quicker without changing a picture.
@@ -65,4 +68,29 @@ test("a picture that isn't taken, or doesn't come, is no sign of life", async (t
     assert.fail(`${address} is stuck, and the page goes on as if it were not`);
   });
   await Promise.all([stuck("/film"), stuck("/clip", { clip: { width: 64, height: 64, seconds: 1, fps: 10, sound: false } })]);
+});
+
+test("a picture whose request breaks off is sent again, and the film is the same", async (t) => {
+  if (!await findChromium()) return t.skip("needs Chromium");
+  const { createServer } = http, broken = [], fields = { text: "I", duration: "0.2", finish: "marquee" };
+  // Cut the connection once for each of these pictures: before its first byte, when all of it is there, and in the middle.
+  // The first pictures of this finish differ enough to tell them apart in the film.
+  const cuts = new Map([["0", 0], ["1", Infinity], ["3", 1]]);
+  t.after(() => { http.createServer = createServer; syncBuiltinESMExports(); });
+  const whole = await drawFilm(fields, {});
+  http.createServer = (answer) => createServer((req, res) => {
+    const picture = new URL(req.url, "http://x").searchParams.get("picture"), after = cuts.get(picture);
+    if (after === undefined) return answer(req, res);
+    cuts.delete(picture);
+    broken.push(picture);
+    if (after === Infinity) res.writeHead = () => { req.socket.destroy(); return res; };
+    else if (after === 0) return req.socket.destroy();
+    else setTimeout(() => req.socket.destroy(), 60);
+    const slow = after === 1 && req[Symbol.asyncIterator].bind(req);
+    if (slow) req[Symbol.asyncIterator] = async function* () { for await (const part of slow()) { yield part; await sleep(25); } };
+    answer(req, res);
+  });
+  syncBuiltinESMExports();
+  assert.equal(createHash("sha256").update(await drawFilm(fields, {})).digest("hex"), createHash("sha256").update(whole).digest("hex"));
+  assert.deepEqual(broken, ["0", "1", "3"]);
 });
