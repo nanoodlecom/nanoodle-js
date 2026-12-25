@@ -39,7 +39,7 @@ Get the lists from the provider's public model pages, such as `https://nano-gpt.
 
 ## What is priced
 
-The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#empty-lengths-and-sizes). Empty means not set, `0` included. 
+The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#empty-lengths-and-sizes). Empty means not set, `0` included.
 Give the run the same lists, with `catalog` or `--catalog`. Without them it [leaves out settings](SPEC-engine.md#settings-that-only-some-models-take) that only the list knows and sends a length as it was saved, so the bill can differ.
 
 | Topic | What is priced | A guess when |

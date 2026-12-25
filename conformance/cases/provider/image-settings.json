@@ -478,5 +478,42 @@
       ],
       "warnings": []
     }
+  },
+  {
+    "name": "row-that-says-nothing",
+    "note": "a row without supported_parameters counts as no row. There is no warning for a shape that modelOpts sends, nor for a prompt expansion that is neither yes nor no",
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "image", "fields": {"model": "bare", "prompt": "a", "steps": "20", "promptExpansion": "maybe"}},
+        {"id": "b", "type": "image", "fields": {"model": "bare", "prompt": "b", "aspect": "16:9", "modelOpts": {"aspect_ratio": "4:3"}}}
+      ],
+      "links": []
+    },
+    "assets": {"pic": {"png": [8, 8, "#ff0000"]}},
+    "routes": [
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:pic}}"}], "cost": 0.01}}
+    ],
+    "catalog": {"image": [{"id": "bare", "name": "Bare"}]},
+    "expect": {
+      "statuses": {"a": "done", "b": "done"},
+      "requests": [
+        {"path": "/v1/images/generations", "bodyExact": {"model": "bare", "prompt": "a", "size": "1024x1024", "n": 1, "response_format": "b64_json"}},
+        {"path": "/v1/images/generations", "bodyExact": {"model": "bare", "prompt": "b", "size": "1024x1024", "n": 1, "response_format": "b64_json", "aspect_ratio": "4:3"}}
+      ],
+      "report": {"warnings": [{"nodeId": "a", "code": "setting-not-sent", "message": {"$re": "steps.*bare.*--catalog"}}]}
+    }
+  },
+  {
+    "name": "negative-prompt-list",
+    "note": "a list in place of the negative prompt of an edit step is refused before anything is sent, like any other text",
+    "graph": {
+      "nodes": [
+        {"id": "e", "type": "edit", "fields": {"model": "m1", "prompt": "e", "image": "{{data:pic}}", "negativePrompt": ["fog", "rain"]}},
+        {"id": "u", "type": "upload", "fields": {"image": "{{data:pic}}"}}
+      ],
+      "links": [{"id": "1", "from": {"node": "u", "port": "image"}, "to": {"node": "e", "port": "image"}}]
+    },
+    "assets": {"pic": {"png": [8, 8, "#ff0000"]}},
+    "expect": {"exit": 1, "runError": "invalid-input", "refused": "e", "requests": []}
   }
 ]

@@ -469,5 +469,30 @@
         {"path": "/api/generate-video", "bodyExact": {"model": "m1", "prompt": "b", "imageDataUrl": "https://cdn.example/i.png", "last_image": "https://cdn.example/old.png"}}
       ]
     }
+  },
+  {
+    "name": "row-with-a-price-only",
+    "note": "a row without supported_parameters says how samples are counted when it has a pricing, and nothing about the other settings",
+    "graph": {
+      "nodes": [
+        {"id": "src", "type": "text", "fields": {"text": "https://cdn.example/in.mp4"}},
+        {"id": "a", "type": "vedit", "fields": {"model": "m1", "prompt": "a", "fps": "30", "takes": "2"}}
+      ],
+      "links": [{"id": "1", "from": {"node": "src", "port": "text"}, "to": {"node": "a", "port": "video"}}]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}},
+    "routes": [
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false}
+    ],
+    "catalog": {"video": [{"id": "m1", "pricing": {"per_second": 0.01, "multiplier_parameter": "takes", "multiplier_default": 1}}]},
+    "expect": {
+      "statuses": {"a": "done"},
+      "requests": [
+        {"path": "/api/generate-video", "bodyExact": {"model": "m1", "prompt": "a", "videoUrl": "https://cdn.example/in.mp4", "takes": 2}}
+      ],
+      "report": {"warnings": [{"nodeId": "a", "code": "setting-not-sent", "message": {"$re": "fps.*m1.*--catalog"}}]}
+    }
   }
 ]

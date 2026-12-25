@@ -839,6 +839,14 @@ test("a length outside the catalog's range is priced as the length the run sends
   for (const [asked, made] of [["2", 5], ["20", 20], ["500", 60]]) {
     near(priced(avatar, withAvatar, link, [{ id: "a", type: "music", fields: { model: "x/ranged", prompt: "x", duration: asked } }]).loose.usd, made * 0.1, `avatar after ${asked}`);
   }
+  // The same for a video whose length the model does not offer: it makes the default one.
+  const clips = { video: [{ id: "v/clip", supported_parameters: { parameters: { duration: { default: "5", options: [{ value: "5" }, { value: "10" }] } } }, pricing: { per_second: 0.1 } },
+    { id: "v/edit", supported_parameters: { parameters: {} }, pricing: { unit: "input_video_second", per_second_by_output_resolution: { "720p": 0.1 }, default_resolution: "720p" } }] };
+  const edit = { id: "e", type: "vedit", fields: { model: "v/edit", prompt: "x" } };
+  for (const [asked, made] of [["7", 5], ["10", 10]]) {
+    near(priced(edit, clips, [{ from: { node: "c", port: "video" }, to: { node: "e", port: "video" } }],
+      [{ id: "c", type: "tvideo", fields: { model: "v/clip", prompt: "x", duration: asked } }]).loose.usd, made * 0.1, `edit after ${asked}`);
+  }
 });
 
 test("a Decide mode in another case is priced as the mode it is read as", () => {

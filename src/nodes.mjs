@@ -11,7 +11,7 @@ import { imageSettings, notSentMessage, videoSettings } from "./model-settings.m
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
-import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, soundFormat } from "./media.mjs";
+import { checkInlineClip, clipType, MEDIA_INLINE_MAX, soundFormat } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg,

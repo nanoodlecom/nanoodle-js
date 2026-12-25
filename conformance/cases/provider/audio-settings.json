@@ -305,5 +305,33 @@
       "warnings": ["setting-not-sent"],
       "report": { "warnings": [{ "code": "setting-not-sent", "nodeId": "d", "message": { "$re": "language.*x/voice.*--catalog" } }] }
     }
+  },
+  {
+    "name": "samples-set",
+    "note": "the number of samples of a Music step can be given with --set. Without limits in the pricing those of the parameter hold, however many numbers they allow",
+    "catalog": {
+      "audio": [
+        { "id": "x/many", "pricing": { "multiplier_parameter": "num_samples", "multiplier_default": 1 }, "supported_parameters": { "parameters": { "num_samples": { "min": 1, "max": 30 } } } }
+      ]
+    },
+    "graph": {
+      "nodes": [
+        { "id": "a", "type": "music", "fields": { "model": "x/many", "prompt": "one" } },
+        { "id": "b", "type": "music", "fields": { "model": "x/many", "prompt": "two", "num_samples": 40 } }
+      ],
+      "links": []
+    },
+    "settings": { "a.num_samples": "25" },
+    "routes": [
+      { "method": "POST", "path": "^/api/v1/audio/speech$", "json": { "url": "{{other}}/a.mp3", "cost": 0.03 } },
+      { "path": "^/a\\.mp3$", "origin": "other", "record": false, "base64": "SUQzBAAAAAAAAAAA", "headers": { "content-type": "audio/mpeg" } }
+    ],
+    "expect": {
+      "requests": [
+        { "path": "/api/v1/audio/speech", "bodyExact": { "model": "x/many", "input": "one", "num_samples": 25 } },
+        { "path": "/api/v1/audio/speech", "bodyExact": { "model": "x/many", "input": "two", "num_samples": 30 } }
+      ],
+      "report": { "warnings": [{ "code": "setting-not-sent", "nodeId": "b", "message": { "$re": "num_samples.*40.*30" } }] }
+    }
   }
 ]
