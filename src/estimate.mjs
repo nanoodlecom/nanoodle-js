@@ -335,6 +335,14 @@ function videoTask(nodeType, refOn) {
   if (nodeType === "ivideo") return "image_to_video";
   return refOn ? "reference_to_video" : "text_to_video";
 }
+// Rates listed per request mode (Grok Imagine 1.5, MiniMax H3 Max). The clip of
+// a video edit is a reference.
+function modeRates(p, task) {
+  const table = p[{ text_to_video: "text_mode", image_to_video: "image_mode", reference_to_video: "reference_mode", video_edit: "reference_mode" }[task]];
+  return table && typeof table === "object" && table.per_second != null ? table : null;
+}
+// Lists that price the clip of a video edit call it a reference video.
+const CLIP_RATE_RE = /reference_video|video_reference/;
 // Billing text by request mode (Wan 2.7, HappyHorse). "generated output
 // seconds" is what the per-second rate prices; "5 reference seconds plus
 // generated output seconds" bills five seconds more at that rate. A request
@@ -372,13 +380,14 @@ function modeBillingSeconds(p, nodeType, refOn) {
 function videoFieldApplies(key, req) {
   const k = key.toLowerCase();
   const sendsVideo = req.nodeType === "vedit" || req.nodeType === "lipsync";
+  const clipRate = req.nodeType === "vedit" && CLIP_RATE_RE.test(k);
   // A field applies only if every condition its name states holds.
   const rules = [
     [/source_video|input_video|video_input|reference_video|video_reference/, sendsVideo],
     [/without_audio/, !req.audioOn],
     [/(?:^|_)with_audio|audio_(?:surcharge|addons|fee|multiplier)/, req.audioOn],
     [/first_last_frame/, !!req.endFrame],
-    [/reference|(?:^|_)refs?(?:_|$)/, req.refOn],
+    [/reference|(?:^|_)refs?(?:_|$)/, req.refOn || clipRate || (k === "reference_mode" && req.task === "video_edit")],
     [/^text_mode$|text_to_video/, req.task === "text_to_video"],
     [/^image_mode$|image_to_video/, req.task === "image_to_video"],
     [/lora/, req.loraOn],
@@ -393,7 +402,7 @@ function videoFieldApplies(key, req) {
 }
 
 const TIER_ALIASES = { std: "standard" };
-const TASK_WORD_RE = /(?:^|_)(?:text_to_video|image_to_video|reference_to_video|reference|video_edit|with_audio|without_audio)(?=_|$)/g;
+const TASK_WORD_RE = /(?:^|_)(?:text_to_video|image_to_video|reference_to_video|reference_video|video_reference|reference|video_edit|with_audio|without_audio)(?=_|$)/g;
 
 // The rate tables split by quality tier and by task, and the tier each one bills.
 function rateTables(p) {
@@ -420,7 +429,9 @@ const tierWord = (v) => typeof v === "string" ? TIER_ALIASES[v.toLowerCase()] ||
 // default names a tier) that names no tier has no price here: a guess.
 function tieredRate(p, f, req, pickRate) {
   const named = rateTables(p);
-  const tables = named.filter((t) => videoFieldApplies(t.name, req));
+  let tables = named.filter((t) => videoFieldApplies(t.name, req));
+  // The clip of a video edit bills the rates for an edit, else those for a reference video.
+  if (req.nodeType === "vedit") tables = [/video_edit/, CLIP_RATE_RE].map((re) => tables.filter((t) => re.test(t.name))).find((own) => own.length) || tables;
   if (!tables.length) return null;
   for (const t of named) t.table(); // read: the request decided about each table
   const tiers = [...new Set(tables.map(tierOf))];
@@ -504,10 +515,10 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx, nodeType, endFr
     if (mp != null && rate != null) return rate * Math.ceil(frames * mp);
     return null;
   }
-  // Rates listed per request mode (Grok Imagine 1.5: text_mode, reference_mode);
-  // the top-level rates then describe the remaining mode.
-  const modeTable = p[{ text_to_video: "text_mode", image_to_video: "image_mode", reference_to_video: "reference_mode" }[req.task]];
-  if (modeTable && typeof modeTable === "object" && modeTable.per_second != null) {
+  // The top-level rates describe the modes without a table of their own.
+  const modeTable = modeRates(p, req.task);
+  if (modeTable) {
+    if (modeTable.per_1000_extra_reference_tokens != null) guess("the catalog bills large references by tokens, which the estimate does not count");
     v = typeof modeTable.per_second === "object" ? rp(modeTable.per_second) : _num(modeTable.per_second);
     if (v != null) return v * billDur;
   }
@@ -663,6 +674,13 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx, nodeType, endFr
   }
   // Audio and silent rates by resolution (Wan 2.6 Flash): the audio switch picks one.
   const audioTable = audioOn ? p.with_audio_per_second_by_resolution : p.without_audio_per_second_by_resolution;
+  const clipTable = nodeType === "vedit" && p[`reference_video_with${audioOn ? "" : "out"}_audio_per_second_by_resolution`];
+  if (clipTable && typeof clipTable === "object") {
+    // PixVerse V6: whether the clip or the video that is made has this shortest length is not said.
+    if (untracked(p).reference_video_minimum_billable_duration != null) guess("the catalog bills a clip by a length of its own");
+    v = rp(clipTable);
+    if (v != null) return v * Math.max(billDur, _num(p.reference_video_minimum_billable_duration) ?? 0);
+  }
   if (audioTable && typeof audioTable === "object") { v = rp(audioTable); if (v != null) return v * billDur; }
   if ((v = _num(p.price_per_second)) != null) return v * billDur;
   // MiniMax H3 without a LoRA: one output rate; wired references are priced in videoUnitUsd.
@@ -1142,6 +1160,13 @@ function lipsyncAudioSeconds(node, graph) {
   const txt = ts ? ((ts.out && typeof ts.out.text === "string" && ts.out.text) || (ts.type === "text" && ts.fields && ts.fields.text) || "") : "";
   return avatarAudioEstSeconds(src, txt, null);
 }
+// The length that the step before an avatar or a video edit gives its sound or clip.
+function sourceSeconds(node, graph, port) {
+  const link = ((graph && graph.links) || []).find((l) => l.to && l.to.node === node.id && l.to.port === port);
+  const source = link && link.from && (graph.nodes || []).find((n) => n.id === link.from.node);
+  const length = source && source.fields && source.fields.duration;
+  return isUnset(length) || !(parseFloat(length) > 0) ? null : parseFloat(length);
+}
 
 const VIDEO_REFERENCE_KEYS = ["reference_images", "reference_image_urls", "referenceImages"];
 
@@ -1196,6 +1221,8 @@ function assumedClipSeconds(pricing, fields, sp) {
 // hinted source length, else unpriced (inputVideoPriceFields).
 const INPUT_LENGTH_UNIT_RE = /input|source|driving/i;
 const INPUT_LENGTH_BILLING_RE = /^(?:measured|verified|input (?:audio|video))\b|\(source length|source[- ]video seconds|measured source seconds/i;
+// The same, said of a clip beside the price: Flux 3.1 in a note, Wan 3.0 reference in its description.
+const CLIP_BILLING_RE = /(?:input|source|reference)[- ]videos? (?:is|are) billed|second of (?:input|source|reference)[- ]video/i;
 function billsInputLength(p) {
   if (!p || p.unit === "input_video_second") return false;
   return INPUT_LENGTH_UNIT_RE.test(String(p.unit || "")) || INPUT_LENGTH_BILLING_RE.test(billingRule(p));
@@ -1411,10 +1438,17 @@ function nodeUnitUsd(node, catItem, graph) {
     const sourceLink = (graph?.links || []).find(l => l.to?.node === node.id && l.to.port === "video");
     const source = sourceLink && (graph.nodes || []).find(n => n.id === sourceLink.from.node);
     let quoteFields = inputVideoPriceFields(pricing, videoRequestFields(m, f, node.type, send), source, null);
+    // An avatar lasts as long as its voice, and an edit that is sent no length as long as its clip.
+    const follows = node.type === "lipsync" ? "audio" : node.type === "vedit" && isUnset(quoteFields.duration) ? "video" : null;
+    const inputSeconds = follows && sourceSeconds(node, graph, follows);
+    let ownLength = null;
     if (node.type === "lipsync") {
       const secs = lipsyncAudioSeconds(node, graph);
-      if (secs != null) quoteFields = { ...quoteFields, duration: avatarClampSecs(id, secs, pricing), lengthHint: false };
-    }
+      if (secs != null) {
+        if (!quoteFields.lengthHint) ownLength = quoteFields.duration;
+        quoteFields = { ...quoteFields, duration: avatarClampSecs(id, secs, pricing), lengthHint: false };
+      }
+    } else if (inputSeconds != null) quoteFields = { ...quoteFields, duration: inputSeconds };
     if (quoteFields.lengthHint) guess("the run does not send this length to the model, which bills its own or the input's length");
     // (A modelOpts duration is merged by videoRequestFields, under the same length rules.)
     const assumed = assumedClipSeconds(untracked(pricing), quoteFields, sp);
@@ -1445,7 +1479,21 @@ function nodeUnitUsd(node, catItem, graph) {
           guess("the catalog lists no duration parameter for this model, so the provider may bill its own length");
         }
       }
-      if (billsInputLength(untracked(pricing))) guess("the catalog bills the length of an input the estimate cannot measure");
+      const said = [untracked(pricing).notes, untracked(pricing).note, m.description];
+      if (billsInputLength(untracked(pricing)) || (node.type === "vedit" && said.some((text) => CLIP_BILLING_RE.test(String(text ?? ""))))) guess("the catalog bills the length of an input the estimate cannot measure");
+      const priceAt = (secs) => quietly(() => videoUnitUsd(untracked(pricing), { ...quoteFields, duration: secs }, refCount, audioCtx, node.type, stills.size, endFrame));
+      if (follows && inputSeconds == null && assumed == null && priceAt(Math.max(300, (Number(quoteFields.duration) || 0) * 10)) !== u) {
+        guess(`the price follows the length of the ${follows === "audio" ? "voice" : "clip"}, which is not known`);
+      }
+      // A model that is sent a length beside the voice may bill either.
+      const own = isUnset(ownLength) ? null : priceAt(ownLength);
+      if (own > u) {
+        guess("the run sends a length beside a shorter voice, and the catalog does not say which one is billed");
+        u = own;
+      }
+      // A model that is not listed as taking a clip has no price for one.
+      const inputs = m.architecture && m.architecture.input_modalities;
+      if (node.type === "vedit" && Array.isArray(inputs) && !inputs.includes("video")) guess("the catalog does not list a clip as an input of this model");
       // How an edit is billed, given as text (Kling O1: "verified source-video
       // seconds, ... at least the requested duration"). Text is not a price this
       // estimate reads, so only plain output-second billing stays "catalog".
@@ -1690,11 +1738,10 @@ function fieldApplies(node, model, graph) {
     const refOn = (modelHasRefs && wired(REF_PORT_RE)) || /reference/i.test(String(opts.mode || ""));
     const audioCtx = { params: (sp.parameters && typeof sp.parameters === "object") ? sp.parameters : {}, defaults: sp.defaults || {} };
     const task = videoTask(node.type, refOn), p = model.pricing || {};
-    const modeTable = p[{ text_to_video: "text_mode", image_to_video: "image_mode", reference_to_video: "reference_mode" }[task]];
     const endFrame = node.type === "ivideo" && wired(/^endframe$/);
     const req = { nodeType: node.type, refOn, audioOn: videoAudioOn(f, audioCtx), loraOn: videoLoraOn(f), task,
       endFrame, transition: endFrame && p.transition_base_price_per_second != null,
-      ownModeTable: !!(modeTable && typeof modeTable === "object" && modeTable.per_second != null) };
+      ownModeTable: !!modeRates(p, task) };
     // A sound switch the entry does not list may be ignored (nodeUnitUsd): fields for either audio reading apply.
     const unlisted = Object.keys(opts).some((k) => SOUND_NAME_RE.test(k) && !isSwitch(audioCtx.params[k]));
     const plainOn = unlisted ? quietly(() => videoAudioOn(f, { ...audioCtx, withoutSoundNames: true })) : req.audioOn;

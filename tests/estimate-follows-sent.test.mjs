@@ -789,9 +789,9 @@ test("strict mode leaves unpriced an Avatar step whose modelOpts empties its wir
   const v2 = { id: "x/v2", pricing: { per_second_by_resolution: { "480p": 0.05, "720p": 0.1, "1080p": 0.2 } },
     supported_parameters: { parameters: { duration: { options: [5, 10], default: 5 }, resolution: { default: "720p", options: ["480p", "720p", "1080p"] }, aspect_ratio: { default: "16:9" } } } };
   const interview = fixture.video.find((m) => m.id === "copycat/interview");
-  const sources = [{ id: "sa", type: "aupload", fields: { audio: WAV_DATA_URL, duration: 12 } }, { id: "sp", type: "upload", fields: { image: PNG_DATA_URL } }];
+  const sources = [{ id: "sa", type: "aupload", fields: { audio: WAV_DATA_URL, duration: 16 } }, { id: "sp", type: "upload", fields: { image: PNG_DATA_URL } }];
   const wires = [{ from: { node: "sa", port: "audio" }, to: { node: "n", port: "audio" } }, { from: { node: "sp", port: "image" }, to: { node: "n", port: "image" } }];
-  for (const [entry, usd] of [[v2, 1.2], [interview, 1.9]]) {
+  for (const [entry, usd] of [[v2, 1.6], [interview, 2.3]]) {
     const avatar = (modelOpts) => ({ id: "n", type: "lipsync", fields: { model: entry.id, prompt: "talk", modelOpts } });
     const own = priced(avatar(), { video: [entry] }, wires, sources);
     assert.equal(own.strict.basis, "catalog", entry.id);

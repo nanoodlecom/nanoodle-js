@@ -54,13 +54,72 @@ test("a picture is priced at the size that goes out", () => {
 });
 
 test("a size that follows the source video is no known price", () => {
-  const row = { id: "x/ltx", supported_parameters: { parameters: { resolution: { default: "720p", options: [{ value: "auto" }, { value: "720p" }] } } },
+  const row = { id: "x/ltx", supported_parameters: { parameters: { duration: { default: "5" }, resolution: { default: "720p", options: [{ value: "auto" }, { value: "720p" }] } } },
     pricing: { per_megapixel: 0.002, megapixels_by_resolution: { auto: 1, "720p": 0.9, "4k+": 8 }, default_resolution: "720p", default_duration: 5, default_frames_per_second: 24 } };
   const item = (type, resolution, strict) => estimateGraphCost({ nodes: [{ id: "v", type, fields: { model: "x/ltx", prompt: "x", resolution } }], links: [] }, { video: [row] }, { strict }).items[0];
   near(item("vedit", "auto", false).usd, 0.002 * 121 * 8, "the most that the source can cost");
   assert.equal(item("vedit", "auto", true).usd, null);
   near(item("vedit", "720p", true).usd, 0.002 * 109, "a chosen size is known");
   near(item("tvideo", "auto", true).usd, 0.002 * 121, "without a source, auto has its own price");
+});
+
+test("a step that is billed by its clip or its voice has no known price until that length is known", () => {
+  const plain = { per_second_by_resolution: { "480p": 0.1 }, default_resolution: "480p", default_duration: 5 };
+  const row = (parameters, pricing = plain) => ({ id: "m", supported_parameters: { parameters }, pricing });
+  const item = (type, source, model, strict, fields = {}) => estimateGraphCost({
+    nodes: [{ id: "s", ...source }, { id: "n", type, fields: { model: "m", prompt: "x", ...fields } }],
+    links: [{ from: { node: "s", port: "out" }, to: { node: "n", port: type === "vedit" ? "video" : "audio" } }],
+  }, { video: [model] }, { strict }).items.find((i) => i.nodeId === "n");
+  const length = { duration: { default: "5", options: [{ value: "5" }, { value: "10" }] } };
+  const clip = (duration) => ({ type: "vupload", fields: { duration } }), voice = (duration) => ({ type: "aupload", fields: { duration } });
+
+  // Nothing says how long the clip is: the default in the list is priced, as a guess.
+  near(item("vedit", clip(), row({}), false).usd, 0.5);
+  assert.equal(item("vedit", clip(), row({}), false).basis, "guess");
+  assert.equal(item("vedit", clip(), row({}), true).usd, null);
+  near(item("vedit", clip(12), row({}), true).usd, 1.2, "a clip of a known length");
+  near(item("vedit", clip(), row(length), true).usd, 0.5, "a length that the run sends");
+  near(item("vedit", clip(), row({}, { per_video: 0.3 }), true).usd, 0.3, "one price for any length");
+
+  near(item("lipsync", voice(20), row({}), true).usd, 2);
+  assert.equal(item("lipsync", voice(), row({}), true).usd, null);
+  assert.equal(item("lipsync", voice(), row(length), true).usd, null, "an avatar follows the voice, whatever length it is sent");
+  // Where a length goes out beside the voice, a voice that is shorter does not make it cheaper.
+  near(item("lipsync", voice(2), row(length), false).usd, 0.5);
+  assert.equal(item("lipsync", voice(2), row(length), true).usd, null);
+  near(item("lipsync", voice(20), row(length), true).usd, 2);
+  // The words of a voice say about how long it is.
+  const speech = { type: "tts", fields: { prompt: "one two three four five six seven" } };
+  near(item("lipsync", speech, row({}), false).usd, 0.3);
+  assert.equal(item("lipsync", speech, row({}), true).usd, null);
+});
+
+test("the clip of a video edit is billed as the reference it is", () => {
+  const sp = { parameters: { duration: { default: "5", options: [{ value: "5" }] }, resolution: { default: "720p", options: [{ value: "720p" }] } } };
+  const item = (type, pricing, strict = true, more = {}) => estimateGraphCost({ nodes: [{ id: "n", type, fields: { model: "m", prompt: "x" } }], links: [] },
+    { video: [{ ...more, id: "m", supported_parameters: sp, pricing: { default_duration: 5, default_resolution: "720p", ...pricing } }] }, { strict }).items[0];
+  // SkyReels V4: the rates with a reference video are higher.
+  const tiers = { standard_per_second_by_resolution: { "720p": 0.14 }, fast_per_second_by_resolution: { "720p": 0.11 },
+    standard_reference_video_per_second_by_resolution: { "720p": 0.25 }, fast_reference_video_per_second_by_resolution: { "720p": 0.2 }, default_mode: "std" };
+  near(item("tvideo", tiers).usd, 0.7);
+  near(item("vedit", tiers).usd, 1.25);
+  // PixVerse V6 bills the reference by a length of its own.
+  const audio = { without_audio_per_second_by_resolution: { "720p": 0.045 }, reference_video_without_audio_per_second_by_resolution: { "720p": 0.09 }, reference_video_minimum_billable_duration: 5 };
+  near(item("tvideo", audio).usd, 0.225);
+  near(item("vedit", audio, false).usd, 0.45);
+  assert.equal(item("vedit", audio).usd, null);
+  // MiniMax H3 Max bills a mode of its own, and what references add in tokens is not known.
+  const mode = { per_second_by_resolution: { "720p": 0.04 }, reference_mode: { per_second: { "720p": 0.08 }, included_reference_tokens: 4096, per_1000_extra_reference_tokens: 0.016 } };
+  near(item("tvideo", mode).usd, 0.2);
+  near(item("vedit", mode, false).usd, 0.4);
+  assert.equal(item("vedit", mode).usd, null);
+  // Flux 3.1 says it in a note, and a model that lists no clip among its inputs has no price for one.
+  const note = { per_second_by_resolution: { "720p": 0.13 }, notes: "Per second of generated video; video-edit bills per rounded-up second of input video." };
+  near(item("tvideo", note).usd, 0.65);
+  assert.equal(item("vedit", note).usd, null);
+  const plain = { per_second_by_resolution: { "720p": 0.13 } };
+  near(item("vedit", plain).usd, 0.65);
+  assert.equal(item("vedit", plain, true, { architecture: { input_modalities: ["text", "image"] } }).usd, null);
 });
 
 test("a LoRA costs only where the model takes one", () => {

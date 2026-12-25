@@ -47,14 +47,14 @@ Give the run the same lists, with `catalog` or `--catalog`. Without them it [lea
 | Text steps | 1000 tokens in, 500 or `maxTokens` out. Never exact. `maxTokens` below 1 has no price. | a sound or a clip is wired. It is billed by a length that is not known |
 | Image size | the size that the run sends: the one on the step when the model offers it, else its first size | the list has no price for that size |
 | Number of pictures | `variations` on Image, one on Edit and Inpaint, or the fixed number of the model | — |
-| Reference pictures | the extra charge in the list | the model bills actual use |
+| Reference pictures | the extra charge in the list | the model bills actual use, or large references by tokens |
 | Video length | the length on the step, else the default in the list, at least the minimum the model bills. Models that bill whole seconds are rounded up. | see below |
 | Video resolution | the one on the step, else the default in the list | the list has no price for it, or `auto` follows the size of a source |
 | Frame rate | the one on the step, else the default in the list | — |
 | Sound in a video | the default in the list, or the model's own switch in `modelOpts` | another switch is set that may change the price |
 | End frame | the start-to-end price, when the list has one | — |
-| Avatar | the length of the voice: `duration` of the step before, or its words at about 2.8 a second | the length is not known |
-| Video as source | `duration` of the step before | not known. Models that bill by the second of source video are then `unpriced` |
+| Avatar | the length of the voice: `duration` of the step before, or its words at about 2.8 a second. Not below the length that is sent beside the voice | the voice has no `duration`, or the length that is sent costs more |
+| Video as source | the length that is sent, else `duration` of the step before. The rate is the one for an edit, else the one for a reference video | neither is known, the list bills the clip as well, or it lists no clip among the inputs of the model. Models that bill by the second of source video are `unpriced` when the length is not known |
 | Music, Remix | the length on the step, held to the range in the list as the run does, else the default in the list, else 30 seconds | the price depends on a length that nobody states |
 | Speech | the text, else 600 characters | — |
 | Transcribe | one minute, whatever the real length | — |

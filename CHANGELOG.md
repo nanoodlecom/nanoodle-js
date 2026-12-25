@@ -35,7 +35,8 @@
 - `modelOpts` and `loras` take a wire: the text is read as JSON. It used to be ignored. Text that does not fit ends the step before its request.
 - A mesh wired to a 3D model that nobody knows is sent. `hyper3d/lowpoly` also builds from a prompt or a picture. Both were refused or lost the mesh.
 - The retired Decide model `perplexity/pplx-decider-v1.1-27b` is replaced by its successor `perplexity/pplx-decider-v1.2`, as in the editor.
-- The estimate no longer gives a fixed price for a video edit whose size follows the source clip (`auto` with LTX 2.3 Quality).
+- **The estimate no longer gives a fixed price for an avatar or a video edit whose length nobody states.** It took the default length of the list, often 5 seconds or 1, also with `strict`. A video edit whose size follows the source clip is a guess too, and so is a model that bills references by tokens.
+- The estimate uses the rate for a reference video in a video edit (SkyReels V4, PixVerse V6, MiniMax H3 Max). It was priced at about half.
 - A wired end frame wins over a `last_image` left in `modelOpts`.
 - `resize` makes see-through parts of a WebP, GIF or AVIF black, as in the editor. They used to show the colors stored under them.
 - The first picture of an animated WebP is used in `resize`, `inpaint`, `composite`, `depthshift` and `decide`.
