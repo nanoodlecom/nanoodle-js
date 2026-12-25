@@ -273,7 +273,19 @@
         {"id": "225", "from": {"node": "src", "port": "text"}, "to": {"node": "lettering", "port": "finish"}},
         {"id": "226", "from": {"node": "src", "port": "text"}, "to": {"node": "lettering", "port": "font"}},
         {"id": "227", "from": {"node": "src", "port": "text"}, "to": {"node": "lettering", "port": "text"}},
-        {"id": "228", "from": {"node": "src", "port": "text"}, "to": {"node": "lettering", "port": "timeoutMs"}}
+        {"id": "228", "from": {"node": "src", "port": "text"}, "to": {"node": "lettering", "port": "timeoutMs"}},
+        {"id": "w1", "from": {"node": "src", "port": "text"}, "to": {"node": "image", "port": "guidance"}},
+        {"id": "w2", "from": {"node": "src", "port": "text"}, "to": {"node": "image", "port": "promptExpansion"}},
+        {"id": "w3", "from": {"node": "src", "port": "text"}, "to": {"node": "image", "port": "steps"}},
+        {"id": "w4", "from": {"node": "src", "port": "text"}, "to": {"node": "ivideo", "port": "fps"}},
+        {"id": "w5", "from": {"node": "src", "port": "text"}, "to": {"node": "ivideo", "port": "num_samples"}},
+        {"id": "w6", "from": {"node": "src", "port": "text"}, "to": {"node": "lipsync", "port": "fps"}},
+        {"id": "w7", "from": {"node": "src", "port": "text"}, "to": {"node": "lipsync", "port": "num_samples"}},
+        {"id": "w8", "from": {"node": "src", "port": "text"}, "to": {"node": "music", "port": "num_samples"}},
+        {"id": "w9", "from": {"node": "src", "port": "text"}, "to": {"node": "tvideo", "port": "fps"}},
+        {"id": "w10", "from": {"node": "src", "port": "text"}, "to": {"node": "tvideo", "port": "num_samples"}},
+        {"id": "w11", "from": {"node": "src", "port": "text"}, "to": {"node": "vedit", "port": "fps"}},
+        {"id": "w12", "from": {"node": "src", "port": "text"}, "to": {"node": "vedit", "port": "num_samples"}}
       ]
     },
     "expect": {"warnings": 0, "report": {"nodes": {"$len": {"min": 1}}}}

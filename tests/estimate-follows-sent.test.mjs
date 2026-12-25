@@ -810,9 +810,9 @@ test("the number of samples a Music step holds is sent and priced, and every num
   const row = JSON.parse(readFileSync(new URL("./fixtures/media-billing-catalog-2026-10-31.json", import.meta.url))).audio.find((m) => m.id === "mirelo-ai/sfx2.0");
   const cats = { audio: [row] }, perSecond = row.pricing.per_second;
   const node = (fields) => ({ id: "a", type: "music", fields: { model: row.id, prompt: "rain", duration: "10", ...fields } });
-  // Stored as text or as a number, the default, out of range (left out, so the default is billed), and replaced by extraJson.
+  // Stored as text or as a number, the default, out of range (held to it), and replaced by extraJson.
   for (const [fields, sent, billed] of [[{ num_samples: "1" }, 1, 1], [{ num_samples: 4 }, 4, 4], [{ num_samples: "2" }, undefined, 2], [{}, undefined, 2],
-    [{ num_samples: "9" }, undefined, 2], [{ num_samples: "1", extraJson: "{\"num_samples\":3}" }, 3, 3]]) {
+    [{ num_samples: "9" }, 4, 4], [{ num_samples: "1", extraJson: "{\"num_samples\":3}" }, 3, 3]]) {
     const what = JSON.stringify(fields), line = priced(node(fields), cats);
     assert.equal((await sentBody(node(fields), cats)).num_samples, sent, what);
     near(line.loose.usd, perSecond * 10 * billed, what);

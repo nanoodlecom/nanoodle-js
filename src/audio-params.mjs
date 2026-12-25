@@ -1,16 +1,18 @@
 /** The settings of a Music, Speech or Remix step as request keys. */
-import { catItem, modelId } from "./catalog.mjs";
+import { modelId } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { AUDIO_FAMILIES, SONG_COUNT_RE, SOUND_EFFECT_RE } from "./model-rules.mjs";
+import { AUDIO_FORMAT_MODELS, AUDIO_LANGUAGE_RE, SONG_COUNT_RE, SOUND_EFFECT_RE } from "./model-rules.mjs";
+import { clamp, isSame, samplesOf } from "./model-settings.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber } from "./values.mjs";
 
-export const filledText = (v) => v != null && String(v).trim() !== "";
+/** Is this a text, number or yes/no value that is not blank? */
+export const filledText = (v) => v != null && typeof v !== "object" && String(v).trim() !== "";
 
 /** fields.extraJson, the author's own request keys: JSON text, or an object a tool already parsed. */
 export function extraParams(f) {
   let extra = f.extraJson;
-  if (!extra || !filledText(extra)) return {};
+  if (!extra || String(extra).trim() === "") return {};
   if (typeof extra === "string") {
     try { extra = JSON.parse(extra); }
     catch { throw new NanoodleError("advanced params: invalid JSON in extraJson", { code: "invalid-setting" }); }
@@ -22,16 +24,6 @@ export function extraParams(f) {
 }
 
 /* ---- what only some models take ---- */
-
-/** The number of samples to make, as a catalog's price names it: its request key and its range. */
-function catalogSamples(pricing) {
-  const p = pricing || {}, key = p.multiplier_parameter;
-  if (typeof key !== "string" || !key || p.multiplier_default == null) return null;
-  const min = Math.max(1, Math.round(+(p.multiplier_min ?? 1))), max = Math.round(+(p.multiplier_max ?? p.multiplier_default));
-  const def = Math.round(+p.multiplier_default);
-  if (![min, max, def].every(Number.isFinite) || max < min || max - min > 16) return null;
-  return { key, min, max, def: Math.min(max, Math.max(min, def)) };
-}
 
 const wordList = (values) => (Array.isArray(values) && values.length && values.every((v) => typeof v === "string") ? values : null);
 
@@ -48,83 +40,59 @@ function catalogFormat(sp) {
   return listed && { key: "output_format", values: listed, def: sp.output_format.default ?? "mp3" };
 }
 
-function catalogLanguage(sp) {
-  const values = wordList(sp.language?.values);
-  return values && { values, def: sp.language.default };
-}
-
-/**
- * What a model takes of the settings that few models know: from its catalog row, else from the table
- * of known families. null: it takes none. undefined: nothing says.
- */
-function takes(m, model) {
-  const sp = m?.supported_parameters, pricing = m?.pricing;
-  const rule = AUDIO_FAMILIES.find(([family]) => family.test(model))?.[1];
-  return {
-    samples: sp || pricing ? catalogSamples(pricing) : rule?.samples,
-    format: sp ? catalogFormat(sp) : rule?.format,
-    language: sp ? catalogLanguage(sp) : rule?.language,
-  };
-}
-
 const isAuto = (language) => /^\s*auto\s*$/i.test(language);
 
 /**
- * The request keys of the step's own settings, and what was left out: request key → why. `m` is the
- * model's catalog row. The estimate prices these keys too.
+ * The step's own settings as request keys: { send, notSent }, as in model-settings.mjs. `row` is the
+ * model's catalog row. A row without supported_parameters says nothing. The estimate prices these keys too.
  */
-export function ownAudioParams(n, m) {
-  const f = n.fields, model = modelId(n), body = {}, leftOut = {};
-  const put = (key, value) => { if (value != null) body[key] = value; };
-  const putText = (key) => { if (filledText(f[key])) body[key] = f[key]; };
-  const sp = m?.supported_parameters || null;
+export function audioSettings(n, row) {
+  const f = n.fields, model = modelId(n), sp = row?.supported_parameters, send = {}, notSent = [];
+  const put = (key, value) => { if (value != null) send[key] = value; };
+  const putText = (key) => { if (filledText(f[key])) send[key] = f[key]; };
   const hasRange = !sp || (sp.min_duration != null && sp.max_duration != null);       // cat:duration
-  const pricedBySecond = !sp || +(m.pricing || {}).per_second > 0;                      // cat:secduration
+  const pricedBySecond = !sp || +(row.pricing || {}).per_second > 0;                    // cat:secduration
   const hasVoices = !sp || (Array.isArray(sp.voices) && sp.voices.length > 0);         // cat:voices
-  const { samples, format, language } = takes(m, model);
-  const unknown = (field) => `${field} was not sent: nothing says that ${model} takes it. Give the run a catalog that lists the model (--catalog), or clear the setting`;
-  const unlisted = (field, allowed) => `${field} was not sent: ${model} takes ${allowed} — got ${JSON.stringify(String(f[field]).slice(0, 60))}. Change or clear the setting`;
-  const words = (values) => values.slice(0, 12).filter(Boolean).join(", ") + (values.length > 12 ? ", …" : "");
+  const format = sp ? catalogFormat(sp) : AUDIO_FORMAT_MODELS.find(([re]) => re.test(model))?.[1];
 
+  // One of a list. What the model does without the key is not sent, and a value that is not in the list is left out.
+  const putListed = (field, { key = field, values, def }, isDefault) => {
+    const chosen = f[field], listed = values.find((v) => isSame(chosen, v));
+    if (listed === undefined && !isDefault(chosen)) notSent.push({ field, key, value: chosen, used: def || null });
+    else if (listed !== undefined && listed !== def) send[key] = listed;
+  };
   // A zero or false length (isUnset) is no length: left out, as the estimate prices it.
   // One outside the model's range goes out as the nearest end of it.
   const putDuration = () => {
     const asked = isUnset(f.duration) ? null : jsNumber(f.duration);
     if (asked == null) return;
-    body.duration = Math.min(jsNumber(sp?.max_duration) ?? Infinity, Math.max(jsNumber(sp?.min_duration) ?? -Infinity, asked));
+    send.duration = clamp(asked, { min: jsNumber(sp?.min_duration) ?? -Infinity, max: jsNumber(sp?.max_duration) ?? Infinity });
+    if (send.duration !== asked) notSent.push({ field: "duration", value: asked, used: send.duration });
   };
   const putFormat = () => {
-    const chosen = f.response_format;
-    if (!filledText(chosen)) return;
-    if (!format) { if (chosen !== "mp3") body.response_format = chosen; }
-    else if (format.values.includes(chosen)) { if (chosen !== format.def) body[format.key] = chosen; }
-    else if (chosen !== "mp3") leftOut[format.key] = unlisted("response_format", words(format.values));
+    if (!filledText(f.response_format)) return;
+    if (format) putListed("response_format", format, (type) => type === "mp3");
+    else if (f.response_format !== "mp3") send.response_format = f.response_format;
   };
-  // Each sample is billed, so the number goes only to a model that is known to take it.
   const putSamples = () => {
-    if (samples === null) return;
-    const field = samples?.key ?? "num_samples", asked = jsNumber(f[field]);
-    if (asked == null) return;
-    const count = Math.round(asked);
-    if (!samples) leftOut[field] = unknown(field);
-    else if (count < samples.min || count > samples.max) leftOut[field] = unlisted(field, `${samples.min} to ${samples.max}`);
-    else if (count !== samples.def) body[field] = count;
+    const { key, count, def, warn } = samplesOf(n, row);
+    if (count != null && count !== def) send[key] = count;
+    if (warn) notSent.push(warn);
   };
   const putLanguage = () => {
-    const chosen = f.language;
-    if (!filledText(chosen) || language === null) return;
-    if (language?.values?.includes(chosen)) { if (chosen !== language.def) body.language = chosen; }
-    else if (isAuto(chosen)) return;   // what a model does without the key
-    else if (!language) leftOut.language = unknown("language");
-    else if (language.values) leftOut.language = unlisted("language", words(language.values));
-    else body.language = chosen;
+    const values = sp && wordList(sp.language?.values);
+    if (!filledText(f.language) || (sp && !values)) return;
+    if (values) putListed("language", { values, def: sp.language.default }, isAuto);
+    else if (isAuto(f.language)) return;
+    else if (AUDIO_LANGUAGE_RE.test(model)) send.language = f.language;
+    else notSent.push({ field: "language", value: f.language });
   };
 
   if (n.type === "music") {
     // Nothing is sung in a sound effect.
-    if (!SOUND_EFFECT_RE.test(`${model} ${m?.name ?? ""}`)) {
+    if (!SOUND_EFFECT_RE.test(`${model} ${row?.name ?? ""}`)) {
       putText("lyrics");
-      if (f.instrumental === true || f.instrumental === "true") body.instrumental = true;
+      if (f.instrumental === true || f.instrumental === "true") send.instrumental = true;
     }
     if (hasRange) putDuration();
     putSamples();
@@ -144,23 +112,17 @@ export function ownAudioParams(n, m) {
     // A cover model whose catalog row lists no formats must not receive a stale response_format.
     if (!sp || format) putFormat();
   }
-  return { body, leftOut };
+  return { send, notSent };
 }
 
-/**
- * Faithful to the app's collectAudioParams: only what is filled in, defaults left out, extraJson
- * last. With an opt-in catalog the app's cat:* gates apply: a setting is left out only when the
- * model is IN the catalog and does not list it. No catalog: what every sound model may get goes out,
- * and the rest only to the families known to take it. `warn` is told what was left out.
- */
-export function audioParams(n, catalog, warn = () => {}) {
-  const { body, leftOut } = ownAudioParams(n, catItem(catalog, "audio", modelId(n)));
-  Object.assign(body, extraParams(n.fields));
-  for (const [key, message] of Object.entries(leftOut)) if (!Object.hasOwn(body, key)) warn(message);
+/** What a Music, Speech or Remix request sends: the step's own settings, and extraJson over them. */
+export function audioParams(n, row) {
+  const { send, notSent } = audioSettings(n, row), extra = extraParams(n.fields);
+  Object.assign(send, extra);
   // After extraJson, which could ask for (and bill) several songs while the step keeps one link:
   // no count means one track at the model's default.
   if (n.type === "music" || n.type === "remix") {
-    for (const key of Object.keys(body)) if (SONG_COUNT_RE.test(key)) delete body[key];
+    for (const key of Object.keys(send)) if (SONG_COUNT_RE.test(key)) delete send[key];
   }
-  return body;
+  return { send, notSent: notSent.filter(({ field, key = field }) => !Object.hasOwn(extra, key)) };
 }

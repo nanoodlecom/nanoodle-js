@@ -11,7 +11,7 @@ export const MEDIA_INPUT_KINDS = new Set(["image", "audio", "video", "model3d", 
 const TEXT_KINDS = new Set(["textarea", "text", "model", "choice"]);
 
 // Text the runners read that is not listed as an input or a setting.
-const UNLISTED_TEXT = { choice: ["options", "selected"], inpaint: ["prompt"], endpoint: ["system"] };
+const UNLISTED_TEXT = { choice: ["options", "selected"], edit: ["negativePrompt"], inpaint: ["prompt", "negativePrompt"], endpoint: ["system"] };
 
 const BOOLEAN_WORDS = new Map([
   ["true", "true"], ["1", "true"], ["yes", "true"], ["on", "true"],
@@ -160,6 +160,12 @@ export function wiredFieldValue(node, field, value) {
 /** Text ports carry strings, so an object such as a Decide's `decision` arrives as compact JSON. */
 export function wiredText(value) {
   return isObject(value) ? JSON.stringify(value) : String(value);
+}
+
+/** A yes/no value from the graph as true or false, or null when it is neither. */
+export function yesNo(value) {
+  const word = knownWord(BOOLEAN_WORDS, value);
+  return word === "true" ? true : word === "false" ? false : null;
 }
 
 /* ---- values supplied by the caller ---- */

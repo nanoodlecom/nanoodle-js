@@ -228,21 +228,96 @@ A request body holds about 4.4 MiB, and an audio file to transcribe 3.5 MiB. A p
 
 ### Empty lengths and sizes
 
-A length, size or token limit is empty when it is missing, blank, `false`, `0`, `"0"`, or not text or a number.
+A length, size, shape, frame rate, number of samples or token limit is empty when it is missing, blank, `false`, `0`, `"0"`, or not text or a number.
 
 | Setting | When empty |
 | --- | --- |
 | `size` of a picture | `1024x1024` is sent |
 | `duration`, `aspect` of a video | the default in the catalog, or nothing |
-| `resolution` of a video | nothing. The provider then picks one, which may cost more. |
-| `duration` of music or a remix, `maxTokens` | nothing |
-
-Without a catalog, `resolution` is never sent.
+| `resolution`, `fps`, `num_samples` of a video | a value for the same key in `modelOpts`, else the default in the catalog, else nothing. The provider then picks one, which may cost more. |
+| `aspect` of a picture | a value for the same key in `modelOpts`, else the first shape that the catalog lists, or nothing |
+| `duration` and `num_samples` of music, `duration` of a remix, `maxTokens` | nothing |
 
 ### Media on a wire
 
 - A picture step can pass on all its pictures as a list, on the port `images`. `edit` sends all of them in order, a custom endpoint gets the list, and every other step uses the first.
 - A value on a media port that is no link and no file is refused with `invalid-input` before the request.
+
+### Settings that only some models take
+
+A step keeps these settings for every model. The row of its model in the [catalog](#catalogs) says whether the model takes them, under which key and with which values. What the row does not list is left out. A row without `supported_parameters` says nothing and counts as no row. Only for the number of samples a row with a `pricing` is enough.
+
+**Pictures** (`image`, `edit` and `inpaint`). The key is the same in the row's `supported_parameters` and in the request.
+
+| Field | Key | The row lists it with | What goes out |
+| --- | --- | --- | --- |
+| `aspect` | `aspect_ratio` | a list of two or more texts, blank ones not counted, that are not all in `resolutions` too | text from the list |
+| `negativePrompt` | `negative_prompt` | `true` | the text without spaces around it |
+| `steps` | `num_inference_steps` | an object with a `min` below its `max` | a number, held to that range and then rounded, halves up. 0 is a value. |
+| `guidance` | `guidance_scale` | the same | a number, held to that range. 0 is a value. |
+| `promptExpansion` | `enable_prompt_expansion` | `true` or an object | `true` or `false`. A word that is neither yes nor no is blank. |
+
+A blank `aspect` goes out as the first one in the list. A chosen one wins over a copy in `modelOpts`. The other four are left out when blank, and also when `modelOpts`, a LoRA or an AIR model has already set that key.
+
+**Video** (`tvideo`, `ivideo`, `vedit` and `lipsync`). The keys are in `supported_parameters.parameters`. The first one that the row has is used in the request too.
+
+| Field | Keys |
+| --- | --- |
+| `resolution` | `resolution` |
+| `aspect` | `aspect_ratio`, `orientation`, `resolution_ratio` |
+| `duration` | `duration`, `seconds` |
+| `fps` | `fps`, `frames_per_second` |
+
+- `tvideo` and `ivideo` send a chosen aspect and length even when the row lists none, as `aspect_ratio` and `duration`, just as they were saved.
+- A chosen value wins over the same key in `modelOpts`. A blank one is described [above](#empty-lengths-and-sizes).
+
+**Sound** (`music`, `remix` and `tts`). The other fields of these steps go out under their own name when they are filled in.
+
+| Field | With a row | Without one |
+| --- | --- | --- |
+| `duration` of `music` | Sent when the row has `min_duration` and `max_duration`, held to that range | Sent as it is |
+| `duration` of `remix` | The same, but only when the row also has a `pricing.per_second` above 0 | Sent as it is |
+| `lyrics` and `instrumental` of `music` | Not sent to a sound effect model: one whose id, a space and `name` fit `(^\|[/\s._-])sfx\|sound[\s_-]?effects?`, in any case | The same, by the id |
+| `voice` of `tts` | Sent when the row lists `voices` | Sent |
+| `response_format` | Goes out as `upload_audio_format` when the row has `upload_audio_format.options` (texts, or objects with a `value`), else as `output_format` when it has `output_format.values`. The default is `default`; without one it is the first option of `upload_audio_format`, and `mp3` for `output_format`. When the row lists neither, `music` and `tts` send `response_format` unless it is `mp3`, and `remix` sends nothing. | `mirelo-ai/sfx2…`: as `upload_audio_format`, one of `wav` (the default), `mp3`, `aac` and `flac`. Others: as `response_format`, unless it is `mp3` |
+| `language` of `tts` | One of `language.values`. The default is `language.default`. | Sent as it is, unless it is `auto` in any case, to the families known to take one: ids that fit `qwen[^/]*tts\|seed-(?:speech-)?tts\|^async/tts-pro\|^heygen/heygen-voice`, in any case. Others: not sent |
+
+- Where the table gives a list, a value in it goes out in the spelling of the list. Spaces around it do not count. The default is not sent, and any other value is left out.
+- A list of formats or languages that is empty, or holds something other than text, counts as not there.
+
+**Number of samples** (`tvideo`, `ivideo`, `vedit`, `lipsync` and `music`). Every sample is billed.
+
+- The name in `pricing.multiplier_parameter` is the key in the request and the name of the field in the graph, `num_samples` as a rule. Without that name the model has no such setting.
+- It goes out as a whole number, halves rounded up, held to `multiplier_min` (at least 1) and `multiplier_max` in `pricing`, or else to the `min` and `max` of the parameter with that name in `supported_parameters.parameters`.
+- The default is `multiplier_default`, or else the parameter's. A video step sends it when the field is blank and `modelOpts` does not have the key. `music` never sends it.
+- Without a row only models whose id starts with `mirelo-ai/sfx2` get a number: `num_samples`, 1 to 4, default 2.
+
+**Values from a list.** This holds for the aspect of a picture, whose default is the first in its list, and for the four settings in the video table.
+
+- The list is what `options` has as `value`, as text, without blank ones. Without options, a parameter with a `min` below its `max` lists `min`, `min + step` and so on up to `max`, rounded to three decimals. A missing `step` is 1.
+- A value in the list goes out: a saved number as a number, text in the spelling of the list. Spaces around it do not count, and `3.0` is `3`.
+- Any other value is replaced by the default. If the default is `auto`, pixels such as `1536x1024` become the listed ratio of exactly that shape, when there is one.
+- If the default is missing or not in the list, the listed shape closest to the value is taken: for the shapes a and b, each width ÷ height, the one with the smallest |ln(a ÷ b)|. If there is no shape to compare, it is the listed value whose first number is closest to the first number in the value, else the first in the list. The earlier one wins a tie.
+- The default goes out as text, also when the catalog has a number.
+- A range of more than 120 steps, `(max − min) ÷ step`, is no list. The value then goes out as a number: the one that the text starts with, held to the range, moved to the nearest step from `min`, with as many decimals as `step` has. Text that starts with no number is the default, or `min` without one. The default goes out as a number too.
+- A parameter with neither options nor a range takes any value as it was saved, and its default as it is in the catalog.
+
+**Pictures and video without a row**, because there is no catalog or the model is not in it. Only this goes out:
+
+- the aspect and length of `tvideo` and `ivideo`, as they were saved
+- the aspect of `bria/fibo-generate-1.5/text-to-image`, `1:1` when blank
+- the number of samples of the models above
+- the negative prompt of a model named by an AIR (`civitai:…`, `runware:…`, `persona:…` or `custom-civitai`), except from the FLUX family, where it has no effect
+
+**The warning `setting-not-sent`.** The step runs. Its message names the setting, the model and what to do: pass a catalog when no row says anything about the model, else change or clear the setting. A step gives one for each setting, when it builds its request, so a step that does not run gives none, and one that asks again does not repeat it.
+
+| Case | Warning |
+| --- | --- |
+| No row and no rule above says that the model takes the setting, and it is not blank | Yes |
+| The value is not offered, so another one goes out or the model uses its default. A number that was rounded or moved into its range counts too. | Yes. It has both values, when the default is known. |
+| The row of the model does not list the setting. The editor does not show it there either. The same goes for `lyrics` and `instrumental` of a sound effect. | No |
+| The setting is blank, or what the model does without it: its default, `auto` as a `language`, `mp3` as a `response_format` | No |
+| The value that goes out for the key is the one in `modelOpts` or `extraJson`, or it is the negative prompt of an AIR model from the FLUX family | No |
 
 ## What each kind of step sends
 
@@ -288,12 +363,13 @@ Without a catalog, `resolution` is never sent.
 - `image` sends model, prompt, size and the number of pictures (`variations`). `sel` picks the one on the port `image`, counted from 0. All of them are on `images`.
 - `edit` sends its pictures in port order. The order can carry meaning: for a try-on model, `image` is the person and `image2` the garment.
 - `inpaint` [draws](#how-pictures-are-drawn) the mask on black at the size of the picture. White is repainted. The picture itself is sent as it is.
+- All three send the [settings that the model takes](#settings-that-only-some-models-take).
 - `modelOpts` adds the model's own keys. It cannot replace the model, prompt, size, count, picture or mask.
 
 ### Video and 3D
 
 - `tvideo` and `vedit` send `ref1…` as references in port order.
-- `ivideo` sends `image` as the first picture. `endframe`, when wired, is always sent as the last one.
+- `ivideo` sends `image` as the first picture. `endframe`, when wired, is always sent as the last one, in place of a `last_image` in `modelOpts`.
 - `vedit` sends the clip, and `keyframe` with `keyframeTime` in seconds. `background` must be a public `https` link, with MP4 output.
 - `lipsync` sends the sound and a portrait. Some models need no portrait. The catalog says which. It sends no LoRA, so LoRA fields that are left over from another type are neither sent nor checked.
 - A `lipsync` answer that asks for a left and a right track ends the step with `unsupported-model-input`. The message says that the model wants two separate audio tracks, because a mono clip would not help.
@@ -303,26 +379,10 @@ Without a catalog, `resolution` is never sent.
 
 ### Sound
 
-- `music`, `remix` and `tts` send the settings that are filled in, each under the name of its field, unless the table below says otherwise. `speed` 1 is not sent, and `instrumental` only when it is a yes. `extraJson` is added last and can replace any of them, `model` too. Keys that order several songs are removed, because the step keeps one.
+- `music`, `remix` and `tts` send the settings that are filled in and [that the model takes](#settings-that-only-some-models-take). `speed` 1 is not sent, and `instrumental` only when it is a yes. `extraJson` is added last and can replace any of them, `model` too. Keys that order several songs are removed, because the step keeps one.
 - Models with an id that ends in `/generate-song`, `yue2-3b/text-to-music` or `yue2-3b/music-to-music`, in any case, need lyrics, in a `music` and in a `remix` step. When `extraJson` has the key `lyrics`, that value counts, else the field. A blank is refused with `missing-input` before anything is sent. Lyrics that arrive by wire are judged when they arrive.
 - `cleanvoice` needs a public `http(s)` link. The provider cannot read an inline file.
 - `transcribe` sends the sound as a file. `language` is `auto` unless set.
-
-Some settings go only to the models that take them. The [catalog](#catalogs) row of the model decides. A row says something about a model when it has `supported_parameters`; for `num_samples` a `pricing` is enough. Without such a row the last column holds.
-
-| Setting | With a catalog row | Without one |
-| --- | --- | --- |
-| `duration` of `music` | Sent when the row has `min_duration` and `max_duration`. A length outside that range becomes the nearest end of it, without a warning. | Sent as it is |
-| `duration` of `remix` | The same, but only when the row also has a `pricing.per_second` above 0 | Sent as it is |
-| `lyrics` and `instrumental` of `music` | Not sent to a sound effect model: one whose id, a space and `name` fit `(^\|[/\s._-])sfx\|sound[\s_-]?effects?`, in any case | The same, by the id |
-| `voice` of `tts` | Sent when the row lists `voices` | Sent |
-| `response_format` | Sent as `upload_audio_format` when the row has `upload_audio_format.options` (texts, or objects with a `value`), else as `output_format` when it has `output_format.values`. Only a listed value that is not the default is sent. The default is `default`; without one it is the first option of `upload_audio_format`, and `mp3` for `output_format`. When the row lists neither, `music` and `tts` send `response_format` unless it is `mp3`, and `remix` sends nothing. | `mirelo-ai/sfx2…`: as `upload_audio_format`, one of `wav`, `mp3`, `aac` and `flac`, unless it is `wav`. Others: as `response_format`, unless it is `mp3` |
-| `num_samples` of `music` | The field and the request key have the name in `pricing.multiplier_parameter`. The setting exists when `multiplier_default` is there too. It takes `multiplier_min` (else 1, and never less) to `multiplier_max` (else the default), at most 17 numbers. The default is held to that range. The number is rounded, half up, and sent as a number when it is in the range and not the default. | `mirelo-ai/sfx2…`: `num_samples`, 1 to 4, default 2. Others: not sent |
-| `language` of `tts` | Sent when `language.values` lists exactly this text and it is not `language.default` | Sent as it is, unless it is `auto` in any case, to the families known to take one: ids that fit `qwen[^/]*tts\|seed-(?:speech-)?tts\|^async/tts-pro\|^heygen/heygen-voice`, in any case. Others: not sent |
-
-A list of formats or languages that is empty, or holds something other than text, counts as not there.
-
-Each sample is billed. That is why the number goes to no model that is not known to take it: the field may be left over from another model.
 
 ### Long prompts
 
@@ -336,21 +396,9 @@ Some picture, video and sound models limit the length of a prompt. The executors
 | Extras: references or a keyframe that the model does not list, pictures over its limit, a mesh for a model that builds from scratch | Left out, with the warning `input-dropped` |
 | The model is not in the catalog, or there is no catalog | Sent, also a mesh, unless the model is [known](#video-and-3d) to build from scratch. References go out in the way that is known for the model family. |
 
-### Settings that a model does not take
-
-A setting in the graph, saved or wired, can be left out because nothing says that the model takes it. The step runs, and the run has the warning `setting-not-sent` with the step's id. The message names the setting, the model and what to do: pass a catalog when no row says anything about the model, else change or clear the setting.
-
-There is no warning when nothing is lost:
-
-- the value is what the model does without it: its default, `auto` as a `language`, `mp3` as a `response_format`
-- the setting belongs to another kind of model, and the catalog row shows that this one has none: `num_samples`, `language`, `voice` or `duration` when the row lists none, `lyrics` for a sound effect
-- `extraJson` sends the key
-
-For sound these are left. Without a row: `num_samples` and `language` for a model of no known family. With a row or a known family: a `num_samples` outside the range, a `language` or a `response_format` that is not listed.
-
 ## Catalogs
 
-A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors never fetch one. Without it nothing that depends on a model is checked, and a model that is not in it is treated as unknown.
+A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors never fetch one. Without it nothing that depends on a model is checked, and [some settings](#settings-that-only-some-models-take) are left out with a warning. A model that is not in it is treated as unknown.
 
 The file is one of these:
 

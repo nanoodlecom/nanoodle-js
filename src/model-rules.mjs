@@ -22,11 +22,12 @@ export const FIXED_SAMPLING_MODELS = new Set(["google/gemini-4-carbon"]);
 /** Decision models NanoGPT took away → the one that took over. */
 export const RETIRED_DECIDE_MODELS = { "perplexity/pplx-decider-v1.1-27b": "perplexity/pplx-decider-v1.2" };
 
-/* ---- images (nodes.mjs, requirements.mjs) ---- */
+/* ---- images (model-settings.mjs, requirements.mjs) ---- */
 
 /**
  * Image models that take their shape as aspect_ratio beside a size in megapixels → the shape sent
- * when the step has none. Only these: a leftover fields.aspect must not go to any other model.
+ * when the step has none. Only for a run without a catalog row, and only these: a leftover
+ * fields.aspect must not go to any other model.
  */
 export const ASPECT_RATIO_MODELS = { "bria/fibo-generate-1.5/text-to-image": "1:1" };
 
@@ -86,6 +87,13 @@ export const AIR_MODEL_RE = /^(?:persona|civitai|runware):/i;
  */
 export const AIR_NO_NEGATIVE_RE = /^runware:(?:100|101|103|104|106|107|111|160|400)@/i;
 
+/* ---- video and music (model-settings.mjs) ---- */
+
+/** Models that bill every sample they make → the key of the number of samples, its limits and its default, for a run without a catalog row. */
+export const SAMPLE_COUNT_MODELS = [
+  [/^mirelo-ai\/sfx2/i, { key: "num_samples", min: 1, max: 4, def: 2 }],
+];
+
 /* ---- audio (client.mjs, audio-params.mjs, nodes.mjs) ---- */
 
 /** Native music endpoints take the text as prompt; lyrics stay separate. */
@@ -96,18 +104,12 @@ export const AUDIO_STYLE_MODEL_RE = /yue2-3b\/(?:text|music)-to-music$/i;
 export const AUDIO_LYRICS_MODEL_RE = /\/generate-song$|yue2-3b\/(?:text|music)-to-music$/i;
 /** Sound effect models, told by their id or their name in the catalog. Nothing is sung there: lyrics and instrumental are left out. */
 export const SOUND_EFFECT_RE = /(^|[\/\s._-])sfx|sound[\s_-]?effects?/i;
-/**
- * Families of models → settings that few models take, for a run without a catalog row. The first row
- * that fits decides. samples and format: the request key, what it takes, and what the model does
- * without it. language: any text but "auto".
- */
-export const AUDIO_FAMILIES = [
-  [/^mirelo-ai\/sfx2/i, {
-    samples: { key: "num_samples", min: 1, max: 4, def: 2 },
-    format: { key: "upload_audio_format", values: ["wav", "mp3", "aac", "flac"], def: "wav" },
-  }],
-  [/qwen[^/]*tts|seed-(?:speech-)?tts|^async\/tts-pro|^heygen\/heygen-voice/i, { language: {} }],
+/** Models with their own key for the file type → that key, the types they take and the one they make without it. For a run without a catalog row. */
+export const AUDIO_FORMAT_MODELS = [
+  [/^mirelo-ai\/sfx2/i, { key: "upload_audio_format", values: ["wav", "mp3", "aac", "flac"], def: "wav" }],
 ];
+/** Speech models that take a language. For a run without a catalog row. */
+export const AUDIO_LANGUAGE_RE = /qwen[^/]*tts|seed-(?:speech-)?tts|^async\/tts-pro|^heygen\/heygen-voice/i;
 /** Keys that order more than one track. The steps keep one, so none is ever sent. */
 export const SONG_COUNT_RE = /^n$|^number_of_songs$|generation_count|num_?songs|song_?count/i;
 /** Covers a hosted source given as audio_url; other remix models take it as audio. */

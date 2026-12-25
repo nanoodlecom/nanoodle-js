@@ -5,57 +5,41 @@
 ### New
 - **The Lettering step runs.** `lettering` cuts words from cloth or from a wired picture and sews them onto cloth or another picture. It is free and local, and needs Chromium like `render3d`. Its pictures are the editor's, because the editor's own module draws them.
 - **An image input can hold a Texture maker recipe in place of a picture.** Such a graph used to end with `missing-input`, for example one from a share link, which carries only the recipe. Now the step draws the picture when it runs. That is free, needs Chromium, and happens once for equal recipes in one run. A saved picture, `--input` and a wire win over the recipe. `inspect` shows the recipe as the input's `def`, which is then an object.
+- **A video can be wired into an LLM step.** An `https` link goes out as it is, any other clip inline, up to about 4 MB. With `--catalog`, a model that cannot watch video is refused before anything is paid.
+- **The settings that only some models take reach the model, as in the editor.** Pictures send `aspect`, `negativePrompt`, `steps`, `guidance` and `promptExpansion`, video sends `fps` and `num_samples`, Music sends `num_samples` and Speech sends `language`. Most need `--catalog`. `inspect` lists them, and `--set` and wires can change them. On `edit` and `inpaint` that holds for `aspect` only, and the others go out as saved.
+- **A setting that the model does not get as chosen is reported** with the new warning `setting-not-sent`. It names the setting and the model.
+- **An SVG works in `resize`, `inpaint`, `composite`, `depthshift` and `decide`.** It is drawn at the size the editor gives it, which needs Chromium. Scripts in it do not run, and nothing is fetched for it.
+- `--catalog` takes a sixth list, `decision`. A Decide step reads its picture limits there first, then under `chat`. A text-only model in that list is refused before anything is paid.
 - Settings have a new kind, `color`: six hexadecimal digits, with or without `#`.
-- **`resize`, `inpaint`, `composite`, `depthshift` and `decide` take an SVG.** They used to fail, or to send a mask that did not fit. It is drawn at the size the editor gives it. That needs Chromium. Without it the run is refused before anything is billed when the graph or an input holds the SVG, or when the model makes nothing but SVG. Scripts in an SVG do not run, and nothing is fetched for it.
 
 ### Changed
 - **Everything that a step returned is saved, not only its main output.** A run used to pay for four variations and keep one. The other pictures, the matte, cutout and maps that come with a video or 3D model, the layout and preview of `slice-3d`, the picture and scores of `decide` and the layer notes of `edit` are now in `extraOutputs`, and with `--save-step` in `stepFiles`. One that cannot be saved fails the run with `output-save-failed` and its link.
-- A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
-
-### Fixed
-- **A PNG that is made much smaller keeps its thin lines.** Every pixel now counts, in `resize`, in `composite` and in the mask of `inpaint`. The pixels of such a picture differ from those of 0.17.
-- **A cut-out gets no dark line at its edge any more** when `resize`, `composite`, `inpaint` or `decide` changes its size.
-- See-through parts of a WebP, GIF or AVIF come out of `resize` black, as in the editor. They used to show the colors stored under them.
-- An animated WebP works in `resize`, `inpaint`, `composite`, `depthshift` and `decide`. Its first picture is used.
-- An SVG that starts with a document type (`<!DOCTYPE svg …>`) is recognised as an SVG and saved as `.svg`.
-- **A video can be wired into an LLM step.** Such a graph used to be refused with `unsupported-target-port`. An `https` link goes out as it is, any other clip inline, up to about 4 MB. With `--catalog`, a model that cannot watch video is refused before anything is paid.
-- `--catalog` takes a sixth list, `decision`. A Decide step reads its picture limits there first, then under `chat`. A text-only decision model in that list is refused before anything is paid.
-
-### Changed
-- An LLM step with a wired sound or clip is a guess in the estimate, because it is billed by its length. With `strict` it is `unpriced`.
-- A custom endpoint in chat mode is told the real format of a sound, such as `mp3`. It used to be `wav` for every sound.
-- A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
-
-### Fixed
-- A sound whose type is missing or `application/octet-stream` goes to an LLM with the format that its first bytes show. If they show none, the run is refused before anything is paid.
-- A custom endpoint needs no prompt when a picture, sound or clip is wired into it.
-- The retired Decide model `perplexity/pplx-decider-v1.1-27b` is replaced by its successor `perplexity/pplx-decider-v1.2`, as in the editor.
-- **Speech has a `language` setting.** It goes to the models that take one, and can be saved, wired or given with `--set`.
-- A setting that is left out because nothing says that the model takes it now gives the warning `setting-not-sent`. It names the setting and the model.
-
-### Changed
+- **With a catalog, a value that the model does not offer goes out as one that it does**, as in the editor: a length or a number of samples as the nearest one, any other setting of a video as the default. It used to go out as it was.
 - **A song model that needs lyrics and has none stops the run before it starts**: Mureka Generate Song and Yue2, in Music and Remix. The provider used to refuse the request, after the steps before it were paid.
-- A length for Music or Remix outside the range in the catalog goes out as the nearest one the model takes.
+- An LLM step with a wired sound or clip is a guess in the estimate, because it is billed by its length. With `strict` it is `unpriced`.
 - A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
 
 ### Fixed
-- **Mirelo SFX 2.0 makes the number of samples that is saved in the step.** It used to make, and bill, two. The file type goes out under the name the model knows, and lyrics and `instrumental` no longer go to sound effect models. The estimate follows.
+- **Mirelo SFX makes the number of samples that is saved in the step.** Music and video steps used to make, and bill, two. The file type goes out under the name the model knows, and sound effect models no longer get lyrics or `instrumental`.
+- **The estimate of a video step follows its `fps` and `num_samples`.** A 60 fps upscale was priced at half its cost.
+- **A picture that is made much smaller keeps its thin lines, and a cut-out gets no dark line at its edge.** Every pixel now counts in `resize`, `composite`, `inpaint` and `decide`. The pixels of such a picture differ from those of 0.17.
+- **`vframes`, `combine` and `soundtrack` read uneven clips, screen and browser recordings, and clips that do not state their length.** They used to fail, drop or repeat pictures, or take an earlier picture than the last. Counting back from the end takes the picture that is on screen at that time.
+- `vframes` and `combine` show clips with wide or narrow pixels, such as DV, in their real shape.
+- `combine`, `soundtrack` and `vframes` work with ffmpeg 4.4 to 5.0, as in Ubuntu 22.04, and with ffmpeg 9.
+- `trim` and `extractaudio` take a PCM WAV of any length. Above about nine minutes of stereo they used to stop with an error.
+- FBX, OBJ, STL, USDZ and 3MF models, AVIF, BMP and icon pictures, MKV clips and more kinds of sound are saved with their own ending instead of `.bin`. Without a usable type from the server, the first bytes count, then the ending of the link.
+- An LLM step and a custom endpoint in chat mode are told the real format of a sound, also when its type is missing. The endpoint was told `wav` for every sound.
+- A custom endpoint needs no prompt when a picture, sound or clip is wired into it.
 - `yes`, `on`, `no` and `off`, and a choice in another case such as `END`, now work in every step when they are saved or arrive by wire. Only `--set` read them. A blank one is the default.
 - `modelOpts` and `loras` take a wire: the text is read as JSON. It used to be ignored. Text that does not fit ends the step before its request.
-- `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
-- `vframes` and `combine` show clips with wide or narrow pixels, such as DV and HDV, in their real shape. They used to come out squeezed or stretched.
-- `vframes` finds the last picture of screen recordings, browser recordings and clips that do not state their length. It used to take an earlier one or fail. Counting back from the end now takes the picture that is on screen at that time, as the editor does.
-- `combine` joins clips that do not state their length, also with sound, and leaves out their seam picture.
-- `combine` keeps every picture of uneven clips at its own time. Some were dropped or repeated when all clips stated the same rate.
-- `soundtrack` keeps the pictures of a browser recording as they are. It used to blow them up to 1000 pictures a second.
-- `soundtrack` no longer ends the sound of an uneven clip before its last picture.
-- `trim` and `extractaudio` take a PCM WAV of any length. Above about nine minutes of stereo they used to stop with an error.
-- `combine`, `soundtrack` and `vframes` work with ffmpeg 4.4 to 5.0, as in Ubuntu 22.04, and with ffmpeg 9.
-- `hyper3d/lowpoly` also builds from a prompt or a picture. It was refused without a mesh. A wired mesh now sets its `input_mode` to `mesh`, whatever is saved.
-- A mesh wired to a 3D model that nobody knows is sent. Without a catalog it was refused or left out.
-- FBX, OBJ, STL, USDZ and 3MF models, AVIF, BMP and icon pictures, MKV clips, and sounds typed `audio/x-wav`, `audio/x-m4a`, `audio/webm`, `audio/aiff` and the like are saved with their own ending instead of `.bin`. When a server does not name a usable type, the first bytes count, then the ending of the link.
-- An AVIF file given as an input goes out as `image/avif`. It was called a video.
+- A mesh wired to a 3D model that nobody knows is sent. `hyper3d/lowpoly` also builds from a prompt or a picture. Both were refused or lost the mesh.
+- The retired Decide model `perplexity/pplx-decider-v1.1-27b` is replaced by its successor `perplexity/pplx-decider-v1.2`, as in the editor.
+- A wired end frame wins over a `last_image` left in `modelOpts`.
+- `resize` makes see-through parts of a WebP, GIF or AVIF black, as in the editor. They used to show the colors stored under them.
+- The first picture of an animated WebP is used in `resize`, `inpaint`, `composite`, `depthshift` and `decide`.
+- An AVIF file given as an input goes out as `image/avif`, and an SVG that starts with a document type is recognised. They were called a video and text.
 - A `render3d` video with a `transparent` background has soft edges on black. They were jagged.
+- `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
 
 ## 0.17.1 (2026-12-22)
 

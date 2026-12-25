@@ -131,6 +131,8 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 
 `blank` is an empty text. "Suggested" lists are open: the model decides which values work. A `—` under Default means that nothing is set.
 
+The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion`, `resolution`, `fps`, `num_samples` and `language` of `tts` go out only to a model that is known to take them. The catalog also holds their real defaults and limits. See [which settings go out](SPEC-engine.md#settings-that-only-some-models-take). `promptExpansion` is read as yes/no wherever it comes from, so a wired `false` turns it off, although the editor ignores a wired text there.
+
 `model` has no default, except `tripo3d/v2.5` for `model3d`, `elevenlabs/audio-isolation` for `cleanvoice` and `local` for `endpoint`.
 
 | Step | Setting | Kind | Default | Allowed |
@@ -151,6 +153,7 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 | `depthshift` | fps | number | `24` | — |
 | `edit` | prompt | textarea | — | — |
 | `edit` | size | select | `1024x1024` | suggested: 1024x1024, 1024x1536, 1536x1024, auto |
+| `edit` | aspect | select | blank | — |
 | `edit` | seed | number | — | — |
 | `endpoint` | url | text | `http://127.0.0.1:8787/v1/chat/completions` | — |
 | `endpoint` | mode | select | `chat` | suggested: chat, image, video, audio, json |
@@ -159,15 +162,23 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 | `extractaudio` | start | number | `0` | — |
 | `extractaudio` | length | number | — | — |
 | `image` | size | select | `1024x1024` | suggested: 1024x1024, 1024x1536, 1536x1024, auto |
+| `image` | aspect | select | blank | — |
 | `image` | variations | number | `1` | — |
 | `image` | seed | number | — | — |
+| `image` | negativePrompt | textarea | — | — |
+| `image` | steps | number | — | — |
+| `image` | guidance | number | — | — |
+| `image` | promptExpansion | boolean | — | true, false |
 | `image` | customCivitaiAir | text | blank | — (when model is custom-civitai) |
 | `inpaint` | size | select | `1024x1024` | suggested: 1024x1024, 1024x1536, 1536x1024, auto |
+| `inpaint` | aspect | select | blank | — |
 | `inpaint` | seed | number | — | — |
 | `ivideo` | prompt | textarea | — | — |
 | `ivideo` | resolution | select | blank | — |
 | `ivideo` | aspect | select | `16:9` | suggested: 16:9, 9:16, 1:1, 4:3, 3:4 |
 | `ivideo` | duration | select | `5` | suggested: 5, 10 |
+| `ivideo` | fps | select | blank | — |
+| `ivideo` | num_samples | number | — | — |
 | `join` | sep | text | ` ` | — |
 | `lettering` | font | select | `rounded` | rounded, varsity, slab, serif, script, western, blackletter, retro |
 | `lettering` | finish | select | `patch` | patch, thread, inlay |
@@ -175,6 +186,8 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 | `lettering` | backgroundColor | color | `#27456b` | — |
 | `lipsync` | prompt | textarea | — | — |
 | `lipsync` | resolution | select | blank | — |
+| `lipsync` | fps | select | blank | — |
+| `lipsync` | num_samples | number | — | — |
 | `llm` | temperature | number | `0.8` | — |
 | `llm` | maxTokens | number | — | — |
 | `llm` | format | select | `Text` | Text, JSON |
@@ -183,6 +196,7 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 | `music` | lyrics | textarea | — | — |
 | `music` | instrumental | boolean | — | true, false |
 | `music` | duration | number | — | — |
+| `music` | num_samples | number | — | — |
 | `music` | negative_prompt | textarea | — | — |
 | `music` | seed | number | — | — |
 | `remix` | lyrics | textarea | — | — |
@@ -235,8 +249,12 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 | `tvideo` | resolution | select | blank | — |
 | `tvideo` | aspect | select | `16:9` | suggested: 16:9, 9:16, 1:1, 4:3, 3:4 |
 | `tvideo` | duration | select | `5` | suggested: 5, 10 |
+| `tvideo` | fps | select | blank | — |
+| `tvideo` | num_samples | number | — | — |
 | `vedit` | prompt | textarea | — | — |
 | `vedit` | resolution | select | blank | — |
+| `vedit` | fps | select | blank | — |
+| `vedit` | num_samples | number | — | — |
 | `vframes` | dir | select | `end` | end, start |
 | `vframes` | frames | number | `1` | 1 to 48 |
 | `vframes` | gap | number | `0.5` | — |

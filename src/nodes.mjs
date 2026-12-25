@@ -6,7 +6,8 @@ import { airParams } from "./air.mjs";
 import { audioParams, filledText } from "./audio-params.mjs";
 import { catItem, chatModelCan, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
-import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, MESH_MODE_MODELS, ruleFor } from "./model-rules.mjs";
+import { AUDIO_URL_MODELS, MESH_MODE_MODELS } from "./model-rules.mjs";
+import { imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
@@ -158,46 +159,37 @@ function modelOpts(n) {
 /** The size an image request sends: the node's, else 1024x1024 when it is blank or zero (isUnset), as the estimate prices it. */
 function imageSize(n) { return isUnset(n.fields.size) ? "1024x1024" : n.fields.size; }
 
-/** Per-call image extras: model knobs, LoRA, seed, AIR and shape. */
-function imgExtra(n) {
+/** The request keys that the step's settings make (model-settings.mjs, audio-params.mjs), with a warning for each value that is not used. */
+function ownSettings(n, ctx, { send, notSent }) {
+  for (const entry of notSent) {
+    const message = notSentMessage(entry, mdl(n));
+    if (ctx?.settingNotSent) ctx.settingNotSent(message);
+    else ctx?.progress?.(message);
+  }
+  return send;
+}
+
+/** Per-call image extras: model knobs, LoRA, seed, AIR, and the settings the catalog lists. */
+function imgExtra(n, ctx) {
   const e = { ...imageModelOpts(n.fields.modelOpts), ...loraParams(n) };
   const seed = jsNumber(n.fields.seed);
   if (seed != null) e.seed = seed;
   Object.assign(e, airParams(n));
-  const shape = ruleFor(ASPECT_RATIO_MODELS, mdl(n));
-  if (shape) e.aspect_ratio = filledText(n.fields.aspect) ? String(n.fields.aspect) : shape;
-  return e;
+  return Object.assign(e, ownSettings(n, ctx, imageSettings(n, catItem(ctx?.catalog, "image", mdl(n)), e)));
 }
 
 /**
- * Video dims. Standard wire names by default; with a catalog, the chosen model's
- * declared param names win (aspect → aspect_ratio | orientation | resolution_ratio,
- * duration → duration | seconds) and blank fields backfill from the catalog default —
- * mirrors play's videoDimParams so Sora/WAN-style models honour the chosen dims.
+ * The video step's own settings, for a host that supplies ctx.video, and the same over modelOpts in
+ * `extra`, which the client copies into the request as it is.
  */
-function videoDims(n, ctx) {
-  const out = {};
-  const f = n.fields;
-  const m = catItem(ctx && ctx.catalog, "video", f.model);
-  const p = (m && m.supported_parameters && m.supported_parameters.parameters) || {};
-  const aP = p.aspect_ratio || p.orientation || p.resolution_ratio;
-  const aWire = p.aspect_ratio ? "aspect_ratio" : p.orientation ? "orientation" : p.resolution_ratio ? "resolution_ratio" : "aspect_ratio";
-  const dP = p.duration || p.seconds;
-  const dWire = p.duration ? "duration" : p.seconds ? "seconds" : "duration";
-  // tvideo/ivideo soft-send aspect+duration (those nodes always show the knobs).
-  // vedit/lipsync and resolution never forward a leftover the model did not list.
-  // Gallery: Omni v1 has duration+aspect only; leftover 720p/4k from v1.1 must not POST.
-  // Matches play videoDimParams (pack.resolution / dimDefs) — including catalog-miss omit.
-  const soft = n.type !== "vedit" && n.type !== "lipsync";
-  // An empty, false or zero dim (isUnset: 0, "0", " ", …) is no setting: it backfills the
-  // catalog default like a blank one, and never goes out. The estimate prices it the same way.
-  let asp = f.aspect, dur = f.duration;
-  if (isUnset(asp) && aP && !isUnset(aP.default)) asp = aP.default;
-  if (isUnset(dur) && dP && !isUnset(dP.default)) dur = dP.default;
-  if (p.resolution && !isUnset(f.resolution)) out.resolution = f.resolution;
-  if ((aP || soft) && !isUnset(asp)) out[aWire] = asp;
-  if ((dP || soft) && !isUnset(dur)) out[dWire] = dur;
-  return out;
+function videoOpts(n, ctx) {
+  const own = ownSettings(n, ctx, videoSettings(n, catItem(ctx?.catalog, "video", mdl(n))));
+  return { ...own, extra: { ...modelOpts(n), ...own } };
+}
+
+/** The request keys of a Music, Speech or Remix step. */
+function soundParams(n, ctx) {
+  return ownSettings(n, ctx, audioParams(n, catItem(ctx?.catalog, "audio", mdl(n))));
 }
 
 /* ---------- reference-image wire key + cap (mirrors play's modelAllowsRefs) ----------
@@ -468,7 +460,7 @@ const STEPS = {
     // conservative default; absent → unclamped) so we never bill for surplus images
     const catIt = catItem(ctx.catalog, "image", mdl(n));
     if (catIt) want = Math.min(want, (catIt.supported_parameters && catIt.supported_parameters.max_output_images) || 1);
-    const urls = await ctx.image({ prompt, model: mdl(n), size: imageSize(n), extra: imgExtra(n), n: want, multi: true });
+    const urls = await ctx.image({ prompt, model: mdl(n), size: imageSize(n), extra: imgExtra(n, ctx), n: want, multi: true });
     const sel = Math.min(Math.max(0, wholeNumber(n.fields.sel, 0)), urls.length - 1);
     return { image: urls[sel], images: urls };
   },
@@ -490,7 +482,7 @@ const STEPS = {
     imgs = await Promise.all(imgs.map((u) => fitImage(u, ctx, "source image")));
     guardRefsSize(imgs);
     const src = imgs.length > 1 ? imgs : imgs[0]; // array → multi-image composite; string → single edit
-    return multiOut(await ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: src, extra: imgExtra(n), multi: true, items: true }));
+    return multiOut(await ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: src, extra: imgExtra(n, ctx), multi: true, items: true }));
   },
 
   async inpaint(n, inp, ctx) {
@@ -501,26 +493,26 @@ const STEPS = {
     // ctx.maskToSource lets a browser host inject its canvas compositor (handles JPEG/WebP
     // sources the pure-PNG path can't, where ffmpeg isn't an option).
     const mask = await (ctx.maskToSource || maskToSource)(rawMask, source, mediaOpts(ctx));
-    return multiOut(await ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: source, maskDataUrl: mask, extra: imgExtra(n), multi: true, items: true }));
+    return multiOut(await ctx.image({ prompt, model: mdl(n), size: imageSize(n), imageDataUrl: source, maskDataUrl: mask, extra: imgExtra(n, ctx), multi: true, items: true }));
   },
 
   async tvideo(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: modelOpts(n), wantAssets: true };
+    const opts = { ...videoOpts(n, ctx), lora: loraParams(n), wantAssets: true };
     applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx);
     return videoOut(await ctx.video(mdl(n), prompt, opts, null));
   },
 
   async ivideo(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    const opts = { ...videoDims(n, ctx), lora: loraParams(n), extra: modelOpts(n), wantAssets: true };
+    const opts = { ...videoOpts(n, ctx), lora: loraParams(n), wantAssets: true };
     if (inp.endframe) opts.last_image = await fitImage(inp.endframe, ctx, "end frame");
     return videoOut(await ctx.video(mdl(n), prompt, opts, await fitImage(inp.image, ctx, "source image")));
   },
 
   async vedit(n, inp, ctx) {
     const prompt = promptOf(n, inp);
-    const extra = { ...modelOpts(n) };
+    const own = videoOpts(n, ctx), extra = own.extra;
     const item = catItem(ctx && ctx.catalog, "video", n.fields.model);
     const sp = item?.supported_parameters || {};
     if (item && !(sp.parameters || sp).background_image) {
@@ -535,7 +527,7 @@ const STEPS = {
     // neither the wire (below) nor a stored modelOpts copy from an earlier
     // keyframes model. Catalog miss: unknowable, the blob rides as authored.
     if (catItem(ctx && ctx.catalog, "video", n.fields.model) && !vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) delete extra.keyframes;
-    const opts = { ...videoSourceOpts(inp.video), ...videoDims(n, ctx), lora: loraParams(n), extra };
+    const opts = { ...videoSourceOpts(inp.video), ...own, lora: loraParams(n) };
     applyRefs(opts, collectPorts(inp, REF_PORT_RE), n, ctx); // ref wires (seedance video-edit family) — same key/cap resolution as tvideo
     // Character image (image+video->video motion-control / replace models, e.g. Wan 2.2 Animate):
     // the wired still rides as imageDataUrl next to the driver video. A model the catalog says
@@ -578,6 +570,7 @@ const STEPS = {
     const trim = ctx.trimAudio || ((url, start, len, rate) => trimAudioToWav(url, start, len, rate, mediaOpts(ctx)));
     const img = needsPortrait ? await fitImage(inp.image, ctx, "portrait image") : null;
     if (inp.image && !needsPortrait) noteDropped(ctx, "portrait image ignored — the catalog doesn't say this model animates one");
+    const own = videoOpts(n, ctx);
     let trimSec = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       let opts;
@@ -597,8 +590,7 @@ const STEPS = {
       } else {
         opts = audioSourceOpts(inp.audio);
       }
-      Object.assign(opts, videoDims(n, ctx));
-      opts.extra = modelOpts(n);
+      Object.assign(opts, own);
       try {
         return { video: await ctx.video(mdl(n), prompt, opts, img) };
       } catch (e) {
@@ -619,18 +611,18 @@ const STEPS = {
 
   async music(n, inp, ctx) {
     const text = promptOf(n, inp);
-    return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx?.catalog, ctx?.settingNotSent)) };
+    return { audio: await ctx.audio(mdl(n), text, soundParams(n, ctx)) };
   },
 
   async tts(n, inp, ctx) {
     const text = promptOf(n, inp);
-    return { audio: await ctx.audio(mdl(n), text, audioParams(n, ctx?.catalog, ctx?.settingNotSent)) };
+    return { audio: await ctx.audio(mdl(n), text, soundParams(n, ctx)) };
   },
 
   async remix(n, inp, ctx) {
     const text = promptOf(n, inp);
     const model = mdl(n);
-    const params = audioParams(n, ctx?.catalog, ctx?.settingNotSent);
+    const params = soundParams(n, ctx);
     const hosted = /^https?:/i.test(inp.audio);
     if (AUDIO_URL_MODELS.has(model.toLowerCase()) && (hosted || filledText(params.audio_url))) {
       // MiniMax Cover takes a hosted source in audio_url. Keep the manual

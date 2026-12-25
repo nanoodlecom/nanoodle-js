@@ -42,7 +42,9 @@ test("missing, invalid, or over-limit source duration remains unpriced", () => {
     assert.equal(result.priced, 0);
     assert.equal(result.unpriced, 1);
   }
-  assert.equal(quote(5, "4k").unpriced, 1);
+  // The model does not offer 4k, so the run sends its default, 1080p. In modelOpts it goes out as written.
+  assert.equal(quote(5, "4k").usd, 1);
+  assert.equal(quote(5, undefined, { modelOpts: { resolution: "4k" } }).unpriced, 1);
 });
 
 test("an unmeasured Reframe step leaves an explicit unpriced count beside the subtotal", () => {

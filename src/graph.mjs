@@ -26,7 +26,7 @@ const DYNAMIC_INPUTS = new Map([
 
 // Runtime-consumed fields that aren't surfaced as workflow inputs or settings.
 const LORA_FIELDS = ["loras", "loraUrl", "loraStrength"];
-const IMAGE_FIELDS = ["modelOpts", "aspect", "customCivitaiAir", "negativePrompt", ...LORA_FIELDS];
+const IMAGE_FIELDS = ["modelOpts", "customCivitaiAir", "negativePrompt", ...LORA_FIELDS];
 const VIDEO_FIELDS = ["modelOpts", ...LORA_FIELDS];
 const AUDIO_FIELDS = ["response_format", "extraJson"];
 const EXTRA_WIRED_FIELDS = new Map([

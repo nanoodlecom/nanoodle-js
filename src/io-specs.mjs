@@ -50,13 +50,19 @@ export const SETTING_SPECS = {
   image: [
     { f: "model", label: "Model", kind: "model" },
     { f: "size", label: "Image size", kind: "select", options: SIZES, open: true, def: "1024x1024" },
+    { f: "aspect", label: "Aspect ratio", kind: "select", def: "" },
     { f: "variations", label: "Variations", kind: "number", def: "1" },
     { f: "seed", label: "Seed", kind: "number" },
+    { f: "negativePrompt", label: "Negative prompt", kind: "textarea" },
+    { f: "steps", label: "Steps", kind: "number" },
+    { f: "guidance", label: "Guidance", kind: "number" },
+    { f: "promptExpansion", label: "Prompt expansion", kind: "boolean" },
   ],
   edit: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Edit instruction", kind: "textarea" },
     { f: "size", label: "Image size", kind: "select", options: SIZES, open: true, def: "1024x1024" },
+    { f: "aspect", label: "Aspect ratio", kind: "select", def: "" },
     { f: "seed", label: "Seed", kind: "number" },
   ],
   tvideo: [
@@ -64,6 +70,8 @@ export const SETTING_SPECS = {
     { f: "resolution", label: "Resolution", kind: "select", def: "" },
     { f: "aspect", label: "Aspect ratio", kind: "select", options: ["16:9", "9:16", "1:1", "4:3", "3:4"], open: true, def: "16:9" },
     { f: "duration", label: "Duration", kind: "select", options: DURATIONS, open: true, def: "5" },
+    { f: "fps", label: "Frames per second", kind: "select", def: "" },
+    { f: "num_samples", label: "Samples", kind: "number" },
   ],
   ivideo: [
     { f: "model", label: "Model", kind: "model" },
@@ -71,22 +79,29 @@ export const SETTING_SPECS = {
     { f: "resolution", label: "Resolution", kind: "select", def: "" },
     { f: "aspect", label: "Aspect ratio", kind: "select", options: ["16:9", "9:16", "1:1", "4:3", "3:4"], open: true, def: "16:9" },
     { f: "duration", label: "Duration", kind: "select", options: DURATIONS, open: true, def: "5" },
+    { f: "fps", label: "Frames per second", kind: "select", def: "" },
+    { f: "num_samples", label: "Samples", kind: "number" },
   ],
   vedit: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Edit instruction", kind: "textarea" },
     { f: "resolution", label: "Resolution", kind: "select", def: "" },
+    { f: "fps", label: "Frames per second", kind: "select", def: "" },
+    { f: "num_samples", label: "Samples", kind: "number" },
   ],
   lipsync: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Guidance prompt", kind: "textarea" },
     { f: "resolution", label: "Resolution", kind: "select", def: "" },
+    { f: "fps", label: "Frames per second", kind: "select", def: "" },
+    { f: "num_samples", label: "Samples", kind: "number" },
   ],
   music: [
     { f: "model", label: "Model", kind: "model" },
     { f: "lyrics", label: "Lyrics", kind: "textarea" },
     { f: "instrumental", label: "Instrumental", kind: "boolean" },
     { f: "duration", label: "Duration (s)", kind: "number" },
+    { f: "num_samples", label: "Samples", kind: "number" },
     { f: "negative_prompt", label: "Negative prompt", kind: "textarea" },
     { f: "seed", label: "Seed", kind: "number" },
   ],
@@ -123,6 +138,7 @@ export const SETTING_SPECS = {
   inpaint: [
     { f: "model", label: "Model", kind: "model" },
     { f: "size", label: "Image size", kind: "select", options: SIZES, open: true, def: "1024x1024" },
+    { f: "aspect", label: "Aspect ratio", kind: "select", def: "" },
     { f: "seed", label: "Seed", kind: "number" },
   ],
   // local media knobs (play.html SETTING_SPECS) — shape-affecting fields for vframes/combine
