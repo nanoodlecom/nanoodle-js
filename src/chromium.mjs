@@ -171,7 +171,7 @@ async function openPage(step, site, signal) {
     ws = new WebSocket(wsUrl);
     await new Promise((res, rej) => {
       ws.addEventListener("open", res, { once: true });
-      const fail = () => rej(new NanoodleError(`${step}: could not connect to Chromium`));
+      const fail = () => rej(new NanoodleError(`${step}: could not connect to Chromium`, { code: "missing-tool" }));
       ws.addEventListener("error", fail, { once: true });
       ws.addEventListener("close", fail, { once: true });
     });

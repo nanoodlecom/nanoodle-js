@@ -263,7 +263,7 @@ const MAKER_PORTS = /^(?:image|mesh|vid)\d*$|^(?:audio|game|drawing)$/;
 /** One step of makers.mjs: what it has to make, and the host that answers its questions. */
 export function makerJob(type, n, inp, ctx) {
   const model = mdl(n), opts = chatOpts(n, ctx), files = { ...inp };
-  const inline = async (url) => (isDataUrl(url) ? url : ctx.fetchMedia(url));
+  const inline = async (url, page = false) => (isDataUrl(url) ? url : ctx.fetchMedia(url, { page }));
   // The game to change is wired in, or kept in the step: as a data URL, or as the text of a saved page.
   if (type === "game" && !files.game && filledText(n.fields.game)) files.game = String(n.fields.game);
   const each = (port, read) => Promise.all([files[port]].flat().filter(Boolean).map(read));
@@ -273,10 +273,10 @@ export function makerJob(type, n, inp, ctx) {
       ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
     },
     host: {
-      file: (port) => each(port, (url) => (port === "game" && /^\s*</.test(url) ? url : inline(url))),
+      file: (port) => each(port, (url) => (port === "game" && /^\s*</.test(url) ? url : inline(url, port === "game"))),
       picture: async (port) => {
         const what = type === "game" ? "game picture" : "reference picture";
-        const pictures = await modelPictures(n, (await each(port, inline)).map((url) => ({ url, what })), ctx);
+        const pictures = await modelPictures(n, (await each(port, (url) => inline(url))).map((url) => ({ url, what })), ctx);
         return Promise.all(pictures.map(({ url }) => fitImage(url, ctx, what)));
       },
       stills: (url) => (typeof document === "object" && document.body ? browserStills(url, { signal: ctx.signal }) : videoStills(url, { fetch: ctx.fetch, signal: ctx.signal })),
