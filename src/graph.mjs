@@ -27,7 +27,7 @@ const DYNAMIC_INPUTS = new Map([
 // Runtime-consumed fields that aren't surfaced as workflow inputs or settings.
 const LORA_FIELDS = ["loras", "loraUrl", "loraStrength"];
 const IMAGE_FIELDS = ["modelOpts", "aspect", "customCivitaiAir", "negativePrompt", ...LORA_FIELDS];
-const VIDEO_FIELDS = ["modelOpts", ...LORA_FIELDS];
+const VIDEO_FIELDS = ["fps", "modelOpts", ...LORA_FIELDS];
 const AUDIO_FIELDS = ["response_format", "extraJson"];
 const EXTRA_WIRED_FIELDS = new Map([
   ["upload", ["optional"]],
@@ -41,11 +41,11 @@ const EXTRA_WIRED_FIELDS = new Map([
   ["tvideo", VIDEO_FIELDS],
   ["ivideo", VIDEO_FIELDS],
   ["vedit", ["aspect", "duration", ...VIDEO_FIELDS]],
-  ["lipsync", ["aspect", "duration", "modelOpts"]],
+  ["lipsync", ["aspect", "duration", "fps", "modelOpts"]],
   ["model3d", ["modelOpts"]],
   ["music", AUDIO_FIELDS],
   ["remix", AUDIO_FIELDS],
-  ["tts", AUDIO_FIELDS],
+  ["tts", ["language", ...AUDIO_FIELDS]],
   ["endpoint", ["system", "size"]],
 ]);
 

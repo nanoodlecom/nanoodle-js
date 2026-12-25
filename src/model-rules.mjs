@@ -42,8 +42,9 @@ export const GAME_BUILDERS = {
 /* ---- images (nodes.mjs, requirements.mjs) ---- */
 
 /**
- * Image models that take their shape as aspect_ratio beside a size in megapixels → the shape sent
- * when the step has none. Only these: a leftover fields.aspect must not go to any other model.
+ * Image models that take their shape as aspect_ratio beside the size, also when no catalog says so →
+ * the shape sent when the step has none. For the others see listsAspectRatio (catalog.mjs): a leftover
+ * fields.aspect must not go to a model that is not known to take it.
  */
 export const ASPECT_RATIO_MODELS = { "bria/fibo-generate-1.5/text-to-image": "1:1" };
 

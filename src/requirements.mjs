@@ -11,7 +11,8 @@ import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
 import { loraParams } from "./lora.mjs";
-import { MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
+import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
+import { isDataUrl, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { AUDIO_URL_MODELS, IMG_INPUT_ROLES, ruleFor } from "./model-rules.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
@@ -96,6 +97,29 @@ export function avatarNeedsPortrait(catalog, model) {
 export function avatarRefusesPortrait(catalog, model) {
   const m = catItem(catalog, "video", String(model ?? "").trim());
   return !avatarNeedsPortrait(catalog, model) && (!!m.capabilities || m.i2v === false);
+}
+
+/** Characters of a request that are kept free for an avatar's picture. Enough for any JPEG at its smallest. */
+const PORTRAIT_SHARE = 512 * 1024;
+/** Characters that a second of sound takes as a Trim step makes it: 16-bit mono WAV at 16 kHz, in base64. */
+const TRIMMED_SECOND = 16000 * 2 * 4 / 3;
+/** More than the characters before the first sample. */
+const WAV_HEAD = 100;
+
+/**
+ * The error for an avatar whose sound cannot go out, not even with the picture as small as it gets. It says how
+ * much of the sound would fit, and that much then does.
+ * @param {string|null|undefined} picture null when there is none, undefined when it is not known yet
+ */
+export async function soundTooLong(picture, media, cause) {
+  let taken = picture === undefined ? PORTRAIT_SHARE : isDataUrl(picture) ? picture.length : 0;
+  // A see-through picture stays a PNG, and may need more than that share.
+  if (taken > PORTRAIT_SHARE) taken = Math.max(PORTRAIT_SHARE, await smallestInline(picture, media));
+  const seconds = Math.floor((INLINE_IMAGE_BUDGET - WAV_HEAD - taken) / TRIMMED_SECOND);
+  if (seconds < 1) return cause ?? new NanoodleError("the picture leaves no room for sound (~4 MB limit of one request) — use a smaller picture", { code: "body-too-large" });
+  return new NanoodleError(`the audio is too long to send${taken ? " together with the picture" : ""} (~4 MB limit of one request). `
+    + `About ${seconds} seconds fit: put a Trim audio step with a length of ${seconds} or less before this one, or use a hosted link`,
+    { code: "body-too-large", ...(cause ? { cause } : {}) });
 }
 
 /** The image limits of a Decide model, or null when the catalog says it takes none. */
