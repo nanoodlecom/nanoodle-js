@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { contents, qr, squaresFor } from "../src/page-assets/qr/qr.mjs";
-import { plainQr, qrContents, tilePlace } from "../src/qr-code.mjs";
+import { checkQrPicture, plainQr, qrContents, tilePlace } from "../src/qr-code.mjs";
 import { checkMatcher, match } from "../conformance/lib/match.mjs";
 import { readQr } from "../conformance/lib/qr.mjs";
 
@@ -41,6 +41,17 @@ test("tilePlace: the smallest square is 6 pixels and the tile at most 60 % of th
   assert.deepEqual(tilePlace(370, 1000, 37, "top left"), { cell: 6, side: 222, left: 17, top: 17 });
   assert.throws(() => tilePlace(369, 1000, 37, "top left"), { code: "media-failed" });
   assert.deepEqual(tilePlace(2000, 1001, 37, "center"), { cell: 8, side: 296, left: 852, top: 352 });
+});
+
+test("checkQrPicture: refuses before the run exactly what tilePlace refuses, for every length of text", () => {
+  for (let bytes = 1; bytes <= 666; bytes++) {
+    const text = "x".repeat(bytes), n = qr(text).size + 8, least = Math.ceil(n * 6 / 0.6);
+    checkQrPicture(text, { short: least });
+    tilePlace(least, least, n);
+    assert.throws(() => checkQrPicture(text, { short: least - 1 }), { code: "media-failed", message: /too small/ }, `${bytes} bytes`);
+    assert.throws(() => tilePlace(least - 1, least, n), { code: "media-failed" });
+  }
+  checkQrPicture(LINK, {}); // a picture of unknown size
 });
 
 test("plainQr: stops when the run is cancelled", async () => {

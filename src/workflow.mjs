@@ -8,6 +8,7 @@ import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { isDataUrl, isSvgUrl, MediaRef, MEDIA_INLINE_MAX } from "./media.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
+import { knownPicture } from "./known-picture.mjs";
 import { checkRequirements, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
@@ -372,13 +373,14 @@ export class Workflow {
 
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
+    const pictures = { wiresTo: (id) => inbound.get(id), stepOf: (id) => byId.get(id), held: (wire) => heldMedia(wire, byId, fields, pending) };
     const tools = [];
     for (const n of certain) {
       const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l));
       const ports = new Map(wires.map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
       const media = new Map(wires.map((l) => [l.to.port, heldMedia(l, byId, fields, pending)]));
       const svg = new Set(wires.filter((l) => bringsSvg(l, byId, fields, pending)).map((l) => l.to.port));
-      const given = { ports, media, svg, pending: pending.get(n.id), catalog: this.catalog };
+      const given = { ports, media, svg, picture: () => knownPicture(n.id, pictures), pending: pending.get(n.id), catalog: this.catalog };
       try {
         checkRequirements(n.type, { ...n, fields: fields.get(n.id) }, given);
       } catch (e) {

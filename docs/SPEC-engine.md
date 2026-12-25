@@ -36,7 +36,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | Required text or media that is neither wired, saved nor supplied | `missing-input` |
 | A song model that needs [lyrics](#sound), and there are none | `missing-input` |
 | A [`url`](SPEC-format.md#public-links) of an Image, Audio or Video input that is no full `https` link, or that only your own computer or network can open | `invalid-input` |
-| A JPEG in the graph for a `mask` that goes by transparency | `media-failed` |
+| A picture that is [known](#pictures-that-are-known-before-the-run) to have no see-through parts for a `mask` that goes by transparency, or to be too small for a [`qr`](#qr-codes) | `media-failed` |
 | Words for `lettering` that are [too many](#lettering-and-texture-maker-recipes), or a text that is too long for a [`qr`](#qr-codes) | `invalid-input` |
 | A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
 | A picture, sound or clip wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
@@ -584,6 +584,27 @@ top    = round((H − height) × (y ÷ 100))
 - **Chromium** draws it, on `page.html` in the package's `page-assets` or `page_assets` folder. The `README.md` there describes its jobs `svgSize` and `svgPicture`. No script in it runs. Nothing is fetched for it and no file is read: links to pictures, styles and fonts stay empty. HTML inside it is drawn, as in the editor. Letters come from the fonts of the computer.
 - **Without Chromium** the run is refused with `missing-tool` when the step is sure to get an SVG: a `data:` URL in the step itself or in an `upload` that is wired to it, given with `--input` or saved, or the port `image` or `images` of an `image`, `edit` or `inpaint` step whose model makes nothing else. Those models are `ideogram/vector` and `recraft-ai/recraft-vectorize/image-to-vector`. In any other case, also for a link, the step fails with `missing-tool` when the SVG arrives.
 
+### Pictures that are known before the run
+
+A `mask` that goes by transparency fails with a picture that has no see-through parts, and a `qr` fails with one that is too small. When the picture is known before the run, the run is refused before anything is paid. This much is known, by what is wired to the port `image` of the step:
+
+| Wired step | No see-through parts | Pixels of the shorter side |
+| --- | --- | --- |
+| `upload` that holds a PNG | when its color type is 0, 2 or 3 and no `tRNS` chunk comes before the first `IDAT` | in its `IHDR` |
+| `upload` that holds a JPEG | always | in its frame header, the first marker from `C0` to `CF` other than `C4`, `C8` and `CC` |
+| `upload` that holds a WebP whose first chunk is `VP8 ` | always | in that chunk |
+| `upload` with a [recipe](SPEC-format.md#texture-maker-recipes) | always | 1024 for `size` 1024, otherwise 512 |
+| `lettering` | always | 1024 |
+| `qr` | always | those of the picture it lies on, or 1024 |
+| `mask` | always | those of its own picture |
+| `resize` | when its own picture is known to have none | not known |
+
+- The picture is the one that the run will use: saved or given with `--input`, as a `data:` URL. Its first bytes tell what it is, not its stated type. What a damaged file does not say is not known.
+- No pixel is looked at. A PNG that has a channel for opacity, but only solid pixels, fails when the step runs.
+- The shorter side is the same when the file asks to be turned.
+- Nothing is known when several wires lead to the port, because one of them may bring nothing.
+- `mask` is checked when its `from` is known, and `qr` when its text is. Anything else is found out when the step runs.
+
 ### Masks
 
 `mask` makes every pixel of a picture white (`#ffffff`) or black (`#000000`), always fully opaque. The sums are in 64-bit floating point. R, G, B and A are the pixel's colour and opacity, 0 to 255.
@@ -602,7 +623,7 @@ Two results are `media-failed`:
 | Not by brightness, and no pixel of the picture is less than fully opaque | `This picture has no see-through parts. Connect a cutout, or go by brightness instead.` |
 | No pixel of the mask is white | `Nothing is white in this mask. Change the cut-off, or swap black and white.` |
 
-A JPEG has no see-through parts, so one that the graph itself holds stops the run before it starts. The first bytes of the `data:` URL tell, not its type.
+The first one stops the run before it starts when the [picture is known](#pictures-that-are-known-before-the-run) by then.
 
 ### Reading a clip
 
@@ -679,7 +700,7 @@ It also has no small letter, dot, capital and small letter in a row in its host,
 
 Both stop the run before it starts when the text is known by then.
 
-**The code** follows ISO/IEC 18004: one segment of bytes, in UTF-8 and without a mark for that. Its version is the smallest from 3 to 20 that holds the text with level M. Its level is the highest of H, Q and M that this version still has room for. Of the eight masks the one with the lowest penalty is used, and the first of several with the same. The penalty is counted on the finished code, with the format squares of that mask:
+**The code** follows ISO/IEC 18004: one segment of bytes, in UTF-8 and without a mark for that. Its version is the smallest from 3 to 20 that holds the text with level M. These hold 42, 62, 84, 106, 122, 152, 180, 213, 251, 287, 331, 362, 412, 450, 504, 560, 624 and 666 bytes. Its level is the highest of H, Q and M that this version still has room for. Of the eight masks the one with the lowest penalty is used, and the first of several with the same. The penalty is counted on the finished code, with the format squares of that mask:
 
 - 3 for five squares of one color in a row or a column, and 1 for each more.
 - 3 for every 2 × 2 squares of one color. They may overlap.
@@ -703,7 +724,7 @@ left  = gap, or W − side − gap at the right, or ⌊(W − side) ÷ 2⌋ in t
 top   = gap, or H − side − gap at the bottom, or ⌊(H − side) ÷ 2⌋ in the center
 ```
 
-`round` gives the nearest whole number, and the higher one of two that are as near. When side is more than short × 0.6, the step fails with `media-failed` and `The picture is too small for this QR code. Use a larger picture or a shorter link.`
+`round` gives the nearest whole number, and the higher one of two that are as near. When side is more than short × 0.6, the step fails with `media-failed` and `The picture is too small for this QR code. Use a larger picture or a shorter link.` This holds for every look. It stops the run before it starts when the text and the size of the [picture are known](#pictures-that-are-known-before-the-run) by then.
 
 For `plain`, each pixel of the result is worked out in one go, in floating point, and then rounded. P is the picture's color from 0 to 255, A its opacity from 0 to 1, and px and py are the middle of the pixel, half a pixel more than its number:
 

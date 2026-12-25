@@ -2,15 +2,15 @@
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { encodePngRgba, loadPixels } from "./image-ops.mjs";
-import { bytesToDataUrl, dataUrlType } from "./media.mjs";
+import { bytesToDataUrl } from "./media.mjs";
 
 const failed = (message) => new NanoodleError(message, { code: "media-failed" });
 const noSeeThrough = () => failed("This picture has no see-through parts. Connect a cutout, or go by brightness instead.");
 const byBrightness = (from) => from === "brightness";
 
-/** Refuse a picture in the graph that is sure to have no see-through parts. `image`: what the step will get, when that is known. */
-export function checkMaskSource(image, from) {
-  if (!byBrightness(from) && dataUrlType(image) === "image/jpeg") throw noSeeThrough();
+/** Refuse a picture that is sure to have no see-through parts, unless the mask goes by brightness. */
+export function checkMaskSource({ solid }, from) {
+  if (solid && !byBrightness(from)) throw noSeeThrough();
 }
 
 /**

@@ -11,7 +11,8 @@ import { bytesToDataUrl } from "./media.mjs";
 const NO_TEXT = "Type a link or some text for the QR code.";
 const TOO_LONG = "That’s too long for a QR code. Use a shorter link.";
 const TOO_SMALL = "The picture is too small for this QR code. Use a larger picture or a shorter link.";
-const MAX_BYTES = 666; // what the largest size, version 20, holds with level M
+/** The bytes that a code of each size holds with level M, from version 3, 37 squares a side with its border, to version 20. */
+const HOLDS = [42, 62, 84, 106, 122, 152, 180, 213, 251, 287, 331, 362, 412, 450, 504, 560, 624, 666];
 const SIZE = 1024;
 
 // contents() of the website's module. The pre-run check needs it where that module cannot be loaded.
@@ -19,9 +20,11 @@ const ENDINGS = new Set(("com org net edu gov info biz io ai app dev co me tv gg
   + "uk us ca au nz ie de fr es pt it nl be ch at dk se no fi pl cz gr eu jp kr cn in br mx ar cl za").split(" "));
 const BARE_LINK = /^((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,}))(?::\d+)?([/?#]\S*)?$/i;
 
+const byteLength = (text) => new TextEncoder().encode(text).length;
+
 /** What the code will hold: the text without outer spaces, and with https:// in front of a bare domain. Throws when no code can hold it. */
 export function qrContents(text) {
-  const words = String(text ?? "").trim(), fits = (s) => new TextEncoder().encode(s).length <= MAX_BYTES;
+  const words = String(text ?? "").trim(), fits = (s) => byteLength(s) <= HOLDS.at(-1);
   if (!words) throw new NanoodleError(NO_TEXT, { code: "missing-input" });
   const tooLong = () => new NanoodleError(TOO_LONG, { code: "invalid-input" });
   if (!fits(words)) throw tooLong();
@@ -36,10 +39,23 @@ export function qrContents(text) {
 /** About the share of a soft edge that lies before `t`, which is counted in widths of its blur. */
 const soft = (t) => 1 / (1 + Math.exp(-1.7 * t));
 
+/** The pixels of a square and of the whole tile, n squares a side, on a picture whose shorter side is `short`. */
+function tileSize(short, n) {
+  const cell = Math.max(6, Math.round(short * 0.3 / n)), side = cell * n;
+  if (side > short * 0.6) throw new NanoodleError(TOO_SMALL, { code: "media-failed" });
+  return { cell, side };
+}
+
+/** Refuse a picture that is sure to be too small for the code of this text. It holds for every look. */
+export function checkQrPicture(text, { short }) {
+  if (!short) return;
+  const bytes = byteLength(qrContents(text));
+  tileSize(short, 37 + 4 * HOLDS.findIndex((most) => bytes <= most));
+}
+
 /** Where a tile of n squares a side lies on a picture of w × h: { cell, left, top, side }. */
 export function tilePlace(w, h, n, place) {
-  const short = Math.min(w, h), cell = Math.max(6, Math.round(short * 0.3 / n)), side = cell * n, gap = Math.round(short * 0.045);
-  if (side > short * 0.6) throw new NanoodleError(TOO_SMALL, { code: "media-failed" });
+  const short = Math.min(w, h), { cell, side } = tileSize(short, n), gap = Math.round(short * 0.045);
   if (place === "center") return { cell, side, left: (w - side) >> 1, top: (h - side) >> 1 };
   return {
     cell, side,

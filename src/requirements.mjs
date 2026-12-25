@@ -17,7 +17,7 @@ import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } fr
 import { AUDIO_LYRICS_MODEL_RE, AUDIO_URL_MODELS, IMG_INPUT_ROLES, MESH_MODE_MODELS, ruleFor } from "./model-rules.mjs";
 import { checkMaskSource } from "./mask.mjs";
 import { inputMedia } from "./public-link.mjs";
-import { qrContents } from "./qr-code.mjs";
+import { checkQrPicture, qrContents } from "./qr-code.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
@@ -143,12 +143,13 @@ export function deliveredPorts(inp) {
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, media?: Map<string, string>, pending?: Set<string>, catalog?: object }} given
+ * @param {{ ports: Map<string, boolean>, media?: Map<string, string>, picture?: () => object, pending?: Set<string>, catalog?: object }} given
  *   media: what a port will carry, where the graph already holds it.
+ *   picture: what is known of the picture on the port `image` (known-picture.mjs).
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, media = new Map(), pending = new Set(), catalog = null }) {
+export function checkRequirements(type, node, { ports, media = new Map(), picture = () => ({}), pending = new Set(), catalog = null }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -193,6 +194,7 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
     if (source ? media.get(source) : known("url")) cleanVoiceSource({ [source]: media.get(source) }, f);
   }
   checkHeldMedia(type, f, { media, ports, known });
+  if (type === "mask" && known("from")) checkMaskSource(picture(), f.from);
   if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), limits: decideLimits(catalog, modelId({ type, fields: f })) });
   if (type === "model3d" && known("model")) checkModel3d(f, { known, has, count, hasPortOrField, catalog });
   if (PROMPT_STEPS.has(type) && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
@@ -222,6 +224,7 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
   checkLimits(type, f, known);
   const [fields, check] = SETTINGS_CHECK[type] || [];
   if (check && known(...fields)) check(f);
+  if (type === "qr" && known("text")) checkQrPicture(f.text, picture());
 }
 
 /**
@@ -234,7 +237,6 @@ function checkHeldMedia(type, f, { media, ports, known }) {
   if (type === "remix" && held("audio").length > MEDIA_INLINE_MAX && known("model", "extraJson") && !sendsAudioLink(f)) {
     throw tooLarge("source audio is too large to inline (~4 MB send limit) — use a shorter clip");
   }
-  if (type === "mask" && known("from")) checkMaskSource(held("image"), f.from);
   if (type === "llm") for (const port of ["audio", "video"]) if (held(port)) checkInlineClip(held(port), port);
   if (type === "transcribe" && /;base64,/i.test(held("audio")) && held("audio").length > TRANSCRIBE_MAX_BYTES / 3 * 4 + 200) {
     throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip");

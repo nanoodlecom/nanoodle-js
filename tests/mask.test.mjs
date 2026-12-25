@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decodePng, encodePngRgba } from "../src/image-ops.mjs";
-import { checkMaskSource, maskImage, maskOf } from "../src/mask.mjs";
+import { maskImage, maskOf } from "../src/mask.mjs";
 import { bytesToDataUrl, dataUrlBytes } from "../src/media.mjs";
 
 test("maskOf: grows and shrinks by every pixel within the distance", async () => {
@@ -31,13 +31,4 @@ test("maskImage: a large picture and a long distance take no time to speak of", 
 test("maskImage: stops when the run is cancelled", async () => {
   const signal = AbortSignal.abort();
   await assert.rejects(maskImage("data:image/png;base64,AA==", {}, { signal }), (e) => e.name === "AbortError" || e.code === "cancelled");
-});
-
-test("checkMaskSource: only a JPEG by its first bytes is sure to be solid", () => {
-  const jpeg = bytesToDataUrl(Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46), "image/png");
-  assert.throws(() => checkMaskSource(jpeg), { code: "media-failed", message: /no see-through parts/ });
-  checkMaskSource(jpeg, "brightness");
-  checkMaskSource("https://files.example/a.jpg");
-  checkMaskSource("");
-  checkMaskSource(undefined);
 });

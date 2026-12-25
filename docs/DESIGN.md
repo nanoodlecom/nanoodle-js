@@ -127,7 +127,7 @@ Source, by task:
 | `workflow`, `engine`, `branches`, `run-result`, `deadline` | Prepare a run, schedule steps, routes and gates, results, time limits |
 | `graph`, `input-wires`, `share`, `content-url` | Load graphs and links, check wires, decide which links may be fetched with the key |
 | `io`, `io-specs`, `values`, `unset` | Inputs, outputs, settings and how values are read |
-| `nodes`, `requirements`, `model-settings`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
+| `nodes`, `requirements`, `known-picture`, `model-settings`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
 | `decide`, `endpoint`, `cleanvoice`, `audio-params`, `air`, `lora`, `image-options` | Request details of single steps |
 | `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
 | `estimate` | [Price forecast](ESTIMATE.md) |

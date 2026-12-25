@@ -1065,6 +1065,396 @@
     }
   },
   {
+    "name": "png-before-the-run",
+    "note": "nor has a PNG of a kind that holds no opacity and names no clear color. The words tRNS and IDAT in a comment change nothing. This is how the step is mostly used: neither the prompt nor the picture is paid for",
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "json": {"choices": [{"message": {"content": "ok"}}], "x_nanogpt_pricing": {"cost": 0.01}}
+      }
+    ],
+    "assets": {
+      "pic": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAEXRFWHRDb21tZW50AHRSTlMgSURBVKEFTXYAAAAUSURBVHjaY/jPwABHSMz/DAMpAQADWC/R02uSzQAAAABJRU5ErkJggg==",
+        "mime": "image/png",
+        "ext": "png"
+      }
+    },
+    "graph": {
+      "nodes": [
+        {"id": "paid", "type": "llm", "fields": {"model": "m", "prompt": "hi"}},
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "m", "type": "mask", "fields": {}},
+        {"id": "p", "type": "inpaint", "fields": {"model": "m"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "image"}, "to": {"node": "m", "port": "image"}},
+        {"from": {"node": "a", "port": "image"}, "to": {"node": "p", "port": "image"}},
+        {"from": {"node": "m", "port": "image"}, "to": {"node": "p", "port": "mask"}},
+        {"from": {"node": "paid", "port": "text"}, "to": {"node": "p", "port": "prompt"}}
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {
+        "code": "media-failed",
+        "message": {"$contains": "This picture has no see-through parts. Connect a cutout, or go by brightness instead."}
+      },
+      "refused": "m"
+    }
+  },
+  {
+    "name": "grey-before-the-run",
+    "note": "a PNG in greys without opacity",
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "json": {"choices": [{"message": {"content": "ok"}}], "x_nanogpt_pricing": {"cost": 0.01}}
+      }
+    ],
+    "assets": {
+      "pic": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAAAAABawyK/AAAAEElEQVR42mNgCFjwnwFEAAAQEwPfMd3TKgAAAABJRU5ErkJggg==",
+        "mime": "image/png",
+        "ext": "png"
+      }
+    },
+    "graph": {
+      "nodes": [
+        {"id": "paid", "type": "llm", "fields": {"model": "m", "prompt": "hi"}},
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "m", "type": "mask", "fields": {}}
+      ],
+      "links": [{"from": {"node": "a", "port": "image"}, "to": {"node": "m", "port": "image"}}]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {
+        "code": "media-failed",
+        "message": {"$contains": "This picture has no see-through parts. Connect a cutout, or go by brightness instead."}
+      },
+      "refused": "m"
+    }
+  },
+  {
+    "name": "palette-before-the-run",
+    "note": "a PNG with a palette whose colors are all solid",
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "json": {"choices": [{"message": {"content": "ok"}}], "x_nanogpt_pricing": {"cost": 0.01}}
+      }
+    ],
+    "assets": {
+      "pic": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAACAQMAAABFZu8gAAAABlBMVEX/AAAAAP9sof2OAAAADElEQVR42mMIYAgAAAFEAKGJ+IOKAAAAAElFTkSuQmCC",
+        "mime": "image/png",
+        "ext": "png"
+      }
+    },
+    "graph": {
+      "nodes": [
+        {"id": "paid", "type": "llm", "fields": {"model": "m", "prompt": "hi"}},
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "m", "type": "mask", "fields": {}}
+      ],
+      "links": [{"from": {"node": "a", "port": "image"}, "to": {"node": "m", "port": "image"}}]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {
+        "code": "media-failed",
+        "message": {"$contains": "This picture has no see-through parts. Connect a cutout, or go by brightness instead."}
+      },
+      "refused": "m"
+    }
+  },
+  {
+    "name": "webp-before-the-run",
+    "note": "a plain lossy WebP has no opacity either",
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "json": {"choices": [{"message": {"content": "ok"}}], "x_nanogpt_pricing": {"cost": 0.01}}
+      }
+    ],
+    "assets": {
+      "pic": {
+        "base64": "UklGRlYBAABXRUJQVlA4IEoBAADQHQCdASr0AcgAP3G42WW0ryunICgCkC4JaQDYCwfS+QBPYB77ZOQ99snIe+2TkN6IhkREREMiIiIhkREREMiikIiIiIhkREREMiIiIhkRE9xmIiIhkREREMiIiIhkRERNJERDIiIiIZERERDIiIiIZUuiIiIZERERDIiIiIZERERLZEQyIiIiGREREQyIiIiGRRSERFjREREQyIiIiGREREQ5xEQi2wiIiIhkREREMiIiIlsiIZdYhERERDIiIiIZERETSREQ/sQyIiIiGREREQyIiJxIiIiGREREQyIiIiGRERES2REMiIiIhkREREMiIiIhkRAAAP67t/Vu/2wVn+Mc1b1bebsQiIAABJQgY9eUAACOEAzavAU2rww9Ylw0uGlw0uGmKivqQJPtnUd5YgAAAPhBnp6enkeiMew/lPGfykpoQAAAAAA=",
+        "mime": "image/webp",
+        "ext": "webp"
+      }
+    },
+    "graph": {
+      "nodes": [
+        {"id": "paid", "type": "llm", "fields": {"model": "m", "prompt": "hi"}},
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "m", "type": "mask", "fields": {}}
+      ],
+      "links": [{"from": {"node": "a", "port": "image"}, "to": {"node": "m", "port": "image"}}]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {
+        "code": "media-failed",
+        "message": {"$contains": "This picture has no see-through parts. Connect a cutout, or go by brightness instead."}
+      },
+      "refused": "m"
+    }
+  },
+  {
+    "name": "clear-colors",
+    "note": "a PNG without a channel for opacity can still have one clear color, or clear entries in its palette",
+    "hide": ["ffmpeg"],
+    "apiKey": null,
+    "assets": {
+      "rgb": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAIAAAB2XpiaAAAABnRSTlMA/wAAAACkwsAdAAAAD0lEQVR42mP4zwAE/yEkABnzA/2+fwG3AAAAAElFTkSuQmCC",
+        "mime": "image/png",
+        "ext": "png"
+      },
+      "grey": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAAAAADcV1ARAAAAAnRSTlMAUB34nMwAAAANSURBVHjaY2AIWPAfAAM0AfAyzinUAAAAAElFTkSuQmCC",
+        "mime": "image/png",
+        "ext": "png"
+      },
+      "palette": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAMAAADO4v//AAAACVBMVEX/AAAAAP8A/wCHDR4IAAAAA3RSTlP/AICpVnMTAAAADUlEQVR42mNgYGRiBAAADQAF+5KfNAAAAABJRU5ErkJggg==",
+        "mime": "image/png",
+        "ext": "png"
+      }
+    },
+    "graph": {
+      "nodes": [
+        {"id": "rgb", "type": "upload", "fields": {"image": "{{data:rgb}}"}},
+        {"id": "m rgb", "type": "mask", "name": "Mask rgb", "fields": {}},
+        {"id": "grey", "type": "upload", "fields": {"image": "{{data:grey}}"}},
+        {"id": "m grey", "type": "mask", "name": "Mask grey", "fields": {}},
+        {"id": "palette", "type": "upload", "fields": {"image": "{{data:palette}}"}},
+        {"id": "m palette", "type": "mask", "name": "Mask palette", "fields": {}}
+      ],
+      "links": [
+        {"from": {"node": "rgb", "port": "image"}, "to": {"node": "m rgb", "port": "image"}},
+        {"from": {"node": "grey", "port": "image"}, "to": {"node": "m grey", "port": "image"}},
+        {"from": {"node": "palette", "port": "image"}, "to": {"node": "m palette", "port": "image"}}
+      ]
+    },
+    "expect": {
+      "outputs": {
+        "Mask rgb": {
+          "$media": "image/png",
+          "width": 4,
+          "height": 1,
+          "pixels": [[0, 0, "#000000ff", 0], [1, 0, "#ffffffff", 0], [2, 0, "#000000ff", 0], [3, 0, "#ffffffff", 0]]
+        },
+        "Mask grey": {
+          "$media": "image/png",
+          "width": 4,
+          "height": 1,
+          "pixels": [[0, 0, "#ffffffff", 0], [1, 0, "#000000ff", 0], [2, 0, "#ffffffff", 0], [3, 0, "#ffffffff", 0]]
+        },
+        "Mask palette": {
+          "$media": "image/png",
+          "width": 4,
+          "height": 1,
+          "pixels": [[0, 0, "#ffffffff", 0], [1, 0, "#000000ff", 0], [2, 0, "#ffffffff", 0], [3, 0, "#000000ff", 0]]
+        }
+      },
+      "costUsd": 0,
+      "requests": []
+    }
+  },
+  {
+    "name": "recipe-before-the-run",
+    "note": "a Texture maker recipe is always drawn solid",
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "json": {"choices": [{"message": {"content": "ok"}}], "x_nanogpt_pricing": {"cost": 0.01}}
+      }
+    ],
+    "graph": {
+      "nodes": [
+        {"id": "paid", "type": "llm", "fields": {"model": "m", "prompt": "hi"}},
+        {"id": "a", "type": "upload", "fields": {"image": "", "texture": {"v": 1, "a": 361, "b": 273, "mix": 0.5, "seed": 7, "size": 512}}},
+        {"id": "m", "type": "mask", "fields": {}}
+      ],
+      "links": [{"from": {"node": "a", "port": "image"}, "to": {"node": "m", "port": "image"}}]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {
+        "code": "media-failed",
+        "message": {"$contains": "This picture has no see-through parts. Connect a cutout, or go by brightness instead."}
+      },
+      "refused": "m"
+    }
+  },
+  {
+    "name": "lettering-before-the-run",
+    "note": "so are the words of a Lettering step",
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "json": {"choices": [{"message": {"content": "ok"}}], "x_nanogpt_pricing": {"cost": 0.01}}
+      }
+    ],
+    "graph": {
+      "nodes": [
+        {"id": "paid", "type": "llm", "fields": {"model": "m", "prompt": "hi"}},
+        {"id": "w", "type": "lettering", "fields": {"text": "Hi"}},
+        {"id": "m", "type": "mask", "fields": {}}
+      ],
+      "links": [{"from": {"node": "w", "port": "image"}, "to": {"node": "m", "port": "image"}}]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {
+        "code": "media-failed",
+        "message": {"$contains": "This picture has no see-through parts. Connect a cutout, or go by brightness instead."}
+      },
+      "refused": "m"
+    }
+  },
+  {
+    "name": "qr-before-the-run",
+    "note": "so is a QR code, whatever it lies on",
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "json": {"choices": [{"message": {"content": "ok"}}], "x_nanogpt_pricing": {"cost": 0.01}}
+      }
+    ],
+    "assets": {"pic": {"png": [400, 400, "#33669980"]}},
+    "graph": {
+      "nodes": [
+        {"id": "paid", "type": "llm", "fields": {"model": "m", "prompt": "hi"}},
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "q", "type": "qr", "fields": {"text": "nanoodle.com", "look": "plain"}},
+        {"id": "m", "type": "mask", "fields": {}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "image"}, "to": {"node": "q", "port": "image"}},
+        {"from": {"node": "q", "port": "image"}, "to": {"node": "m", "port": "image"}}
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {
+        "code": "media-failed",
+        "message": {"$contains": "This picture has no see-through parts. Connect a cutout, or go by brightness instead."}
+      },
+      "refused": "m"
+    }
+  },
+  {
+    "name": "mask-before-the-run",
+    "note": "so is a mask: a second one has to go by brightness",
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "json": {"choices": [{"message": {"content": "ok"}}], "x_nanogpt_pricing": {"cost": 0.01}}
+      }
+    ],
+    "assets": {"pic": {"png": [4, 4, "#33669980"]}},
+    "graph": {
+      "nodes": [
+        {"id": "paid", "type": "llm", "fields": {"model": "m", "prompt": "hi"}},
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "m1", "type": "mask", "fields": {}},
+        {"id": "m2", "type": "mask", "fields": {}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "image"}, "to": {"node": "m1", "port": "image"}},
+        {"from": {"node": "m1", "port": "image"}, "to": {"node": "m2", "port": "image"}}
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {
+        "code": "media-failed",
+        "message": {"$contains": "This picture has no see-through parts. Connect a cutout, or go by brightness instead."}
+      },
+      "refused": "m2"
+    }
+  },
+  {
+    "name": "resized-before-the-run",
+    "note": "and a solid picture stays solid when it is resized",
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "json": {"choices": [{"message": {"content": "ok"}}], "x_nanogpt_pricing": {"cost": 0.01}}
+      }
+    ],
+    "assets": {
+      "pic": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAEXRFWHRDb21tZW50AHRSTlMgSURBVKEFTXYAAAAUSURBVHjaY/jPwABHSMz/DAMpAQADWC/R02uSzQAAAABJRU5ErkJggg==",
+        "mime": "image/png",
+        "ext": "png"
+      }
+    },
+    "graph": {
+      "nodes": [
+        {"id": "paid", "type": "llm", "fields": {"model": "m", "prompt": "hi"}},
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "r", "type": "resize", "fields": {"width": 4}},
+        {"id": "m", "type": "mask", "fields": {}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "image"}, "to": {"node": "r", "port": "image"}},
+        {"from": {"node": "r", "port": "image"}, "to": {"node": "m", "port": "image"}}
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {
+        "code": "media-failed",
+        "message": {"$contains": "This picture has no see-through parts. Connect a cutout, or go by brightness instead."}
+      },
+      "refused": "m"
+    }
+  },
+  {
+    "name": "one-of-two-pictures",
+    "note": "two wires may lead to one port when one of the steps may fail. Which picture comes is not known before the run, so nothing is refused, whichever wire is first",
+    "hide": ["chrome", "ffmpeg"],
+    "apiKey": null,
+    "assets": {"pic": {"png": [4, 4, "#33669980"]}},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "upload", "fields": {"image": "{{data:pic}}"}},
+        {"id": "w", "type": "lettering", "fields": {"text": "Hi", "onError": "skip"}},
+        {"id": "m", "type": "mask", "name": "One", "fields": {}},
+        {"id": "n", "type": "mask", "name": "Two", "fields": {}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "image"}, "to": {"node": "m", "port": "image"}},
+        {"from": {"node": "w", "port": "image"}, "to": {"node": "m", "port": "image"}},
+        {"from": {"node": "w", "port": "image"}, "to": {"node": "n", "port": "image"}},
+        {"from": {"node": "a", "port": "image"}, "to": {"node": "n", "port": "image"}}
+      ]
+    },
+    "expect": {
+      "statuses": {"w": "skipped", "m": "done", "n": "done"},
+      "outputs": {
+        "One": {"$media": "image/png", "width": 4, "height": 4, "pixels": [[0, 0, "#ffffffff", 0]]},
+        "Two": {"$media": "image/png", "width": 4, "height": 4, "pixels": [[0, 0, "#ffffffff", 0]]}
+      },
+      "costUsd": 0,
+      "requests": []
+    }
+  },
+  {
     "name": "without-a-picture",
     "note": "a mask needs a picture",
     "routes": [
