@@ -65,6 +65,7 @@ export function planPictures({ catalog, model, wired, mesh, reference }) {
   if (mesh && spec?.key !== "multiview_image_urls") throw unsupported("this model takes a 3D file or several pictures, not both — remove one of them");
   if (!spec) throw unsupported(`this 3D model takes one picture, and ${ports.length} are wired — remove the others, or pick a model that takes several`);
   const tooMany = () => unsupported(`this 3D model takes at most ${spec.max} pictures — remove the others, or pick a model that takes more`);
+  if (plan.reference === "texture_image_url" && params.texture_image_urls) plan.reference = "texture_image_urls";
   if (spec.named) {
     if (ports.at(-1) > spec.max) throw tooMany();
     return { ...plan, key: spec.key, views: ports.slice(1).map((port) => ({ port, side: spec.sides[port - 1] })) };
@@ -73,7 +74,6 @@ export function planPictures({ catalog, model, wired, mesh, reference }) {
   const gap = spec.sides?.find((_, i) => i < ports.length && !ports.includes(i + 1));
   if (gap) throw missing(`connect the ${view(gap)} too — this model takes the views in a fixed order`);
   if (ports.length < spec.min) throw missing(`this 3D model needs at least ${spec.min} pictures, or a single one`);
-  if (plan.reference === "texture_image_url" && params.texture_image_urls) plan.reference = "texture_image_urls";
   return { ...plan, image: null, key: spec.key, views: ports.map((port) => ({ port })) };
 }
 

@@ -18,145 +18,6 @@
               }
             }
           }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
-              }
-            }
-          }
         }
       ]
     },
@@ -218,145 +79,6 @@
               }
             }
           }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
-              }
-            }
-          }
         }
       ]
     },
@@ -392,145 +114,6 @@
               }
             }
           }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
-              }
-            }
-          }
         }
       ]
     },
@@ -553,39 +136,17 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
           "id": "named",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
             "parameters": {
+              "texture_image_url": { "type": "text" },
+              "texture_image_urls": {
+                "type": "array",
+                "maxItems": 4,
+                "items": { "type": "string" },
+                "description": "Texture references."
+              },
               "view_right": { "type": "string" },
               "view_images": {
                 "type": "array",
@@ -597,111 +158,6 @@
                     "image_url": { "type": "string" }
                   }
                 }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -757,39 +213,17 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
           "id": "named",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
             "parameters": {
+              "texture_image_url": { "type": "text" },
+              "texture_image_urls": {
+                "type": "array",
+                "maxItems": 4,
+                "items": { "type": "string" },
+                "description": "Texture references."
+              },
               "view_right": { "type": "string" },
               "view_images": {
                 "type": "array",
@@ -801,111 +235,6 @@
                     "image_url": { "type": "string" }
                   }
                 }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -965,39 +294,17 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
           "id": "named",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
             "parameters": {
+              "texture_image_url": { "type": "text" },
+              "texture_image_urls": {
+                "type": "array",
+                "maxItems": 4,
+                "items": { "type": "string" },
+                "description": "Texture references."
+              },
               "view_right": { "type": "string" },
               "view_images": {
                 "type": "array",
@@ -1009,111 +316,6 @@
                     "image_url": { "type": "string" }
                   }
                 }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -1135,39 +337,17 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
           "id": "named",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
             "parameters": {
+              "texture_image_url": { "type": "text" },
+              "texture_image_urls": {
+                "type": "array",
+                "maxItems": 4,
+                "items": { "type": "string" },
+                "description": "Texture references."
+              },
               "view_right": { "type": "string" },
               "view_images": {
                 "type": "array",
@@ -1179,111 +359,6 @@
                     "image_url": { "type": "string" }
                   }
                 }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -1313,55 +388,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
           "id": "loose",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -1386,82 +412,6 @@
                 "label": "Format",
                 "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
                 "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -1504,55 +454,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
           "id": "loose",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -1577,82 +478,6 @@
                 "label": "Format",
                 "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
                 "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -1699,55 +524,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
           "id": "loose",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -1772,82 +548,6 @@
                 "label": "Format",
                 "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
                 "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -1890,84 +590,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
           "id": "single",
           "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -1978,67 +600,6 @@
                 "label": "Format",
                 "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
                 "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -2068,55 +629,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
           "id": "loose",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -2141,82 +653,6 @@
                 "label": "Format",
                 "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
                 "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -2267,55 +703,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
           "id": "loose",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -2340,82 +727,6 @@
                 "label": "Format",
                 "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
                 "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -2463,44 +774,22 @@
     }
   },
   {
-    "name": "reference-for-a-mesh",
-    "note": "a style picture for a mesh",
+    "name": "reference-beside-named-sides",
+    "note": "also when the views go out with their sides",
     "catalog": {
       "model3d": [
-        {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
         {
           "id": "named",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
             "parameters": {
+              "texture_image_url": { "type": "text" },
+              "texture_image_urls": {
+                "type": "array",
+                "maxItems": 4,
+                "items": { "type": "string" },
+                "description": "Texture references."
+              },
               "view_right": { "type": "string" },
               "view_images": {
                 "type": "array",
@@ -2515,110 +804,60 @@
               }
             }
           }
-        },
+        }
+      ]
+    },
+    "assets": { "model": { "fixture": "../media/fixtures/tower.gltf", "mime": "model/gltf+json" } },
+    "graph": {
+      "nodes": [
+        { "id": "image", "type": "text", "fields": { "text": "https://cdn.example/image.png" } },
+        { "id": "image4", "type": "text", "fields": { "text": "https://cdn.example/image4.png" } },
+        { "id": "reference", "type": "text", "fields": { "text": "https://cdn.example/reference.png" } },
+        { "id": "v", "type": "model3d", "name": "Mesh", "fields": { "model": "named" } }
+      ],
+      "links": [
+        { "id": "1", "from": { "node": "image", "port": "text" }, "to": { "node": "v", "port": "image" } },
+        { "id": "2", "from": { "node": "image4", "port": "text" }, "to": { "node": "v", "port": "image4" } },
+        { "id": "3", "from": { "node": "reference", "port": "text" }, "to": { "node": "v", "port": "reference" } }
+      ]
+    },
+    "routes": [
+      { "method": "POST", "path": "^/api/generate-video$", "json": { "runId": "run-1", "cost": 0.5 } },
+      {
+        "path": "^/api/video/status",
+        "json": { "data": { "status": "COMPLETED", "output": { "kind": "3d", "format": "glb", "model_url": "{{other}}/m.gltf" } } }
+      },
+      { "origin": "other", "path": "^/m\\.gltf$", "asset": "model", "record": false }
+    ],
+    "expect": {
+      "statuses": { "v": "done" },
+      "outputs": { "Mesh": { "$media": "*", "same": "{{data:model}}" } },
+      "warnings": 0,
+      "requests": [
         {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
+          "method": "POST",
+          "path": "/api/generate-video",
+          "bodyExact": {
+            "model": "named",
+            "imageDataUrl": "https://cdn.example/image.png",
+            "view_images": [{ "view": "right", "image_url": "https://cdn.example/image4.png" }],
+            "texture_image_urls": ["https://cdn.example/reference.png"]
           }
         },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
+        { "path": "/api/video/status?requestId=run-1" }
+      ]
+    }
+  },
+  {
+    "name": "reference-for-a-mesh",
+    "note": "a style picture for a mesh",
+    "catalog": {
+      "model3d": [
         {
           "id": "dress",
           "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
           "supported_parameters": {
             "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
-              }
-            }
           }
         }
       ]
@@ -2670,157 +909,10 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
           "id": "split",
           "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
           "supported_parameters": {
             "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
-              }
-            }
           }
         }
       ]
@@ -2883,145 +975,6 @@
               }
             }
           }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
-              }
-            }
-          }
         }
       ]
     },
@@ -3068,114 +1021,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
           "id": "paint",
           "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -3186,36 +1031,6 @@
                 "maxItems": 4,
                 "items": { "type": "string" },
                 "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
                 "minItems": 1
               }
             }
@@ -3269,144 +1084,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
           "id": "hyper3d/lowpoly",
           "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -3444,144 +1121,6 @@
     "note": "the low-poly model is told to work on the mesh",
     "catalog": {
       "model3d": [
-        {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
         {
           "id": "hyper3d/lowpoly",
           "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
@@ -3635,144 +1174,6 @@
     "note": "it makes a mesh of its own when none is wired",
     "catalog": {
       "model3d": [
-        {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
         {
           "id": "hyper3d/lowpoly",
           "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
@@ -3830,144 +1231,6 @@
     "note": "but not when it is set to work on one",
     "catalog": {
       "model3d": [
-        {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
         {
           "id": "hyper3d/lowpoly",
           "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
@@ -4029,131 +1292,6 @@
                 "maxItems": 6,
                 "items": { "type": "string" },
                 "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -4222,24 +1360,17 @@
           }
         },
         {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
           "id": "named",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
             "parameters": {
+              "texture_image_url": { "type": "text" },
+              "texture_image_urls": {
+                "type": "array",
+                "maxItems": 4,
+                "items": { "type": "string" },
+                "description": "Texture references."
+              },
               "view_right": { "type": "string" },
               "view_images": {
                 "type": "array",
@@ -4251,111 +1382,6 @@
                     "image_url": { "type": "string" }
                   }
                 }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -4389,39 +1415,17 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
           "id": "named",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
             "parameters": {
+              "texture_image_url": { "type": "text" },
+              "texture_image_urls": {
+                "type": "array",
+                "maxItems": 4,
+                "items": { "type": "string" },
+                "description": "Texture references."
+              },
               "view_right": { "type": "string" },
               "view_images": {
                 "type": "array",
@@ -4462,82 +1466,6 @@
                 "label": "Format",
                 "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
                 "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -4586,55 +1514,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
           "id": "loose",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -4659,82 +1538,6 @@
                 "label": "Format",
                 "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
                 "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -4756,84 +1559,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
           "id": "single",
           "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -4844,67 +1569,6 @@
                 "label": "Format",
                 "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
                 "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -4950,84 +1614,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
           "id": "single",
           "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -5038,67 +1624,6 @@
                 "label": "Format",
                 "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
                 "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -5144,55 +1669,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
           "id": "loose",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -5217,82 +1693,6 @@
                 "label": "Format",
                 "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
                 "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -5338,55 +1738,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
           "id": "loose",
           "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -5411,82 +1762,6 @@
                 "label": "Format",
                 "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
                 "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "no-glb",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
@@ -5532,99 +1807,6 @@
     "catalog": {
       "model3d": [
         {
-          "id": "fixed",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, left, back, right.",
-                "minItems": 2
-              }
-            }
-          }
-        },
-        {
-          "id": "six",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "images": {
-                "type": "array",
-                "maxItems": 6,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object: front, back, left, right, top, bottom. The first is required."
-              }
-            }
-          }
-        },
-        {
-          "id": "named",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "view_right": { "type": "string" },
-              "view_images": {
-                "type": "array",
-                "maxItems": 7,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "view": { "type": "string", "enum": ["back", "left", "right", "top", "bottom", "left_front", "right_front"] },
-                    "image_url": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "loose",
-          "architecture": { "input_modalities": ["image", "text"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Ordered views of one object, JPG or PNG.",
-                "minItems": 1
-              },
-              "texture_image_url": { "type": "text" },
-              "texture_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "Texture references for multi-image input only."
-              },
-              "style": { "type": "object", "label": "Style" },
-              "target_formats": {
-                "type": "multiselect",
-                "label": "Format",
-                "options": [{ "value": "glb", "label": "glb" }, { "value": "obj", "label": "obj" }, { "value": "fbx", "label": "fbx" }],
-                "default": ["glb", "obj"]
-              }
-            }
-          }
-        },
-        {
-          "id": "single",
-          "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "image_url": { "type": "string" },
-              "file_format": {
-                "type": "select",
-                "label": "Format",
-                "options": [{ "value": "GLB", "label": "GLB" }, { "value": "FBX", "label": "FBX" }],
-                "default": "FBX"
-              }
-            }
-          }
-        },
-        {
           "id": "no-glb",
           "architecture": { "input_modalities": ["image"], "output_modalities": ["3d"] },
           "supported_parameters": {
@@ -5635,52 +1817,6 @@
                 "label": "Format",
                 "options": [{ "value": "OBJ", "label": "OBJ" }, { "value": "FBX", "label": "FBX" }],
                 "default": "FBX"
-              }
-            }
-          }
-        },
-        {
-          "id": "paint",
-          "architecture": { "input_modalities": ["3d", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string", "required": true },
-              "multiview_image_urls": {
-                "type": "array",
-                "maxItems": 4,
-                "items": { "type": "string" },
-                "description": "One to four views. First is front.",
-                "minItems": 1
-              }
-            }
-          }
-        },
-        {
-          "id": "dress",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "style_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "split",
-          "architecture": { "input_modalities": ["3d"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": { "model_url": { "type": "string", "required": true }, "ref_image": { "type": "text" } }
-          }
-        },
-        {
-          "id": "hyper3d/lowpoly",
-          "architecture": { "input_modalities": ["3d", "text", "image"], "output_modalities": ["3d"] },
-          "supported_parameters": {
-            "parameters": {
-              "model_url": { "type": "string" },
-              "image_urls": {
-                "type": "array",
-                "maxItems": 5,
-                "items": { "type": "string" },
-                "description": "References. Use instead of model_url.",
-                "minItems": 1
               }
             }
           }
