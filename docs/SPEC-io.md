@@ -196,6 +196,10 @@ The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion
 | `llm` | format | select | `Text` | Text, JSON |
 | `llm` | reasoningEffort | select | `default` | suggested: default, low, medium, high |
 | `llm` | showThinking | boolean | — | true, false |
+| `mask` | from | select | `transparency` | transparency, brightness |
+| `mask` | level | number | `50` | — |
+| `mask` | grow | number | `0` | — |
+| `mask` | invert | boolean | `false` | true, false |
 | `music` | lyrics | textarea | — | — |
 | `music` | instrumental | boolean | — | true, false |
 | `music` | duration | number | — | — |

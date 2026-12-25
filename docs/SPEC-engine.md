@@ -36,6 +36,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | Required text or media that is neither wired, saved nor supplied | `missing-input` |
 | A song model that needs [lyrics](#sound), and there are none | `missing-input` |
 | A [`url`](SPEC-format.md#public-links) of an Image, Audio or Video input that is no full `https` link, or that only your own computer or network can open | `invalid-input` |
+| A JPEG in the graph for a `mask` that goes by transparency | `media-failed` |
 | Words for `lettering` that are [too many](#lettering-and-texture-maker-recipes) | `invalid-input` |
 | A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
 | A picture, sound or clip wired to a model that the [catalog](#catalogs) says cannot take it | `unsupported-model-input` |
@@ -511,7 +512,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `render3d` | Chromium or Chrome. For a video also `ffmpeg` and an H.264 encoder. |
 | `lettering` | Chromium or Chrome |
 | `upload` whose picture is a Texture maker recipe | Chromium or Chrome |
-| `resize`, `inpaint`, `composite`, `depthshift`, `decide` with an [SVG](#svg) | Chromium or Chrome |
+| `resize`, `mask`, `inpaint`, `composite`, `depthshift`, `decide` with an [SVG](#svg) | Chromium or Chrome |
 
 - Other formats need `ffmpeg` and `ffprobe` on `PATH`, version 4.4 or later. A step that finds them missing fails with `missing-tool`.
 - Chromium is found on `PATH`, in Playwright's folder, or at the path in `NANOODLE_CHROME` or `CHROME_PATH`.
@@ -531,6 +532,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `slice-3d` | Layers of a GLB, a self-contained glTF or a Gaussian PLY as one strip, with a layout and a preview. With `frames` above 1, one strip per pose of the animation `clip`. A PLY has no animation: `frames` above 1 or a `clip` is `invalid-setting`. |
 | `sprite-stack-render` | Draws the strip as a turned stack. An animated strip or `turntable` also gives a video. |
 | `render3d` | A picture or a turntable video of a GLB or a self-contained glTF. For a video a `transparent` background is drawn as `#000000`, so that soft edges blend into it. |
+| `mask` | A [black and white picture](#masks) of what is solid or bright in another one, for `inpaint`. A PNG of the same size. |
 | `lettering` | Words cut from one material and sewn on another. A JPEG of 1024 × 1024 pixels. |
 | `upload` | Hands on its picture. A Texture maker recipe is drawn first: a JPEG of 1024 × 1024 pixels for `size` 1024, otherwise of 512 × 512. |
 
@@ -580,6 +582,26 @@ top    = round((H − height) × (y ÷ 100))
 - **Other local steps and `decide`** draw it at its own size, at most 8192 pixels a side, and go on as with a PNG.
 - **Chromium** draws it, on `page.html` in the package's `page-assets` or `page_assets` folder. The `README.md` there describes its jobs `svgSize` and `svgPicture`. No script in it runs. Nothing is fetched for it and no file is read: links to pictures, styles and fonts stay empty. HTML inside it is drawn, as in the editor. Letters come from the fonts of the computer.
 - **Without Chromium** the run is refused with `missing-tool` when the step is sure to get an SVG: a `data:` URL in the step itself or in an `upload` that is wired to it, given with `--input` or saved, or the port `image` or `images` of an `image`, `edit` or `inpaint` step whose model makes nothing else. Those models are `ideogram/vector` and `recraft-ai/recraft-vectorize/image-to-vector`. In any other case, also for a link, the step fails with `missing-tool` when the SVG arrives.
+
+### Masks
+
+`mask` makes every pixel of a picture white (`#ffffff`) or black (`#000000`), always fully opaque. The sums are in 64-bit floating point. R, G, B and A are the pixel's colour and opacity, 0 to 255.
+
+1. **Value.** With `from` set to `brightness` it is `(0.299 × R + 0.587 × G + 0.114 × B) × A ÷ 255`, so that a clear pixel counts as dark. With anything else it is A.
+2. **Cut-off.** A pixel is white when `value + 0.000001 ≥ level × 2.55`. A `level` below 1 is 1 and one above 100 is 100. It may have a fraction. The small number makes white bright enough for 100.
+3. **Swap.** With `invert`, black and white change places.
+4. **Grow.** `grow` is moved into −1000 to 1000 and then rounded: to the nearest whole number, and to the higher one of two that are as near, so 1.5 is 2 and −1.5 is −1. Above 0, every pixel becomes white that has a white one within that distance: one that lies `dx` pixels across and `dy` pixels down, with dx² + dy² ≤ grow². Below 0, every pixel becomes black that has a black one within the distance, by the same rule. What lies outside the picture is neither black nor white.
+
+`level` is 50 and `grow` is 0 when they are not set. A distance of up to 1000 pixels asks for a way that does not look at every pixel around every other one: first find the distance to the nearest white pixel up or down in each column, then see in each row how far to both sides such a column reaches.
+
+Two results are `media-failed`:
+
+| Problem | Message |
+| --- | --- |
+| Not by brightness, and no pixel of the picture is less than fully opaque | `This picture has no see-through parts. Connect a cutout, or go by brightness instead.` |
+| No pixel of the mask is white | `Nothing is white in this mask. Change the cut-off, or swap black and white.` |
+
+A JPEG has no see-through parts, so one that the graph itself holds stops the run before it starts. The first bytes of the `data:` URL tell, not its type.
 
 ### Reading a clip
 

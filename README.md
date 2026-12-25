@@ -272,8 +272,8 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **depthshift** (a picture with a depth map
-into a moving video) and **lettering** (words cut from cloth or any picture) are local too.
-They need no key.
+into a moving video), **mask** (black and white, for inpaint) and **lettering** (words cut
+from cloth or any picture) are local too. They need no key.
 
 [Every step with its ports, fields and needs](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-format.md#node-types-and-ports).
 

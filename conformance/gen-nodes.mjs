@@ -31,6 +31,7 @@ const REQUIRED = {
   vupload: [{ ports: ["video"], fields: ["video", "url"], unless: "optional" }],
   mupload: [{ ports: ["model"], fields: ["model"], unless: "optional" }],
   resize: [{ ports: ["image"] }],
+  mask: [{ ports: ["image"] }],
   vision: [{ ports: ["image"] }],
   edit: [{ ports: ["image*"] }],
   inpaint: [{ ports: ["image"], fields: ["image"] }, { ports: ["mask"], fields: ["mask"] }],
@@ -67,7 +68,7 @@ const SVG = [{ program: "chrome", when: "a picture is an SVG" }];
 const NEEDS_WHEN = {
   combine: [{ program: "ffmpeg", when: "dedup is on, which is the default" }],
   upload: [{ program: "chrome", when: "its picture is drawn from a Texture maker recipe, the texture field" }],
-  resize: SVG, composite: SVG, inpaint: SVG, depthshift: SVG, decide: SVG,
+  resize: SVG, mask: SVG, composite: SVG, inpaint: SVG, depthshift: SVG, decide: SVG,
 };
 
 // Settings of the run itself, which never take a wire. A wire to one is refused with unsupported-target-port.

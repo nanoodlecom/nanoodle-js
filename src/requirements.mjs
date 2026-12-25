@@ -15,6 +15,7 @@ import { loraParams } from "./lora.mjs";
 import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
 import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { AUDIO_LYRICS_MODEL_RE, AUDIO_URL_MODELS, IMG_INPUT_ROLES, MESH_MODE_MODELS, ruleFor } from "./model-rules.mjs";
+import { checkMaskSource } from "./mask.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
@@ -28,6 +29,7 @@ const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio inpu
 /** Ports that must carry a value, with the message when one does not. */
 const REQUIRED_PORTS = {
   resize: { image: IMAGE },
+  mask: { image: IMAGE },
   vision: { image: IMAGE },
   ivideo: { image: IMAGE },
   vedit: { video: VIDEO },
@@ -230,6 +232,7 @@ function checkHeldMedia(type, f, { media, ports, known }) {
   if (type === "remix" && held("audio").length > MEDIA_INLINE_MAX && known("model", "extraJson") && !sendsAudioLink(f)) {
     throw tooLarge("source audio is too large to inline (~4 MB send limit) — use a shorter clip");
   }
+  if (type === "mask" && known("from")) checkMaskSource(held("image"), f.from);
   if (type === "llm") for (const port of ["audio", "video"]) if (held(port)) checkInlineClip(held(port), port);
   if (type === "transcribe" && /;base64,/i.test(held("audio")) && held("audio").length > TRANSCRIBE_MAX_BYTES / 3 * 4 + 200) {
     throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip");

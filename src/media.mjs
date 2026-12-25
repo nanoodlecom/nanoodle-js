@@ -268,13 +268,16 @@ export function dataUrlBytes(url) {
   }
 }
 
-/** Does this data: URL hold an SVG? Only its start is decoded. A link says no: nobody knows yet what it leads to. */
-export function isSvgUrl(value) {
-  if (!isDataUrl(value)) return false;
+/** What the first bytes of a data: URL show, "" for anything else. Only its start is decoded. */
+export function dataUrlType(value) {
+  if (!isDataUrl(value)) return "";
   const start = value.indexOf(",") + 1, base64 = /;base64[;,]/i.test(value.slice(0, start));
-  try { return sniffMime(dataUrlBytes(base64 ? value.slice(0, start + SVG_HEAD / 3 * 4) : value).bytes) === "image/svg+xml"; }
-  catch { return false; }
+  try { return sniffMime(dataUrlBytes(base64 ? value.slice(0, start + SVG_HEAD / 3 * 4) : value).bytes); }
+  catch { return ""; }
 }
+
+/** Does this data: URL hold an SVG? A link says no: nobody knows yet what it leads to. */
+export const isSvgUrl = (value) => dataUrlType(value) === "image/svg+xml";
 
 /**
  * Internal hosted-media GET, without credentials. A busy host, a lost connection or a cut-off body

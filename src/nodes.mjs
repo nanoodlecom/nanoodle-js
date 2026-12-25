@@ -23,6 +23,7 @@ import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 import { headless } from "./ffmpeg.mjs";
+import { maskImage } from "./mask.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 
@@ -454,6 +455,12 @@ const STEPS = {
         background: n.fields.background || "transparent",
       }, media),
     };
+  },
+
+  async mask(n, inp, ctx) {
+    const { from, level, grow, invert } = n.fields;
+    const options = { from, level: jsNumber(level) ?? 50, grow: jsNumber(grow) ?? 0, invert: /^(true|1)$/i.test(String(invert)) };
+    return { image: await maskImage(inp.image, options, mediaOpts(ctx)) };
   },
 
   async render3d(n, inp, ctx) {

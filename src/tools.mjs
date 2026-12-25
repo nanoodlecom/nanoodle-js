@@ -23,7 +23,7 @@ const NEEDS = {
 };
 
 /** Step type → the ports whose pictures it draws. For an SVG that takes Chromium. */
-const DRAWS = { resize: /^image$/, inpaint: /^(?:image|mask)$/, composite: EDIT_IMG_RE, depthshift: /^(?:image|depth)$/, decide: IMG_PORT_RE };
+const DRAWS = { resize: /^image$/, mask: /^image$/, inpaint: /^(?:image|mask)$/, composite: EDIT_IMG_RE, depthshift: /^(?:image|depth)$/, decide: IMG_PORT_RE };
 
 /**
  * @param {string} type node type

@@ -1337,6 +1337,77 @@
     }
    ]
   },
+  "mask": {
+   "title": "Mask",
+   "runs": "local",
+   "aliases": [],
+   "portAliases": {},
+   "inputPorts": [
+    "image"
+   ],
+   "inputPortFamilies": [],
+   "unsupportedInputPorts": [],
+   "wireableFields": [
+    "from",
+    "grow",
+    "invert",
+    "level",
+    "timeoutMs"
+   ],
+   "outputs": [
+    {
+     "name": "image",
+     "type": "image"
+    }
+   ],
+   "extraOutputPorts": [],
+   "outputPortFamilies": [],
+   "required": [
+    {
+     "ports": [
+      "image"
+     ]
+    }
+   ],
+   "needs": [],
+   "needsWhen": [
+    {
+     "program": "chrome",
+     "when": "a picture is an SVG"
+    }
+   ],
+   "inputs": [],
+   "settings": [
+    {
+     "field": "from",
+     "label": "White is",
+     "kind": "select",
+     "options": [
+      "transparency",
+      "brightness"
+     ],
+     "default": "transparency"
+    },
+    {
+     "field": "level",
+     "label": "Cut-off (%)",
+     "kind": "number",
+     "default": "50"
+    },
+    {
+     "field": "grow",
+     "label": "Grow the white (px)",
+     "kind": "number",
+     "default": "0"
+    },
+    {
+     "field": "invert",
+     "label": "Swap black and white",
+     "kind": "boolean",
+     "default": false
+    }
+   ]
+  },
   "model3d": {
    "title": "3D model",
    "runs": "network",

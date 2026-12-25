@@ -208,6 +208,12 @@ export const SETTING_SPECS = {
     { f: "gap", label: "Gap (px)", kind: "number", def: "0" },
     { f: "background", label: "Background", kind: "select", options: ["transparent", "dark", "light"], def: "transparent" },
   ],
+  mask: [
+    { f: "from", label: "White is", kind: "select", options: ["transparency", "brightness"], def: "transparency" },
+    { f: "level", label: "Cut-off (%)", kind: "number", def: "50" },
+    { f: "grow", label: "Grow the white (px)", kind: "number", def: "0" },
+    { f: "invert", label: "Swap black and white", kind: "boolean", def: false },
+  ],
   lettering: [
     { f: "font", label: "Font", kind: "select", options: ["rounded", "varsity", "slab", "serif", "script", "western", "blackletter", "retro"], def: "rounded" },
     { f: "finish", label: "Finish", kind: "select", options: ["patch", "thread", "inlay"], def: "patch" },
