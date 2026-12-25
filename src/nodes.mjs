@@ -406,7 +406,7 @@ async function sendVideo(n, inp, ctx, opts, { image, keyframe, wires = extraWire
   const none = { url: null, what: "" }, prompt = promptOf(n, inp);
   const stills = wires.filter((wire) => wire.kind === "image"), others = wires.filter((wire) => wire.kind !== "image");
   const pictures = [image ?? none, keyframe ?? none, ...stills.map(({ port, value }) => ({ url: value, what: portName(port) }))];
-  const beside = { video: inlineLength(opts.videoDataUrl), audio: 0, text: 0 };
+  const beside = { video: inlineLength(opts.videoDataUrl), audio: 0, text: textLength(prompt) };
   for (const { kind, value } of others) beside[kind] += inlineLength(value);
   return videoOut(await sendPictures(n, pictures, beside, ctx, ([first, still, ...rest]) => {
     const sent = withVideoWires(opts, [...others, ...stills.map((wire, i) => ({ ...wire, value: rest[i] }))]);
@@ -576,7 +576,6 @@ const STEPS = {
     // JSON response_format on a non-structured_output model bills but returns empty — strip it
     const opts = { ...chatOpts(n), ...ownSettings(n, ctx, chatSettings(n, catItem(ctx.catalog, "chat", mdl(n)))) };
     if (opts.response_format && !chatModelCan(ctx.catalog, mdl(n), "structured_output")) delete opts.response_format;
-    // A chat model reads whole documents, so here the text needs room of its own.
     const beside = { text: textLength(prompt) + textLength(n.fields.system), audio: 0, video: 0 };
     for (const { input_audio: sound, video_url: clip } of clips) {
       if (sound) beside.audio += sound.data.length;
@@ -621,9 +620,10 @@ const STEPS = {
     const prompt = promptOf(n, inp);
     let want = Math.max(1, wholeNumber(n.fields.variations, 1));
     // clamp to the model's real max output (catalog item present but silent → 1, the
-    // conservative default; absent → unclamped) so we never bill for surplus images
-    const catIt = catItem(ctx.catalog, "image", mdl(n));
-    if (catIt) want = Math.min(want, (catIt.supported_parameters && catIt.supported_parameters.max_output_images) || 1);
+    // conservative default; absent → unclamped) so we never bill for surplus images.
+    // Some models make, and bill, the same number whatever they are asked for.
+    const catIt = catItem(ctx.catalog, "image", mdl(n)), { max_output_images: most, fixed_image_count: fixed } = catIt?.supported_parameters ?? {};
+    if (catIt) want = fixed > 1 ? fixed : Math.min(want, most || 1);
     const urls = await ctx.image({ prompt, model: mdl(n), ...await imageRequest(n, ctx), n: want, multi: true });
     const sel = Math.min(Math.max(0, wholeNumber(n.fields.sel, 0)), urls.length - 1);
     return { image: urls[sel], images: urls };
@@ -643,7 +643,7 @@ const STEPS = {
       }
     }
     const prompt = imagePrompt(n, inp, ctx), request = await imageRequest(n, ctx, imgs[0]);
-    return multiOut(await sendPictures(n, imgs.map((url) => ({ url, what: "source image" })), {}, ctx, (urls) => {
+    return multiOut(await sendPictures(n, imgs.map((url) => ({ url, what: "source image" })), { text: textLength(prompt) }, ctx, (urls) => {
       const src = urls.length > 1 ? urls : urls[0]; // array → multi-image composite; string → single edit
       return ctx.image({ prompt, model: mdl(n), imageDataUrl: src, ...request, multi: true, items: true });
     }));
@@ -663,7 +663,7 @@ const STEPS = {
     if (source === original) return multiOut(await paint(source, mask));
     // A copy that was drawn for the model can take more room than the file it was drawn from: a small AVIF is a large PNG.
     const drawn = await pictureSize(source);
-    return multiOut(await sendPictures(n, [{ url: source, what: "source image" }], { image: inlineLength(mask) }, ctx, async ([image]) => {
+    return multiOut(await sendPictures(n, [{ url: source, what: "source image" }], { image: inlineLength(mask), text: textLength(prompt) }, ctx, async ([image]) => {
       const sent = image === source ? drawn : await pictureSize(image);
       return paint(image, sent?.w === drawn?.w && sent?.h === drawn?.h ? mask : await maskFor(image));
     }));
@@ -738,7 +738,7 @@ const STEPS = {
     if (wires.length) return sendVideo(n, inp, ctx, own, { image: { url: picture, what: "portrait image" }, wires });
     let portrait; // as it went out last
     const post = (sound) => ctx.video(mdl(n), prompt, { [soundKey(sound)]: sound, ...own }, portrait);
-    const submit = (sound, refused) => sendPictures(n, [{ url: picture, what: "portrait image" }], { audio: inlineLength(sound) }, ctx, ([image]) => {
+    const submit = (sound, refused) => sendPictures(n, [{ url: picture, what: "portrait image" }], { audio: inlineLength(sound), text: textLength(prompt) }, ctx, ([image]) => {
       portrait = image;
       return post(sound);
     }, refused);
@@ -832,7 +832,7 @@ const STEPS = {
     const sent = [...new Set([...(plan.image == null ? [] : [plan.image]), ...plan.views.map((v) => v.port)])];
     const pictures = sent.map((port) => ({ url: wired[port === 1 ? "image" : "image" + port], what: plan.views.length ? "view image" : "source image" }));
     if (plan.reference) pictures.push({ url: inp.reference, what: "reference image" });
-    const result = await sendPictures(n, pictures, { model: inlineLength(mesh) }, ctx, (urls) => ctx.video(model, mods.text ? prompt : "", {
+    const result = await sendPictures(n, pictures, { model: inlineLength(mesh), text: textLength(prompt) }, ctx, (urls) => ctx.video(model, mods.text ? prompt : "", {
       extra: placePictures(settings, plan, (port) => urls[sent.indexOf(port)], urls[sent.length]),
       mediaKind: "model3d",
       wantAssets: true,

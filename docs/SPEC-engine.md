@@ -125,7 +125,7 @@ The input ports of a step have no saved value, so `join.a` gets the empty text o
 | Waiting for a transcription job | 30 minutes | library option | `timeout` |
 | Waiting for a video job | see [known differences](SPEC-report.md#known-differences) | library option | `timeout` |
 
-`0` means no limit. The nearest limit counts. A step's own clock starts when the step gets its turn.
+`0` means no limit. The nearest limit counts. A step's own clock starts when the step gets its turn. The time to open its wired files counts.
 
 A limit ends the waiting, not the work at the provider. What was sent may still be billed. Its job id stays in the report as `runId`.
 
@@ -269,7 +269,7 @@ A content link is fetched with the key, and only once: the file that came is als
    - text: `report`
 5. Without a mesh, the first file that is left is the 3D file.
 
-- A web page is no file. JSON is one only when `output_modalities` has `json` or there is no catalog entry: otherwise it is what a server says when it has no file.
+- A web page is no file, and no report either. JSON is one only when `output_modalities` has `json` or there is no catalog entry: otherwise it is what a server says when it has no file.
 - A file that cannot be read goes by steps 4 and 5, so that the output it was for is known to be [lost](#results-that-are-lost).
 - The mesh itself is not opened. When its content link answers with the file, and that is a picture, it counts as a file with the label `result`. A file in the lists with the link of the mesh is that mesh.
 - When only videos and sounds are left, the step fails with `empty-result`.
@@ -307,7 +307,7 @@ A request body holds about 4.4 MiB, and an audio file to transcribe 3.5 MiB. A p
 
 The pictures of a request go out as they are when each of their data URLs has at most 4,482,662 characters (the limit less 128 KiB for the rest of the request) and the whole request is within the limit. Otherwise they are made smaller. Links are never touched.
 
-**The room.** It is 4,482,662 characters, less what goes out inline beside the pictures: the clip of `vedit`, the reference clips and all sounds of a video step, the sound and the clip of `llm`, a mesh for `model3d`, and the mask of `inpaint` beside a picture that was redrawn. The texts of `llm` and `vision` count too, in bytes as they stand in the JSON. Those can be whole documents.
+**The room.** It is 4,482,662 characters, less what goes out inline beside the pictures: the clip of `vedit`, the reference clips and all sounds of a video step, the sound and the clip of `llm`, a mesh for `model3d`, and the mask of `inpaint` beside a picture that was redrawn. The prompt counts too, in bytes as it stands in the JSON, and so does the system prompt of an `llm`. Those can be whole documents.
 
 **The share of each picture.** Several pictures get equal shares of the room: the pictures of `edit` and `llm`, all the pictures of a video step (the first, the last, the character, the keyframe, the references that it sends, the presenter and the guest), the views of `model3d`. A picture that needs less than an equal share stays as it is, and leaves the rest to the others. For example, with room for 4,400,000 characters and pictures of 400,000, 5,000,000 and 6,000,000, the first stays and each of the others gets 2,000,000. Every picture is made from its original, never from a version that was already made smaller.
 
@@ -381,10 +381,10 @@ A length, size, shape, frame rate, number of samples or token limit is empty whe
 
 ### Links to this computer or its network
 
-These are `http` and `https` links whose host is one of these, once a URL parser has read it, so `http://2130706433/` is `127.0.0.1` too, and without a dot at its end:
+These are `http` and `https` links whose host is one of these, once a URL parser has read it, so `http://2130706433/` is `127.0.0.1` too, and without dots at its end:
 
 - an IPv4 address in 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12 or 192.168.0.0/16, also when it is written as IPv6 (`::ffff:192.168.1.10`);
-- another IPv6 address that starts with `::` in its shortest spelling, such as `::1`, or one in fc00::/7 or fe80::/10;
+- another IPv6 address that starts with `::` in its shortest spelling, such as `::1`, or one in fc00::/7, fe80::/10 or fec0::/10;
 - a name without a dot, such as `localhost` or `nas`, or one that ends in `.localhost`, `.local`, `.lan`, `.internal`, `.home`, `.corp` or `.home.arpa`.
 
 Only the text of the host counts. No name is looked up. NanoGPT cannot open such a link. And whoever writes one chooses what is read on the user's own network, and may get to see it. So it matters where the link comes from:
@@ -620,7 +620,7 @@ The prompts, the checks and the repairs are the same code in every executor. nan
 
 ### Pictures
 
-- `image` sends model, prompt, size and the number of pictures (`variations`). `sel` picks the one on the port `image`, counted from 0. All of them are on `images`.
+- `image` sends model, prompt, size and the number of pictures (`variations`, but at most the `max_output_images` of its catalog entry). A model with a `fixed_image_count` above 1 makes that many whatever it is asked for, so that number is sent. `sel` picks the one on the port `image`, counted from 0. All of them are on `images`.
 - `edit` sends its pictures in port order. The order can carry meaning. These models need both of the first two pictures: `flux-pro/v1/vto`, `google/virtual-try-on` and `bria/virtual-try-on` a person and a garment, `bria/product-holding` a person and a product. When one is missing, the step is refused before it is paid for (`missing-input`). So is a list of several pictures in one of these places (`invalid-input`).
 - `inpaint` [draws](#how-pictures-are-drawn) the mask on black at the size of the picture. White is repainted.
 - All three send the [settings that the model takes](#settings-that-only-some-models-take).

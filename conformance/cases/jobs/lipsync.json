@@ -1152,5 +1152,28 @@
       "errors": [{ "nodeId": "v", "code": "http", "message": { "$re": "up to 120 seconds" } }],
       "requests": [{ "method": "POST", "path": "/api/generate-video" }, { "origin": "other", "path": "/a.wav" }]
     }
+  },
+  {
+    "name": "limit-at-the-end-of-a-long-answer",
+    "note": "the reason is read to its end, and is the message when nothing else helps",
+    "graph": {
+      "nodes": [
+        {"id": "i", "type": "text", "fields": {"text": "https://cdn.example/i.png"}},
+        {"id": "a", "type": "text", "fields": {"text": "{{data:track}}"}},
+        {"id": "v", "type": "lipsync", "name": "Clip", "fields": {"model": "m1", "prompt": "p"}}
+      ],
+      "links": [
+        {"id": "l1", "from": {"node": "i", "port": "text"}, "to": {"node": "v", "port": "image"}},
+        {"id": "l2", "from": {"node": "a", "port": "text"}, "to": {"node": "v", "port": "audio"}}
+      ]
+    },
+    "assets": {"track": {"wav": {"seconds": 16, "rate": 8000}}},
+    "routes": [{"method": "POST", "path": "^/api/generate-video$", "status": 400, "json": {"error": {"message": "The input could not be accepted for this model. The input could not be accepted for this model. The input could not be accepted for this model. The input could not be accepted for this model. The input could not be accepted for this model. The input could not be accepted for this model. The input could not be accepted for this model. The audio duration may be up to 10 seconds.", "code": "X"}}}],
+    "expect": {
+      "exit": 1,
+      "errors": [{"nodeId": "v", "code": "http", "message": {"$re": "may be up to 10 seconds\\.$"}}],
+      "costUsd": 0,
+      "requests": [{"method": "POST", "path": "/api/generate-video", "times": 2}]
+    }
   }
 ]

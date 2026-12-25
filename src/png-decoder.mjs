@@ -168,7 +168,8 @@ export async function decodePngPixels(bytes, { maxDim, allowSpriteStrip, firstAn
   check(raw.length === expected, "unexpected decompressed length");
   const rgba = new Uint8ClampedArray(w * h * 4);
   const max = (1 << depth) - 1;
-  const uint8 = depth === 8 ? (v) => v : (v) => Math.round((v * 255) / max);
+  // Like browsers, keep the high byte of 16 bits.
+  const uint8 = depth === 8 ? (v) => v : depth === 16 ? (v) => v >> 8 : (v) => Math.round((v * 255) / max);
   const key = [];
   if (trns && type !== 3) {
     for (let i = 0; i < trns.length; i += 2) key.push(trns[i] * 256 + trns[i + 1]);

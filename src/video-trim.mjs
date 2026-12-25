@@ -173,7 +173,7 @@ function writeMp4(tracks) {
 export async function trimVideo(url, { start, length, size: asked } = {}, { fetch, onProgress, signal } = {}) {
   throwIfAborted(signal);
   const address = String(url?.url ?? url), size = readSize(asked), send = size === "send";
-  const bytes = await mediaBytes(url, { fetch, signal });
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   return withTemp(async (dir) => {
     const file = await writeInput(dir, "video", bytes, address);
     onProgress?.("reading the video…");

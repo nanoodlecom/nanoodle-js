@@ -62,6 +62,9 @@
 - A download that starts at a public address no longer follows a redirect to your own computer or network. A web page, JSON or an empty answer in place of a file is a clear download error.
 - A saved file without any content is refused before anything is paid. It used to go out to the model.
 - A Decide step with too few pictures, labels or levels is refused before the run also when another of its settings is wired.
+- An Image step asks for as many pictures as its model always makes, such as the four of Midjourney. It used to ask for one, and four were made and billed.
+- When the provider refuses a request, the message gives its reason in full, and no longer the start of the JSON around it.
+- `timeoutMs` of a step covers the time to open its wired files. A slow link on your own computer used to hold the step up for as long as it liked, and then the step was paid for.
 
 ### Fixed
 - **Mirelo SFX makes the number of samples that is saved in the step.** Music and video steps used to make, and bill, two. The file type goes out under the name the model knows, and sound effect models no longer get lyrics or `instrumental`.
@@ -70,6 +73,9 @@
 - **3D files whose link does not say what they are, such as NanoGPT's own links, reach the right output.** Before, a depth map or a mesh could be left out without a word.
 - A file of a 3D model that cannot be downloaded no longer costs you the others. A step that needs it stops before it is paid for.
 - When a request is too large, the message names what takes the room: the 3D file, video, sound, pictures or text.
+- A web page behind the link to the report of a 3D job is a lost file. It used to become the text of the step, and the next step was paid to read it.
+- `trim` and `extractaudio` leave the samples of a 16-bit WAV as they are. Each pass used to make them a trace quieter.
+- PNGs with 16 bits a color and plain 32-bit BMPs are read as in a browser.
 - Signed links to finished files are used as they are, without your key, and without a download when it is known what they are.
 - `render3d` and `slice-3d` say what kind of file they were given and which kinds they open, and say when the file behind a link cannot be read.
 - A hosted file over the upload limit is refused by Transcribe without downloading all of it.

@@ -419,10 +419,10 @@ export function requestTooLarge(sizes, cause) {
 
 const kindOf = (dataUrl) => /^data:(model|video|audio|image)\//i.exec(dataUrl)?.[1].toLowerCase() ?? "file";
 
-/** How many characters of each kind of file a JSON body holds, for requestTooLarge. */
+/** How many characters of each kind of file and of text a JSON body holds, for requestTooLarge. */
 export function inlineSizes(body) {
-  const sizes = {};
-  const add = (kind, length) => { sizes[kind] = (sizes[kind] ?? 0) + length; };
+  const sizes = { text: body.length };
+  const add = (kind, length) => { sizes[kind] = (sizes[kind] ?? 0) + length; sizes.text -= length; };
   for (const [part, model] of body.matchAll(/("model_url":)?"data:[^"]*/g)) add(model ? "model" : kindOf(part.slice(1)), part.length);
   for (const [part] of body.matchAll(/"input_audio":\{"data":"[^"]*/g)) add("audio", part.length);
   return sizes;

@@ -42,12 +42,11 @@ export function emptyWav(frames, channels, sampleRate) {
   return { bytes, samples: new Int16Array(bytes.buffer, 44) };
 }
 
-/** encodeWavMono from play.html — Float32 samples, interleaved when there are more channels → PCM16 WAV bytes. */
+/** Float32 samples, interleaved when there are more channels → PCM16 WAV bytes. A sample read from such a file comes out the same. */
 export function encodeWavMono(samples, sampleRate, channels = 1) {
   const wav = emptyWav(samples.length / channels, channels, sampleRate);
   for (let i = 0; i < samples.length; i++) {
-    const v = Math.max(-1, Math.min(1, samples[i]));
-    wav.samples[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    wav.samples[i] = Math.max(-0x8000, Math.min(0x7fff, Math.round(samples[i] * 0x8000)));
   }
   return wav.bytes;
 }

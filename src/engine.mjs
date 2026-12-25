@@ -129,6 +129,12 @@ const strangersLink = (url) => new NanoodleError(`${redactUrl(url)} is on your o
   + "so it was not opened. Have the endpoint return the file itself, or a public link", { code: "download", url });
 
 const isMediaValue = (value) => /^(?:https?|data|blob):/i.test(value);
+
+/**
+ * Does this wire bring an input, and not a value for a field? The url and mode of a custom endpoint are inputs too:
+ * endpointResolveTarget joins a path like "/post" from a Choice onto the typed host.
+ */
+const isInput = (n, link) => !isFieldWire(n, link) || (n.type === "endpoint" && (link.to.port === "url" || link.to.port === "mode"));
 const isBlank = (value) => value == null || (typeof value === "string" && value.trim() === "");
 
 function foreignLink(value) {
@@ -195,6 +201,8 @@ class GraphRun {
     this.settled = new Map();
     this.closedGates = new Map();
     this.localFiles = new Map(); // kind and link → the file, read once for all steps
+    this.reading = new AbortController(); // ends these reads with the run, and not with the first step that has no time left
+    this.signal.addEventListener("abort", () => this.reading.abort(this.signal.reason), { once: true });
     this.errors = [];
     this.gated = [];
     this.payments = [];
@@ -215,6 +223,7 @@ class GraphRun {
     const ends = await Promise.allSettled(this.settled.values());
     // Late callbacks from a runner that ignored its abort signal must not change the result.
     this.over = true;
+    this.reading.abort();
     // runNode settles its own record. If it could not, the step still failed.
     let i = 0;
     for (const id of this.settled.keys()) {
@@ -338,9 +347,9 @@ class GraphRun {
       && !inbound.some((link) => (link.from.node === from.node || link.to.port === to.port) && this.carries(link)));
   }
 
-  /** Sort wired values into port inputs and field overrides. */
-  async resolveInputs(n, supplied) {
-    let inp = {}, fields = this.fields.get(n.id);
+  /** The fields of a step with what its wires bring for them, and what its model does not take: `notSent`. */
+  wiredFields(n, supplied) {
+    let fields = this.fields.get(n.id);
     // Wires that brought nothing leave the stored value, read as if they were not there.
     const brought = new Set(supplied.map(({ link }) => link.to.port));
     for (const link of this.inbound.get(n.id)) {
@@ -348,26 +357,13 @@ class GraphRun {
       if (isFieldWire(n, link) && !brought.has(port)) fields = { ...fields, [port]: storedFieldValue(n, port, fields[port], this) };
     }
     for (const { link, value } of supplied) {
+      if (isInput(n, link)) continue;
       const port = link.to.port;
-      if (!isFieldWire(n, link)) inp[port] = HANDED_MEDIA_PORT.test(port) ? await this.wiredMedia(n, link, value) : wiredText(value);
-      // Custom endpoint url/mode: a Choice path like "/post" must ride inp so
-      // endpointResolveTarget can join it onto the typed host.
-      else if (n.type === "endpoint" && (port === "url" || port === "mode")) inp[port] = wiredText(value);
-      else {
-        fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
-        if (port === "language") fields.languagePicked = fields.language; // a choice (audio-params.mjs)
-      }
+      fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
+      if (port === "language") fields.languagePicked = fields.language; // a choice (audio-params.mjs)
     }
     const own = this.fields.get(n.id), fitted = brought.has("model") ? fitWiredModel(n, fields, { catalog: this.catalog, saved: own, wired: brought }) : null;
     if (fitted) ({ fields } = fitted);
-    if (n.type === "model3d" && fields.model !== own.model) inp = moveViews(inp, own.model, fields.model, this.catalog);
-    // The link in the step stands in for a wired sound.
-    const link = isBlank(inp.audio) && isBlank(inp.video) ? String(fields.url ?? "").trim() : "";
-    if (LINKED_SOUND_STEPS[n.type]?.test(link)) {
-      const from = supplied.find((wire) => wire.link.to.port === "url")?.link.from ?? { node: n.id };
-      const sound = await this.openLink(n, { from, to: { port: "audio" } }, link);
-      if (sound !== link) inp.audio = sound;
-    }
     // The floor applies to the resolved frame count, which a wire can override.
     // The extractor still uses the requested stride and range.
     if (n.type === "vframes") {
@@ -375,23 +371,42 @@ class GraphRun {
       const count = Math.max(1, Math.min(MAX_FRAMES, wholeNumber(fields.frames, 1)));
       if (floor > count) fields = { ...fields, frames: String(floor) };
     }
-    if (n.type === "endpoint") this.checkEndpoint({ ...n, fields }, inp, supplied);
     // Whether a Decide routes is fixed by the graph: the plan was built on it.
     if (n.type === "decide" && fields.branch !== n.fields.branch) fields = { ...fields, branch: n.fields.branch };
-    return { inp, fields, notSent: fitted?.notSent ?? [] };
+    return { fields, notSent: fitted?.notSent ?? [] };
+  }
+
+  /** What the wires bring to the ports of a step. Opening files takes time, which counts as the step's own. */
+  async wiredInputs({ n, signal }, fields, supplied) {
+    let inp = {};
+    for (const { link, value } of supplied) {
+      const { port } = link.to;
+      if (isInput(n, link)) inp[port] = HANDED_MEDIA_PORT.test(port) ? await this.wiredMedia(n, link, value, signal) : wiredText(value);
+    }
+    const saved = this.fields.get(n.id).model;
+    if (n.type === "model3d" && fields.model !== saved) inp = moveViews(inp, saved, fields.model, this.catalog);
+    // The link in the step stands in for a wired sound.
+    const link = isBlank(inp.audio) && isBlank(inp.video) ? String(fields.url ?? "").trim() : "";
+    if (LINKED_SOUND_STEPS[n.type]?.test(link)) {
+      const from = supplied.find((wire) => wire.link.to.port === "url")?.link.from ?? { node: n.id };
+      const sound = await this.openLink(n, { from, to: { port: "audio" } }, link);
+      if (sound !== link) inp.audio = sound;
+    }
+    if (n.type === "endpoint") this.checkEndpoint({ ...n, fields }, inp, supplied);
+    return inp;
   }
 
   /**
    * The media a wire brings. A list of pictures (`images`) goes on whole to the steps that take
    * several pictures; the others get the first.
    */
-  async wiredMedia(n, link, value) {
+  async wiredMedia(n, link, value, signal) {
     const read = async (item) => {
       if (isBlank(item)) return "";
       // Resolve an upstream provider's content URL before the consumer builds its payload.
       const media = typeof item !== "string" ? null
         : this.foreign.has(link.from.node) ? foreignLink(item)
-        : await withSignal(() => this.client.resolveContentUrl(item, { signal: this.signal }), this.signal);
+        : await withSignal(() => this.client.resolveContentUrl(item, { signal }), signal);
       if (media != null && isMediaValue(media)) return this.openLink(n, link, media);
       throw new NanoodleError(`the ${link.to.port} port needs a link to a file or the file itself, but ${this.nameOf(link.from.node)} gave something else`, { code: "invalid-input" });
     };
@@ -421,7 +436,7 @@ class GraphRun {
     const kind = /audio|video|^model$/.exec(to.port)?.[0] ?? "image", key = `${kind} ${media}`;
     const refuse = (why, instead) => { throw new NanoodleError(`NanoGPT can't open ${redactUrl(media)}, which is on your own computer or network, and ${why}. ${instead}, or use a public link`, { code: "download", url: media }); };
     if (!home && !this.isUsersLink(media)) refuse("only an input step or a custom endpoint may bring such a link", "Put the file into an input step");
-    const read = () => withSignal(() => readFileOfKind(media, kind, { fetch: this.client.fetch, signal: this.signal }), this.signal);
+    const { signal } = this.reading, read = () => withSignal(() => readFileOfKind(media, kind, { fetch: this.client.fetch, signal }), signal);
     if (!this.localFiles.has(key)) this.localFiles.set(key, read());
     // The server may still be writing it, and without it the step cannot be paid for.
     const file = await this.localFiles.get(key) ?? (paid && home ? await read() : null);
@@ -458,15 +473,16 @@ class GraphRun {
 
   async work(step, supplied) {
     const { n, rec, name } = step;
-    const resolved = await this.resolveInputs(n, supplied);
-    throwIfAborted(this.signal);
+    const wired = this.wiredFields(n, supplied);
     // Prompt length caps (see prompt-caps.mjs). Many image/video models reject an over-long
     // prompt at the route, and in a graph the prompt is WRITTEN by an upstream LLM — so a
     // caller has nothing to shorten. Trim it to fit rather than send a request certain to 400,
     // and report it below. The graph's own prompts are never rewritten to avoid this.
-    const { fields, trimmed } = withFittedPrompt(n, resolved.fields, { catalog: this.catalog, learned: this.promptCaps });
+    const { fields, trimmed } = withFittedPrompt(n, wired.fields, { catalog: this.catalog, learned: this.promptCaps });
     this.startStep(step, fields.timeoutMs);
-    for (const entry of resolved.notSent) this.note(step, "setting-dropped", notSentMessage(entry, modelId({ fields })));
+    const inp = await withSignal(() => this.wiredInputs(step, fields, supplied), step.signal);
+    throwIfAborted(step.signal);
+    for (const entry of wired.notSent) this.note(step, "setting-dropped", notSentMessage(entry, modelId({ fields })));
     // A fitted prompt changed what this run pays for — never silent, even headless.
     if (trimmed) {
       this.promptTrims.push({ nodeId: n.id, name, ...trimmed });
@@ -478,7 +494,7 @@ class GraphRun {
     const nodeForRun = step.node = { ...n, fields };
     step.files = new ResultFiles(this.client, { network: NODE_TYPES[n.type].network, signal: step.signal, runId: () => rec.runId });
     const out = await withSignal(async () => {
-      const rawOut = await RUNNERS[n.type](nodeForRun, resolved.inp, this.contextFor(step));
+      const rawOut = await RUNNERS[n.type](nodeForRun, inp, this.contextFor(step));
       throwIfAborted(step.signal);
       return publishNodeMedia(step.files, nodeForRun, rawOut, { foreign: this.foreign.has(n.id),
         leftOut: (message, url, port) => {
@@ -494,7 +510,7 @@ class GraphRun {
     this.emit({ type: "node-done", nodeId: n.id, name, ms: rec.ms, costUsd: rec.costUsd });
   }
 
-  /** Start the step's clock. Its deadline covers progress callbacks, the runner and media publication. */
+  /** Start the step's clock. Its deadline covers progress callbacks, opening the wired files, the runner and media publication. */
   startStep(step, storedTimeout) {
     const { n, rec, name } = step;
     step.startedAt = Date.now();

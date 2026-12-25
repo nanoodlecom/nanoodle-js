@@ -114,7 +114,7 @@ A file holds one case, or a list of cases that each have a `name`. The id is the
 | `killAfterMs` | Default 60000. |
 | `serial` | `true` runs the case alone, for tests of timing. |
 | `again` | `true` runs the command a second time, with `--out` in another folder. It has to end with the same exit code and send exactly the same requests, byte for byte. Everything else is checked for the first run only. A route's `times` counts both. |
-| `slow` | `true` for a case that takes minutes. Skipped without `--slow`. No case needs it now. |
+| `slow` | `true` for a case that takes minutes. Skipped without `--slow`. |
 
 ### Tokens
 

@@ -8,7 +8,7 @@ import { NanoodleError } from "./errors.mjs";
 import { isNode } from "./http.mjs";
 import { assetKindOf } from "./job-status.mjs";
 import { isLocalLink } from "./local-link.mjs";
-import { dataUrlBytes, downloadMedia, isDataUrl, mediaBytes, mediaTypeOf, sniffMime } from "./media.mjs";
+import { dataUrlBytes, downloadMedia, isDataUrl, mediaTypeOf, sniffMime } from "./media.mjs";
 import { meshFormat } from "./mesh-file.mjs";
 
 /** As many bytes of a file as its kind needs. */
@@ -71,7 +71,8 @@ export class ResultFiles {
     if (this.#staysClosed(found.value)) return { error: this.#lost("the report is behind a link to your own computer or network, which is not opened", link) };
     const { client, step: { signal } } = this;
     try {
-      const bytes = await mediaBytes(found.value, { fetch: client.fetch, signal, what: "report" });
+      const { bytes } = isDataUrl(found.value) ? dataUrlBytes(found.value)
+        : await downloadMedia(found.value, { fetch: client.fetch, signal, what: "the report", noPage: true, json: true });
       if (bytes.includes(0)) throw this.#lost("the report is not text", link);
       return { value: new TextDecoder().decode(bytes) };
     } catch (error) {

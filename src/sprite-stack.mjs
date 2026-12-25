@@ -3,7 +3,7 @@ import { NanoodleError } from "./errors.mjs";
 import { viewPlan, softwareView, flag, turntablePlan, slicePlan, startYaw } from "./sprite-projection.mjs";
 import { encodePngRgba } from "./image-ops.mjs";
 import { encodeSpriteMp4 } from "./sprite-video.mjs";
-import { MediaRef, bytesToDataUrl } from "./media.mjs";
+import { bytesToDataUrl, mediaBytes } from "./media.mjs";
 import { meshFormat, openMesh } from "./mesh-file.mjs";
 import { gaussianModel, trianglePoses } from "./sprite-model.mjs";
 import { expandModelBounds, slicePixels } from "./sprite-slices.mjs";
@@ -40,10 +40,9 @@ async function imagePixels(blob) {
     img.close?.();
   }
 }
-async function readMedia(value, ctx) {
-  const media = new MediaRef(String(value), { fetch: ctx?.fetch });
-  return media.bytes({ signal: ctx?.signal });
-}
+/** The bytes of a wired file. For a 3D file, openMesh looks itself whether it is one. */
+const readMedia = (value, ctx, noPage) => mediaBytes(String(value), { fetch: ctx?.fetch, signal: ctx?.signal, noPage });
+const readPicture = (value, ctx) => readMedia(value, ctx, true);
 function png(el) {
   const result = el.toDataURL("image/png");
   if (!result.startsWith("data:image/png")) throw new Error("The atlas exceeds this browser’s canvas limit.");
@@ -112,7 +111,7 @@ export async function slice3d(node, inp, ctx) {
     await check();
     expandModelBounds(poses.pose(i), bounds);
   }
-  const supplied = palette && inp.paletteImage ? await pixels(await readMedia(inp.paletteImage, ctx)) : null;
+  const supplied = palette && inp.paletteImage ? await pixels(await readPicture(inp.paletteImage, ctx)) : null;
   const options = { size, layers, axis: fields.upAxis || "auto", outline: flag(fields.outline, true), palette };
   await check();
   const first = slicePixels(firstModel, options, supplied, bounds);
@@ -184,7 +183,7 @@ async function renderSequence(sequence, fields, yaw, signal, readPose) {
 
 export async function renderSpriteStack(node, inp, ctx) {
   const fields = node.fields || {},
-    bytes = await readMedia(inp.sheet, ctx);
+    bytes = await readPicture(inp.sheet, ctx);
   const yaw = startYaw(fields);
   const sequence = readStackApng(bytes);
   if (sequence) return renderSequence(sequence, fields, yaw, ctx?.signal, poseReader(ctx, inp.sheet, sequence));

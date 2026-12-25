@@ -133,7 +133,7 @@ export async function mixSounds(sounds, sequence, { fetch, onProgress, signal } 
     let frames = 0;
     for (const [i, { url, volume, start }] of sounds.entries()) {
       onProgress?.(`loading sound ${i + 1}/${sounds.length}…`);
-      const bytes = await mediaBytes(url, { fetch, signal });
+      const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
       const file = await writeInput(dir, `sound${i + 1}`, bytes, String(url?.url ?? url));
       let sound;
       try {

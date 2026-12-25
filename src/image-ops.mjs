@@ -166,11 +166,13 @@ async function writePicture(dir, name, stored, url, signal) {
   const upright = sniffMime(stored) === PNG && pngOrientation(stored) === 1;
   const own = !upright && await ownPixels(stored, { signal });
   if (own) return { file: await writeInput(dir, name, await encodePngRgba(own.w, own.h, own.rgba)), turn: [], w: own.w, h: own.h, alpha: seeThrough(own) };
-  const { tag, bytes } = sniffMime(stored) === JPEG ? takeJpegOrientation(stored) : { tag: 1, bytes: stored };
+  const type = sniffMime(stored), { tag, bytes } = type === JPEG ? takeJpegOrientation(stored) : { tag: 1, bytes: stored };
   const file = await writeInput(dir, name, bytes, url);
   const { streams } = await ffprobe(["-select_streams", "v:0", "-show_entries", "stream=width,height,pix_fmt"], file, { signal });
   const { width, height, pix_fmt } = streams?.[0] ?? {};
   if (!(width > 0 && height > 0)) throw unreadable("couldn't read that image");
+  // A BMP with the short header has a fourth byte that means nothing. ffmpeg takes it for opacity, browsers do not.
+  if (type === "image/bmp" && bytes[14] === 40) return { file, turn: ["format=rgb24"], alpha: false, w: width, h: height };
   return { file, turn: UPRIGHT[tag], alpha: !pix_fmt || WITH_ALPHA.test(pix_fmt), ...(tag >= 5 ? { w: height, h: width } : { w: width, h: height }) };
 }
 

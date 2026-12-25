@@ -155,7 +155,8 @@ test("every way to write an address on this computer or its network counts", asy
     return opened.length ? "opened" : code;
   };
   const local = ["2130706433", "0177.0.0.1", "0x7f.1", "127.1", "127.0.0.2", "0.0.0.0", "0", "192.168.257", "192.168.1.10.", "100.64.0.9", "100.127.0.9", "[::1]", "[::]",
-    "[::ffff:192.168.1.10]", "[::ffff:7f00:1]", "[fd00::5]", "[fe80::1]", "localhost.", "app.localhost", "nas.local.", "NAS.LOCAL", "nas", "nas.lan", "nas.internal", "nas.home.arpa"];
+    "[::ffff:192.168.1.10]", "[::ffff:7f00:1]", "[fd00::5]", "[fe80::1]", "localhost.", "app.localhost", "nas.local.", "NAS.LOCAL", "nas", "nas.lan", "nas.internal", "nas.home.arpa",
+    "localhost..", "127.0.0.1..", "2130706433..", "0x7f.1..", "[fec0::1]"];
   for (const host of local) assert.equal(await seen(`http://${host}/a.png`), "download", host);
   const away = ["8.8.8.8", "100.63.0.1", "100.128.0.1", "172.32.0.1", "[::ffff:8.8.8.8]", "[2001:db8::1]", "0.example.com", "127.0.0.1.example.com", "nas.local.example.com", "fd00.example.com"];
   for (const host of away) assert.equal(await seen(`http://${host}/a.png`), "opened", host);

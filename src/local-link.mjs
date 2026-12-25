@@ -22,7 +22,7 @@ export function isPrivateIPv4(host) {
 
 /** Loopback, "this computer" and the range that providers and VPNs hand out: 127/8, 0/8 and 100.64/10. */
 const OTHER_IPV4 = /^(?:127|0|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./;
-const LOCAL_IPV6 = /^\[(?:::.*|f[cd][\da-f]{2}:.*|fe[89ab][\da-f]:.*)\]$/;
+const LOCAL_IPV6 = /^\[(?:::.*|f[cd][\da-f]{2}:.*|fe[89a-f][\da-f]:.*)\]$/;
 /** A name without a dot, or with an ending that no public address has. */
 const LOCAL_NAME = /^[^.:]+$|\.(?:localhost|local|lan|internal|home|corp|home\.arpa)$/;
 
@@ -31,7 +31,8 @@ export function isLocalLink(url) {
   try {
     const { protocol, hostname } = new URL(String(url || "").trim());
     if (!/^https?:$/.test(protocol)) return false;
-    const host = hostname.toLowerCase().replace(/\.$/, "");
+    // Dots at the end do not count, and without them "0x7f.1.." is a number that has to be read again.
+    const host = new URL("http://" + hostname.replace(/\.+$/, "")).hostname;
     const mapped = /^\[::ffff:([\da-f]+):([\da-f]+)\]$/.exec(host)?.slice(1).map((part) => parseInt(part, 16));
     const ip = mapped ? mapped.flatMap((part) => [part >> 8, part & 255]).join(".") : host;
     if (/^\d+(?:\.\d+){3}$/.test(ip)) return isPrivateIPv4(ip) || OTHER_IPV4.test(ip);

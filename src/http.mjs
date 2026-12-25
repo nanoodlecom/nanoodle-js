@@ -80,6 +80,15 @@ export function networkError(e, url) {
   return new NanoodleError(message, { code: "network", ...(code ? { causeCode: code } : {}), cause: e });
 }
 
+/** The reason in the JSON of an error answer, null when it has none. */
+export function apiMessage(body) {
+  try {
+    const j = JSON.parse(String(body || "").replace(/^\d{3}:\s*/, "")), said = j?.error;
+    const reason = [said, said?.message, j?.message, j?.detail, j?.title].find((text) => typeof text === "string" && text);
+    return String(reason ?? "").replace(/\s+/g, " ").trim() || null;
+  } catch { return null; }
+}
+
 /** Map an HTTP failure to an actionable error (mirrors the app's httpRunError). Never leaks the key. */
 export function httpError(status, bodyText, headers) {
   if (status === 403 && (headers?.get?.("x-vercel-mitigated") === "challenge" ||
@@ -94,7 +103,8 @@ export function httpError(status, bodyText, headers) {
   if (status === 402 || (status >= 400 && status < 500 && /insufficient|balance|funds|not enough|payment required/i.test(String(bodyText || "")))) {
     return new NanoodleError("out of balance — this run needs more credit. Top up at nano-gpt.com, then run again.", { code: "funds", status });
   }
-  return new NanoodleError(status + ": " + String(bodyText).slice(0, 160), { code: "http", status });
+  // The reason in full: how to go on can stand at its end. Anything else may be a whole page.
+  return new NanoodleError(status + ": " + (apiMessage(bodyText)?.slice(0, 1000) ?? String(bodyText).slice(0, 160)), { code: "http", status });
 }
 
 /** An error answer as an error. `key` is taken out of what it says. */

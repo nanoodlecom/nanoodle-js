@@ -7,7 +7,7 @@
  */
 import { NanoodleError } from "./errors.mjs";
 import { throwIfAborted } from "./deadline.mjs";
-import { fetchAtHome, patientOptions, SUBMIT_TIMEOUT_MS, withinLimit } from "./http.mjs";
+import { apiMessage, fetchAtHome, patientOptions, SUBMIT_TIMEOUT_MS, withinLimit } from "./http.mjs";
 import { isLocalLink, isLoopbackHost, isPrivateIPv4 } from "./local-link.mjs";
 import { b64ImageMime, bytesToDataUrl, downloadMedia, isPageType, mediaTypeOf, sniffMime, soundFormat } from "./media.mjs";
 import { wiredText } from "./values.mjs";
@@ -220,22 +220,8 @@ function endpointShapeHint(mode) {
   return '{ "text" } or { "data": ... }';
 }
 
-function endpointApiMessage(body) {
-  try {
-    const j = JSON.parse(String(body || "").replace(/^\d{3}:\s*/, ""));
-    const err = j && j.error;
-    let msg = (typeof err === "string" && err)
-      || (err && typeof err.message === "string" && err.message)
-      || (j && typeof j.message === "string" && j.message)
-      || (j && typeof j.detail === "string" && j.detail)
-      || (j && typeof j.title === "string" && j.title);
-    msg = String(msg || "").replace(/\s+/g, " ").trim();
-    return msg || null;
-  } catch { return null; }
-}
-
 function endpointHttpError(status, body) {
-  const extracted = endpointApiMessage(body);
+  const extracted = apiMessage(body);
   let hint = "";
   if (status === 404) hint = "check the custom endpoint URL";
   else if (status === 401 || status === 403) hint = "check the Authorization field";
@@ -373,7 +359,7 @@ async function endpointParseResponse(mode, r, base) {
     return endpointParseJsonMode(j);
   } catch (e) {
     // Some servers report an error with status 200. Theirs says more than ours.
-    const said = e?.code === "empty-result" && j?.error ? endpointApiMessage(raw) : null;
+    const said = e?.code === "empty-result" && j?.error ? apiMessage(raw) : null;
     throw said ? noResult(`the endpoint answered with an error: ${said}`) : e;
   }
 }
