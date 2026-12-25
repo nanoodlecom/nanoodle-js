@@ -28,7 +28,9 @@ test("a limit never enlarges, keeps the shape and counts rounded sides", () => {
   for (let i = 0; i < 500; i++) {
     const [w, h] = [1 + randomBytes(2).readUInt16LE() % 6000, 1 + randomBytes(2).readUInt16LE() % 6000];
     const out = pixels({ w, h });
-    assert.ok(out.w * out.h <= Math.max(1_000_000, w * h <= 1_000_000 ? w * h : 0), `${w}x${h} -> ${out.w}x${out.h}`);
+    // The shorter side may be rounded up by half a pixel, which the 0.2% cover unless the picture is a very narrow strip.
+    const most = w * h <= 1_000_000 ? w * h : 998_000 + Math.max(out.w, out.h) / 2;
+    assert.ok(out.w * out.h <= most, `${w}x${h} -> ${out.w}x${out.h}`);
     assert.ok(out.w <= w && out.h <= h);
   }
   assert.equal(sizeLimit({ id: "m" }, {}), null, "nothing listed, no limit");

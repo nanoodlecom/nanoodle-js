@@ -148,7 +148,9 @@ export function imageSettings(node, row, taken = {}, source) {
   const copied = isUnset(f.aspect) && !isUnset(taken.aspect_ratio);
   const own = sp ? undefined : ruleFor(ASPECT_RATIO_MODELS, modelId(node));
   if (shapes && !copied) {
-    const used = send.aspect_ratio = isUnset(f.aspect) ? shapes[0] : fromList(String(f.aspect), shapes, shapes[0]);
+    // Older graphs keep their shape among the settings.
+    const def = shapes.includes(taken.aspect_ratio) ? taken.aspect_ratio : shapes[0];
+    const used = send.aspect_ratio = isUnset(f.aspect) ? def : fromList(String(f.aspect), shapes, def);
     if (!isUnset(f.aspect) && !isSame(f.aspect, used)) notSent.push({ field: "aspect", value: f.aspect, used });
   } else if (own && !copied) send.aspect_ratio = isUnset(f.aspect) ? own : String(f.aspect);
   else if (!sp && !own && !isUnset(f.aspect) && isUnset(taken.aspect_ratio)) notSent.push({ field: "aspect", value: f.aspect });
