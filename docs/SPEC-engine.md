@@ -308,8 +308,8 @@ A blank `aspect` goes out as the first one in the list, unless `modelOpts` has a
 | `fps` | `fps`, `frames_per_second` |
 
 - `tvideo`, `ivideo` and `vedit` send their LoRAs only when the row, if there is one, has a parameter whose name starts with `lora_url`, in any case. Otherwise the links are not checked either.
-- `tvideo` and `ivideo` send a chosen aspect and length even when the row lists none, as `aspect_ratio` and `duration`, just as they were saved.
-- A `size` holds the shape, and for some models the resolution too: `720*1280` or `720p_9:16`. A saved one that is not in the list, or the `aspect` of a step whose `size` is blank, becomes the first listed size of exactly that shape that is otherwise like the default: the same `720p` in front, and as many pixels where it names pixels. `landscape`, `portrait` and `square` are 16:9, 9:16 and 1:1 here. Without such a size the default goes out, or the first one in the list when there is no default. Next to a list of sizes no unlisted aspect goes out.
+- `tvideo` and `ivideo` send a chosen length even when the row lists none, as `duration`, just as it was saved. An aspect goes out like that only without a row: a model whose row lists none has one fixed shape, or follows its picture.
+- A `size` holds the shape, and for some models the resolution too: `720*1280` or `720p_9:16`. A saved one that is not in the list, or the `aspect` of a step whose `size` is blank, becomes the first listed size of exactly that shape that is otherwise like the default: the same `720p` in front, and as many pixels where it names pixels. `landscape`, `portrait` and `square` are 16:9, 9:16 and 1:1 here. Without such a size the default goes out, or the first one in the list when there is no default.
 - An option of another setting whose `showWhen` names sizes is only in its list when one of them goes out.
 - A chosen value wins over the same key in `modelOpts`. A blank one is described [above](#empty-lengths-and-sizes).
 - `num_frames` is only sent from `modelOpts`.

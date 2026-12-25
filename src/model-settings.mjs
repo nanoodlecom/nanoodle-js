@@ -188,7 +188,7 @@ function sizeInShape(value, sizes, def) {
 export function videoSettings(node, row, copies = modelOpts(node)) {
   const f = node.fields, sp = row?.supported_parameters, send = {}, notSent = [];
   const params = sp?.parameters ?? {};
-  // Text→Video and Image→Video always show an aspect and a length, so those go out unlisted too.
+  // Text→Video and Image→Video always have a length, and an aspect when no row says anything. Those go out unlisted too.
   const makesClip = node.type === "tvideo" || node.type === "ivideo";
   // One list of sizes can hold the shape, and the resolution too: "720*1280", "720p_9:16". It takes the place of an aspect.
   const sizes = listOf(params.size);
@@ -209,9 +209,8 @@ export function videoSettings(node, row, copies = modelOpts(node)) {
     } else if (key) {
       const used = send[key] = choice.fit(value);
       if (!isSame(value, used)) notSent.push({ field, value, used });
-    } else if (always && makesClip) {
-      if (field !== "aspect" || !sizes.length) send[keys[0]] = value;
-    } else if (!sp && !keys.some((k) => k in copies)) notSent.push({ field, value });
+    } else if (makesClip && (field === "duration" || (field === "aspect" && !sp))) send[keys[0]] = value;
+    else if (!sp && !keys.some((k) => k in copies)) notSent.push({ field, value });
   }
   const { key, count, def, warn } = samplesOf(node, row);
   if (count != null) send[key] = count;
