@@ -197,7 +197,7 @@ const CLIP_TYPE_RE = /^(?:audio|video)\/./;
  */
 export function clipType(url) {
   const comma = url.indexOf(",");
-  const named = url.slice(5, comma).split(";")[0].trim().toLowerCase();
+  const named = url.slice(5).split(/[;,]/, 1)[0].trim().toLowerCase();
   if (CLIP_TYPE_RE.test(named)) return named;
   const type = sniffMime(base64ToBytes(url.slice(comma + 1, comma + 89)));
   return CLIP_TYPE_RE.test(type) ? type : "";

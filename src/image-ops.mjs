@@ -131,7 +131,8 @@ async function ownPixels(bytes, { signal, size, breathe = breather(signal) } = {
 
 /** Write a picture for ffmpeg. Returns its path, its upright size, and the filters that turn it upright. */
 async function writePicture(dir, name, stored, url, signal) {
-  const own = sniffMime(stored) !== PNG && await ownPixels(stored, { signal });
+  const upright = sniffMime(stored) === PNG && pngOrientation(stored) === 1;
+  const own = !upright && await ownPixels(stored, { signal });
   if (own) return { file: await writeInput(dir, name, await encodePngRgba(own.w, own.h, own.rgba)), turn: [], w: own.w, h: own.h };
   const { tag, bytes } = sniffMime(stored) === JPEG ? takeJpegOrientation(stored) : { tag: 1, bytes: stored };
   const file = await writeInput(dir, name, bytes, url);
