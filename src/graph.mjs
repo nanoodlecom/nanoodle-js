@@ -17,6 +17,7 @@ const DYNAMIC_INPUTS = new Map([
   ["decide", [IMG_PORT_RE]],
   ["edit", [EDIT_IMG_RE]],
   ["composite", [EDIT_IMG_RE]],
+  ["game", [EDIT_IMG_RE]],
   ["model3d", [/^image(?:[2-9]|[1-9][0-9]+)$/]],
   ["tvideo", [REF_PORT_RE]],
   ["vedit", [REF_PORT_RE]],
@@ -82,6 +83,7 @@ export const NODE_TYPES = {
   choice:  { title: "Choice",          inputs: [], outputs: [{ name: "text", type: "text" }], local: true },
   join:    { title: "Join",            inputs: ["a", "b"], outputs: [{ name: "text", type: "text" }], local: true },
   llm:     { title: "LLM",             inputs: ["audio", "video"], outputs: [{ name: "text", type: "text" }], network: true },
+  game:    { title: "Game",            inputs: ["game", "audio"], outputs: [{ name: "game", type: "game" }, { name: "image", type: "image" }, { name: "map", type: "image" }, { name: "cast", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … pictures to use (EDIT_IMG_RE)
   image:   { title: "Image",           inputs: [], outputs: [{ name: "image", type: "image" }], extraSourcePorts: ["images"], network: true },
   edit:    { title: "Edit",            inputs: [], outputs: [{ name: "image", type: "image" }], extraSourcePorts: ["images", "layers"], network: true },
   inpaint: { title: "Inpaint",         inputs: ["image", "mask"], outputs: [{ name: "image", type: "image" }], extraSourcePorts: ["images", "layers"], network: true },

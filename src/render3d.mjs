@@ -108,9 +108,9 @@ function serveScene(glbBytes) {
   });
 }
 
-/** Minimal CDP client over the built-in WebSocket. */
-class Cdp {
-  constructor(ws) { this.ws = ws; this.id = 0; this.pending = new Map();
+/** Minimal CDP client over the built-in WebSocket. `onEvent` gets what Chromium says unasked. */
+export class Cdp {
+  constructor(ws, onEvent) { this.ws = ws; this.id = 0; this.pending = new Map();
     const disconnect = () => {
       for (const { rej } of this.pending.values()) rej(new NanoodleError("render3d: Chromium disconnected"));
       this.pending.clear();
@@ -120,6 +120,7 @@ class Cdp {
     ws.addEventListener("message", (ev) => {
       const m = JSON.parse(ev.data);
       if (m.id && this.pending.has(m.id)) { const { res, rej } = this.pending.get(m.id); this.pending.delete(m.id); m.error ? rej(new Error(m.error.message)) : res(m.result); }
+      else if (m.method) onEvent?.(m);
     });
   }
   send(method, params = {}, sessionId) {

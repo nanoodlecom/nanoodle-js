@@ -262,7 +262,7 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | local | text, upload (image/audio/video), mupload (3D asset), choice, join, comment |
 | local 3D rendering | slice-3d, sprite-stack-render, render3d |
 | local media† | resize, vframes, combine, soundtrack, trim, extractaudio |
-| NanoGPT | llm (incl. vision + audio input), image, edit, inpaint*, vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts, transcribe, cleanvoice§ |
+| NanoGPT | llm (incl. vision + audio input), image, edit, inpaint*, vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts, transcribe, cleanvoice§, game¶ |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one) and **depthshift** (a picture with a depth map
@@ -276,8 +276,34 @@ into a moving video) are local too. They need no key.
 - † **decide:** picks a picture, chooses a label, scores, or answers yes or no.
 - ‡ **model3d:** turns a picture or a prompt into a GLB. The output port is `model`.
 - § **cleanvoice:** needs a public `http(s)` link to the sound or video.
+- ¶ **game:** builds a browser game from an idea, plays it in Chromium and repairs it. See below.
 
 Try [joining two shots](https://github.com/nanoodlecom/awesome-noodles/blob/main/recipes/join-two-shots.md) without a key.
+
+### Build a game
+
+The `game` step asks a chat model for a whole browser game. Then it plays the game in
+Chromium, shows the model what went wrong, and applies the repairs. It stops when every
+check holds. One check is a win that the step repeats from its keys on a fresh page.
+
+```sh
+nanoodle run game.json --input "Game idea=A frog crosses a pond at night" --out ./frog
+```
+
+`frog/Game.html` is the finished game. It is one file that plays in any browser. Beside it
+are pictures of the start, the whole map and every character with its animations. The
+report is in `extraOutputs`, and says on its first line whether the game is finished.
+
+To change a game, wire it into another `game` step, or give a saved one to the same step. The
+prompt then says what to change:
+
+```sh
+nanoodle run game.json --input "Game to change=@./frog/Game.html" \
+  --input "Game idea=Add a second pond with ice" --out ./frog2
+```
+
+Few models can do this. Those that did it in our test are in `GAME_BUILDERS` in
+[`src/model-rules.mjs`](src/model-rules.mjs). A game costs about 0.10 to 2 USD.
 
 ### Render a 3D model locally
 

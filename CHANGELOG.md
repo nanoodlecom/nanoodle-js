@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **New step `game`.** A chat model builds a whole browser game. The step plays it in Chromium, and the model repairs it with diffs until every check holds: it runs, keys work, it can show its map and its animated characters, and a recorded win can be repeated. Wire a game in to change it. Outputs: `game` (one HTML file), `image`, `map`, `cast` and `report`.
+- `GAME_BUILDERS` marks the models that finished our test games, with the reasoning effort that worked, if they need one. `scripts/mark-game-builders.mjs` tests a model and prints its row.
+- The command line saves a game's pictures beside it and puts its report into `extraOutputs`.
+
 ## 0.17.1 (2026-12-22)
 
 ### Changes you may notice

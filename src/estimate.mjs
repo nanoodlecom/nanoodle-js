@@ -76,7 +76,7 @@ function pricedModelId(node) {
 // that cannot happen. It contributes $0 and is not counted as `unpriced`,
 // because "we could not price it" is the wrong report — it is not billable.
 const PRICE_KIND = {
-  llm: "chat", vision: "chat", decide: "decision", "decide-branch": "decision",
+  llm: "chat", vision: "chat", game: "chat", decide: "decision", "decide-branch": "decision",
   image: "image", edit: "image", inpaint: "image",
   tvideo: "video", ivideo: "video", vedit: "video", lipsync: "video",
   music: "audio", remix: "audio", tts: "audio", transcribe: "audio", cleanvoice: "audio",
@@ -84,7 +84,7 @@ const PRICE_KIND = {
 };
 
 // Fallback assumptions when a run's real quantity isn't knowable up front.
-const EST = { llmInTokens: 1000, llmOutTokens: 500, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, videoFps: 30 };
+const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, videoFps: 30 };
 
 const _num = (x) => (x != null && isFinite(+x)) ? +x : null;
 
@@ -1559,6 +1559,13 @@ function nodeUnitUsd(node, catItem, graph) {
     const u = chatUnitUsd(pricing, inTok, 0);
     const pick = !(node.type === "decide-branch" || f.branch === true || f.mode === "choose" || f.mode === "score" || f.mode === "yesno");
     return u == null ? null : u * (pick ? 2 : 1);
+  }
+  if (node.type === "game") {
+    // Measured on finished games: one build and about one repair. How long a model writes and thinks varies a lot.
+    guess("a game takes as many tokens and repairs as its model needs");
+    const changing = !!String(f.game ?? "").trim() || !!(graph && Array.isArray(graph.links) && graph.links.some((l) => l.to && l.to.node === node.id && l.to.port === "game"));
+    const none = String(f.rounds ?? "").trim() !== "" && Number(f.rounds) === 0;
+    return chatUnitUsd(pricing, (changing ? 0 : EST.gameIn) + (none ? 0 : EST.gameRepairIn), (changing ? 0 : EST.gameOut) + (none ? 0 : EST.gameRepairOut));
   }
   if (kind === "chat") {
     const inTok = Math.max(200, Math.round(((f.system || "").length + (f.prompt || "").length) / 4) + 200);

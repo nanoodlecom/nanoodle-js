@@ -1,0 +1,94 @@
+/**
+ * Plays game pages in a local Chromium, for the executor. The page is code that a model wrote, so
+ * Chromium's own sandbox stays on, every request is refused, and each play gets a fresh profile.
+ */
+import { availableParallelism, tmpdir } from "node:os";
+import { mkdtemp, rm } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { abortReason } from "./deadline.mjs";
+import { NanoodleError } from "./errors.mjs";
+import { Cdp, findChromium, missingChromium, waitForDevTools } from "./render3d.mjs";
+
+const ADDRESS = "http://game.invalid/", PLAY_TIMEOUT_MS = 120_000;
+
+export async function openGameHost({ signal = new AbortController().signal } = {}) {
+  const missing = await missingChromium();
+  if (missing) throw new NanoodleError(missing.message.replace(/^render3d needs/, "game needs"), { code: "missing-tool" });
+  const profile = await mkdtemp(join(tmpdir(), "nanoodle-game-"));
+  const unsandboxed = process.env.NANOODLE_CHROME_NO_SANDBOX === "1";
+  const child = spawn(await findChromium(), ["--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`,
+    ...(unsandboxed ? ["--no-sandbox"] : []), "--no-first-run", "--disable-background-networking", "--disable-gpu", "--mute-audio",
+    "--host-resolver-rules=MAP * ~NOTFOUND", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  const exited = new Promise((resolve) => child.once("close", resolve));
+  let ws, closing, said = "";
+  child.stderr.on("data", (chunk) => { said = (said + chunk).slice(-4000); });
+  const close = () => closing ??= (async () => {
+    signal.removeEventListener("abort", close);
+    try { ws?.close(); } catch { /* gone */ }
+    child.kill("SIGKILL");
+    await exited;
+    await rm(profile, { recursive: true, force: true }).catch(() => {});
+  })();
+  signal.addEventListener("abort", close, { once: true });
+  const pages = new Map(); // session → its page
+  let cdp;
+  try {
+    ws = new WebSocket(await waitForDevTools(child, signal));
+    await new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve, { once: true });
+      for (const end of ["error", "close"]) ws.addEventListener(end, () => reject(new NanoodleError("game: could not connect to Chromium")), { once: true });
+    });
+    cdp = new Cdp(ws, ({ method, params, sessionId }) => {
+      if (method !== "Fetch.requestPaused") return;
+      const html = params.request.url === ADDRESS ? pages.get(sessionId) : undefined;
+      const answer = html === undefined ? ["Fetch.failRequest", { requestId: params.requestId, errorReason: "BlockedByClient" }]
+        : ["Fetch.fulfillRequest", { requestId: params.requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }], body: Buffer.from(html).toString("base64") }];
+      cdp.send(...answer, sessionId).catch(() => {});
+    });
+  } catch (error) {
+    await close();
+    if (signal.aborted) throw abortReason(signal);
+    if (/sandbox/i.test(said)) {
+      throw new NanoodleError("game: Chromium could not start its sandbox on this computer. A game is code that a model wrote, so it is not run without one. " +
+        "Allow unprivileged user namespaces, or set NANOODLE_CHROME_NO_SANDBOX=1 if this already runs in a container of its own.", { code: "missing-tool" });
+    }
+    throw error;
+  }
+
+  const slots = Math.max(2, Math.min(4, availableParallelism() - 1)), waiting = [];
+  let busy = 0;
+  const enter = () => (busy < slots ? (busy++, Promise.resolve()) : new Promise((go) => waiting.push(go)));
+  const leave = () => { const next = waiting.shift(); if (next) next(); else busy--; };
+
+  /** Open the page fresh and answer window.__kit[method](...args). */
+  async function play(html, method, args) {
+    await enter();
+    let browserContextId, sessionId, timer;
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("the page stopped answering (an endless loop?)")), PLAY_TIMEOUT_MS); });
+    const run = async () => {
+      ({ browserContextId } = await cdp.send("Target.createBrowserContext"));
+      const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", browserContextId, width: 1100, height: 700 });
+      ({ sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }));
+      pages.set(sessionId, html);
+      await cdp.send("Fetch.enable", {}, sessionId);
+      await cdp.send("Page.navigate", { url: ADDRESS }, sessionId);
+      const expression = `window.__kit && location.href === ${JSON.stringify(ADDRESS)} ? window.__kit[${JSON.stringify(method)}](...${JSON.stringify(args)}) : "loading"`;
+      for (;;) {
+        const { result, exceptionDetails } = await cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId);
+        if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
+        if (result.value !== "loading") return result.value;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    try { return await Promise.race([run(), late]); }
+    catch (error) { if (signal.aborted) throw abortReason(signal); throw error; }
+    finally {
+      clearTimeout(timer);
+      pages.delete(sessionId);
+      if (browserContextId) cdp.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
+      leave();
+    }
+  }
+  return { play, close };
+}

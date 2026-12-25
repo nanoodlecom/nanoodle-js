@@ -91,7 +91,7 @@ export const PROMPT_CAPS = {
 // the types that take no prompt (transcribe) — chat is present so promptCap can say "no" for it:
 // an LLM's own limit is tokens, and it is never the node being fitted.
 const CAP_KIND = {
-  llm: "chat", vision: "chat",
+  llm: "chat", vision: "chat", game: "chat",
   image: "image", edit: "image", inpaint: "image",
   tvideo: "video", ivideo: "video", vedit: "video", lipsync: "video",
   music: "audio", remix: "audio", tts: "audio",

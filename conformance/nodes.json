@@ -639,6 +639,94 @@
     }
    ]
   },
+  "game": {
+   "title": "Game",
+   "runs": "network",
+   "aliases": [],
+   "portAliases": {},
+   "inputPorts": [
+    "audio",
+    "game"
+   ],
+   "inputPortFamilies": [
+    "^image\\d*$"
+   ],
+   "unsupportedInputPorts": [],
+   "wireableFields": [
+    "model",
+    "prompt",
+    "reasoningEffort",
+    "rounds",
+    "timeoutMs"
+   ],
+   "outputs": [
+    {
+     "name": "game",
+     "type": "game"
+    },
+    {
+     "name": "image",
+     "type": "image"
+    },
+    {
+     "name": "map",
+     "type": "image"
+    },
+    {
+     "name": "cast",
+     "type": "image"
+    },
+    {
+     "name": "report",
+     "type": "text"
+    }
+   ],
+   "extraOutputPorts": [],
+   "outputPortFamilies": [],
+   "required": [],
+   "needs": [
+    "chrome"
+   ],
+   "inputs": [
+    {
+     "field": "prompt",
+     "label": "Game idea",
+     "kind": "textarea"
+    },
+    {
+     "field": "game",
+     "label": "Game to change",
+     "kind": "textarea",
+     "optional": true
+    }
+   ],
+   "settings": [
+    {
+     "field": "model",
+     "label": "Model",
+     "kind": "model"
+    },
+    {
+     "field": "rounds",
+     "label": "Repairs at most",
+     "kind": "number",
+     "default": "3"
+    },
+    {
+     "field": "reasoningEffort",
+     "label": "Reasoning effort",
+     "kind": "select",
+     "options": [
+      "default",
+      "low",
+      "medium",
+      "high"
+     ],
+     "open": true,
+     "default": "default"
+    }
+   ]
+  },
   "image": {
    "title": "Image",
    "runs": "network",

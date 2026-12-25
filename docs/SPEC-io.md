@@ -28,6 +28,7 @@ A field is an input when callers are meant to fill it and no wire feeds it. Step
 | `upload`, `aupload`, `vupload`, `mupload` | `image`, `audio`, `video`, `model` |
 | `llm` | `prompt`, and `system`, which is optional |
 | `image`, `tvideo`, `music`, `remix`, `tts` | `prompt` |
+| `game` | `prompt`, and `game`, the text of a saved game to change, which is optional |
 | `inpaint` | `prompt`, `image` and `mask`. White in the mask marks what to repaint. |
 | `model3d` | `prompt` or `image` or both, depending on the model |
 | `endpoint` | `prompt`. Optional when the `text` port is wired. |
@@ -150,6 +151,8 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 | `endpoint` | auth | text | blank | — |
 | `extractaudio` | start | number | `0` | — |
 | `extractaudio` | length | number | — | — |
+| `game` | rounds | number | `3` | — |
+| `game` | reasoningEffort | select | `default` | suggested: default, low, medium, high |
 | `image` | size | select | `1024x1024` | suggested: 1024x1024, 1024x1536, 1536x1024, auto |
 | `image` | variations | number | `1` | — |
 | `image` | seed | number | — | — |

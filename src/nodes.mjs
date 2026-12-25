@@ -6,11 +6,11 @@ import { airParams } from "./air.mjs";
 import { audioParams, filledText } from "./audio-params.mjs";
 import { catItem, chatModelCan, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
-import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, ruleFor } from "./model-rules.mjs";
+import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, GAME_BUILDERS, GAME_ROUNDS, ruleFor } from "./model-rules.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
-import { isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
+import { bytesToDataUrl, dataUrlBytes, isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg,
@@ -21,6 +21,9 @@ import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
+import { framePlayer } from "./game-frame.mjs";
+import { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } from "./game.mjs";
+import { gamePage, unpackGame } from "./game-kit.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
 export { loraParams } from "./lora.mjs";
@@ -145,6 +148,13 @@ function llmOpts(n) {
   if (effort && effort !== "default") o.reasoning_effort = effort;
   if (f.showThinking === true || f.showThinking === "true") o.showThinking = true;
   return o;
+}
+
+async function openHost(ctx) {
+  if (typeof document === "object" && document.body) return { play: framePlayer({ document, signal: ctx.signal }), close() {} };
+  // The driver stays out of the classic browser bundle.
+  if (!globalThis.process?.versions?.node) throw new NanoodleError("game: this page has no way to play a game", { code: "missing-tool" });
+  return (await import("./game-host.mjs")).openGameHost({ signal: ctx.signal });
 }
 
 /** The model's own keys. Only an object has any: spreading text would send each character as a key. */
@@ -425,6 +435,46 @@ const STEPS = {
     const opts = llmOpts(n);
     if (opts.response_format && !chatModelCan(ctx.catalog, mdl(n), "structured_output")) delete opts.response_format;
     return { text: await ctx.chat(messages, mdl(n), opts) };
+  },
+
+  /**
+   * A model builds a browser game, the host plays it, and the model repairs its page (game.mjs).
+   * With a game wired in or kept in fields.game, the prompt is a change to make to it. A host brings ctx.playGame
+   * and ctx.patchling when it cannot start Chromium or import modules, as in a downloaded app.
+   */
+  async game(n, inp, ctx) {
+    const model = mdl(n), say = (message) => ctx.progress?.(message);
+    const inline = async (url) => (isDataUrl(url) ? url : ctx.fetchMedia(url));
+    // The game to change is wired in, or kept in the step: as a data URL, or as the text of a saved page.
+    const start = inp.game || (filledText(n.fields.game) ? String(n.fields.game) : "");
+    const page = /^\s*</.test(start) ? start : start && new TextDecoder().decode(dataUrlBytes(await inline(start)).bytes);
+    const before = page ? unpackGame(page) : null;
+    const images = await Promise.all(collectPorts(inp, EDIT_IMG_RE).map(async (url) => inline(await fitImage(url, ctx, "game picture"))));
+    const art = { ...before?.art };
+    // A change may bring new pictures. They must not take the names that the page already uses.
+    let slot = 1;
+    for (const url of images) { while (Object.hasOwn(art, slot === 1 ? "image" : "image" + slot)) slot++; art[slot === 1 ? "image" : "image" + slot] = url; }
+    if (inp.audio) art.audio = await inline(inp.audio);
+    const known = Object.hasOwn(GAME_BUILDERS, model) ? GAME_BUILDERS[model] : null;
+    if (!known) say(`${model} is not on the list of models that finish a game on their own`);
+    const asked = jsNumber(n.fields.rounds);
+    const opts = llmOpts(n);
+    if (known?.effort) opts.reasoning_effort ??= known.effort;
+    const host = ctx.playGame ? { play: ctx.playGame, close() {} } : await openHost(ctx);
+    try {
+      const { html, result, stopped } = await buildGame({
+        brief: promptOf(n, inp), start: before?.html, art, images, signal: ctx.signal, progress: say, play: host.play,
+        rounds: asked == null ? GAME_ROUNDS : Math.max(before ? 1 : 0, Math.min(GAME_ROUNDS_MAX, Math.trunc(asked))),
+        sees: chatModelCan(ctx.catalog, model, "vision"),
+        chat: (messages, other) => ctx.chat(messages, other || model, other ? { temperature: 0, reasoning_effort: "none" } : opts),
+        patchling: ctx.patchling || (() => import("./patchling/index.js")),
+      });
+      return {
+        game: bytesToDataUrl(new TextEncoder().encode(gamePage(html, { art })), "text/html"),
+        image: result.basics.start || result.basics.title, map: result.map.picture, cast: result.cast.picture,
+        report: (gameFinished(result) ? "finished: every check holds\n" : "not finished\n") + gameReport(result) + (stopped ? "\nstopped early: " + stopped : ""),
+      };
+    } finally { await host.close(); }
   },
 
   async vision(n, inp, ctx) {

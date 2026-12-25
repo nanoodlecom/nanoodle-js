@@ -3,7 +3,7 @@ import { access, constants, mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { throwIfAborted } from "../src/deadline.mjs";
 import { MediaRef, NanoodleError, extForMime, sniffMime } from "../src/index.mjs";
-import { stepValues } from "./steps.mjs";
+import { morePorts, stepValues } from "./steps.mjs";
 
 /** Refuse an output folder that cannot be used while the run is still free. Creates nothing. */
 export async function assertWritable(dir) {
@@ -97,7 +97,7 @@ export async function saveResults(wf, result, steps, { dir, signal, say }) {
     const out = result.nodes[o.nodeId]?.out || {};
     // An animated sheet produces a movie even with the turntable off.
     // A single pose without a turntable produces only the existing PNG.
-    if (o.type === "sprite-stack-render" && out.video) pending.push({ o, value: new MediaRef(out.video), port: "video" });
+    for (const port of morePorts(o.type, out)) pending.push({ o, value: port === "report" ? out[port] : new MediaRef(out[port]), port });
     if (o.type !== "vframes") continue;
     for (let frame = 2; out["frame" + frame]; frame++) {
       frameFiles[o.key] ??= [];
@@ -107,8 +107,9 @@ export async function saveResults(wf, result, steps, { dir, signal, say }) {
   for (const { o, value, frame, port } of pending) {
     if (value === undefined) { outputs[o.key] = null; continue; }
     if (!(value instanceof MediaRef)) {
-      outputs[o.key] = value;
-      say(`${o.key}: ${value}`);
+      if (port) (extraOutputs[o.nodeId] ??= Object.create(null))[port] = value;
+      else outputs[o.key] = value;
+      say(`${o.key}${port ? " " + port : ""}: ${value}`);
       continue;
     }
     const suffix = port ? `_${port}` : frame === 1 ? "" : `_frame${frame}`;

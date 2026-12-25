@@ -14,6 +14,12 @@ export function selectSteps(graph, ids) {
   });
 }
 
+/** Ports besides the first that have their own file: an animated sheet's video, a game's pictures and report. */
+export function morePorts(type, out) {
+  const ports = type === "sprite-stack-render" ? ["video"] : type === "game" ? ["image", "map", "cast", "report"] : [];
+  return ports.filter((port) => out[port]);
+}
+
 // Match the normal primary output, plus extracted frames and animated
 // sprite videos. Runtime settings and wires can change the actual ports.
 export function* stepValues(node, result, fetch) {
@@ -28,8 +34,8 @@ export function* stepValues(node, result, fetch) {
   if (value == null) return;
   const media = raw => new MediaRef(raw, { fetch });
   yield { port: primary.name, value: primary.type === "text" ? value : media(value), suffix: "" };
-  if (node.type === "sprite-stack-render" && out.video) {
-    yield { port: "video", value: media(out.video), suffix: "_video" };
+  for (const port of morePorts(node.type, out)) {
+    yield { port, value: port === "report" ? out[port] : media(out[port]), suffix: "_" + port };
   }
   if (node.type === "vframes") {
     for (let frame = 2; out["frame"+frame]; frame++) {

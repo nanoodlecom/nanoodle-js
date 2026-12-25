@@ -18,6 +18,10 @@ import type { Catalog, Cost, GraphNode, NanoodleError } from "./index.mjs";
 export const RUNNERS: Record<string, (node: GraphNode, inputs: Record<string, any>, context: any) => Promise<Record<string, any>>>;
 
 export function catItem(catalog: Catalog | null | undefined, kind: keyof Catalog, id: string): any | null;
+/** Models that built, played and won the test games on their own. `effort` is sent when the step has none. */
+export const GAME_BUILDERS: Record<string, { games: number; repairs: number; effort?: string }>;
+/** Repairs a Game step may use when it does not say. */
+export const GAME_ROUNDS: number;
 /** false only when the catalog states that the model lacks the capability. */
 export function chatModelCan(catalog: Catalog | null | undefined, model: string, capability: string): boolean;
 

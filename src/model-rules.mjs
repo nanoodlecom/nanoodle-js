@@ -17,6 +17,28 @@ export function ruleFor(table, word) {
 /** Chat models without sampling or thinking controls: temperature and reasoning_effort are left out. */
 export const FIXED_SAMPLING_MODELS = new Set(["google/gemini-4-carbon"]);
 
+/* ---- games (nodes.mjs, game.mjs) ---- */
+
+/** Repairs a Game step asks for at most, when the step sets none. It stops as soon as every check holds. */
+export const GAME_ROUNDS = 3;
+/**
+ * Models that build a whole game on their own: they plan the map, draw and animate the characters,
+ * write the rules, and prove by playing that the game can be won. No catalog says so. A model gets
+ * a row by doing it: `node scripts/mark-game-builders.mjs <model>` (it spends money) builds the
+ * test games and prints the row. `games` counts the finished ones and `repairs` is the most that
+ * one of them took. `effort` is the reasoning effort of the test, sent when the step has none: at
+ * their own default some models think until the reply has no room left for a game.
+ * Not marked, tested 2026-12-25: Claude Opus 5.6 and 5.5 finished one game of two each. Opus 5.6
+ * sends nothing while it thinks. NanoGPT gives up on a silent attempt after about 6 minutes and
+ * makes two. A small game, then a second Game step that adds one part, came through.
+ * Any other chat model may be used. The step then says that nobody has seen it finish a game.
+ */
+export const GAME_BUILDERS = {
+  "moonshotai/kimi-k3.1-pro": { games: 2, repairs: 1 },
+  "google/gemini-4-helium": { games: 2, repairs: 2 },
+  "openai/gpt-6.3-astra": { games: 2, repairs: 1 },
+};
+
 /* ---- images (nodes.mjs, requirements.mjs) ---- */
 
 /**

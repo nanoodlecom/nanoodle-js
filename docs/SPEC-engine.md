@@ -158,7 +158,7 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 
 | Steps | Request |
 | --- | --- |
-| `llm`, `vision` | `POST /api/v1/chat/completions` |
+| `llm`, `vision`, `game` | `POST /api/v1/chat/completions` |
 | `decide` | `POST /api/v1/decisions` |
 | `image`, `edit`, `inpaint` | `POST /v1/images/generations` |
 | `tvideo`, `ivideo`, `vedit`, `lipsync`, `model3d` | `POST /api/generate-video`, then `GET /api/video/status` |
@@ -247,6 +247,31 @@ Without a catalog, `resolution` is never sent.
 - The answer is passed on exactly as it came. An empty answer is a result. A missing one is `empty-result`.
 - With `showThinking`, the model's thoughts stand before the answer in a fenced block.
 - `vision` sends one picture and a question, by default `Describe this image.`
+
+### A game
+
+One `game` step sends several chat requests, one after another:
+
+1. The build: the game idea and the wired pictures. The answer is one HTML page.
+2. The step plays the page in Chromium. This costs nothing.
+3. A repair, when a check failed: the page, the report and, for a model that sees, a picture of the play. The answer is a diff. A part of the diff that does not fit is asked for once more, from a small model. Then the step plays the page again.
+
+It ends when every check holds, or after `rounds` repairs. The default is 3, the most is 8, and 0 only builds and plays. A repair that lowers the score is undone. A failed repair request ends the step with the best game so far.
+
+| Check | Holds when |
+| --- | --- |
+| `runs`, `clean` | The page starts, and no error is thrown |
+| `painted`, `alive` | The canvas shows a picture, and it changes over time |
+| `answers` | The keys change the game |
+| `map`, `cast` | The game can show its whole world, and each character with its animation frames |
+| `plays` | The game's own test plays end as they say |
+| `winnable` | The play named `win` reaches the win, and its recorded keys reach it again on a fresh page |
+
+- With a `game` wired in, or a saved one in the field `game`, the prompt is a change to that game. The wire wins. The field holds a data URL or the text of the page. A change that cannot be made is `empty-result`.
+- Wired pictures and sound are put into the page. It loads nothing from the web.
+- A model wrote the page, so the step keeps Chromium's sandbox on and refuses every request the page makes. Where the sandbox cannot start, the step fails with `missing-tool`. `NANOODLE_CHROME_NO_SANDBOX=1` turns the sandbox off, for a container that isolates the run itself.
+- `reasoningEffort: default` sends the effort that the model was tested with, when it has one.
+- `report` starts with `finished` or `not finished`.
 
 ### Decide
 
@@ -339,6 +364,7 @@ PNG pictures, PCM WAV sound and matching MP4 clips (`combine` with `dedup` off) 
 | `combine` with `dedup` on, which is the default | `ffmpeg`, `ffprobe`, an H.264 encoder |
 | `depthshift` | `ffmpeg`, an H.264 encoder |
 | `render3d` | Chromium or Chrome. For a video also `ffmpeg` and an H.264 encoder. |
+| `game` | Chromium or Chrome, with its sandbox |
 
 - Other formats need `ffmpeg` and `ffprobe` on `PATH`. A step that finds them missing fails with `missing-tool`.
 - Chromium is found on `PATH`, in Playwright's folder, or at the path in `NANOODLE_CHROME` or `CHROME_PATH`.

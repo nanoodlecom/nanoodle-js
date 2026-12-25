@@ -1,3 +1,5 @@
+import { GAME_ROUNDS } from "./model-rules.mjs";
+
 /** Which node types contribute user inputs, and with what fields (mirrors play.html INPUT_SPECS). */
 export const INPUT_SPECS = {
   text:    [{ f: "text",   label: "Text",  kind: "textarea" }],
@@ -7,6 +9,8 @@ export const INPUT_SPECS = {
   mupload: [{ f: "model",  label: "3D file", kind: "model3d" }],
   llm:     [{ f: "prompt", label: "Prompt", kind: "textarea" },
             { f: "system", label: "System prompt", kind: "textarea", optional: true, def: "You are a helpful, concise assistant." }],
+  game:    [{ f: "prompt", label: "Game idea", kind: "textarea" },
+            { f: "game", label: "Game to change", kind: "textarea", optional: true }],
   image:   [{ f: "prompt", label: "Image prompt", kind: "textarea" }],
   tvideo:  [{ f: "prompt", label: "Video prompt", kind: "textarea" }],
   music:   [{ f: "prompt", label: "Style / prompt", kind: "textarea" }],
@@ -33,6 +37,11 @@ export const SETTING_SPECS = {
     { f: "format", label: "Output format", kind: "select", options: ["Text", "JSON"], def: "Text" },
     { f: "reasoningEffort", label: "Reasoning effort", kind: "select", options: ["default", "low", "medium", "high"], open: true, def: "default" },
     { f: "showThinking", label: "Show thinking", kind: "boolean" },
+  ],
+  game: [
+    { f: "model", label: "Model", kind: "model" },
+    { f: "rounds", label: "Repairs at most", kind: "number", def: String(GAME_ROUNDS) },
+    { f: "reasoningEffort", label: "Reasoning effort", kind: "select", options: ["default", "low", "medium", "high"], open: true, def: "default" },
   ],
   vision: [
     { f: "model", label: "Model", kind: "model" },
