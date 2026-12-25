@@ -89,10 +89,22 @@ test("pricing-3: catalog minimums hold on every pricing shape", () => {
   }
 });
 
-test("pricing-8: a duration under the catalog's minimum billable duration is priced at the minimum", () => {
-  near(one("tvideo", "sand-ai/magi-2", { duration: "1" }).usd, 0.32);                        // 4 s × 0.08
+// A model that lists its lengths gets its default for any other (model-settings.mjs), so that is priced.
+test("pricing-8: a duration under the catalog's minimum is priced at the default the run sends", () => {
+  near(one("tvideo", "sand-ai/magi-2", { duration: "1" }).usd, 0.40);                        // 5 s × 0.08
   near(one("tvideo", "pruna-ai/p-video-2-pro/text-to-video", { duration: "1" }).usd, 0.175);     // 5 s × 0.035 (speed, 768p defaults)
-  near(one("tvideo", "copycat/interview", { duration: "1" }).usd, 1.50);                     // $0.70 + 8 s × $0.10
+  near(one("tvideo", "copycat/interview", { duration: "1" }).usd, 2.20);                     // $0.70 + 15 s × $0.10
+});
+// A length in modelOpts goes out as written when the step has none and the catalog no default.
+const withoutDefault = (id) => {
+  const row = structuredClone(catalog.video.find((m) => m.id === id));
+  delete row.supported_parameters.parameters.duration.default;
+  delete row.pricing.default_duration;
+  return { cats: { video: [row] } };
+};
+test("pricing-8: a modelOpts length under the catalog's minimum is priced at the minimum", () => {
+  near(one("tvideo", "sand-ai/magi-2", { modelOpts: { duration: "1" } }, withoutDefault("sand-ai/magi-2")).usd, 0.32); // 4 s × 0.08
+  near(one("tvideo", "copycat/interview", { modelOpts: { duration: "1" } }, withoutDefault("copycat/interview")).usd, 1.50); // $0.70 + 8 s × $0.10
 });
 
 test("pricing-5: an image with no size is priced at the 1024x1024 the executor sends", () => {
@@ -413,17 +425,25 @@ test("pricing-3: an edit with references keeps its edit rate, and an edit billed
 // A hostile caller's next try after pricing-8: a length the model's duration
 // select does not offer. Kling O1 offers 5 and 10 s and bills "the larger of
 // the requested duration and the output seconds submitted upstream", so 1 s
-// was quoted $0.112 as catalog and runs (and bills) 5 s.
-test("pricing-8: a clip length the duration select does not list is priced at the next listed length, as a guess", () => {
+// was quoted $0.112 as catalog and runs (and bills) 5 s. A length on the step now
+// goes out as the default (5 s) then, and is priced so. A length in modelOpts
+// still goes out as written.
+test("pricing-8: a clip length the duration select does not list is priced at the default, or in modelOpts at the next listed length, as a guess", () => {
+  for (const dur of ["1", "7", "4.5", "12"]) {
+    const r = one("tvideo", "kling-video-o1", { prompt: "x", duration: dur }, { opts: { strict: true } });
+    near(r.usd, 0.112 * 5, dur);
+    assert.equal(r.item.basis, "catalog", dur);
+  }
+  const { cats } = withoutDefault("kling-video-o1");
   for (const [dur, secs] of [["1", 5], ["7", 10], ["4.5", 5]]) {
-    const r = one("tvideo", "kling-video-o1", { prompt: "x", duration: dur });
+    const r = one("tvideo", "kling-video-o1", { prompt: "x", modelOpts: { duration: dur } }, { cats });
     near(r.usd, 0.112 * secs, dur);
     assert.equal(r.item.basis, "guess", dur);
     assert.match(r.item.guesses.join(" "), /does not list a/);
-    assert.equal(one("tvideo", "kling-video-o1", { prompt: "x", duration: dur }, { opts: { strict: true } }).unpriced, 1, dur);
+    assert.equal(one("tvideo", "kling-video-o1", { prompt: "x", modelOpts: { duration: dur } }, { cats, opts: { strict: true } }).unpriced, 1, dur);
   }
   // Above the longest listed length the requested length is priced.
-  near(one("tvideo", "kling-video-o1", { prompt: "x", duration: "12" }).usd, 0.112 * 12);
+  near(one("tvideo", "kling-video-o1", { prompt: "x", modelOpts: { duration: "12" } }, { cats }).usd, 0.112 * 12);
   // Listed lengths, and the default, are unchanged.
   for (const dur of ["5", "10", 10, ""]) {
     const r = one("tvideo", "kling-video-o1", { prompt: "x", duration: dur });
@@ -471,19 +491,22 @@ test("pricing-8: a length list or minimum given only in the pricing block is hon
   near(lora.usd, 0.05 * 3);
 });
 
-test("pricing-3: a fractional length on a whole-second duration parameter is priced at the next whole second, as a guess", () => {
+test("pricing-3: a fractional modelOpts length on a whole-second duration parameter is priced at the next whole second, as a guess", () => {
   for (const [model, fields, dur, usd] of [
     ["sand-ai/magi-2", {}, "4.01", 0.40],                          // integer 4–30, $0.08/s
     ["sand-ai/magi-2", {}, "4.5", 0.40],
     ["blackforestlabs/flux-3.1-video", {}, "5.01", 0.72],         // integer 5–20, $0.12/s at 1080p
     ["alibaba/wan-3.0-prime", { resolution: "1080p" }, "2.01", 0.90],   // number, step 1, $0.30/s
   ]) {
-    const r = one("tvideo", model, { prompt: "x", duration: dur, ...fields });
+    const { cats } = withoutDefault(model), sent = { prompt: "x", modelOpts: { duration: dur }, ...fields };
+    const r = one("tvideo", model, sent, { cats });
     near(r.usd, usd, `${model} ${dur}`);
     assert.equal(r.item.basis, "guess", `${model} ${dur}`);
     assert.match(r.item.guesses.join(" "), /whole seconds/);
-    assert.equal(one("tvideo", model, { prompt: "x", duration: dur, ...fields }, { opts: { strict: true } }).unpriced, 1);
+    assert.equal(one("tvideo", model, sent, { cats, opts: { strict: true } }).unpriced, 1);
   }
+  // On the step it goes out as the default, 5 s.
+  near(one("tvideo", "sand-ai/magi-2", { prompt: "x", duration: "4.5" }, { opts: { strict: true } }).usd, 0.40);
   // Whole lengths are unchanged and exact.
   for (const [model, fields, dur, usd] of [
     ["sand-ai/magi-2", {}, "4", 0.32],

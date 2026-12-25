@@ -17,11 +17,12 @@ export function ruleFor(table, word) {
 /** Chat models without sampling or thinking controls: temperature and reasoning_effort are left out. */
 export const FIXED_SAMPLING_MODELS = new Set(["google/gemini-4-carbon"]);
 
-/* ---- images (nodes.mjs, requirements.mjs) ---- */
+/* ---- images (model-settings.mjs, requirements.mjs) ---- */
 
 /**
  * Image models that take their shape as aspect_ratio beside a size in megapixels → the shape sent
- * when the step has none. Only these: a leftover fields.aspect must not go to any other model.
+ * when the step has none. Only for a run without a catalog row, and only these: a leftover
+ * fields.aspect must not go to any other model.
  */
 export const ASPECT_RATIO_MODELS = { "bria/fibo-generate-1.5/text-to-image": "1:1" };
 
@@ -72,6 +73,13 @@ export const AIR_MODEL_RE = /^(?:persona|civitai|runware):/i;
  * 400 FLUX.2 and klein.
  */
 export const AIR_NO_NEGATIVE_RE = /^runware:(?:100|101|103|104|106|107|111|160|400)@/i;
+
+/* ---- video (model-settings.mjs) ---- */
+
+/** Video models that bill every sample they make → the key of the number of samples and its limits, for a run without a catalog. */
+export const SAMPLE_COUNT_MODELS = [
+  [/^mirelo-ai\/sfx2/i, { key: "num_samples", min: 1, max: 4 }],
+];
 
 /* ---- audio (client.mjs, audio-params.mjs, nodes.mjs) ---- */
 

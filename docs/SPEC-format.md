@@ -197,13 +197,13 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 | `llm` | LLM | img1…, audio | text | model, prompt, system, temperature, maxTokens, format, reasoningEffort, showThinking | prompt |
 | `vision` | Vision | image | text | model, q | image |
 | `decide` | Decide | text, img1… | text, image, yes, no, decision | model, mode, question, options, levels, gate, branch | see [Decide](SPEC-engine.md#decide) |
-| `image` | Image | — | image, images | model, prompt, size, variations, seed, sel, aspect, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | prompt |
+| `image` | Image | — | image, images | model, prompt, size, variations, seed, sel, aspect, negativePrompt, steps, guidance, promptExpansion, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | prompt |
 | `edit` | Edit | image, image2… | image, images, layers | model, prompt, size, seed, aspect, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | image, and a prompt for most models |
 | `inpaint` | Inpaint | image, mask | image, images, layers | model, prompt, image, mask, size, seed, aspect, negativePrompt, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts | image, mask, prompt |
-| `tvideo` | Text→Video | ref1… | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, loraUrl, loraStrength, loras, modelOpts | prompt |
-| `ivideo` | Image→Video | image, endframe | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, loraUrl, loraStrength, loras, modelOpts | image |
-| `vedit` | Video edit | video, image, keyframe, background, ref1… | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, keyframeTime, loraUrl, loraStrength, loras, modelOpts | video |
-| `lipsync` | Avatar / lipsync | image, audio | video | model, prompt, duration, aspect, resolution, modelOpts | audio, and image unless the catalog says otherwise |
+| `tvideo` | Text→Video | ref1… | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, fps, num_samples, loraUrl, loraStrength, loras, modelOpts | prompt |
+| `ivideo` | Image→Video | image, endframe | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, fps, num_samples, loraUrl, loraStrength, loras, modelOpts | image |
+| `vedit` | Video edit | video, image, keyframe, background, ref1… | video, matte, cutout, assets | model, prompt, duration, aspect, resolution, fps, num_samples, keyframeTime, loraUrl, loraStrength, loras, modelOpts | video |
+| `lipsync` | Avatar / lipsync | image, audio | video | model, prompt, duration, aspect, resolution, fps, num_samples, modelOpts | audio, and image unless the catalog says otherwise |
 | `model3d` | 3D model | image, image2…, model | model, model2…, depth, normals, mask, points, assets | model, prompt, image, modelOpts | what the model takes: image, prompt or model |
 | `music` | Music | — | audio | model, prompt, lyrics, instrumental, duration, negative_prompt, seed, response_format, extraJson | prompt |
 | `remix` | Remix audio | audio | audio | model, prompt, lyrics, duration, response_format, extraJson | audio, prompt |
@@ -213,6 +213,7 @@ These call NanoGPT and can cost money. Except for `model3d` and `cleanvoice`, ea
 
 - `llm` also has an input port `video`. Only the editor can use it. The executors warn on load and refuse to run it.
 - On `model3d`, a text wire into `model` picks the model. A 3D wire into `model` supplies a mesh to work on.
+- A model takes only some of the fields from `aspect` to `num_samples`. [Which ones go out](SPEC-engine.md#settings-that-only-some-models-take) is up to its row in the catalog.
 - `assets` is JSON text that lists every companion file with its label, link and kind.
 
 ### Custom service

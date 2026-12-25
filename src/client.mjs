@@ -559,12 +559,11 @@ export class NanoClient {
     if (opts.duration) body.duration = opts.duration;
     if (opts.aspect_ratio) body.aspect_ratio = opts.aspect_ratio;
     if (opts.resolution) body.resolution = opts.resolution;
-    // catalog-declared wire names (videoDims with an opt-in catalog): Sora-style seconds/orientation
+    // catalog-declared wire names (model-settings.mjs with an opt-in catalog): Sora-style seconds/orientation
     if (opts.seconds) body.seconds = opts.seconds;
     if (opts.orientation) body.orientation = opts.orientation;
     if (opts.resolution_ratio) body.resolution_ratio = opts.resolution_ratio;
     if (imageDataUrl) body.imageDataUrl = imageDataUrl;
-    if (opts.last_image) body.last_image = opts.last_image;
     if (opts.videoUrl) body.videoUrl = opts.videoUrl;
     if (opts.videoDataUrl) body.videoDataUrl = opts.videoDataUrl;
     if (opts.audioUrl) body.audioUrl = opts.audioUrl;
@@ -578,6 +577,7 @@ export class NanoClient {
     if (opts.seconds) body.seconds = opts.seconds;
     if (opts.orientation) body.orientation = opts.orientation;
     if (opts.resolution_ratio) body.resolution_ratio = opts.resolution_ratio;
+    if (opts.last_image) body.last_image = opts.last_image; // a wired end frame wins last
     if (opts.refImages && opts.refImages.length) body[opts.refKey || "reference_images"] = opts.refImages; // wired refs win last
     if (opts.keyframes && opts.keyframes.length) body.keyframes = opts.keyframes; // wired keyframes win last (over any stored modelOpts copy)
     let runId = resume || null;

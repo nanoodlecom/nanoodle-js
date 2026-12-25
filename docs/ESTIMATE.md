@@ -39,7 +39,7 @@ Get the lists from the provider's public model pages, such as `https://nano-gpt.
 
 ## What is priced
 
-The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#empty-lengths-and-sizes). Empty means not set, `0` included.
+The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#empty-lengths-and-sizes). Empty means not set, `0` included. It takes the run to have the same catalog. Without one a run [leaves out some settings](SPEC-engine.md#settings-that-only-some-models-take) and sends a length as it was saved.
 
 | Topic | What is priced | A guess when |
 | --- | --- | --- |
@@ -49,6 +49,7 @@ The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#
 | Reference pictures | the extra charge in the list | the model bills actual use |
 | Video length | the length on the step, else the default in the list, at least the minimum the model bills. Models that bill whole seconds are rounded up. | see below |
 | Video resolution | the one on the step, else the default in the list | the list has no price for it |
+| Frame rate | the one on the step, else the default in the list | — |
 | Sound in a video | the default in the list, or the model's own switch in `modelOpts` | another switch is set that may change the price |
 | End frame | the start-to-end price, when the list has one | — |
 | Avatar | the length of the voice: `duration` of the step before, or its words at about 2.8 a second | the length is not known |
@@ -67,9 +68,10 @@ The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#
 | Case | Priced as |
 | --- | --- |
 | A length that the model lists | that length |
-| A length between two listed ones | the next one up, as a guess |
-| Longer than all listed ones | the length asked for, as a guess |
-| A fraction where the model takes whole seconds | the next whole second, as a guess |
+| Any other length on the step | what the run sends in its place: the model's default, or the nearest step when the model takes a range in fine steps |
+| A length in `modelOpts` between two listed ones | the next one up, as a guess |
+| A length in `modelOpts` longer than all listed ones | the length asked for, as a guess |
+| A fraction in `modelOpts` where the model takes whole seconds | the next whole second, as a guess |
 | No length, and no default in the list | the longest listed one, as a guess |
 | Text that is no number, such as `"auto"` | a guess, unless the model lists that text |
 | A model without a length setting | Text→Video and Image→Video still send one, so it is a guess where the length changes the price |
@@ -85,6 +87,6 @@ The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#
 
 ### Always a guess
 
-- A wire sets the model, length, size, number or free settings. The saved value is priced.
+- A wire sets the model, length, size, frame rate, number or free settings. The saved value is priced.
 - The list has the same model id twice with different prices. The dearest counts.
 - The list bills in a way that the estimate does not know.

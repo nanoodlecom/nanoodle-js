@@ -5,12 +5,18 @@
 ### New
 - **The Lettering step runs.** `lettering` cuts words from cloth or from a wired picture and sews them onto cloth or another picture. It is free and local, and needs Chromium like `render3d`. Its pictures are the editor's, because the editor's own module draws them.
 - **An image input can hold a Texture maker recipe in place of a picture.** Such a graph used to end with `missing-input`, for example one from a share link, which carries only the recipe. Now the step draws the picture when it runs. That is free, needs Chromium, and happens once for equal recipes in one run. A saved picture, `--input` and a wire win over the recipe. `inspect` shows the recipe as the input's `def`, which is then an object.
+- **The settings that only some picture and video models take reach the model.** With a catalog that lists them, picture steps send `aspect`, `negativePrompt`, `steps`, `guidance` and `promptExpansion`, and video steps send `fps` and `num_samples`, as the editor does. `inspect` lists them, and `--set` and wires can change them. On `edit` and `inpaint` that holds for `aspect` only. The others go out as saved.
+- **A setting that does not reach the model is reported.** The new warning `setting-not-sent` names it, for example a resolution in a run without `--catalog`.
 - Settings have a new kind, `color`: six hexadecimal digits, with or without `#`.
 
 ### Changed
+- With a catalog, a saved or wired value that the video model does not offer goes out as the model's default, as in the editor, with the warning `setting-not-sent`. It used to go out as it was. A blank `resolution` goes out as the default of the model.
+- With a catalog, the length of a model with fine steps, such as Mirelo SFX 2.0, goes out as a number, and a default length as text.
 - A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
 
 ### Fixed
+- The estimate of a video step follows its `fps` and `num_samples`. A 60 fps upscale was priced at half its cost.
+- A wired end frame wins over a `last_image` left in `modelOpts`.
 - `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
 
 ## 0.17.1 (2026-12-22)

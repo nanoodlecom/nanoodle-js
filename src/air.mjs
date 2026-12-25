@@ -17,9 +17,16 @@ function normalizeAir(raw) {
   return s;
 }
 
+/** Is the model named by an AIR, on the step or in the catalog? */
+export function isAirModel(n) {
+  const model = modelId(n);
+  return model === CUSTOM_AIR_MODEL || AIR_MODEL_RE.test(model);
+}
+
 /** The request keys of an image step whose model is an AIR: {} for any other model. Refuses an unusable AIR. */
 export function airParams(n) {
   const model = modelId(n), out = {};
+  if (!isAirModel(n)) return out;
   let air = model;
   if (model === CUSTOM_AIR_MODEL) {
     air = normalizeAir(n.fields.customCivitaiAir);
@@ -28,7 +35,7 @@ export function airParams(n) {
       throw new NanoodleError("AIR must look like civitai:MODEL@VERSION, runware:id@rev, or persona:MODEL@VERSION", { code: "invalid-setting" });
     }
     out.customCivitaiAir = air;
-  } else if (!AIR_MODEL_RE.test(model)) return out;
+  }
   // snake_case only — negativePrompt (camelCase) is silently dropped by the API; a same-seed
   // probe on persona:376130@2456367 confirmed negative_prompt reaches the sampler (2026-07-18)
   const negative = String(n.fields.negativePrompt ?? "").trim();

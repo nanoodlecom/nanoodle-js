@@ -505,6 +505,12 @@
      "default": "1024x1024"
     },
     {
+     "field": "aspect",
+     "label": "Aspect ratio",
+     "kind": "select",
+     "default": ""
+    },
+    {
      "field": "seed",
      "label": "Seed",
      "kind": "number"
@@ -650,6 +656,7 @@
    "wireableFields": [
     "aspect",
     "customCivitaiAir",
+    "guidance",
     "loraStrength",
     "loraUrl",
     "loras",
@@ -657,9 +664,11 @@
     "modelOpts",
     "negativePrompt",
     "prompt",
+    "promptExpansion",
     "seed",
     "sel",
     "size",
+    "steps",
     "timeoutMs",
     "variations"
    ],
@@ -702,6 +711,12 @@
      "default": "1024x1024"
     },
     {
+     "field": "aspect",
+     "label": "Aspect ratio",
+     "kind": "select",
+     "default": ""
+    },
+    {
      "field": "variations",
      "label": "Variations",
      "kind": "number",
@@ -711,6 +726,26 @@
      "field": "seed",
      "label": "Seed",
      "kind": "number"
+    },
+    {
+     "field": "negativePrompt",
+     "label": "Negative prompt",
+     "kind": "textarea"
+    },
+    {
+     "field": "steps",
+     "label": "Steps",
+     "kind": "number"
+    },
+    {
+     "field": "guidance",
+     "label": "Guidance",
+     "kind": "number"
+    },
+    {
+     "field": "promptExpansion",
+     "label": "Prompt expansion",
+     "kind": "boolean"
     }
    ],
    "conditionalSettings": [
@@ -816,6 +851,12 @@
      "default": "1024x1024"
     },
     {
+     "field": "aspect",
+     "label": "Aspect ratio",
+     "kind": "select",
+     "default": ""
+    },
+    {
      "field": "seed",
      "label": "Seed",
      "kind": "number"
@@ -836,11 +877,13 @@
    "wireableFields": [
     "aspect",
     "duration",
+    "fps",
     "loraStrength",
     "loraUrl",
     "loras",
     "model",
     "modelOpts",
+    "num_samples",
     "prompt",
     "resolution",
     "timeoutMs"
@@ -915,6 +958,17 @@
      ],
      "open": true,
      "default": "5"
+    },
+    {
+     "field": "fps",
+     "label": "Frames per second",
+     "kind": "select",
+     "default": ""
+    },
+    {
+     "field": "num_samples",
+     "label": "Samples",
+     "kind": "number"
     }
    ]
   },
@@ -1056,8 +1110,10 @@
    "wireableFields": [
     "aspect",
     "duration",
+    "fps",
     "model",
     "modelOpts",
+    "num_samples",
     "prompt",
     "resolution",
     "timeoutMs"
@@ -1101,6 +1157,17 @@
      "label": "Resolution",
      "kind": "select",
      "default": ""
+    },
+    {
+     "field": "fps",
+     "label": "Frames per second",
+     "kind": "select",
+     "default": ""
+    },
+    {
+     "field": "num_samples",
+     "label": "Samples",
+     "kind": "number"
     }
    ]
   },
@@ -2176,11 +2243,13 @@
    "wireableFields": [
     "aspect",
     "duration",
+    "fps",
     "loraStrength",
     "loraUrl",
     "loras",
     "model",
     "modelOpts",
+    "num_samples",
     "prompt",
     "resolution",
     "timeoutMs"
@@ -2250,6 +2319,17 @@
      ],
      "open": true,
      "default": "5"
+    },
+    {
+     "field": "fps",
+     "label": "Frames per second",
+     "kind": "select",
+     "default": ""
+    },
+    {
+     "field": "num_samples",
+     "label": "Samples",
+     "kind": "number"
     }
    ]
   },
@@ -2320,11 +2400,13 @@
    "wireableFields": [
     "aspect",
     "duration",
+    "fps",
     "loraStrength",
     "loraUrl",
     "loras",
     "model",
     "modelOpts",
+    "num_samples",
     "prompt",
     "resolution",
     "timeoutMs"
@@ -2374,6 +2456,17 @@
      "label": "Resolution",
      "kind": "select",
      "default": ""
+    },
+    {
+     "field": "fps",
+     "label": "Frames per second",
+     "kind": "select",
+     "default": ""
+    },
+    {
+     "field": "num_samples",
+     "label": "Samples",
+     "kind": "number"
     }
    ]
   },

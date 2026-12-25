@@ -223,21 +223,76 @@ A request body holds about 4.4 MiB, and an audio file to transcribe 3.5 MiB. A p
 
 ### Empty lengths and sizes
 
-A length, size or token limit is empty when it is missing, blank, `false`, `0`, `"0"`, or not text or a number.
+A length, size, shape, frame rate, number of samples or token limit is empty when it is missing, blank, `false`, `0`, `"0"`, or not text or a number.
 
 | Setting | When empty |
 | --- | --- |
 | `size` of a picture | `1024x1024` is sent |
 | `duration`, `aspect` of a video | the default in the catalog, or nothing |
-| `resolution` of a video | nothing. The provider then picks one, which may cost more. |
+| `resolution`, `fps`, `num_samples` of a video | a value for the same key in `modelOpts`, else the default in the catalog, else nothing. The provider then picks one, which may cost more. |
+| `aspect` of a picture | a value for the same key in `modelOpts`, else the first shape that the catalog lists, or nothing |
 | `duration` of music or a remix, `maxTokens` | nothing |
-
-Without a catalog, `resolution` is never sent.
 
 ### Media on a wire
 
 - A picture step can pass on all its pictures as a list, on the port `images`. `edit` sends all of them in order, a custom endpoint gets the list, and every other step uses the first.
 - A value on a media port that is no link and no file is refused with `invalid-input` before the request.
+
+### Settings that only some models take
+
+A step keeps these settings for every model. The row of its model in the [catalog](#catalogs) says whether the model takes them, under which key and with which values. What it does not list is left out.
+
+**Pictures** (`image`, `edit` and `inpaint`). The key is the same in the row's `supported_parameters` and in the request.
+
+| Field | Key | The row lists it with | What goes out |
+| --- | --- | --- | --- |
+| `aspect` | `aspect_ratio` | a list of two or more texts, blank ones not counted, that are not all in `resolutions` too | text from the list |
+| `negativePrompt` | `negative_prompt` | `true` | the text without spaces around it |
+| `steps` | `num_inference_steps` | an object with a `min` below its `max` | a number, held to that range and then rounded, halves up. 0 is a value. |
+| `guidance` | `guidance_scale` | the same | a number, held to that range. 0 is a value. |
+| `promptExpansion` | `enable_prompt_expansion` | `true` or an object | `true` or `false` |
+
+A blank `aspect` goes out as the first one in the list. A chosen one wins over a copy in `modelOpts`. The other four are left out when blank, and also when `modelOpts`, a LoRA or an AIR model has already set that key.
+
+**Video** (`tvideo`, `ivideo`, `vedit` and `lipsync`). The keys are in `supported_parameters.parameters`. The first one that the row has is used in the request too.
+
+| Field | Keys |
+| --- | --- |
+| `resolution` | `resolution` |
+| `aspect` | `aspect_ratio`, `orientation`, `resolution_ratio` |
+| `duration` | `duration`, `seconds` |
+| `fps` | `fps`, `frames_per_second` |
+| `num_samples` | the name in `pricing.multiplier_parameter`, which is then also the name of the field |
+
+- `tvideo` and `ivideo` send a chosen aspect and length even when the row lists none, as `aspect_ratio` and `duration`, just as they were saved.
+- A chosen value wins over the same key in `modelOpts`. A blank one is described [above](#empty-lengths-and-sizes).
+- The number of samples goes out as a whole number, halves rounded up, held to `multiplier_min` (at least 1) and `multiplier_max` in `pricing`, or else to the `min` and `max` of the parameter. Its default is `multiplier_default`, or else the parameter's. Every sample is billed.
+
+**Values from a list.** This holds for the aspect of a picture, whose default is the first in its list, and for the first four video settings.
+
+- The list is what `options` has as `value`, as text, without blank ones. Without options, a parameter with a `min` below its `max` lists `min`, `min + step` and so on up to `max`, rounded to three decimals. A missing `step` is 1.
+- A value in the list goes out: a saved number as a number, text in the spelling of the list. Spaces around it do not count, and `3.0` is `3`.
+- Any other value is replaced by the default. If the default is `auto`, pixels such as `1536x1024` become the listed ratio of exactly that shape, when there is one.
+- If the default is missing or not in the list, the listed shape closest to the value is taken: for the shapes a and b, each width ÷ height, the one with the smallest |ln(a ÷ b)|. If there is no shape to compare, it is the listed value whose first number is closest to the first number in the value, else the first in the list. The earlier one wins a tie.
+- The default goes out as text, also when the catalog has a number.
+- A range of more than 120 steps, `(max − min) ÷ step`, is no list. The value then goes out as a number: the one that the text starts with, held to the range, moved to the nearest step from `min`, with as many decimals as `step` has. Text that starts with no number is the default, or `min` without one. The default goes out as a number too.
+- A parameter with neither options nor a range takes any value as it was saved, and its default as it is in the catalog.
+
+**Without a row**, because there is no catalog or the model is not in it, only this goes out:
+
+- the aspect and length of `tvideo` and `ivideo`, as they were saved
+- the aspect of `bria/fibo-generate-1.5/text-to-image`, `1:1` when blank
+- `num_samples` of a model whose id starts with `mirelo-ai/sfx2`, held to 1 to 4, when it is not blank
+- the negative prompt of a model named by an AIR (`civitai:…`, `runware:…`, `persona:…` or `custom-civitai`), except from the FLUX family, where it has no effect
+
+**The warning `setting-not-sent`.** It names the setting and the model. A step gives one for each setting, when it builds its request, so a step that does not run gives none, and one that asks again does not repeat it.
+
+| Case | Warning |
+| --- | --- |
+| No row says that the model takes the setting, and it is not blank | Yes. It says to pass a model list with `--catalog`. |
+| The value was replaced by one that the model offers, or moved into its range | Yes. It has both values. |
+| The row of the model does not list the setting. The editor does not show it there either. | No |
+| The setting is blank, `modelOpts` has set the key, or it is the negative prompt of an AIR model from the FLUX family | No |
 
 ## What each kind of step sends
 
@@ -268,12 +323,13 @@ Without a catalog, `resolution` is never sent.
 - `image` sends model, prompt, size and the number of pictures (`variations`). `sel` picks the one on the port `image`, counted from 0. All of them are on `images`.
 - `edit` sends its pictures in port order. The order can carry meaning: for a try-on model, `image` is the person and `image2` the garment.
 - `inpaint` puts the mask on black at the size of the picture. White is repainted.
+- All three send the [settings that the model takes](#settings-that-only-some-models-take).
 - `modelOpts` adds the model's own keys. It cannot replace the model, prompt, size, count, picture or mask.
 
 ### Video and 3D
 
 - `tvideo` and `vedit` send `ref1…` as references in port order.
-- `ivideo` sends `image` as the first picture. `endframe`, when wired, is always sent as the last one.
+- `ivideo` sends `image` as the first picture. `endframe`, when wired, is always sent as the last one, in place of a `last_image` in `modelOpts`.
 - `vedit` sends the clip, and `keyframe` with `keyframeTime` in seconds. `background` must be a public `https` link, with MP4 output.
 - `lipsync` sends the sound and a portrait. Some models need no portrait. The catalog says which.
 - `model3d` sends a picture, a prompt or a mesh, depending on the model. Without a model it uses `tripo3d/v2.5`, which takes a picture only.
@@ -298,7 +354,7 @@ Some picture, video and sound models limit the length of a prompt. The executors
 
 ## Catalogs
 
-A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors never fetch one. Without it nothing that depends on a model is checked, and a model that is not in it is treated as unknown.
+A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors never fetch one. Without it nothing that depends on a model is checked, and [some settings](#settings-that-only-some-models-take) are left out with a warning. A model that is not in it is treated as unknown.
 
 The file is one of these:
 

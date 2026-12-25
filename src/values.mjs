@@ -135,6 +135,12 @@ const BOOLEAN_WORDS = new Map([
   ["false", "false"], ["0", "false"], ["no", "false"], ["off", "false"],
 ]);
 
+/** A saved, wired or supplied yes/no value as true or false, or null when it is neither. */
+export function yesNo(value) {
+  const word = BOOLEAN_WORDS.get(String(value ?? "").trim().toLowerCase());
+  return word == null ? null : word === "true";
+}
+
 /**
  * Why a setting override can't run as given, or null. Only what is knowable offline:
  * a number or color that doesn't parse, a number outside its limits, a flag that isn't yes/no, and a value outside a closed

@@ -42,6 +42,8 @@ const extra = {
     { id: "test/no-length-param", supported_parameters: { parameters: { resolution: { type: "select", default: "720p", options: ["720p"] } } },
       pricing: { per_second: 0.1 } },
     { id: "test/flat-no-length-param", supported_parameters: { parameters: {} }, pricing: { per_video: 0.3 } },
+    { id: "test/resolution-no-default", supported_parameters: { parameters: { resolution: { type: "select", options: ["720p", "1080p"] } } },
+      pricing: { per_second: 0.1 } },
     // Lengths spelt as text by the catalog itself (Luma Ray 3.2 and Veo 2 list "5s").
     { id: "test/spelt-lengths", supported_parameters: { parameters: { duration: { type: "select", default: "5s", options: [{ value: "5s" }, { value: "10s" }] } } },
       pricing: { per_second: 0.1 } },
@@ -149,7 +151,7 @@ test("pricing-3: an empty duration of a video edit or avatar step is sent and pr
 
 test("pricing-3: a video edit or avatar step's length that is not sent is only a hint: a guess, never catalog", async () => {
   // With no duration parameter the runner does not send the node's length
-  // (videoDims). The editor's estimate still follows it as a hint of the
+  // (videoSettings). The editor's estimate still follows it as a hint of the
   // input's length, but it is not the catalog's price for what is sent.
   let checked = 0;
   for (const m of cats.video) {
@@ -175,7 +177,7 @@ test("pricing-3: a video edit or avatar step's length that is not sent is only a
 });
 
 test("pricing-3: a length sent to a model that lists no duration parameter is a guess where it changes the price", async () => {
-  // Text/Image→Video sends the node's length anyway (videoDims); the provider may ignore a parameter it does not list.
+  // Text/Image→Video sends the node's length anyway (videoSettings); the provider may ignore a parameter it does not list.
   for (const type of ["tvideo", "ivideo"]) {
     const inp = type === "ivideo" ? { image: PNG_DATA_URL } : {};
     const node = { id: "v", type, fields: { model: "test/no-length-param", prompt: "x", duration: "1" } };
@@ -199,8 +201,8 @@ test("pricing-3: a duration of 0 is priced as the provider's default length, not
     ["google/gemini-omni-flash/v1.1", "8", 1.04, 0.39],
     ["pruna-ai/p-video-2/text-to-video", "5", 0.125, 0.025],
     ["kling-4.0", "5", 1.2925, 0.7755],
-    ["sand-ai/magi-2", 5, 0.40, 0.32],
-    ["copycat/interview", 15, 2.2, 1.5],
+    ["sand-ai/magi-2", "5", 0.40, 0.32],
+    ["copycat/interview", "15", 2.2, 1.5],
   ]) {
     for (const v of [0, -0, "0", "00", " 0 ", false]) {
       const node = { id: "v", type: "tvideo", fields: { model, prompt: "a fox", duration: v } };
@@ -232,7 +234,7 @@ test("pricing-3: a zero modelOpts duration is no length either", async () => {
   // a guess, never the catalog's price, and unpriced in strict mode. (Where the
   // node's own length or the parameter's default goes out, it replaces the
   // modelOpts copy, so that copy does not matter.)
-  const listed = { id: "v", type: "tvideo", fields: { model: "kling-4.0", prompt: "x" } };
+  const listed = { id: "v", type: "tvideo", fields: { model: "test/resolution-no-default", prompt: "x" } };
   for (const [node, key] of [[base, "seconds"], [listed, "resolution"]]) {
     for (const v of [[0], ["0"], ["20"], [], {}, { value: 5 }, true]) {
       const p = priced({ ...node, fields: { ...node.fields, modelOpts: { [key]: v } } });
@@ -268,16 +270,22 @@ test("pricing-3: a length in a list, or another value that is not text or a numb
 });
 
 test("pricing-3: a video length that goes out as text other than a plain number is a guess, never the catalog's price", async () => {
-  // The runner sends a video length as written. "5s", "-5" or "null" was read
-  // with parseFloat and priced at the shortest or first listed length as
-  // "catalog", below the default the provider may bill instead (audit verifier,
-  // pass 5, class C).
+  // The runner sends a video length as written to a model that lists none. "5s",
+  // "-5" or "null" was read with parseFloat and priced at the shortest or first
+  // listed length as "catalog", below the default the provider may bill instead
+  // (audit verifier, pass 5, class C). A model that lists its lengths gets its
+  // default instead.
   const reason = /not a plain number of seconds/;
   for (const type of ["tvideo", "ivideo"]) {
     const inp = type === "ivideo" ? { image: PNG_DATA_URL } : {};
     // "auto" is a choice kling-4.0 lists, but it names no length.
     for (const v of ["5s", "0s", "-5", -5, "0:0", "1e-9", "0x5", "null", "NaN", "off", "Infinity", "\uff15", "auto"]) {
-      const node = { id: "v", type, fields: { model: "kling-4.0", prompt: "a fox", duration: v } };
+      const listed = { id: "v", type, fields: { model: "kling-4.0", prompt: "a fox", duration: v } };
+      if (v !== "auto") {
+        assert.equal((await sentBody(listed, inp)).duration, "5", `${type} ${label(v)}: the default is sent`);
+        assert.deepStrictEqual(priced(listed), priced(withField(listed, "duration", "5")), `${type} ${label(v)}: priced as the default`);
+      }
+      const node = v === "auto" ? listed : withField(withField(listed, "model", "test/no-length-param"), "duration", v);
       assert.equal((await sentBody(node, inp)).duration, v, `${type} ${label(v)}: sent as written`);
       const p = priced(node);
       assert.equal(p.strict.usd, null, `${type} ${label(v)}`);
@@ -288,18 +296,17 @@ test("pricing-3: a video length that goes out as text other than a plain number 
       const p = priced({ id: "v", type, fields: { model: "kling-4.0", prompt: "a fox", duration: v } });
       assert.equal(p.strict.basis, "catalog", `${type} ${label(v)}`);
     }
-    // Plain digits too long for a number were read as no length and priced at the
-    // default (kling-4.0: 1.2925, where its longest listed length costs 7.755).
-    const huge = priced({ id: "v", type, fields: { model: "kling-4.0", prompt: "a fox", duration: "9".repeat(400) } });
+    // Plain digits too long for a number were read as no length and priced at the default.
+    const huge = priced({ id: "v", type, fields: { model: "test/no-length-param", prompt: "a fox", duration: "9".repeat(400) } });
     assert.equal(huge.strict.usd, null, `${type} 400 digits`);
     assert.ok(huge.loose.guesses.some((g) => reason.test(g)), `${type} 400 digits`);
-    // The catalog's own spelling of a length is the catalog's price; one it does not list is a guess.
+    // The catalog's own spelling of a length is the catalog's price; one it does not list goes out as the default.
     for (const [v, usd] of [["5s", 0.5], ["10s", 1]]) {
       const p = priced({ id: "v", type, fields: { model: "test/spelt-lengths", prompt: "a fox", duration: v } });
       assert.equal(p.strict.basis, "catalog", `${type} spelt ${v}`);
       assert.ok(Math.abs(p.strict.usd - usd) < 1e-9, `${type} spelt ${v}: ${p.strict.usd}`);
     }
-    assert.equal(priced({ id: "v", type, fields: { model: "test/spelt-lengths", prompt: "a fox", duration: "7s" } }).strict.usd, null);
+    assert.ok(Math.abs(priced({ id: "v", type, fields: { model: "test/spelt-lengths", prompt: "a fox", duration: "7s" } }).strict.usd - 0.5) < 1e-9, `${type} spelt 7s goes out as 5s`);
   }
   // A modelOpts copy goes out as written too.
   const opts = priced({ id: "v", type: "tvideo", fields: { model: "test/seconds-no-default", prompt: "x", modelOpts: { seconds: "8s" } } });
