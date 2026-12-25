@@ -154,14 +154,15 @@ const hasReferenceMode = (it) => optionValues(it.params.mode).some((v) => /^refe
 export function videoListMax(it, key) {
   const all = Object.keys(it.params).filter((k) => isAlias(it, k, key)).map((k) => it.params[k] || {});
   for (const d of all) {
-    const n = +(d.maxItems ?? d.max_items ?? (/^(text|string)$/.test(d.type) ? 0 : d.max));
+    const n = Math.floor(d.maxItems ?? d.max_items ?? (/^(text|string)$/.test(d.type) ? 0 : d.max));
     if (n > 0) return n;
   }
   const words = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
   const inText = new RegExp(`(?:up to|[–-]|\\bor)\\s*(\\d+|${words.join("|")})\\s+(?:[\\w/]+\\s+){0,3}?(?:images?|photos?|videos?|clips?|files?|audios?|urls?)\\b`, "i");
   for (const d of all) {
-    const [, n] = inText.exec(d.description || "") || [];
-    if (n) return +n || words.indexOf(n.toLowerCase()) + 2;
+    const [, n = "0"] = inText.exec(d.description || "") || [];
+    const most = /\d/.test(n) ? +n : words.indexOf(n.toLowerCase()) + 2;
+    if (most > 0) return most;
   }
   const whole = key === listKey(it, "ref") && /\bup to (\d+) (?:reference )?images\b/i.exec(it.description);
   return whole ? +whole[1] : null;
@@ -205,7 +206,7 @@ export function videoPorts(type, it, opts) {
       else if (/\binclud[^.]*\b(first|start)|\bstart[^.]*\bcount/i.test(says(it, key))) cap--;
     }
     if (word === "refvideo" && edit && /alongside source/i.test(says(it, key))) cap--;
-    out[word] = { key, cap };
+    out[word] = { key, cap: Math.max(0, cap) };
   }
 
   // Not a list that has to replace the prompt: these steps always send one.

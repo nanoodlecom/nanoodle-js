@@ -100,6 +100,15 @@ test("fitImageInline: pixels go only when a JPEG of the full size is too large, 
   assert.ok(out.length <= 1_000_000);
 });
 
+test("fitImageInline: a turn that is noted in a WebP is not applied, as in browsers", async () => {
+  let sizes;
+  const url = await noise(3000, 1500, "webp", { orientation: 6 });
+  const out = await fitImageInline(url, { budget: url.length - 1, onShrink: (found) => { sizes = found; } });
+  assert.deepEqual(sizes.from, { w: 3000, h: 1500 });
+  const { width, height } = await facts(out);
+  assert.equal(width, 2 * height);
+});
+
 test("fitImageInline: a picture with see-through pixels stays a PNG with them", async () => {
   let sizes;
   const out = await fitImageInline(await noise(1200, 1100, "png", { alpha: true }), { onShrink: (found) => { sizes = found; } });

@@ -25,6 +25,14 @@
 - `mupload` takes a public `https` link in `url` when no file is uploaded.
 - `--catalog` takes a sixth list, `decision`. A Decide step reads its picture limits there first, then under `chat`. A text-only model in that list is refused before anything is paid.
 - Settings have a new kind, `color`: six hexadecimal digits, with or without `#`.
+- **New step `mask`**: a black and white picture of what is solid or bright in another one, for Inpaint. It can swap the colors, and grow or narrow the white. A picture that is sure to have no see-through parts is refused before anything is paid.
+- **New step `qr`**: a QR code from a link or a text, alone or on a picture. Black and white needs no other program, except ffmpeg on a picture that is neither a PNG nor an SVG. Six looks, such as `snow` and `marble`, need Chromium and about half a minute.
+- **New step `mixaudio`**: puts several sounds together or one after the other, each with its own volume and start.
+- **New step `trimvideo`**: takes a part of a clip and makes it small enough to send, or fits it into a size you choose. The same clip and settings always give the same file, so a paid step after it finds a job that is already running.
+- **`soundtrack` can keep the video's own sound** with `keepSound`, with a volume for each of the two.
+- `composite` has a new layout, `layer`: it lays the other pictures on the first one, with `scale`, `x` and `y` in percent.
+- Image, Audio and Video inputs can hold a public `https` link in `url`, as the editor saves it. It is used when no file is saved or given. Local steps download a linked file themselves.
+- Settings in a report can carry `when`: they count only while another setting has a certain value.
 
 ### Changed
 - **Everything that a step returned is saved, not only its main output.** A run used to pay for four variations and keep one. The other pictures, the matte, cutout and maps that come with a video or 3D model, the layout and preview of `slice-3d`, the picture and scores of `decide` and the layer notes of `edit` are now in `extraOutputs`, and with `--save-step` in `stepFiles`. One that cannot be saved fails the run with `output-save-failed` and its link.
@@ -48,6 +56,10 @@
 - A step that wants the video of a `render3d` set to a still picture stops before it is paid for.
 - An LLM step with a wired sound or clip is a guess in the estimate, because it is billed by its length. With `strict` it is `unpriced`.
 - A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
+- A video that is too large to send can be given to an input that only feeds `trimvideo`, `extractaudio`, `vframes` or `vlettering`, and a large sound to one that only feeds `trim`, `mixaudio`, `vlettering` or `lipsync`. Messages about files that are too large say which step helps.
+- A download that starts at a public address no longer follows a redirect to your own computer or network. A web page, JSON or an empty answer in place of a file is a clear download error.
+- A saved file without any content is refused before anything is paid. It used to go out to the model.
+- A Decide step with too few pictures, labels or levels is refused before the run also when another of its settings is wired.
 
 ### Fixed
 - **Mirelo SFX makes the number of samples that is saved in the step.** Music and video steps used to make, and bill, two. The file type goes out under the name the model knows, and sound effect models no longer get lyrics or `instrumental`.
@@ -93,6 +105,10 @@
 - `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
 - `render3d` with full Chrome no longer connects to Google. Chrome did so by itself when it started.
 - A `NANOODLE_CHROME` that names a folder, or a file that is not a program, is reported before the run with `missing-tool`. The run used to start, and could pay for other steps first.
+- `composite`, `depthshift` and `mask` blend the colors of a JPEG at sharp edges as browsers do. They could be far off there.
+- **PNG files are up to a third smaller, with the same pixels**, so more pictures fit into a request, and those with see-through parts lose fewer pixels.
+- A turn that is noted in a WebP is no longer applied when the picture is made smaller, as in browsers.
+- The estimate no longer gives a price of 0 for `false` in a price table, or when a rule of the catalog names seconds without a rate for them.
 
 ## 0.17.2 (2026-12-25)
 

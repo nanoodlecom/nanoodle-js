@@ -104,13 +104,15 @@ async function canvasPicture(bytes, url) {
 async function sharpPicture(bytes) {
   const { default: sharp } = await import("sharp");
   const open = () => sharp(bytes, { failOn: "error" });
-  const { autoOrient: { width: w, height: h }, hasAlpha } = await open().metadata();
+  const { hasAlpha, autoOrient, ...stored } = await open().metadata();
+  // Browsers show a WebP as it is stored, whatever turn the camera noted in it.
+  const turns = sniffMime(bytes) !== "image/webp", { width: w, height: h } = turns ? autoOrient : stored;
   return {
     w, h,
     opaque: !hasAlpha || (await open().stats()).isOpaque,
     async draw(size, quality) {
-      const image = open().autoOrient().resize(size.w, size.h, { fit: "fill" });
-      const made = await (quality ? image.jpeg({ quality }) : image.png({ compressionLevel: 9 })).toBuffer();
+      const image = (turns ? open().autoOrient() : open()).resize(size.w, size.h, { fit: "fill" });
+      const made = await (quality ? image.jpeg({ quality }) : image.png({ compressionLevel: 9, adaptiveFiltering: true })).toBuffer();
       return bytesToDataUrl(made, quality ? JPEG : PNG);
     },
   };

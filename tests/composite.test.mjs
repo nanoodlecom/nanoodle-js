@@ -119,3 +119,11 @@ test("the fallback decoder reuses downloaded bytes", async () => {
   assert.equal((await decoded(result)).h, 40);
   assert.equal(requests, 1);
 });
+
+test("a PNG is about as small as a browser makes it, and keeps every pixel", async () => {
+  const w = 256, h = 192, rgba = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) rgba.set([(i % w) / 2, i / w, ((i % w) + i / w) / 4, 255 - i / w], i * 4);
+  const png = await encodePngRgba(w, h, rgba);
+  assert.ok(png.length < 6000, `${png.length} bytes`); // 40,000 without filters
+  assert.ok(Buffer.from((await decodePng(png)).rgba).equals(Buffer.from(rgba)));
+});

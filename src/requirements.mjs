@@ -114,7 +114,7 @@ export function avatarNeedsPortrait(catalog, model) {
 /** Does the catalog say that this avatar model takes no portrait? A row that lists nothing about it does not. */
 export function avatarRefusesPortrait(catalog, model) {
   const m = catItem(catalog, "video", String(model ?? "").trim());
-  return !avatarNeedsPortrait(catalog, model) && (!!m.capabilities || m.i2v === false);
+  return !avatarNeedsPortrait(catalog, model) && (Object.keys(m.capabilities || {}).length > 0 || m.i2v === false);
 }
 
 /** Characters of a request that are kept free for an avatar's picture. Enough for any JPEG at its smallest. */
@@ -191,7 +191,10 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
 
   const field = REQUIRED_MEDIA_FIELD[type];
   if (field && known("optional", field[0]) && !filled(type === "mupload" ? meshSource(f) : f[field[0]]) && !optionalNode(node)) throw missing(field[1]);
-  if (field && known(field[0])) inputMedia(type, f);
+  if (field && known(field[0])) {
+    inputMedia(type, f);
+    if (/^\s*data:[^,]*,?\s*$/i.test(f[field[0]] ?? "")) throw new NanoodleError("the saved file is cut off — choose it again", { code: "invalid-input" });
+  }
 
   if (type === "lipsync" && known("model") && has("image") && avatarRefusesPortrait(catalog, f.model)) {
     throw unsupported(`${modelId({ fields: f })} takes no portrait — remove the image wire, or pick a model that animates one`);
@@ -333,7 +336,8 @@ function checkDecide(f, { known, has, images: ports, lists, limits }) {
     if (images > limits.maxImages) throw unsupported("this decision model takes at most " + limits.maxImages + " images — unwire the extras");
   }
   // The question builder already knows which setups cannot be asked.
-  if (known("mode", "branch", "options", "levels")) decideQuestionFor(decideMode(f), f, [...lists.values()].includes(0) ? Math.max(2, images) : images);
+  const mode = decideMode(f), reads = { choose: "options", score: "levels" }[mode];
+  if (known("mode", "branch", ...(reads ? [reads] : []))) decideQuestionFor(mode, f, [...lists.values()].includes(0) ? Math.max(2, images) : images);
   if (known("question") && !has("text") && !images && !filled(f.question)) {
     throw missing("nothing to judge — wire text or an image into Decide");
   }

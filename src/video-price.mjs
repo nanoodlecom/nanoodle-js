@@ -51,9 +51,10 @@ export function videoJobUsd(p, f, dur, clip) {
   // "5 reference seconds plus generated output seconds", "first up to 5 seconds of input video plus …"
   const rule = p.mode_billing?.[clips ? "reference_to_video_with_video" : "reference_to_video_image_only"] || "";
   const [, more] = /(\d+)[^.]* seconds.* plus /.exec(rule) || [];
-  if (more) {
+  const rate = at(p.per_second_by_resolution);
+  if (more && rate != null) {
     if (!OUTPUT_ONLY_RE.test(rule)) guessClipLength();
-    return at(p.per_second_by_resolution) * (dur + (/up to/.test(rule) ? Math.min(+more, dur) : +more));
+    return rate * (dur + (/up to/.test(rule) ? Math.min(+more, dur) : +more));
   }
   if (!clips) return null;
 

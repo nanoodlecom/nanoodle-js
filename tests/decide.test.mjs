@@ -53,6 +53,13 @@ test("decide: decideRun pick with a fake send — two requests, winner image out
   assert.ok(Math.abs(out.decision.cost - 0.00002) < 1e-12);
 });
 
+test("decide: a number as the answer marks its label as the winner", async () => {
+  const send = async () => ({ answers: { answer: { type: "choice", choice: 2, probabilities: { 1: 0.2, 2: 0.8 } } }, usage: usage(0.00001) });
+  const out = await decideRun({ mode: "choose", options: "1\n2" }, "m", "judge", [], DECIDE_IMG_FALLBACK, send, async (u) => u);
+  assert.equal(out.text, "2");
+  assert.deepEqual(out.decision.rows.map(({ label, win }) => [label, win]), [["1", false], ["2", true]]);
+});
+
 test("decide: choose (text only) — exact body, label out, usage.cost billed", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());

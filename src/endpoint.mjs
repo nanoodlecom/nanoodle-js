@@ -180,7 +180,7 @@ export function endpointRequestBody(mode, n, inp) {
     if (sys) messages.push({ role: "system", content: sys });
     const imgs = inp.image ? (Array.isArray(inp.image) ? inp.image : [inp.image]) : [];
     const aud = inp.audio
-      ? { type: "input_audio", input_audio: { data: String(inp.audio).replace(/^data:[^,]*,/, ""), format: soundFormat(String(inp.audio)) || "wav" } }
+      ? { type: "input_audio", input_audio: { data: String(inp.audio).replace(/^data:[^,]*,?/, ""), format: soundFormat(String(inp.audio)) || "wav" } }
       : null;
     if (imgs.length || aud) {
       const parts = [{ type: "text", text: prompt || "" }];

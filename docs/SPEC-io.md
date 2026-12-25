@@ -19,7 +19,7 @@ The second command gives `Hello — reader!`. Overrides last for one run. The fi
 
 ## Which inputs there are
 
-A field is an input when callers are meant to fill it and no wire feeds it. Steps marked `locked` have no inputs.
+A field is an input when callers are meant to fill it and no wire feeds it. A wire to or from a step that does not exist counts too, here and for the outputs: `inspect` warns about it, and the graph does not run. Steps marked `locked` have no inputs.
 
 | Step | Inputs |
 | --- | --- |

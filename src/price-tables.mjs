@@ -2,8 +2,8 @@
  * Reading the price tables of a catalog, and the notes on where that took a guess.
  */
 
-/** A finite number, or null. */
-export const _num = (x) => (x != null && isFinite(+x)) ? +x : null;
+/** A finite number, or null. Neither yes/no nor a list is one. */
+export const _num = (x) => (["number", "string"].includes(typeof x) && isFinite(+x)) ? +x : null;
 
 // Why the node being priced is a guess. probed starts a list for each node;
 // the helpers below add a reason whenever they have to fall back.

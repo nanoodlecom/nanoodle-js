@@ -1153,6 +1153,9 @@ function keepsLength(node, row, sent, graph) {
   }
 }
 
+// Under these names a wired picture, clip or sound replaces a saved one (client.video).
+const VIDEO_OWN_MEDIA = { image: ["imageDataUrl"], video: ["videoUrl", "videoDataUrl"], audio: ["audioUrl", "audioDataUrl"] };
+
 // What the wires of a video step make of its request (video-reference.mjs).
 function videoRun(node, model, graph) {
   const entry = videoEntry({ video: [{ ...model, pricing: untracked(model.pricing) }] }, model.id);
@@ -1378,11 +1381,11 @@ function nodeUnitUsd(node, catItem, graph) {
     const wiredPort = (port) => ((graph && graph.links) || []).some((l) => l.to && l.to.node === node.id && l.to.port === port);
     // The step's own settings, which go out over a modelOpts copy under the same name.
     const { send } = videoSettings({ type: node.type, fields: f }, m, jobOpts);
-    // Keys that never go out as saved: the step's own settings, wired reference images under the
-    // model's own key (videoSentKeys), and the background image or keyframes a
+    // Keys that never go out as saved: the step's own settings, wired media under their
+    // own names or the model's key (videoSentKeys), and the background image or keyframes a
     // video edit drops where its entry does not take them, or replaces with a
     // wired one (nodes.mjs vedit).
-    const mediaGone = new Set([...videoSentKeys(node.type, entry, jobOpts, ports),
+    const mediaGone = new Set([...videoSentKeys(node.type, entry, jobOpts, ports), ...ports.flatMap((port) => VIDEO_OWN_MEDIA[port] || []),
       ...(node.type === "vedit" && (!pp.background_image || wiredPort("background")) ? ["background_image"] : []),
       ...(node.type === "vedit" && (!(pp.keyframes && pp.keyframes.type === "array") || wiredPort("keyframe")) ? ["keyframes"] : [])]);
     const replaced = new Set([...mediaGone, ...Object.keys(send)]);
@@ -1414,7 +1417,7 @@ function nodeUnitUsd(node, catItem, graph) {
       freeForm(true);
       return Number.isInteger(seconds) ? _num(rates?.[seconds]) : null;
     }
-    const audioCtx = { params: (sp.parameters && typeof sp.parameters === "object") ? sp.parameters : {}, defaults: sp.defaults || {}, sp };
+    const audioCtx = { params: pp, defaults: sp.defaults || {}, sp };
     const sourceLink = (graph?.links || []).find(l => l.to?.node === node.id && l.to.port === "video");
     const source = sourceLink && (graph.nodes || []).find(n => n.id === sourceLink.from.node);
     // An avatar lasts as long as its voice, a lip-sync model on a clip bills that too, and an edit that is sent no length lasts as long as its clip.
@@ -1725,7 +1728,7 @@ function fieldApplies(node, model, graph) {
     const sp = model.supported_parameters || {};
     const { jobOpts, counts } = videoRun(node, model, graph);
     const refOn = counts.refs > 0 || counts.refVideos > 0 || /reference/i.test(String(jobOpts?.mode || ""));
-    const audioCtx = { params: (sp.parameters && typeof sp.parameters === "object") ? sp.parameters : {}, defaults: sp.defaults || {} };
+    const audioCtx = { params: sp.parameters || sp, defaults: sp.defaults || {} };
     const task = videoTask(node.type, refOn), p = model.pricing || {};
     const endFrame = node.type === "ivideo" && wired(/^endframe$/);
     const req = { nodeType: node.type, refOn, ...counts, job: videoJob(jobOpts),

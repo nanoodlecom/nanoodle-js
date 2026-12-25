@@ -59,11 +59,36 @@ export async function decodePng(bytes, allowSpriteStrip = false, breathe) {
   return decodePngPixels(bytes, { maxDim: MAX_IMAGE_DIM, allowSpriteStrip, breathe });
 }
 
-export async function encodePngRgba(w, h, rgba) {
-  // Filter type 0 (None) per row — simple, correct.
-  const stride = w * 4;
-  const raw = new Uint8Array(h * (1 + stride));
-  for (let y = 0; y < h; y++) raw.set(rgba.subarray(y * stride, (y + 1) * stride), y * (1 + stride) + 1);
+/**
+ * The rows of a PNG, each with the filter that leaves the least to compress, as the standard advises. Without filters
+ * a photo is half as large again.
+ */
+async function filteredRows(h, stride, rgba, breathe) {
+  const raw = new Uint8Array(h * (1 + stride)), none = new Uint8Array(stride);
+  const tries = [0, 1, 2, 3, 4].map(() => new Uint8Array(stride));
+  for (let y = 0; y < h; y++) {
+    if (y % 64 === 0) await breathe();
+    const row = rgba.subarray(y * stride, (y + 1) * stride), up = y ? rgba.subarray((y - 1) * stride, y * stride) : none;
+    const sums = [0, 0, 0, 0, 0], [as, left, above, mean, paeth] = tries;
+    for (let i = 0; i < stride; i++) {
+      const v = row[i], a = i > 3 ? row[i - 4] : 0, b = up[i], c = i > 3 ? up[i - 4] : 0;
+      const toA = Math.abs(b - c), toB = Math.abs(a - c), toC = Math.abs(a + b - 2 * c);
+      // How far a byte is from 0 either way, 255 being -1.
+      let d = as[i] = v; sums[0] += d < 128 ? d : 256 - d;
+      d = left[i] = v - a; sums[1] += (d &= 255) < 128 ? d : 256 - d;
+      d = above[i] = v - b; sums[2] += (d &= 255) < 128 ? d : 256 - d;
+      d = mean[i] = v - ((a + b) >> 1); sums[3] += (d &= 255) < 128 ? d : 256 - d;
+      d = paeth[i] = v - (toA <= toB && toA <= toC ? a : toB <= toC ? b : c); sums[4] += (d &= 255) < 128 ? d : 256 - d;
+    }
+    const best = sums.indexOf(Math.min(...sums)), at = y * (1 + stride);
+    raw[at] = best;
+    raw.set(tries[best], at + 1);
+  }
+  return raw;
+}
+
+export async function encodePngRgba(w, h, rgba, breathe = breather()) {
+  const raw = await filteredRows(h, w * 4, rgba, breathe);
   const compressed = await deflate(raw, { level: 9 });
   const ihdr = new Uint8Array(13);
   const dv = new DataView(ihdr.buffer);
@@ -124,12 +149,16 @@ async function ownPixels(bytes, { signal, size, breathe = breather(signal) } = {
     }, signal);
     return decodePng(dataUrlBytes(png).bytes, false, breathe);
   }
-  if (type !== "image/webp" && type !== "image/avif") return null;
+  return type === "image/webp" || type === "image/avif" ? decoded(bytes) : null;
+}
+
+/** The pixels of the sprite steps' decoders, or null: ffmpeg reads larger pictures. */
+async function decoded(bytes) {
   try {
     const { decodeSpriteBytes } = await headless(() => import("./sprite-image.mjs"));
     const { width, height, data } = await decodeSpriteBytes(bytes);
     return { w: width, h: height, rgba: data };
-  } catch { return null; } // ffmpeg reads larger ones
+  } catch { return null; }
 }
 
 /** Write a picture for ffmpeg. Returns its path, its upright size, the filters that turn it upright, and whether it may have see-through parts. */
@@ -147,14 +176,16 @@ async function writePicture(dir, name, stored, url, signal) {
 
 /** Upright pixels of any picture, and the type of its file: { w, h, rgba, type }. */
 export async function loadPixels(url, { fetch, signal } = {}, breathe = breather(signal)) {
-  const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
-  const pixels = await ownPixels(bytes, { signal, breathe }) ?? await withTemp(async (dir) => {
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true }), type = sniffMime(bytes);
+  // A JPEG keeps half as many colors as pixels. Browsers blend them, and ffmpeg repeats them unless it is told to be exact.
+  const own = await ownPixels(bytes, { signal, breathe }) ?? (type === JPEG ? await decoded(bytes) : null);
+  const pixels = own ?? await withTemp(async (dir) => {
     const { file, turn } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     const out = file + ".out.png";
-    await ffmpeg(["-i", file, ...(turn.length ? ["-vf", turn.join(",")] : []), "-frames:v", "1", out], { signal });
+    await ffmpeg(["-i", file, ...(turn.length ? ["-vf", turn.join(",")] : []), "-sws_flags", "accurate_rnd+full_chroma_int", "-frames:v", "1", out], { signal });
     return decodePng(await readOutput(out), false, breathe);
   });
-  return { ...pixels, type: sniffMime(bytes) };
+  return { ...pixels, type };
 }
 
 /**

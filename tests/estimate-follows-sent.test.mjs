@@ -1017,3 +1017,19 @@ test("two voices are priced as if they speak in turn, which is a guess", () => {
   assert.equal(strict.usd, null);
   near(priced(avatar, cats, both.slice(0, 1), [voice("a", 5)]).strict.usd, 5 * 0.04);
 });
+
+test("a saved picture, clip or sound that a wire replaces is no reason for a guess", () => {
+  const row = (id, input_modalities) => ({ id, architecture: { input_modalities }, supported_parameters: { parameters: { duration: { type: "number", default: 5 } } }, pricing: { per_second: 0.1 } });
+  const cats = { video: [row("i", ["text", "image"]), row("e", ["text", "video"]), row("a", ["image", "audio"])] };
+  const reason = /sends media from modelOpts/, link = "https://cdn.example/old";
+  for (const [type, model, port, source, names] of [
+    ["ivideo", "i", "image", "upload", ["imageDataUrl"]],
+    ["vedit", "e", "video", "vupload", ["videoUrl", "videoDataUrl"]],
+    ["lipsync", "a", "audio", "aupload", ["audioUrl", "audioDataUrl"]],
+  ]) for (const name of names) {
+    const node = { id: "n", type, fields: { model, prompt: "p", modelOpts: { [name]: link } } };
+    const given = [{ id: "s", type: source, fields: { optional: true } }];
+    assert.doesNotMatch(String(priced(node, cats, [wire("s", port, "n", port)], given).loose.guesses), reason, `${type} ${name}`);
+    assert.match(String(priced(node, cats, [], given).loose.guesses), reason, `${type} ${name}, not wired`);
+  }
+});
