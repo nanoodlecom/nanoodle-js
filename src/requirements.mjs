@@ -13,7 +13,7 @@ import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, option
 import { checkWords } from "./lettering.mjs";
 import { loraParams } from "./lora.mjs";
 import { MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
-import { AUDIO_URL_MODELS, IMG_INPUT_ROLES, ruleFor } from "./model-rules.mjs";
+import { AUDIO_URL_MODELS, IMG_INPUT_ROLES, MESH_MODE_MODELS, ruleFor } from "./model-rules.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
@@ -254,12 +254,12 @@ function checkDecide(f, { known, has, images, catalog }) {
   }
 }
 
-function checkModel3d(f, { has, count, hasPortOrField, catalog }) {
-  const takes = model3dInputMods(catalog, String(f.model || "").trim() || MODEL3D_IMAGE_DEFAULT);
-  if (takes.mesh) {
-    if (!has("model")) throw missing("Connect a model first.");
-    return;
-  }
+function checkModel3d(f, { known, has, count, hasPortOrField, catalog }) {
+  const model = String(f.model || "").trim() || MODEL3D_IMAGE_DEFAULT;
+  const takes = model3dInputMods(catalog, model);
+  if (takes.mesh !== false && has("model")) return;
+  const fromScratch = MESH_MODE_MODELS.has(model) && !(known("modelOpts") && f.modelOpts?.input_mode === "mesh");
+  if (takes.mesh && !fromScratch) throw missing("Connect a model first.");
   if (!takes.image && count(EDIT_IMG_RE)) {
     throw unsupported("this 3D model takes text only — remove the image wire, or pick a model that takes pictures");
   }

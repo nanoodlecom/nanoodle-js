@@ -1,28 +1,8 @@
 import { decodeBitmap, decodeIcon } from "./sprite-bitmap.mjs";
 import { MAX_IMAGE_DIM } from "./image-ops.mjs";
+import { sniffMime } from "./media.mjs";
 import { decodePngPixels } from "./png-decoder.mjs";
 import { pngOrientation, orientImage } from "./sprite-orientation.mjs";
-
-// ftyp lists a major brand, a minor version, then compatible brands. AVIF
-// assets can use mif1 as the major brand and advertise avif only in the list.
-function isAvifImage(bytes) {
-  if (bytes.length < 16 || bytes[4] !== 102 || bytes[5] !== 116 || bytes[6] !== 121 || bytes[7] !== 112)
-    return false;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let end = view.getUint32(0), start = 8;
-  if (end === 1) {
-    if (bytes.length < 24 || view.getUint32(8) !== 0) return false;
-    end = view.getUint32(12);
-    start = 16;
-  }
-  end = Math.min(end || bytes.length, bytes.length);
-  for (let i = start; i + 4 <= end; i += 4) {
-    if (i === start + 4) continue;
-    if (bytes[i] === 97 && bytes[i + 1] === 118 && bytes[i + 2] === 105 &&
-        (bytes[i + 3] === 102 || bytes[i + 3] === 115)) return true;
-  }
-  return false;
-}
 
 function checkDimensions(width, height) {
   if (height > MAX_IMAGE_DIM || width > (height <= 128 ? 16384 : MAX_IMAGE_DIM))
@@ -70,7 +50,7 @@ export async function decodeSpriteBytes(input) {
   }
   if (bytes[0] === 255 && bytes[1] === 216) return decodeRaster(bytes, "JPEG");
   if (bytes[0] === 71 && bytes[1] === 73 && bytes[2] === 70) return decodeRaster(bytes, "GIF");
-  if (isAvifImage(bytes)) return decodeRaster(bytes, "AVIF");
+  if (sniffMime(bytes) === "image/avif") return decodeRaster(bytes, "AVIF");
   if (bytes[0] === 82 && bytes[1] === 73 && bytes[2] === 70 && bytes[3] === 70 &&
       bytes[8] === 87 && bytes[9] === 69 && bytes[10] === 66 && bytes[11] === 80) return decodeRaster(bytes, "WebP");
   throw new Error("Unsupported sprite image encoding. Expected PNG, JPEG, GIF, WebP, AVIF, BMP, ICO or CUR.");

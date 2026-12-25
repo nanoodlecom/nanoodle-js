@@ -2,8 +2,7 @@ import { NanoodleError, RunError, UnsupportedNodeError, fileErrorCode } from "./
 import { enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline } from "./deadline.mjs";
 import { NODE_TYPES, assertNodeRecord, displayName, isFieldWire, lockedNode, materialize, topoSort, wireIssue } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, conditionalNodes, linksBy, staticCompetingInputIssues } from "./input-wires.mjs";
-import { endpointOutPort } from "./endpoint.mjs";
-import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
+import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
 import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
@@ -432,13 +431,8 @@ export class Workflow {
     for (const o of this.outputs) {
       const rec = nodes[o.nodeId];
       if (!rec || !(rec.status === "done" || (rec.status === "gated" && rec.out))) continue;
-      let primary = o.ports[0];
-      if (o.type === "endpoint") primary = endpointOutPort(byId.get(o.nodeId), rec.out);
-      else if (o.type === "render3d") {
-        // Render 3D emits only one port. Settings and wires can change its mode after inspection.
-        primary = o.ports.find(p => Object.hasOwn(rec.out, p.name)) ?? primary;
-      }
-      const value = this._wrapValue(rec.out?.[primary.name], primary.type);
+      const primary = mainPort(byId.get(o.nodeId), rec.out);
+      const value = this._wrapValue(rec.out[primary.name], primary.type);
       outputEntries.push([o.key, value], [o.nodeId, value]);
     }
     const result = new RunResult({

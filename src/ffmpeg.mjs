@@ -6,7 +6,7 @@
  */
 import { abortReason, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { sniffMime } from "./media.mjs";
+import { extForMime, sniffMime } from "./media.mjs";
 
 const STDOUT_MAX = 32 * 1024 * 1024;
 const STDERR_TAIL = 64 * 1024;
@@ -30,18 +30,12 @@ export async function withTemp(work) {
   finally { await fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); }
 }
 
-const EXTENSIONS = {
-  "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif",
-  "audio/wav": "wav", "audio/mpeg": "mp3", "audio/ogg": "ogg", "audio/flac": "flac",
-  "video/mp4": "mp4", "video/webm": "webm",
-};
-
 /** Write one input and return its path. The bytes decide the extension; `url` only helps with unknown ones. */
 export async function writeInput(dir, name, bytes, url = "") {
   await builtins();
-  const known = EXTENSIONS[sniffMime(bytes)];
-  const named = !known && /^https?:/i.test(url) && /\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(url)?.[1].toLowerCase();
-  const file = path.join(dir, `${name}.${known || named || "bin"}`);
+  const known = extForMime(sniffMime(bytes));
+  const named = known === "bin" && /^https?:/i.test(url) && /\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(url)?.[1].toLowerCase();
+  const file = path.join(dir, `${name}.${named || known}`);
   await fsp.writeFile(file, bytes);
   return file;
 }

@@ -121,7 +121,7 @@ async function ownPixels(bytes, { signal, size, breathe = breather(signal) } = {
     }, signal);
     return decodePng(dataUrlBytes(png).bytes, false, breathe);
   }
-  if (type !== "image/webp" && type !== "video/mp4") return null; // an AVIF starts like an MP4
+  if (type !== "image/webp" && type !== "image/avif") return null;
   try {
     const { decodeSpriteBytes } = await headless(() => import("./sprite-image.mjs"));
     const { width, height, data } = await decodeSpriteBytes(bytes);

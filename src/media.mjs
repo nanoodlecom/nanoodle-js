@@ -62,36 +62,46 @@ function afterProlog(text) {
 const startsSvg = (head) => /^<svg(?:\s|\/?>)/i.test(afterProlog(head));
 const SVG_HEAD = 6144;
 
-/** Sniff an image's format from its base64 magic bytes (mirrors the nanoodle app runtime). */
+/** The type of a picture that came as bare base64, by its first bytes. A PNG when they show nothing. */
 export function b64ImageMime(b64) {
   if (b64.startsWith("/9j/")) return "image/jpeg";
   if (b64.startsWith("iVBOR")) return "image/png";
   if (b64.startsWith("R0lG")) return "image/gif";
   if (b64.startsWith("UklG")) return "image/webp";
   try {
-    if (startsSvg(atob(b64.slice(0, SVG_HEAD / 3 * 4)))) return "image/svg+xml";
-  } catch { /* malformed/unknown base64 keeps the raster fallback */ }
+    const type = sniffMime(base64ToBytes(b64.slice(0, SVG_HEAD / 3 * 4)));
+    if (type.startsWith("image/")) return type;
+  } catch { /* no base64 */ }
   return "image/png";
 }
 
 const EXT_MIME = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
-  ".webp": "image/webp", ".bmp": "image/bmp", ".svg": "image/svg+xml",
+  ".webp": "image/webp", ".avif": "image/avif", ".bmp": "image/bmp", ".svg": "image/svg+xml",
+  ".apng": "image/apng", ".ico": "image/vnd.microsoft.icon", ".cur": "image/x-win-bitmap",
   ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".opus": "audio/ogg",
-  ".aac": "audio/aac", ".flac": "audio/flac", ".m4a": "audio/mp4",
+  ".aac": "audio/aac", ".flac": "audio/flac", ".m4a": "audio/mp4", ".aiff": "audio/aiff", ".aif": "audio/aiff",
   ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
   ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".ply": "model/ply",
+  ".fbx": "model/fbx", ".obj": "model/obj", ".stl": "model/stl", ".usdz": "model/vnd.usdz+zip", ".3mf": "model/3mf",
   ".txt": "text/plain", ".json": "application/json",
 };
 
 const MIME_EXT = {
-  "image/svg+xml": "svg", "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp",
-  "audio/mpeg": "mp3", "audio/wav": "wav", "audio/ogg": "ogg", "audio/aac": "aac",
-  "audio/flac": "flac", "audio/mp4": "m4a",
-  "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
+  "image/svg+xml": "svg", "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/gif": "gif", "image/webp": "webp",
+  "image/avif": "avif", "image/bmp": "bmp", "image/apng": "apng",
+  "image/vnd.microsoft.icon": "ico", "image/x-icon": "ico", "image/x-win-bitmap": "cur",
+  "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/ogg": "ogg", "audio/opus": "ogg", "audio/aac": "aac", "audio/webm": "webm",
+  "audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav", "audio/vnd.wave": "wav",
+  "audio/flac": "flac", "audio/x-flac": "flac", "audio/mp4": "m4a", "audio/m4a": "m4a", "audio/x-m4a": "m4a",
+  "audio/aiff": "aiff", "audio/x-aiff": "aiff",
+  "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "video/x-matroska": "mkv",
   "model/gltf-binary": "glb", "model/gltf+json": "gltf", "model/ply": "ply", "application/ply": "ply", "application/x-ply": "ply",
+  "model/fbx": "fbx", "model/obj": "obj", "model/stl": "stl", "model/vnd.usdz+zip": "usdz", "model/3mf": "3mf",
   "text/plain": "txt", "application/json": "json",
 };
+
+const MEDIA_TYPE = /^(?:image|audio|video|model)\//;
 
 /**
  * A URL safe to put in an error or log line: origin + path only.
@@ -119,6 +129,27 @@ export function mimeFromExt(ext) {
   return EXT_MIME[String(ext || "").toLowerCase()] || null;
 }
 
+// ftyp lists a major brand, a minor version, then compatible brands. AVIF
+// assets can use mif1 as the major brand and advertise avif only in the list.
+function isAvifImage(bytes) {
+  if (bytes.length < 16 || bytes[4] !== 102 || bytes[5] !== 116 || bytes[6] !== 121 || bytes[7] !== 112)
+    return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end = view.getUint32(0), start = 8;
+  if (end === 1) {
+    if (bytes.length < 24 || view.getUint32(8) !== 0) return false;
+    end = view.getUint32(12);
+    start = 16;
+  }
+  end = Math.min(end || bytes.length, bytes.length);
+  for (let i = start; i + 4 <= end; i += 4) {
+    if (i === start + 4) continue;
+    if (bytes[i] === 97 && bytes[i + 1] === 118 && bytes[i + 2] === 105 &&
+        (bytes[i + 3] === 102 || bytes[i + 3] === 115)) return true;
+  }
+  return false;
+}
+
 /** Sniff a MIME type from magic bytes of common media containers. */
 export function sniffMime(bytes) {
   const b = bytes;
@@ -134,9 +165,14 @@ export function sniffMime(bytes) {
   if (ascii(0, "ID3") || (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return "audio/mpeg";
   if (ascii(0, "OggS")) return "audio/ogg";
   if (ascii(0, "fLaC")) return "audio/flac";
-  if (b.length >= 12 && ascii(4, "ftyp")) return "video/mp4";
+  if (b.length >= 12 && ascii(4, "ftyp")) {
+    return isAvifImage(b) ? "image/avif" : ascii(8, "M4A ") ? "audio/mp4" : ascii(8, "qt  ") ? "video/quicktime" : "video/mp4";
+  }
   if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return "video/webm";
+  if (ascii(0, "BM") && [6, 7, 8, 9].every((at) => b[at] === 0)) return "image/bmp"; // four reserved bytes
+  if (ascii(0, "FORM") && (ascii(8, "AIFF") || ascii(8, "AIFC"))) return "audio/aiff";
   if (b.length >= 4 && ascii(0, "glTF")) return "model/gltf-binary";
+  if (ascii(0, "Kaydara FBX Binary")) return "model/fbx";
   if (/^ply\r?\nformat (?:ascii|binary_little_endian|binary_big_endian) 1\.0\r?\n/.test(new TextDecoder().decode(b.subarray(0, 64)))) return "model/ply";
   if (startsSvg(String.fromCharCode(...b.subarray(0, SVG_HEAD)))) return "image/svg+xml";
   return "application/octet-stream";
@@ -167,6 +203,20 @@ export function isJsonType(type) {
 /** What a server sends when it has no file to give: a web page or a message. */
 export function isPageType(type) {
   return type === "text/html" || type === "application/xhtml+xml" || isJsonType(type);
+}
+
+/**
+ * The type that a file is named after. Hosts commonly call a 3D file binary, text or something of
+ * their own. Then its first bytes tell what it is, and after them the ending of its link.
+ */
+function fileType(stated, bytes, url) {
+  const type = (stated || "").toLowerCase();
+  if (!type || type === "text/plain" || /^(?:application|binary)\/octet-stream$/.test(type)) {
+    const seen = sniffMime(bytes);
+    if (seen !== "application/octet-stream") return seen;
+  } else if (MIME_EXT[type] || isPageType(type)) return stated;
+  const named = isDataUrl(url) ? null : mimeFromExt(/\.\w+$/.exec(redactUrl(url))?.[0]);
+  return MEDIA_TYPE.test(named) ? named : stated || "application/octet-stream";
 }
 
 /** Decode a data: URL into { bytes, mime }. */
@@ -283,9 +333,7 @@ export class MediaRef {
         if (ct) this._mime = ct.split(";")[0].trim();
       }
     }
-    // CDNs commonly serve model assets as generic binary. Sniff their actual
-    // format before the CLI or save() chooses a filename extension.
-    if (!this._mime || /^(?:application|binary)\/octet-stream$/i.test(this._mime)) this._mime = sniffMime(bytes);
+    this._mime = fileType(this._mime, bytes, this.url);
     return bytes;
   }
 
@@ -311,7 +359,7 @@ export async function mediaFromFile(path, mime) {
   const u8 = new Uint8Array(data);
   // A name such as photo.txt says nothing about a picture. The caller wants media, so look inside.
   const named = mimeFromExt(extname(path));
-  return { data: u8, mime: mime || (/^(?:image|audio|video|model)\//.test(named) ? named : sniffMime(u8)) };
+  return { data: u8, mime: mime || (MEDIA_TYPE.test(named) ? named : sniffMime(u8)) };
 }
 
 /**

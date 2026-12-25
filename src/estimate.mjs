@@ -1021,7 +1021,8 @@ function model3dInputPrice(model, node, graph) {
   const keys = Object.keys(by);
   if (!keys.some((k) => /^(?:text|image|multiview):/.test(k))) return null;
   const f = node.fields || {};
-  const { views, mods, viewsGo } = model3dInputs(model, node, graph);
+  const { views, mods, viewsGo, meshGoes } = model3dInputs(model, node, graph);
+  if (meshGoes && !mods.mesh) guess("the catalog does not say that this model takes the mesh that the run sends");
   const wired = views.size > 1 ? "multiview" : (views.size || String(f.image || "").trim()) ? "image" : "text";
   const input = !mods.image || wired === "text" ? "text" : wired === "multiview" && viewsGo ? "multiview" : "image";
   if (input === wired) return model3dInputTable(model, f, input);
@@ -1038,7 +1039,7 @@ function model3dInputPrice(model, node, graph) {
   return asWired;
 }
 // What the 3D runner does with the wired inputs (nodes.mjs model3d): a wired
-// mesh goes out only to a model that takes one, and replaces modelOpts'
+// mesh goes out unless the model is known to take none, and replaces modelOpts'
 // model_url. The wired views go out as one list only to a model that takes
 // images and declares a view list they reach the minimum of, and not beside a
 // mesh; that list replaces every image key in modelOpts. Else one image goes
@@ -1055,7 +1056,7 @@ function model3dInputs(model, node, graph) {
   const list = ["images", "image_urls"].map((k) => pp[k]).find((d) => d && d.type === "array");
   const min = list && Number.isSafeInteger(list.minItems) ? Math.max(1, list.minItems) : 2;
   const cap = list && Number.isSafeInteger(list.maxItems) ? list.maxItems : 4;
-  const meshGoes = mods.mesh && meshWired;
+  const meshGoes = mods.mesh !== false && meshWired;
   const viewsGo = mods.image && views.size > 1 && !!list && cap >= Math.max(2, min) && views.size >= min && !meshGoes;
   return { views, mods, viewsGo, meshGoes };
 }
