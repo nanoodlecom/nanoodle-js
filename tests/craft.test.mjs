@@ -136,7 +136,7 @@ test("each broken drawing fails the check meant for it", { timeout: 60000 }, asy
     ["is cut off", swap(BALL, "32 - 14", "56 - 1"), ["inside"]],
     ["stands still", swap(BALL, "32 - 14", "32 - 0"), ["moves"]],
     ["jumps", swap(swap(BALL, "32 - 14 * Math.sin(t * Math.PI * 2)", "50 - 34 * t"), "frames: 4", "frames: 12"), ["loops"]],
-    ["is different each time", swap(BALL, "32, 32", "24 + 16 * Math.random(), 32"), ["steady"]],
+    ["is different each time", swap(BALL, "32, 32", "20 + 7 * ((window.count = (window.count || 0) + 1) % 5), 32"), ["steady"]],
     ["loads from the web", "fetch('https://example.com');" + BALL, ["clean"]],
     ["has no object", "window.other = 1;", ["runs", "clean"]],
   ];
