@@ -8,10 +8,16 @@
 - Settings have a new kind, `color`: six hexadecimal digits, with or without `#`.
 
 ### Changed
+- **Everything that a step returned is saved, not only its main output.** A run used to pay for four variations and keep one. The other pictures, the matte, cutout and maps that come with a video or 3D model, the layout and preview of `slice-3d`, the picture and scores of `decide` and the layer notes of `edit` are now in `extraOutputs`, and with `--save-step` in `stepFiles`. One that cannot be saved fails the run with `output-save-failed` and its link.
 - A missing Chromium is reported in the same words for every step that needs it. In a browser build these steps end with `missing-tool`, also in the check before a run.
 
 ### Fixed
 - `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
+- `hyper3d/lowpoly` also builds from a prompt or a picture. It was refused without a mesh. A wired mesh now sets its `input_mode` to `mesh`, whatever is saved.
+- A mesh wired to a 3D model that nobody knows is sent. Without a catalog it was refused or left out.
+- FBX, OBJ, STL, USDZ and 3MF models, AVIF, BMP and icon pictures, MKV clips, and sounds typed `audio/x-wav`, `audio/x-m4a`, `audio/webm`, `audio/aiff` and the like are saved with their own ending instead of `.bin`. When a server does not name a usable type, the first bytes count, then the ending of the link.
+- An AVIF file given as an input goes out as `image/avif`. It was called a video.
+- A `render3d` video with a `transparent` background has soft edges on black. They were jagged.
 
 ## 0.17.1 (2026-12-22)
 

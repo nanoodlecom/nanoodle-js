@@ -6,7 +6,7 @@ import { airParams } from "./air.mjs";
 import { audioParams, filledText } from "./audio-params.mjs";
 import { catItem, chatModelCan, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
-import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, ruleFor } from "./model-rules.mjs";
+import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, MESH_MODE_MODELS, ruleFor } from "./model-rules.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
@@ -665,15 +665,18 @@ const STEPS = {
     const mods = model3dInputMods(ctx && ctx.catalog, model);
     const prompt = promptOf(n, inp);
     const image = mods.image ? (inp.image || n.fields.image || "") : "";
-    const mesh = mods.mesh ? (inp.model || "") : "";
-    if (inp.model && !mods.mesh) {
+    const mesh = mods.mesh === false ? "" : inp.model || "";
+    if (inp.model && mods.mesh === false) {
       noteDropped(ctx, "This model generates from scratch — the model wire stays, but this run ignores it.");
     }
     if (prompt && !mods.text && ctx && ctx.progress) {
       ctx.progress("This model takes an image only — the prompt stays, but this run ignores it.");
     }
     const extra = { ...modelOpts(n) };
-    if (mesh) extra.model_url = mesh; // the wire wins over a static modelOpts copy
+    if (mesh) {
+      extra.model_url = mesh; // the wire wins over a static modelOpts copy
+      if (MESH_MODE_MODELS.has(model)) extra.input_mode = "mesh";
+    }
     // Multi-view (Edge Styles S4): image2… wires are ordered views for the
     // models whose catalog declares an images/image_urls array. The array
     // REPLACES the single image (the catalog's own "use instead of"

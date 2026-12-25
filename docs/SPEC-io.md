@@ -29,7 +29,7 @@ A field is an input when callers are meant to fill it and no wire feeds it. Step
 | `llm` | `prompt`, and `system`, which is optional |
 | `image`, `tvideo`, `music`, `remix`, `tts` | `prompt` |
 | `inpaint` | `prompt`, `image` and `mask`. White in the mask marks what to repaint. |
-| `model3d` | `prompt` or `image` or both, depending on the model |
+| `model3d` | `prompt` or `image` or both, depending on the model. The picture is optional when the model also takes a prompt or a mesh, the prompt when it also takes a picture. |
 | `endpoint` | `prompt`. Optional when the `text` port is wired. |
 
 An input is required unless the list says otherwise or the step has `optional: true`. A saved value fills a required input, so you only have to supply what is empty. A [Texture maker recipe](SPEC-format.md#texture-maker-recipes) in an `upload` is a saved value too. A required input with no value stops the run with `missing-input` before anything is sent.
@@ -106,7 +106,7 @@ What happens to a value that cannot be used:
 | `--input Text=@notes.txt` | Read the file as UTF-8 text. |
 | `--input "Text=@@home"` | The text `@home`. |
 
-The input decides how the file is read, not the file's name: text for a text input, bytes for a picture, sound, video or 3D input. The type of a file is recognised by its first bytes. `--set` reads files in the same way.
+The input decides how the file is read, not the file's name: text for a text input, bytes for a picture, sound, video or 3D input. A name with the ending of a picture, sound, video or 3D file says which type it is. Otherwise its first bytes do. The lists are the ones for [saved files](SPEC-report.md#file-endings). `--set` reads files in the same way.
 
 A missing file has the code `file-not-found`. A folder or an unreadable file has `file-unreadable`. A file for a text input that is not UTF-8 has `invalid-input`, and for a text setting `invalid-setting`.
 
@@ -116,8 +116,8 @@ An output is a step with output ports and no outgoing wire. A comment is never a
 
 - Its key is the step's custom name, or the title of its type: `Greeting`, `Image`. Equal keys get a number, in the order of the run.
 - The library also finds an output by step id.
-- The value is the step's first output port. Text is always a string. Other ports, such as the frames of `vframes` or the video of an animated sprite, are reported beside it. See [the report](SPEC-report.md#files).
-- For the result of a step in the middle of the workflow, use `--save-step ID`.
+- The value is the step's first output port. Text is always a string. Everything else that the step returned, such as more pictures, a matte or the frames of `vframes`, is reported beside it. See [all results of a step](SPEC-report.md#all-results-of-a-step).
+- For the results of a step in the middle of the workflow, use `--save-step ID`.
 - An output behind a closed gate or on a route that was not taken has no value. That is not an error.
 
 ## Defaults and limits

@@ -20,7 +20,7 @@ export const DEFAULT_MAX_CONCURRENCY = 32;
 const HANDED_MEDIA_PORT = /^(?:video|audio|image|mask|depth|endframe|keyframe|background|material|model|sheet|paletteImage)$|^(?:img|image|vid|clip|ref|frame)\d*$/;
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
 
-function mediaOutputKeys(node, out) {
+export function mediaOutputKeys(node, out) {
   const keys = [];
   const add = (k) => { if (k && !keys.includes(k)) keys.push(k); };
   if (!out || typeof out !== "object") return keys;

@@ -347,11 +347,13 @@ test("media saved in a 3D step's modelOpts goes out unless the views or the mesh
   assert.equal(views.images.length, 3);
   assert.equal(views.images[0], PNG_DATA_URL);
   looseOnly(priced(n, three, wire("image", "image2", "image3"), [src]), 0.5);
-  // A wired mesh replaces a saved model_url only on a model that takes a mesh.
+  // A wired mesh replaces a saved model_url, except on a model that is known to take none.
   const meshBy = { "text:standard": 0.3, "image:standard": 0.6 };
   const cats = { model3d: [
     { id: "m/gen", modalities: ["image", "text"], pricing: { per_run: 0.6, per_run_by_variant: meshBy, default_variant: "image:standard" } },
     { id: "m/rig", modalities: ["3d"], pricing: { per_run: 0.6, per_run_by_variant: meshBy, default_variant: "image:standard" } },
+    { id: "m/unsaid", pricing: { per_run: 0.6, per_run_by_variant: meshBy, default_variant: "image:standard" } },
+    { id: "m/flat", pricing: { per_run: 0.6 } },
   ] };
   const mesh = { id: "u", type: "mupload", fields: {} };
   const meshLink = [{ from: { node: "u", port: "model" }, to: { node: "n", port: "model" } }];
@@ -361,6 +363,12 @@ test("media saved in a 3D step's modelOpts goes out unless the views or the mesh
   assert.equal(priced(m3("m/gen"), cats, meshLink, [mesh]).strict.usd, null);
   assert.equal((await sentBody(m3("m/rig"), cats, { model: wiredMesh })).model_url, wiredMesh);
   looseOnly(priced(m3("m/rig"), cats, meshLink, [mesh]), 0.3);
+  // Without a word about meshes in the catalog it goes out too. Its price is known only when every input costs the same.
+  const bare = (model) => ({ id: "n", type: "model3d", fields: { model, prompt: "a chair" } });
+  assert.equal((await sentBody(bare("m/unsaid"), cats, { model: wiredMesh })).model_url, wiredMesh);
+  assert.equal(priced(bare("m/unsaid"), cats, meshLink, [mesh]).strict.usd, null);
+  assert.equal(priced(bare("m/unsaid"), cats).strict.usd, 0.3);
+  assert.equal(priced(bare("m/flat"), cats, meshLink, [mesh]).strict.usd, 0.6);
 });
 
 test("a wire into a priced setting replaces the saved value at run time, so the item is a guess", () => {

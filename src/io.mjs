@@ -272,6 +272,14 @@ function lockedInput(graph, userKey) {
 
 /* ============================== OUTPUTS ============================== */
 
+/** The port that has a step's result. An endpoint and Render 3D fill one of several, which only the run knows. */
+export function mainPort(node, out) {
+  const ports = NODE_TYPES[node.type].outputs;
+  if (node.type === "endpoint") return endpointOutPort(node, out);
+  if (node.type === "render3d") return ports.find((p) => Object.hasOwn(out, p.name)) ?? ports[0];
+  return ports[0];
+}
+
 /**
  * Output nodes = nodes with outputs and no outgoing link (sinks).
  * Keyed by display name; duplicates suffixed " 2", " 3" in topological order. Always also

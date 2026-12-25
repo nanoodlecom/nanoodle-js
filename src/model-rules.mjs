@@ -36,6 +36,11 @@ export const IMG_INPUT_ROLES = {
   "flux-pro/v1/vto": ["person", "garment"],
 };
 
+/* ---- 3D models (nodes.mjs, requirements.mjs) ---- */
+
+/** Mesh models that also build from scratch. A wired mesh goes with input_mode "mesh", and only that mode needs one. */
+export const MESH_MODE_MODELS = new Set(["hyper3d/lowpoly"]);
+
 /* ---- LoRA (lora.mjs) ---- */
 
 /** Words that must all be in a model id → the way it takes LoRAs, null for none. The first row that fits decides. */

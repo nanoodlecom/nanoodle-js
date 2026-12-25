@@ -110,7 +110,7 @@ npx nanoodle run noodle-graph.json --input "Text=A ramen shop on a rainy night, 
 | `--input KEY=VALUE` | Set an input. `KEY=@FILE` reads a file. |
 | `--set KEY=VALUE` | Change a setting, such as `n3.model=flux-pro`. |
 | `--out DIR` | Where files go. Default `./noodle-out`. Nothing is ever overwritten. |
-| `--save-step ID` | Also keep the result of a step in the middle. |
+| `--save-step ID` | Also keep the results of a step in the middle. |
 | `--json` | No progress lines, just the report. |
 | `--env-file FILE` | Read `NANOGPT_API_KEY` from a `.env` file. |
 | `--timeout-ms N` | Stop after this time. |

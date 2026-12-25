@@ -92,5 +92,6 @@ test("sniffMime magic bytes", () => {
   assert.equal(sniffMime(Buffer.from("ID3xxxx")), "audio/mpeg");
   assert.equal(sniffMime(Buffer.from("OggSxxxx")), "audio/ogg");
   assert.equal(sniffMime(Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d])), "video/mp4");
+  assert.equal(sniffMime(Buffer.from("BM is how this text begins")), "application/octet-stream");
   assert.equal(bytesToDataUrl(new Uint8Array([1, 2, 3])).split(";")[0], "data:application/octet-stream");
 });

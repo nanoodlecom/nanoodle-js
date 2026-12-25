@@ -50,6 +50,7 @@ export function chatModelCan(catalog, model, flag) {
 
 // Image→3D (Tripo) takes a photo only. Hunyuan Rapid takes text and an optional image.
 // Mesh processors can be run offline from a saved graph without fetching the model list.
+// mesh: null means that nobody knows. A wired mesh goes out, but none is asked for.
 export const MODEL3D_IMAGE_DEFAULT = "tripo3d/v2.5";
 const MODEL3D_TEXT_DEFAULT = "wavespeed-ai/hunyuan-3d-v3.1-rapid";
 
@@ -68,7 +69,7 @@ export function model3dInputMods(catalog, id) {
   if (id === "tripo3d/segment") return { image: false, text: false, mesh: true };
   if (id === MODEL3D_IMAGE_DEFAULT) return { image: true, text: false, mesh: false };
   if (id === MODEL3D_TEXT_DEFAULT) return { image: true, text: true, mesh: false };
-  return { image: true, text: true, mesh: false };
+  return { image: true, text: true, mesh: null };
 }
 
 /** The input kinds the catalog states for a video model, or null when it says nothing about them. */
