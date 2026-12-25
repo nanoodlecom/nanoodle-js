@@ -64,6 +64,12 @@ export function chatModelCan(catalog, model, flag) {
   return !capabilities || !!capabilities[flag];
 }
 
+/** The reasoning efforts that the catalog lists for a chat model, [] when it says nothing. */
+export function reasoningEfforts(catalog, model) {
+  const listed = catItem(catalog, "chat", model)?.reasoning_efforts;
+  return Array.isArray(listed) ? listed.map(String) : [];
+}
+
 // Image→3D (Tripo) takes a photo only. Hunyuan Rapid takes text and an optional image.
 // Mesh processors can be run offline from a saved graph without fetching the model list.
 export const MODEL3D_IMAGE_DEFAULT = "tripo3d/v2.5";

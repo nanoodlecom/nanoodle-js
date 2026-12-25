@@ -13,6 +13,7 @@ import { RUNNERS } from "./nodes.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
 import { withoutQuietWires } from "./quiet-wires.mjs";
 import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
+import { fitWiredModel } from "./wired-model.mjs";
 
 /** Steps in flight at once unless the caller says otherwise. The same in every executor. */
 export const DEFAULT_MAX_CONCURRENCY = 32;
@@ -320,6 +321,7 @@ class GraphRun {
         if (port === "language") fields.languagePicked = fields.language; // a choice (speechLanguage)
       }
     }
+    if (brought.has("model")) fields = fitWiredModel(n, fields, this.catalog);
     // The floor applies to the resolved frame count, which a wire can override.
     // The extractor still uses the requested stride and range.
     if (n.type === "vframes") {

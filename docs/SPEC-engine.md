@@ -290,7 +290,7 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 ### Text
 
 - `llm` sends the system message, then the prompt with pictures in the order of their port numbers and one sound. Temperature is 0.8 unless set.
-- `maxTokens` goes out as `max_tokens`, cut to a whole number. `format: JSON` asks for a JSON object. `reasoningEffort` goes out unless it is `default`.
+- `maxTokens` goes out as `max_tokens`, cut to a whole number. `format: JSON` asks for a JSON object. `reasoningEffort` goes out unless it is `default`. `google/gemini-4-carbon` gets neither a temperature nor an effort.
 - The answer is passed on exactly as it came. An empty answer is a result. A missing one is `empty-result`.
 - With `showThinking`, the model's thoughts (`reasoning` in the reply) are kept beside the answer, as [`thinking`](SPEC-report.md#a-step-in-nodes) of the step. They are never part of the text, so the next step gets the answer alone.
 - `vision` sends one picture and a question, by default `Describe this image.`
@@ -346,6 +346,14 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 | It is the first one in the list, the entry names no default or says `autodetect_when_omitted: true`, and nobody picked it | `setting-dropped` |
 
 The last case is for saved graphs. For such models the editor used to fill in the first language by itself, which is `ar` for HeyGen. An English text must not be asked for in Arabic, so the model then detects the language. A language counts as picked when the field `languagePicked` has the same value, which is what the editor now saves beside a language that somebody chose, or when it comes from a wire or from `--set`. In an older graph, put `{"language": "ar"}` into `extraJson` to ask for that language all the same. A `language` there always goes out, and no warning is given.
+
+### Settings when a wire names the model
+
+A wire into `model` can name another model than the one whose settings are saved in the step. What the catalog says that this model does not have is left out, without a warning:
+
+- `llm`: `format` when `structured_output` is `false`, `reasoningEffort` and `showThinking` when `reasoning` is `false`, and a `reasoningEffort` that is not in `reasoning_efforts`, when that list has entries.
+
+The model that is saved in the step gets what is saved with it. So does a model that is not in the catalog. `format: JSON` is left out for a saved model too when the catalog says that it has no `structured_output`: such an answer is billed and empty.
 
 ### Long prompts
 
