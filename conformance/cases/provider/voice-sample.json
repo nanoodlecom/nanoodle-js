@@ -459,5 +459,60 @@
     },
     "routes": [{"path": "^/api/v1/audio/speech$", "asset": "song", "headers": {"x-cost": "0.03"}}],
     "expect": {"warnings": ["audio-trimmed"], "requests": [{"body": {"ref_audio": {"$re": "^UklGR", "$len": {"min": 1920000, "max": 1921000}}}}]}
+  },
+  {
+    "name": "list-says-ffmpeg-is-needed",
+    "note": "when only the list says that the model takes a file, a missing ffmpeg is still known before an earlier step is paid for",
+    "hide": ["ffmpeg"],
+    "assets": {"memo": {"bytes": 3000, "mime": "audio/flac"}},
+    "graph": {
+      "nodes": [
+        {"id": "ask", "type": "llm", "fields": {"model": "chat", "prompt": "what to say?"}},
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:memo}}"}},
+        {"id": "s", "type": "tts", "name": "Out", "fields": {"model": "copy", "prompt": "hi"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "ask", "port": "text"}, "to": {"node": "s", "port": "prompt"}},
+        {"id": "2", "from": {"node": "a", "port": "audio"}, "to": {"node": "s", "port": "audio"}}
+      ]
+    },
+    "routes": [
+      {"path": "^/api/v1/audio-models$", "json": [{"id": "copy", "supported_parameters": {"ref_audio": {"type": "string"}}}]},
+      {"path": "/chat/completions$", "match": "\"chat\"", "json": {"choices": [{"message": {"content": "hello"}}], "cost": 0.01}}
+    ],
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "missing-tool", "message": {"$contains": "ffmpeg"}},
+      "costUsd": 0,
+      "requests": [{"method": "GET", "path": "/api/v1/audio-models", "auth": false}]
+    }
+  },
+  {
+    "name": "unknown-model-from-a-wire",
+    "note": "nor is a model known that a Text step names and the list does not have",
+    "assets": {"memo": {"wav": {}}},
+    "graph": {
+      "nodes": [
+        {"id": "ask", "type": "llm", "fields": {"model": "chat", "prompt": "what to say?"}},
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:memo}}"}},
+        {"id": "t", "type": "text", "fields": {"text": "nobody"}},
+        {"id": "s", "type": "tts", "name": "Out", "fields": {"model": "voxtral-mini-tts-3-0"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "ask", "port": "text"}, "to": {"node": "s", "port": "prompt"}},
+        {"id": "2", "from": {"node": "a", "port": "audio"}, "to": {"node": "s", "port": "audio"}},
+        {"id": "3", "from": {"node": "t", "port": "text"}, "to": {"node": "s", "port": "model"}}
+      ]
+    },
+    "routes": [
+      {"path": "^/api/v1/audio-models$", "json": [{"id": "copy"}]},
+      {"path": "/chat/completions$", "match": "\"chat\"", "json": {"choices": [{"message": {"content": "hello"}}], "cost": 0.01}}
+    ],
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "invalid-setting", "message": {"$contains": "This model’s settings are not known"}},
+      "costUsd": 0,
+      "requests": [{"method": "GET", "path": "/api/v1/audio-models", "auth": false}]
+    }
   }
 ]

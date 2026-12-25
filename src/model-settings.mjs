@@ -57,7 +57,7 @@ export function isSame(value, other) {
  * What goes out for a chosen value: itself when it is in the list, else the default. When that is
  * "auto", pixels of a listed shape keep their shape (older pictures were saved with pixels).
  */
-function fromList(value, options, def) {
+export function fromList(value, options, def) {
   const text = String(value).trim(), listed = options.find((o) => isSame(text, o));
   if (listed !== undefined) return typeof value === "number" ? value : listed;
   if (def === "auto" && /^\d+\s*[x×*]/.test(text)) {

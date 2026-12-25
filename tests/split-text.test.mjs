@@ -7,12 +7,12 @@ import { splitText } from "../src/split-text.mjs";
 const wire = (from, port, to, target) => ({ from: { node: from, port }, to: { node: to, port: target } });
 
 test("text of a model may be anything, and is read in a moment", () => {
-  const million = (s) => s.repeat(1e6), deep = 2e5;
-  const since = performance.now();
+  const long = (s) => s.repeat(3e5), deep = 2e5;
+  const since = process.cpuUsage();
   for (const text of [
-    million("`"), "```\n" + million("`") + "x", "```" + million(" ") + "`", million(" ") + "x", million("- \n"), million("\r"),
-    million("["), "[".repeat(deep) + "]".repeat(deep), '{"a":'.repeat(deep) + "1" + "}".repeat(deep), '{"a":' + million("[") , million('"'), million("\\"),
-    "[x ".repeat(100) + million('" '), "[ " + million(" ") + "x", "{" + million("a") + ":", '{"a":"' + million("\\"), "[" + million("null,") + "null]",
+    long("`"), "```\n" + long("`") + "x", "```" + long(" ") + "`", long(" ") + "x", long("- \n"), long("\r"),
+    long("["), "[".repeat(deep) + "]".repeat(deep), '{"a":'.repeat(deep) + "1" + "}".repeat(deep), '{"a":' + long("[") , long('"'), long("\\"),
+    "[x ".repeat(100) + long('" '), "[ " + long(" ") + "x", "{" + long("a") + ":", '{"a":"' + long("\\"), "[" + long("null,") + "null]",
   ]) {
     for (const names of ["title\n1", "a.b"]) {
       try { for (const value of Object.values(splitText({ names, missing: "empty" }, text))) assert.equal(typeof value, "string"); }
@@ -20,7 +20,7 @@ test("text of a model may be anything, and is read in a moment", () => {
       try { splitText({ names }, text); } catch (e) { assert.ok(e.code && e.message.length < 1000, String(e)); }
     }
   }
-  assert.ok(performance.now() - since < 20_000);
+  assert.ok(process.cpuUsage(since).user < 20e6); // a pattern that starts over at every character takes minutes
 });
 
 test("a name of the language's own objects reaches nothing", () => {

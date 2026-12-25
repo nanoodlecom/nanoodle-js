@@ -13,8 +13,9 @@ import { isDataUrl, isSvgUrl, MediaRef, MEDIA_INLINE_MAX } from "./media.mjs";
 import { checkStillRender } from "./missing-outputs.mjs";
 import { withModelLists } from "./model-lists.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
+import { moveViews } from "./model3d-request.mjs";
 import { checkRequirements, meshSource, plannedPictures, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
-import { lacksList, plannedModel, plannedSettings, refuseUnread, sureText } from "./planned-settings.mjs";
+import { broughtTo, lacksList, plannedModel, plannedSettings, refuseUnread, sureText } from "./planned-settings.mjs";
 import { orPlain } from "./qr-code.mjs";
 import { knownPicture } from "./known-picture.mjs";
 import { RunResult } from "./run-result.mjs";
@@ -150,12 +151,11 @@ function svgFrom(link, byId, fields, pending) {
   return makes && SVG_MODELS.has(String(fields.get(node).model ?? "").trim()) ? "result" : null;
 }
 
-/** What such inputs without a wire of their own are sure to bring to the fields of this step. Which of two wires brings one, only the run can tell. */
+/** What the wires into the fields of this step are sure to bring. */
 function broughtFields(node, wires, textOf, own) {
   const brought = {};
-  for (const wire of wires) {
-    const { port } = wire.to, isOnly = wires.every((other) => other === wire || other.to.port !== port);
-    const text = isOnly && isFieldWire(node, wire) ? textOf(wire) : undefined;
+  for (const { to: { port } } of wires) {
+    const text = broughtTo(port, wires, textOf);
     if (text !== undefined) brought[port] = text === null ? own[port] : wiredFieldValue(node, port, text);
   }
   return brought;
@@ -349,7 +349,10 @@ export class Workflow {
       }
       if (plan.missingLists.length && !controller.signal.aborted) {
         catalog = await withModelLists(this.client, catalog, plan.missingLists, controller.signal);
-        if (!controller.signal.aborted) plan = this._plan(inputs, settings, defaults, { catalog, isLast: true });
+        if (!controller.signal.aborted) {
+          plan = this._plan(inputs, settings, defaults, { catalog, isLast: true });
+          if (plan.tools.length) await checkTools(plan.tools, controller.signal);
+        }
       }
       ran = await executeGraph({
         client: this.client, catalog, promptCaps: this._promptCaps, warn: (message) => this._say(message),
@@ -410,8 +413,8 @@ export class Workflow {
       const enforceInlineMax = hasNetwork && !isCheckedLater(entry, outbound, byId);
       fields.get(entry.nodeId)[entry.field] = forNode(entry.nodeId, () => coerceInput(entry, value, { enforceInlineMax }));
     }
-    const pending = new Map(graph.nodes.map((n) =>
-      [n.id, new Set(inbound.get(n.id).filter((l) => isFieldWire(n, l, byId.get(l.from.node))).map((l) => l.to.port))]));
+    const fieldWires = (n) => inbound.get(n.id).filter((l) => isFieldWire(n, l, byId.get(l.from.node)));
+    const pending = new Map(graph.nodes.map((n) => [n.id, new Set(fieldWires(n).map((l) => l.to.port))]));
     for (const n of graph.nodes) normalizeFields(n, fields.get(n.id), pending.get(n.id));
     for (const n of graph.nodes) {
       if (n.type !== "mupload" || pending.get(n.id).has("model")) continue;
@@ -429,7 +432,7 @@ export class Workflow {
     const certain = graph.nodes.filter((n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip");
     const pictures = { wiresTo: (id) => inbound.get(id), stepOf: (id) => byId.get(id), held: (wire) => heldMedia(wire, byId, fields, pending) };
     const textOf = ({ from }) => sureText(byId.get(from.node), from.port, fields.get(from.node), inbound.get(from.node).length > 0);
-    const modelOf = (n) => plannedModel(fields.get(n.id), inbound.get(n.id), textOf);
+    const modelOf = (n) => plannedModel(fields.get(n.id), fieldWires(n), textOf);
     const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(({ from }) => !isEmptyUpload(byId.get(from.node), fields, pending)), catalog);
     // A Decide can pass on nothing but its answer, an optional text can be blank, and an endpoint can return something else.
     const bringsText = (wire) => {
@@ -453,14 +456,17 @@ export class Workflow {
       // The editor looks this far ahead for a film, which may stand behind steps that cost money. The other two are free,
       // and what they cannot do is certain.
       const looksAhead = ["vlettering", "dupload", "split"].includes(n.type);
-      const brought = looksAhead ? forNode(n.id, () => broughtFields(n, inbound.get(n.id), textOf, fields.get(n.id))) : {};
-      const isWaiting = isUnlisted(n) && !isLast, model = (isWaiting ? undefined : modelOf(n)) ?? null, stored = fields.get(n.id);
+      const brought = looksAhead ? forNode(n.id, () => broughtFields(n, fieldWires(n), textOf, fields.get(n.id))) : {};
+      const model = modelOf(n), stored = fields.get(n.id), unlisted = isUnlisted(n), isWaiting = unlisted && !isLast;
       let set = { fields: stored, known: new Set() };
-      if (isUnlisted(n)) forNode(n.id, () => isLast && refuseUnread(n.type, inbound.get(n.id), bringsText));
-      else if (model !== null) set = forNode(n.id, () => plannedSettings(n, stored, model, inbound.get(n.id), textOf, catalog));
+      if (unlisted && isLast) forNode(n.id, () => refuseUnread(n.type, fieldWires(n), bringsText));
+      if (model !== undefined && !isWaiting) set = forNode(n.id, () => plannedSettings(n, stored, model, fieldWires(n), textOf, catalog));
       const later = new Set([...pending.get(n.id)].filter((port) => !Object.hasOwn(brought, port) && !set.known.has(port)));
+      if (isWaiting) later.add("model"); // its list is asked for next, and then all this is checked again
       const own = { ...set.fields, ...brought };
-      const given = { ports, lists, media, svg, picture: () => knownPicture(n.id, pictures), pending: later, catalog, model,
+      // The ports of a 3D step show the sides of the saved model.
+      const sides = n.type === "model3d" && forNode(n.id, () => moveViews(Object.fromEntries(ports), stored.model, own.model, catalog));
+      const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, picture: () => knownPicture(n.id, pictures), pending: later, catalog,
         textWired: outbound.get(n.id).some((l) => l.from.port === "text") };
       try {
         checkRequirements(n.type, { ...n, fields: own }, given);
@@ -471,7 +477,7 @@ export class Workflow {
       if (n.type === "vlettering" && !later.has("text") && hasTimes(own.text)) {
         films.push({ node: n, fields: Object.fromEntries(Object.entries(own).filter(([f]) => !later.has(f))), wired: [...ports.keys(), ...later] });
       }
-      for (const tool of neededTools(n.type, fields.get(n.id), given)) tools.push({ node: n, tool });
+      for (const tool of neededTools(n.type, own, given)) tools.push({ node: n, tool });
     }
     const supplied = new Set(suppliedInputs.map(({ entry }) => entry.nodeId));
     const tooLong = soundOverLimit(graph.nodes, certain, supplied, inbound, (wire) => heldMedia(wire, byId, fields, pending));

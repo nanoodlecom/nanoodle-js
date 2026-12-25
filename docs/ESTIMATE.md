@@ -104,6 +104,6 @@ It is a guess when a wire sets the `duration`, `model`, `modelOpts`, one of its 
 
 ### Always a guess
 
-- A wire sets the model, length, size, shape, frame rate, number, free settings or an option of the model. A text that a Text or Choice step without a wire of its own holds is [read as in the run](SPEC-engine.md#text-wires-into-settings), and that value is priced. It is still a guess, because a run can be given another text. Otherwise the saved value is priced.
+- A wire sets the model, length, size, shape, frame rate, number, free settings or an option of the model. A model or a text that is [known before the run](SPEC-engine.md#checks-before-a-run) counts as in the run, and that is priced. It is still a guess, because a run can be given another text. Otherwise the saved value is priced.
 - The list has the same model id twice with different prices. The dearest counts.
 - The list bills in a way that the estimate does not know.

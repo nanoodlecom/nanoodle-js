@@ -95,6 +95,10 @@ export function showWhenOK(showWhen, opts, it) {
   });
 }
 
+/** Can the inputs of the step depend on this option? It picks the job or the number of people, or a showWhen names it. */
+export const decidesInputs = (it, key) => /^(?:mode|generation_mode|people)$/.test(key)
+  || Object.values(it.params ?? {}).some((d) => d?.showWhen && typeof d.showWhen === "object" && Object.hasOwn(d.showWhen, key));
+
 /** Can this step feed this value of a setting that picks the job (mode, generation_mode, task) or the number of people? */
 export function videoModeOK(type, it, key, value) {
   const v = String(value), edit = type === "vedit";

@@ -163,8 +163,9 @@ audio, 3D and decision models [work too](https://github.com/nanoodlecom/nanoodle
 Most settings of pictures and sound, such as `aspect` and the language of speech, need the
 image and the audio list in the same way.
 
-A wire from a `text`, `choice` or `llm` step can set a length, a shape, a voice or an option of
-the model, such as `duration`, `size` or `modelOpts.quality`. The text is
+A wire that brings a text, from a `text`, `split` or `llm` step for example, can set a
+length, a shape, a voice or an option of the model, such as `duration`, `size` or
+`modelOpts.quality`. The text is
 [read as a person would](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#text-wires-into-settings):
 `about 8 seconds` is 8. A run without the list gets it from NanoGPT first, which is free.
 

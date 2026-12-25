@@ -371,14 +371,16 @@ test("media saved in a 3D step's modelOpts goes out unless the views or the mesh
 });
 
 test("a wire into a priced setting can bring another value at run time, so the item is a guess", () => {
-  const video = { video: [{ id: "v/secs", supported_parameters: { parameters: { duration: { type: "integer" } } }, pricing: { per_second: 0.1 } }] };
+  const video = { video: [{ id: "v/secs", supported_parameters: { parameters: { duration: { type: "integer" } } }, pricing: { per_second: 0.1 } },
+    { id: "v/flat", supported_parameters: { parameters: { duration: { type: "integer" } } }, pricing: { per_video: 0.3 } }] };
   const text = { id: "t", type: "text", fields: { text: "20" } };
   const tv = { id: "v", type: "tvideo", fields: { model: "v/secs", prompt: "x", duration: "5" } };
-  for (const port of ["duration", "model", "modelOpts"]) {
-    const p = priced(tv, video, [{ from: { node: "t", port: "text" }, to: { node: "v", port } }], [text]);
+  // The length that the text sets is 10, the nearest one, and the model is the one that the text names.
+  for (const [port, words, usd] of [["duration", "20", 1], ["model", "v/flat", 0.3], ["modelOpts", "20", 0.5]]) {
+    const p = priced(tv, video, [{ from: { node: "t", port: "text" }, to: { node: "v", port } }], [{ ...text, fields: { text: words } }]);
     assert.equal(p.strict.usd, null, port);
     assert.ok(has(p, /wire sets/), `${port}: ${p.loose.guesses.join("; ")}`);
-    near(p.loose.usd, port === "duration" ? 1 : 0.5, port); // the length that the saved text sets: 10 is nearest
+    near(p.loose.usd, usd, port);
   }
   // A wired prompt is the step's input, not one of its priced settings.
   const prompt = priced(tv, video, [{ from: { node: "t", port: "text" }, to: { node: "v", port: "prompt" } }], [text]);

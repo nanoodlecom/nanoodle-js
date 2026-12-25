@@ -5,6 +5,7 @@
  */
 import { catItem, MODEL_KINDS } from "./catalog.mjs";
 import { documentText } from "./documents.mjs";
+import { isFieldWire } from "./graph.mjs";
 import { isQuietText } from "./quiet-wires.mjs";
 import { settingKit } from "./setting-kit.mjs";
 import { isSettingPort, optionKey } from "./setting-ports.mjs";
@@ -27,15 +28,21 @@ export function sureText(source, port, fields, isFilled) {
   return isQuietText(source, port, held) ? null : String(scalarText(held));
 }
 
+/** What all wires into this port bring, as sureText says it. Which of two texts comes, only the run can tell. */
+export function broughtTo(port, wires, textOf) {
+  const texts = wires.filter(({ to }) => to.port === port).map(textOf).filter((text) => text !== null);
+  return texts.length > 1 ? undefined : texts.length ? texts[0] : null;
+}
+
 /** Throw when a wire that is sure to bring a text goes into a setting, and no list says what the model takes. */
 export function refuseUnread(type, wires, isSure) {
   if (settingWires(type, wires).some(isSure)) throw unread();
 }
 
-/** The model that a step will run, or undefined when an earlier step still has to name it. */
+/** The model that a step will run, or undefined when an earlier step still has to name it. `wires`: those into its fields. */
 export function plannedModel(fields, wires, textOf) {
-  const named = wires.filter(({ to }) => to.port === "model").map(textOf).filter((text) => text !== null);
-  return named.length ? (named.length === 1 ? named[0]?.trim() : undefined) : String(fields.model ?? "").trim();
+  const named = broughtTo("model", wires, textOf);
+  return named === null ? String(fields.model ?? "").trim() : named?.trim();
 }
 
 /** The saved values below these wires, read as they are without a wire. */
@@ -61,27 +68,29 @@ export function lacksList(type, model, wires, catalog) {
  * Throws for a wire that is sure to stop the step.
  */
 export function plannedSettings(node, saved, model, wires, textOf, catalog) {
-  const setting = settingWires(node.type, wires), texts = new Map(), known = new Set();
-  if (!setting.length) return { fields: saved, known };
+  const setting = settingWires(node.type, wires), texts = new Map(), known = new Set(wires.some(({ to }) => to.port === "model") ? ["model"] : []);
+  if (!setting.length && !known.size) return { fields: saved, known };
   const { fields } = fitWiredModel(node, { ...storedSettings(node, saved, setting), model }, { catalog, saved, wired: new Set(["model"]) });
   const kit = settingKit({ type: node.type, fields }, catalog);
-  for (const wire of setting) {
-    const { port } = wire.to, text = setting.filter(({ to }) => to.port === port).length === 1 ? textOf(wire) : undefined;
+  for (const { to: { port } } of setting) {
+    const key = optionKey(port), text = broughtTo(port, setting, textOf);
     if (kit) checkOptionWire(port, kit);
-    if (text !== undefined) known.add(port);
+    // An option that only other models have is left out, whatever the text.
+    if (text !== undefined || (key && kit && !Object.hasOwn(kit.entry.params, key))) known.add(port);
     if (text != null) texts.set(port, text);
   }
   return { fields: fillWiredSettings(node.type, fields, texts, kit), known };
 }
 
-/** The steps of a graph for the estimate, with the texts that such inputs hold in the settings they are wired to. */
+/** The steps of a graph for the estimate, with the model and the settings that such inputs give them. */
 export function withKnownSettings({ nodes, links }, catalog) {
   const byId = new Map(nodes.map((n) => [n.id, n])), inbound = new Map(nodes.map((n) => [n.id, []]));
-  for (const link of links ?? []) inbound.get(link?.to?.node)?.push(link);
-  const textOf = ({ from }) => sureText(byId.get(from?.node), from?.port, byId.get(from?.node)?.fields ?? {}, inbound.get(from?.node)?.length > 0);
+  for (const link of links ?? []) inbound.get(link?.to?.node)?.push({ from: {}, ...link });
+  const textOf = ({ from }) => sureText(byId.get(from.node), from.port, byId.get(from.node)?.fields ?? {}, inbound.get(from.node)?.length > 0);
   return nodes.map((node) => {
-    const wires = inbound.get(node.id), fields = node.fields ?? {}, model = plannedModel(fields, wires, textOf);
-    if (model === undefined || !settingWires(node.type, wires).length) return node;
+    const wires = inbound.get(node.id).filter((wire) => isFieldWire(node, wire, byId.get(wire.from.node)));
+    const fields = node.fields ?? {}, model = plannedModel(fields, wires, textOf);
+    if (model === undefined) return node;
     // The run says what is wrong with a wire. The price is then the one of the saved settings.
     try { return { ...node, fields: plannedSettings(node, fields, model, wires, textOf, catalog).fields }; } catch { return node; }
   });

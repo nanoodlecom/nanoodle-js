@@ -1,4 +1,5 @@
 /** Which programs a local step needs on this computer, and whether they are there. */
+import { modelId } from "./catalog.mjs";
 import { findProgram, h264Args, headless, missingProgram } from "./ffmpeg.mjs";
 import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE } from "./graph.mjs";
 import { isSvgUrl } from "./media.mjs";
@@ -29,7 +30,7 @@ const NEEDS = {
   build3d: () => [CHROMIUM],
   // Pictures are made smaller for the decision model.
   decide: (f, { ports }) => ([...ports].some(([port, ok]) => ok && IMG_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : []),
-  tts: (f, { model, media, catalog }) => (needsConverting(model, media?.get("audio"), catalog) ? ["ffmpeg"] : []),
+  tts: (f, { known, media, catalog }) => (known("model") && needsConverting(modelId({ fields: f }), media?.get("audio"), catalog) ? ["ffmpeg"] : []),
 };
 
 /** Step type → the ports whose pictures it draws, also those behind a link. For an SVG that takes Chromium. */
@@ -42,7 +43,7 @@ const PICTURE_FIELDS = { inpaint: ["image", "mask"], model3d: ["image"] };
 /**
  * @param {string} type node type
  * @param {object} fields as they will run
- * @param {{ ports: Map<string, boolean>, pending?: Set<string>, svg?: Map<string, "file"|"result">, media?: Map<string, string>, model?: string|null, catalog?: object }} given as for
+ * @param {{ ports: Map<string, boolean>, pending?: Set<string>, svg?: Map<string, "file"|"result">, media?: Map<string, string>, catalog?: object }} given as for
  *   checkRequirements. svg: the ports that are sure to get an SVG, and whether the graph holds the file
  */
 export function neededTools(type, fields, { ports, pending = new Set(), svg = new Map(), ...given }) {

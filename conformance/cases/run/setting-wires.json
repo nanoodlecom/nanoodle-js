@@ -1210,5 +1210,256 @@
     },
     "routes": [{"path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:pic}}"}], "cost": 0.02}}],
     "expect": {"requests": [{"path": "/v1/images/generations", "body": {"size": "9:16"}}]}
+  },
+  {
+    "name": "fields-of-an-answer",
+    "note": "one answer names the model, the length and two options, each from its own output of a Split text step. Dots in the names on both ends are part of them",
+    "assets": {"clip": {"bytes": 2000, "mime": "video/mp4"}},
+    "catalog": {
+      "video": [
+        {
+          "id": "old",
+          "supported_parameters": {"parameters": {"task": {"type": "select", "options": [{"value": "generate"}, {"value": "edit"}]}}}
+        },
+        {
+          "id": "new",
+          "supported_parameters": {
+            "defaults": {"style": "film"},
+            "parameters": {
+              "duration": {"type": "select", "options": [{"value": "4"}, {"value": "8"}], "default": "4"},
+              "style": {"type": "select", "label": "Look", "options": [{"value": "film"}, {"value": "ink"}]},
+              "motion": {"type": "string", "options": [{"value": "2"}, {"value": "6"}]},
+              "task": {"type": "string", "options": [{"value": "animate"}]},
+              "grain": {"type": "integer", "min": 0, "max": 9, "showWhen": {"style": ["ink"]}},
+              "negative_prompt": {"type": "text"},
+              "shots": {"type": "array"}
+            }
+          }
+        }
+      ]
+    },
+    "graph": {
+      "nodes": [
+        {"id": "ask", "type": "llm", "fields": {"model": "m", "prompt": "plan"}},
+        {"id": "s.1", "type": "split", "fields": {"names": "model\nscenes.0.seconds\nscenes.0.look\nscenes.0.grain"}},
+        {
+          "id": "v.1",
+          "type": "tvideo",
+          "name": "Clip",
+          "fields": {"model": "old", "prompt": "p", "duration": "5", "modelOpts": {"task": "edit"}}
+        }
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "ask", "port": "text"}, "to": {"node": "s.1", "port": "text"}},
+        {"id": "2", "from": {"node": "s.1", "port": "model"}, "to": {"node": "v.1", "port": "model"}},
+        {"id": "3", "from": {"node": "s.1", "port": "scenes.0.grain"}, "to": {"node": "v.1", "port": "modelOpts.grain"}},
+        {"id": "4", "from": {"node": "s.1", "port": "scenes.0.seconds"}, "to": {"node": "v.1", "port": "duration"}},
+        {"id": "5", "from": {"node": "s.1", "port": "scenes.0.look"}, "to": {"node": "v.1", "port": "modelOpts.style"}}
+      ]
+    },
+    "routes": [
+      {
+        "path": "/chat/completions$",
+        "match": "\"m\"",
+        "json": {
+          "choices": [
+            {
+              "message": {"content": "```json\n{\"model\": \"new\", \"scenes\": [{\"seconds\": 7.5, \"look\": \"Ink\", \"grain\": \"about 5\"}]}\n```"}
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false}
+    ],
+    "expect": {
+      "statuses": {"v.1": "done"},
+      "requests": [
+        {"path": "/api/v1/chat/completions"},
+        {
+          "method": "POST",
+          "path": "/api/generate-video",
+          "bodyExact": {"model": "new", "prompt": "p", "duration": "8", "style": "ink", "grain": 5}
+        },
+        {"method": "GET", "path": "/api/video/status?requestId=run-1"}
+      ]
+    }
+  },
+  {
+    "name": "text-of-a-document",
+    "note": "the text of a Document input can fill a setting too",
+    "assets": {"clip": {"bytes": 2000, "mime": "video/mp4"}},
+    "catalog": {
+      "video": [
+        {
+          "id": "old",
+          "supported_parameters": {"parameters": {"task": {"type": "select", "options": [{"value": "generate"}, {"value": "edit"}]}}}
+        },
+        {
+          "id": "new",
+          "supported_parameters": {
+            "defaults": {"style": "film"},
+            "parameters": {
+              "duration": {"type": "select", "options": [{"value": "4"}, {"value": "8"}], "default": "4"},
+              "style": {"type": "select", "label": "Look", "options": [{"value": "film"}, {"value": "ink"}]},
+              "motion": {"type": "string", "options": [{"value": "2"}, {"value": "6"}]},
+              "task": {"type": "string", "options": [{"value": "animate"}]},
+              "grain": {"type": "integer", "min": 0, "max": 9, "showWhen": {"style": ["ink"]}},
+              "negative_prompt": {"type": "text"},
+              "shots": {"type": "array"}
+            }
+          }
+        }
+      ]
+    },
+    "graph": {
+      "nodes": [
+        {"id": "d", "type": "dupload", "fields": {"document": "data:text/plain;name=length.txt;base64,NCBzZWNvbmRz"}},
+        {"id": "v", "type": "tvideo", "name": "Clip", "fields": {"model": "new", "prompt": "p", "duration": "8"}}
+      ],
+      "links": [{"id": "1", "from": {"node": "d", "port": "text"}, "to": {"node": "v", "port": "duration"}}]
+    },
+    "routes": [
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false}
+    ],
+    "expect": {
+      "statuses": {"v": "done"},
+      "requests": [
+        {"method": "POST", "path": "/api/generate-video", "bodyExact": {"model": "new", "prompt": "p", "duration": "4"}},
+        {"method": "GET", "path": "/api/video/status?requestId=run-1"}
+      ]
+    }
+  },
+  {
+    "name": "document-that-fits-nothing",
+    "note": "and one that fits nothing is known before an earlier step is paid for",
+    "catalog": {
+      "video": [
+        {
+          "id": "old",
+          "supported_parameters": {"parameters": {"task": {"type": "select", "options": [{"value": "generate"}, {"value": "edit"}]}}}
+        },
+        {
+          "id": "new",
+          "supported_parameters": {
+            "defaults": {"style": "film"},
+            "parameters": {
+              "duration": {"type": "select", "options": [{"value": "4"}, {"value": "8"}], "default": "4"},
+              "style": {"type": "select", "label": "Look", "options": [{"value": "film"}, {"value": "ink"}]},
+              "motion": {"type": "string", "options": [{"value": "2"}, {"value": "6"}]},
+              "task": {"type": "string", "options": [{"value": "animate"}]},
+              "grain": {"type": "integer", "min": 0, "max": 9, "showWhen": {"style": ["ink"]}},
+              "negative_prompt": {"type": "text"},
+              "shots": {"type": "array"}
+            }
+          }
+        }
+      ]
+    },
+    "graph": {
+      "nodes": [
+        {"id": "ask", "type": "llm", "fields": {"model": "m", "prompt": "plan"}},
+        {"id": "d", "type": "dupload", "fields": {"document": "data:text/plain;name=length.txt;base64,bG9uZw=="}},
+        {"id": "v", "type": "tvideo", "name": "Clip", "fields": {"model": "new", "duration": "8"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "ask", "port": "text"}, "to": {"node": "v", "port": "prompt"}},
+        {"id": "2", "from": {"node": "d", "port": "text"}, "to": {"node": "v", "port": "duration"}}
+      ]
+    },
+    "routes": [{"path": "/chat/completions$", "match": "\"m\"", "json": {"choices": [{"message": {"content": "a cat"}}], "cost": 0.01}}],
+    "expect": {"exit": 1, "runError": {"code": "invalid-setting", "message": {"$contains": "Duration got “long” from its wire."}}, "refused": "v"}
+  },
+  {
+    "name": "left-out-option-and-a-missing-input",
+    "note": "a wire into an option that only other models have is left out, so it does not put off the check of the other inputs",
+    "catalog": {
+      "video": [
+        {"id": "singer", "supported_parameters": {"parameters": {"audio": {"type": "string", "required": true}}}},
+        {
+          "id": "other",
+          "supported_parameters": {"parameters": {"mood": {"type": "select", "options": [{"value": "calm"}, {"value": "wild"}]}}}
+        }
+      ]
+    },
+    "graph": {
+      "nodes": [
+        {"id": "ask", "type": "llm", "fields": {"model": "m", "prompt": "mood?"}},
+        {"id": "c", "type": "vupload", "fields": {"url": "https://cdn.example/v.mp4"}},
+        {"id": "v", "type": "vedit", "name": "Clip", "fields": {"model": "singer", "prompt": "p"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "ask", "port": "text"}, "to": {"node": "v", "port": "modelOpts.mood"}},
+        {"id": "2", "from": {"node": "c", "port": "video"}, "to": {"node": "v", "port": "video"}}
+      ]
+    },
+    "routes": [{"path": "/chat/completions$", "match": "\"m\"", "json": {"choices": [{"message": {"content": "wild"}}], "cost": 0.01}}],
+    "expect": {"exit": 1, "runError": {"code": "missing-input", "message": {"$contains": "This model needs “audio”."}}, "refused": "v"}
+  },
+  {
+    "name": "option-and-a-missing-input",
+    "note": "nor does a wire into an option of this model that has nothing to do with them",
+    "catalog": {
+      "video": [
+        {
+          "id": "singer",
+          "supported_parameters": {
+            "parameters": {"mood": {"type": "select", "options": [{"value": "calm"}, {"value": "wild"}]}, "audio": {"type": "string", "required": true}}
+          }
+        }
+      ]
+    },
+    "graph": {
+      "nodes": [
+        {"id": "ask", "type": "llm", "fields": {"model": "m", "prompt": "mood?"}},
+        {"id": "c", "type": "vupload", "fields": {"url": "https://cdn.example/v.mp4"}},
+        {"id": "v", "type": "vedit", "name": "Clip", "fields": {"model": "singer", "prompt": "p"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "ask", "port": "text"}, "to": {"node": "v", "port": "modelOpts.mood"}},
+        {"id": "2", "from": {"node": "c", "port": "video"}, "to": {"node": "v", "port": "video"}}
+      ]
+    },
+    "routes": [{"path": "/chat/completions$", "match": "\"m\"", "json": {"choices": [{"message": {"content": "wild"}}], "cost": 0.01}}],
+    "expect": {"exit": 1, "runError": {"code": "missing-input", "message": {"$contains": "This model needs “audio”."}}, "refused": "v"}
+  },
+  {
+    "name": "option-that-decides-the-inputs",
+    "note": "only the answer says whether this one needs a sound, so it is paid for",
+    "catalog": {
+      "video": [
+        {
+          "id": "singer",
+          "supported_parameters": {
+            "parameters": {
+              "mood": {"type": "select", "options": [{"value": "calm"}, {"value": "wild"}]},
+              "audio": {"type": "string", "required": true, "showWhen": {"mood": ["wild"]}}
+            }
+          }
+        }
+      ]
+    },
+    "graph": {
+      "nodes": [
+        {"id": "ask", "type": "llm", "fields": {"model": "m", "prompt": "mood?"}},
+        {"id": "c", "type": "vupload", "fields": {"url": "https://cdn.example/v.mp4"}},
+        {"id": "v", "type": "vedit", "name": "Clip", "fields": {"model": "singer", "prompt": "p"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "ask", "port": "text"}, "to": {"node": "v", "port": "modelOpts.mood"}},
+        {"id": "2", "from": {"node": "c", "port": "video"}, "to": {"node": "v", "port": "video"}}
+      ]
+    },
+    "routes": [{"path": "/chat/completions$", "match": "\"m\"", "json": {"choices": [{"message": {"content": "wild"}}], "cost": 0.01}}],
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "missing-input", "message": {"$contains": "This model needs “audio”."}},
+      "costUsd": 0.01,
+      "requests": [{"path": "/api/v1/chat/completions"}]
+    }
   }
 ]

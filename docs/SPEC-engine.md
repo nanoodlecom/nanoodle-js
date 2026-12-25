@@ -57,11 +57,13 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 
 A wire decides, also when it brings a blank. So an `upload` without a file that is marked `optional` leaves the port it is wired to empty: `image` and `mask` of `inpaint` and `image` of `model3d` are then missing, although the step holds a picture of its own. That is known before the run, and the run is refused before an earlier step is paid.
 
+**What a wire brings** is known when it comes from a `text`, a `choice` or the `text` of a `dupload` without a wire of its own, and is the only wire into its port. The `document` of such a `dupload` is known too. That counts for the `model` of every step, which is then checked as if it was saved there, [fitted](#settings-when-a-wire-names-the-model), for the [settings of a model](#text-wires-into-settings), and for [`vlettering`](#video-lettering), [`dupload`](#documents) and [`split`](#split-text). A text that leaves the field [alone](#wires-that-leave-a-field-alone) does not count as a wire.
+
 Not checked in advance, because the step may never run or the value is not known yet:
 
 - a step with `onError: "skip"`
 - a step behind a gate or on a route
-- a field that a wire supplies. [`vlettering`](#video-lettering), [`dupload`](#documents), [`split`](#split-text), [settings of a model](#text-wires-into-settings), and the model for a [document](#documents), a [voice sample](#a-voice-sample) or a [price quote](#the-extra-inputs-of-a-video-step) look one step further.
+- a field that any other wire supplies
 
 Such a step is checked when its turn comes. A missing key is an exception: it always stops the run.
 
@@ -716,7 +718,7 @@ The job is the first of these that applies:
 
 Wired references then ask for the first possible job that starts with `reference`, unless the job starts with `auto` or `reference` already, or the step is `vedit`. A reference that the model does not take for that job either is not sent and asks for nothing. The job goes out under its key only when it differs from the one in `modelOpts`, or from the default when there is none there. It is decided first. The [settings](#settings-that-only-some-models-take) and the ports then go by it, in a run and in an estimate.
 
-**What is refused.** All of these stop before the request, and before the run when the graph already holds what is needed to know.
+**What is refused.** All of these stop before the request, and before the run when the graph already holds what is needed to know. A [text that a wire brings into an option](#text-wires-into-settings) and that is not known yet puts this off only when the inputs can depend on that option: `mode`, `generation_mode`, `people`, and one that a `showWhen` of the entry names.
 
 | Case | Code |
 | --- | --- |
@@ -960,7 +962,7 @@ For a setting without a list the number in the text counts, moved into its limit
 
 **Without the model in the catalog** nobody can say what a text means. So the run asks NanoGPT for the list before its first other request: `/api/v1/image-models`, `/api/v1/video-models` or `/api/v1/audio-models`, without the key, once for each run and only for the kinds that are missing. It is a list that costs nothing. The rows that were given come first. When it has no such model either, or does not come within 30 seconds, the wire is refused with `invalid-setting`: `This model’s settings are not known, so the value from the wire can’t be used. Check your connection or pick another model.` A graph without such a wire asks for no list.
 
-**Before the run** the texts of `text` and `choice` steps without a wire of their own are known, and so is a model that such a step names. Whatever is refused for them, for an option, or for a model that is not known, is refused then.
+**Before the run** every wire into an option is checked, and every text that is [known](#checks-before-a-run) by then. A model that no list has is refused then too, unless all these wires may bring nothing. When its list is asked for, the other checks of the step wait for it, and still come before the first request that costs money.
 
 ### Settings when a wire names the model
 
@@ -971,6 +973,7 @@ Left out without a warning:
 - `llm`: `format` when `structured_output` is `false`, and `showThinking` when `reasoning` is `false`.
 - `image`, `edit` and `inpaint`: every key of `modelOpts` that the model does not declare in `supported_parameters`, with a value that it offers. A list of texts, or one under `values` or `options`, names the values. A range has `min` and `max`, or `minimum` and `maximum`. `"type": "boolean"` and `"type": "string"` take anything. These are no such settings: `resolutions`, `aspect_ratio`, `image_size`, `seed`, `loras`, `markup`, `negative_prompt`, `num_inference_steps`, `guidance_scale` and `enable_prompt_expansion`, names that start with `max_`, `min_`, `fixed_`, `target_`, `exact_`, `quote_`, `input_`, `optional_` or `prompt_`, and names that end in `_algorithms`, `_dimensions` or `_constraints`.
 - A setting with `applies_to` or `formats` needs one of those values in the choice that offers them, which can be `size`. The settings that a model lists under one value of a choice, such as `gif`, need that value. For all this the saved `size` counts.
+- `tvideo`, `ivideo`, `vedit` and `lipsync`: every key of `modelOpts` that is blank or has no entry in the parameters of the model, and every key whose [`showWhen`](#the-extra-inputs-of-a-video-step) does not hold with the options that are left, in their order. When an entry of the type `select`, `string` or `text` lists values, any other value goes too if the list has only one. Else it becomes the default, or the first in the list when the model names none, or the nearest when the default is not in the list.
 
 Different from the saved model:
 
@@ -1340,7 +1343,7 @@ The editor's own modules draw this film too, in the same Chromium. They need no 
 
 **Finish and other choices.** Case, spaces and signs do not count in `finish`, so `Candy cane` is `candycane`. Blank is `patch`, and `northernlights` is `aurora`. Any other name is `invalid-setting`. In the other settings an unknown value counts as the default. A blank `font` is the finish's own lettering, or `rounded` for cloth.
 
-**Before the run.** A step in front of this one may cost money. So the check looks at what a `text` or `choice` step without a wire of its own brings to the settings, as well as at saved values. Another wire is checked when the step runs.
+**Before the run** the saved settings and the texts that are [known](#checks-before-a-run) are checked. Another wire is checked when the step runs.
 
 - Blank words are `missing-input`. An unknown finish is `invalid-setting`, and so is a wired length or color that [cannot be read](SPEC-io.md#how-values-are-read). That is decided without Chromium.
 - Only when the words hold a digit, a colon and a digit, the page is asked (its job `vletteringCheck`). It refuses times without words with `missing-input`, and words that all start after `duration`, or after 3 minutes, with `invalid-input`. A length that a clip or a song decides is known only later. When Chromium itself fails in this check, the run goes on.
@@ -1451,7 +1454,7 @@ The last three fail the `dupload` step. They stop the run before it starts, unle
 
 - The words of a text file go into the prompt: the prompt, an empty line, the name of the file and a colon, and from the next line on its text as it is. The content stays plain text when there is no other media.
 - A PDF is the last part of the content: `{"type": "file", "file": {"filename": "report.pdf", "file_data": "data:application/pdf;base64,…"}}`. The base64 is that of the saved document, unchanged.
-- The model must be able to read one. When the catalog has a row for it without `capabilities.pdf_upload`, or without `capabilities` at all, the step is refused with `unsupported-model-input` and `NAME can’t read documents. Pick another model.`, also for a text file. NAME is the name in the catalog, or else its id. A model that a `text` or `choice` step without a wire of its own names is checked before the run too.
+- The model must be able to read one. When the catalog has a row for it without `capabilities.pdf_upload`, or without `capabilities` at all, the step is refused with `unsupported-model-input` and `NAME can’t read documents. Pick another model.`, also for a text file. NAME is the name in the catalog, or else its id.
 - The `messages` of the request may have 4,613,734 bytes as JSON in UTF-8. When there are more, the step is refused with `body-too-large` and `This step would send more than about 4 MB. Use a smaller document, or fewer files next to it.` Pictures beside the document are [made smaller](#size) first. When the document, the typed prompt, the system prompt and a saved sound and clip alone are more than that, the run does not start.
 
 The document goes nowhere else. A wire from `document` into a prompt would pay for megabytes of base64, so it is [refused](SPEC-format.md#what-the-loader-refuses).
@@ -1495,4 +1498,4 @@ A text comes out as it is. Numbers and yes/no values are written as JavaScript d
 
 The last message lists the first 12 paths to a value that is not `null`, joined with a comma and a space, and ` …` after them when there are more. A plain item of a list on the outside has its number from 1, and what is inside an item its path, such as `0.title`. Without any path it says `{}`.
 
-The run does not start when it is sure to end like this: without names, without a wire into `text`, and when the text comes from a `text`, `choice` or `dupload` step without a wire of its own. The text of a model may be anything of any length, so the step takes no more than time in line with that length: no pattern that is tried again from every character, and no recursion that a deep text can break.
+The run does not start when it is sure to end like this: without names, without a wire into `text`, and when the text is [known](#checks-before-a-run). The text of a model may be anything of any length, so the step takes no more than time in line with that length: no pattern that is tried again from every character, and no recursion that a deep text can break.
