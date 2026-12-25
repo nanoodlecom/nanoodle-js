@@ -110,14 +110,15 @@ const overruled = (copies, send) => Object.keys(send).filter((key) => !isUnset(c
 
 /* ---- chat ---- */
 
-/** For an llm step. A blank effort is left to the provider. */
+/** For an llm step. A blank effort is left to the provider, and thinking is never switched off for want of the chosen effort. */
 export function chatSettings(node, row) {
   const saved = node.fields.reasoningEffort, listed = row?.reasoning_efforts;
   const value = saved == null || typeof saved === "object" ? "" : String(saved).trim();
   if (!value || value === "default" || (row?.capabilities && !row.capabilities.reasoning)) return { send: {}, notSent: [] };
   const efforts = Array.isArray(listed) && listed.length ? listed.map(String) : [value];
-  const used = fromList(value, efforts, efforts.includes("medium") ? "medium" : efforts[0]);
-  return { send: { reasoning_effort: used }, notSent: used === value ? [] : [{ field: "reasoningEffort", value, used }] };
+  const instead = [row?.reasoning?.default_effort, "medium"].find((effort) => efforts.includes(effort)) ?? (efforts[0] === "none" ? null : efforts[0]);
+  const used = efforts.find((effort) => isSame(value, effort)) ?? instead;
+  return { send: used === null ? {} : { reasoning_effort: used }, notSent: used === value ? [] : [{ field: "reasoningEffort", value, used }] };
 }
 
 /* ---- pictures ---- */
