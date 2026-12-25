@@ -1,0 +1,231 @@
+/**
+ * Runs Game, Draw 2D and Build 3D as nanoodle-py and nanoodle-rs run them: the loop page in a Chromium of its own,
+ * and this driver answering its questions (src/page-assets/makers/README.md). It is the model for the drivers there.
+ * The answers come from the same functions that nanoodle-js uses without the page, so what differs is the page.
+ */
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { abortReason } from "../../src/deadline.mjs";
+import { NanoodleError } from "../../src/errors.mjs";
+import { chatLimit, pickedEffort } from "../../src/makers.mjs";
+import { makerJob } from "../../src/nodes.mjs";
+import { Cdp, findChromium, waitForDevTools } from "../../src/render3d.mjs";
+
+export const LOOP_PAGE = readFileSync(new URL("../../src/page-assets/makers/page.html", import.meta.url), "utf8");
+const ADDRESS = "http://makers.invalid/";
+/** Characters of an answer in one message, and of all that is taken as one text. */
+const PIECE = 16 * 1024 * 1024, MOST_TEXT = 512 * 1024 * 1024;
+const MOST_MESSAGES = 100_000, HEAR_EVERY_MS = 200;
+
+const OUTPUTS = { game: ["game", "image", "map", "cast", "report"], draw2d: ["image", "sheet", "layout", "report"], build3d: ["model", "image", "sheet", "report"] };
+const FILE_OUTPUT = { game: /^data:text\/html;base64,/, model: /^data:model\/gltf-binary;base64,/, image: /^data:image\/(png|jpeg);base64,/ };
+const METHODS = { game: ["info", "basics", "view", "play", "replay", "sheet", "survey"], draw2d: ["drawing"], build3d: ["sculpture", "survey"] };
+const LIVE = { stage: "string", usual: "object", round: "number", rounds: "number", passed: "number", checks: "number", thinking: "number", lines: "number", code: "string", picture: "string", label: "string" };
+
+/** The loop page itself went wrong. That ends the step, also when it comes up in the middle of an answer. */
+class LoopError extends NanoodleError {}
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const only = (value, keys) => isRecord(value) && Object.keys(value).every((key) => keys.includes(key));
+
+/** The loop page in a Chromium that reaches nothing. → evaluate(expression), and close() */
+export async function openLoop(html, signal) {
+  const profile = mkdtempSync(join(tmpdir(), "nanoodle-loop-"));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/key|token|secret|passw|credential/i.test(name)));
+  if (profile.length + "/org.chromium.Chromium.XXXXXX/SingletonSocket".length <= 107) env.TMPDIR = profile; // else Chrome leaves its lock behind
+  const child = spawn(await findChromium(), ["--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`,
+    ...(process.env.NANOODLE_CHROME_NO_SANDBOX === "1" ? ["--no-sandbox"] : []), "--no-first-run", "--disable-background-networking", "--disable-gpu",
+    "--host-resolver-rules=MAP * ~NOTFOUND", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "about:blank"], { env, stdio: ["ignore", "ignore", "pipe"] });
+  const exited = new Promise((resolve) => child.once("close", resolve));
+  let ws, closing, said = "";
+  child.stderr.on("data", (chunk) => { said = (said + chunk).slice(-4000); });
+  const close = () => closing ??= (async () => {
+    ws?.close();
+    child.kill("SIGKILL");
+    await exited;
+    rmSync(profile, { recursive: true, force: true });
+  })();
+  try {
+    ws = new WebSocket(await waitForDevTools(child, signal));
+    await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("close", () => reject(new Error("could not connect to Chromium"))); });
+    let sessionId, served = false;
+    const cdp = new Cdp(ws, ({ method, params }) => {
+      if (method !== "Fetch.requestPaused") return;
+      // The page itself, once. Whatever else it asks for is refused.
+      const own = !served && params.request.url === ADDRESS;
+      served = true;
+      cdp.send(...(own ? ["Fetch.fulfillRequest", { requestId: params.requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }], body: Buffer.from(html).toString("base64") }]
+        : ["Fetch.failRequest", { requestId: params.requestId, errorReason: "BlockedByClient" }]), sessionId).catch(() => {});
+    });
+    const { browserContextId } = await cdp.send("Target.createBrowserContext");
+    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", browserContextId });
+    ({ sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }));
+    await cdp.send("Fetch.enable", {}, sessionId);
+    await cdp.send("Page.navigate", { url: ADDRESS }, sessionId);
+    const evaluate = async (expression) => {
+      const { result, exceptionDetails } = await cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, allowUnsafeEvalBlockedByCSP: false }, sessionId);
+      if (exceptionDetails) throw new LoopError("the loop page failed: " + (exceptionDetails.exception?.description || exceptionDetails.text).slice(0, 400));
+      return result.value;
+    };
+    while (!await evaluate(`location.href === ${JSON.stringify(ADDRESS)} && !!window.__makers`)) await new Promise((resolve) => setTimeout(resolve, 20));
+    return { evaluate, close };
+  } catch (error) {
+    await close();
+    throw signal.aborted ? abortReason(signal) : /sandbox/i.test(said) ? new NanoodleError("Chromium could not start its sandbox on this computer", { code: "missing-tool" }) : error;
+  }
+}
+
+/** The messages of a chat request, or a reason to refuse them. Pictures are data, never an address. */
+function chatFault({ model, effort, stream, messages }) {
+  if (model !== "step" && model !== "repair") return "a chat with another model";
+  if (effort !== null && !/^[\w-]{1,20}$/.test(effort)) return "an effort that is no word";
+  if (typeof stream !== "boolean" || !Array.isArray(messages) || !messages.length) return "a chat without messages";
+  const part = (p) => (p?.type === "text" ? only(p, ["type", "text"]) && typeof p.text === "string"
+    : p?.type === "image_url" && only(p, ["type", "image_url"]) && only(p.image_url, ["url"]) && /^data:/i.test(p.image_url.url));
+  const good = messages.every((m) => only(m, ["role", "content"]) && ["system", "user", "assistant"].includes(m.role) && (typeof m.content === "string" || Array.isArray(m.content) && m.content.every(part)));
+  return good ? "" : "a chat message of another shape";
+}
+
+/** One step, with the loop page asking. The arguments of a runner in nodes.mjs, and what the tests change. */
+export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs = 60_000, wrapHost = (host) => host } = {}) {
+  const { job, host: plain } = makerJob(type, n, inp, ctx), host = wrapHost(plain);
+  const { signal = new AbortController().signal } = ctx, limit = chatLimit(job);
+  signal.throwIfAborted();
+  const loop = await openLoop(html, signal);
+  const given = new Set(), failures = new Map(), pages = new Map();
+  let plays, chats = 0, chatting = false, messages = 0, working = 0;
+
+  let fail;
+  const broken = new Promise((_, reject) => { fail = reject; });
+  broken.catch(() => {});
+  const stop = () => fail(abortReason(signal));
+  signal.addEventListener("abort", stop, { once: true });
+  const refuse = (why) => { throw new LoopError("the loop page asked for what it may not have: " + why); };
+
+  /** Call the page. It only computes then, and that has a limit. next() also waits for what is being worked on. */
+  const evaluate = async (expression, waits = false) => {
+    let timer;
+    const late = new Promise((_, reject) => {
+      const check = () => { if (waits && working) timer = setTimeout(check, computeMs); else reject(new LoopError("the loop page stopped answering")); };
+      timer = setTimeout(check, computeMs);
+    });
+    try { return await Promise.race([loop.evaluate(expression), late, broken]); } finally { clearTimeout(timer); }
+  };
+  /** A long text of the page, piece by piece. */
+  const take = async (text) => {
+    if (!only(text, ["text", "length"]) || !Number.isSafeInteger(text.text) || !Number.isSafeInteger(text.length) || text.length < 0 || text.length > MOST_TEXT) refuse("a text of another shape");
+    const parts = [];
+    for (let at = 0; at < text.length;) {
+      const part = await evaluate(`__makers.take(${text.text}, ${at})`);
+      if (typeof part !== "string" || !part || at + part.length > text.length) refuse("a text of another length");
+      parts.push(part);
+      at += part.length;
+    }
+    return parts.join("");
+  };
+  const answer = async (id, value) => {
+    const json = JSON.stringify(value);
+    for (let at = 0; at < json.length; at += PIECE) await evaluate(`__makers.answer(${id}, ${JSON.stringify(json.slice(at, at + PIECE))}, ${at + PIECE >= json.length})`);
+  };
+  /** A page to play. The two newest are kept, as in the loop page. */
+  const pageOf = (page) => {
+    if (!pages.has(page?.text)) {
+      pages.set(page?.text, take(page).then((base64) => Buffer.from(base64, "base64").toString()));
+      if (pages.size > 2) pages.delete(pages.keys().next().value);
+    }
+    return pages.get(page?.text);
+  };
+
+  const questions = {
+    async file({ port, type }) {
+      if (!job.ports.includes(port) || given.has(port) || type === "picture" && !/^image\d*$/.test(port)) refuse(`the port ${port}`);
+      given.add(port);
+      return host[type](port);
+    },
+    async stills({ video }) {
+      const url = await take(video);
+      if (!/^data:/i.test(url)) refuse("stills of something that is no file");
+      return host.stills(url);
+    },
+    async open({ three, size }) {
+      if (plays || typeof three !== "boolean" || !Number.isSafeInteger(size)) refuse("another browser");
+      plays = host.open(three, size);
+      await plays;
+      return null;
+    },
+    async play({ page, method, args }) {
+      if (!plays || !METHODS[type].includes(method) || !Array.isArray(args)) refuse("a play of another kind");
+      const { play } = await plays;
+      const value = await play(await pageOf(page), method, args);
+      return value === undefined ? null : JSON.stringify(value);
+    },
+    async chat(message) {
+      const fault = chatFault(message) || (chatting ? "two chats at once" : !plays ? "a chat before a browser" : ++chats > limit ? `more than ${limit} chats` : "");
+      if (fault) refuse(fault);
+      chatting = true;
+      const { id, model, effort, stream } = message;
+      let last = 0, telling = null, over = false;
+      const hear = ({ text, reasoning }) => {
+        if (telling || over || Date.now() - last < HEAR_EVERY_MS) return;
+        last = Date.now();
+        telling = evaluate(`__makers.hear(${id}, ${JSON.stringify(text)}, ${JSON.stringify(reasoning)})`).catch(fail).finally(() => { telling = null; });
+      };
+      try { return await host.chat(message.messages, { repair: model === "repair", effort: pickedEffort(job.effort) || effort }, stream ? hear : undefined); }
+      finally { over = true; chatting = false; await telling; }
+    },
+  };
+  questions.picture = questions.file;
+
+  const handle = async (message) => {
+    const { type: kind, id } = message;
+    if (!Number.isSafeInteger(id) || !Object.hasOwn(questions, kind)) refuse("something unknown");
+    let value;
+    working++;
+    try { value = { value: await questions[kind](message) }; }
+    catch (error) {
+      if (error instanceof LoopError || signal.aborted) throw error;
+      failures.set(id, error);
+      value = { error: { code: typeof error.code === "string" ? error.code : null, ...(kind === "play" && { message: String(error.message ?? error) }) } };
+    } finally { working--; }
+    await answer(id, value);
+  };
+  /** The page does not know what an error said. It leaves a mark in its place. */
+  const withWords = (text, most) => text.replace(/\[\[error (\d+)\]\]/g, (mark, id) => (failures.has(+id) ? String(failures.get(+id).message).slice(0, most) : mark));
+  const finish = async ({ outputs, error }) => {
+    if (error) {
+      if (!only(error, ["message", "code", "from"]) || typeof error.message !== "string") refuse("an error of another shape");
+      // The executor's own error knows more: a status, an address, a price. What it says is what the page says of it.
+      const own = failures.get(error.from) ?? new NanoodleError("", typeof error.code === "string" ? { code: error.code } : {});
+      own.message = withWords(error.message);
+      throw own;
+    }
+    const out = {};
+    if (!only(outputs, OUTPUTS[type])) refuse("other outputs");
+    for (const [port, value] of Object.entries(outputs)) {
+      if (port === "report" || port === "layout") { if (typeof value !== "string") refuse("an output of another kind"); out[port] = withWords(value, 240); continue; }
+      if (value === null) continue; // a picture that did not come out
+      out[port] = await take(value);
+      if (!(FILE_OUTPUT[port] ?? FILE_OUTPUT.image).test(out[port])) refuse("an output that is no file");
+    }
+    return out;
+  };
+
+  try {
+    await evaluate(`__makers.start(${JSON.stringify(job)})`);
+    for (;;) {
+      const list = JSON.parse(await evaluate("__makers.next()", true));
+      if ((messages += list.length) > MOST_MESSAGES) refuse("too much");
+      for (const message of list) {
+        if (message.type === "progress") { if (typeof message.message !== "string") refuse("a remark of another shape"); host.progress(message.message); }
+        else if (message.type === "live") host.live(Object.fromEntries(Object.entries(message.info).filter(([key, value]) => typeof value === LIVE[key])));
+        else if (message.type === "end") return await finish(message);
+        else handle(message).catch(fail);
+      }
+    }
+  } finally {
+    signal.removeEventListener("abort", stop);
+    await loop.close();
+    await plays?.then(({ close }) => close(), () => {});
+  }
+}

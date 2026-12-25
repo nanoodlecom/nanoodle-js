@@ -6,11 +6,11 @@ import { airParams } from "./air.mjs";
 import { audioParams, extraParams, filledText, speechLanguage } from "./audio-params.mjs";
 import { catItem, chatModelCan, frameRateKey, listsAspectRatio, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
-import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS, ruleFor } from "./model-rules.mjs";
-import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, MESH_PORT_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
+import { ASPECT_RATIO_MODELS, AUDIO_URL_MODELS, ruleFor } from "./model-rules.mjs";
+import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
-import { bytesToDataUrl, dataUrlBytes, isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
+import { isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
@@ -22,13 +22,9 @@ import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 import { framePlayer } from "./game-frame.mjs";
-import { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } from "./game.mjs";
-import { gamePage, modelNames, unpackGame, videoNames } from "./game-kit.mjs";
+import { GAME_REPAIR_MODEL } from "./game.mjs";
+import { make, pickedEffort } from "./makers.mjs";
 import { browserStills } from "./browser-media.mjs";
-import { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } from "./craft.mjs";
-import { craftPage } from "./craft-kit.mjs";
-import { readNote, writeNote } from "./png-note.mjs";
-import { unpackGlb } from "./gltf-scene.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
 export { loraParams } from "./lora.mjs";
@@ -219,110 +215,53 @@ function llmOpts(n) {
   // A blank or zero cap (" ", "0") is no cap, as the estimate prices it (isUnset).
   if (!isUnset(f.maxTokens) && Number.isFinite(+f.maxTokens)) o.max_tokens = Math.trunc(+f.maxTokens);
   if (f.format === "JSON") o.response_format = { type: "json_object" };
-  const effort = f.reasoningEffort == null || typeof f.reasoningEffort === "object" ? "" : String(f.reasoningEffort);
-  if (effort && effort !== "default") o.reasoning_effort = effort;
+  const effort = pickedEffort(f.reasoningEffort);
+  if (effort) o.reasoning_effort = effort;
   if (f.showThinking === true || f.showThinking === "true") o.showThinking = true;
   return o;
 }
 
-/** Bytes of 3D files that one page can carry. */
-const MESH_MAX = 30 * 1024 * 1024, VIDEO_MAX = 60 * 1024 * 1024;
+/** The ports of these steps that bring a file. */
+const MAKER_PORTS = /^(?:image|mesh|vid)\d*$|^(?:audio|game|drawing)$/;
 
-/** Wired 3D files as data: URLs, checked before anything is paid for. */
-async function meshes(urls, ctx) {
-  const files = [];
-  let total = 0;
-  for (const url of urls) {
-    const { bytes } = dataUrlBytes(isDataUrl(url) ? url : await ctx.fetchMedia(url));
-    try { unpackGlb(bytes); } catch (cause) { throw new NanoodleError("the wired 3D model is not a GLB file. Convert it to .glb first", { code: "invalid-input", cause }); }
-    total += bytes.length;
-    if (total > MESH_MAX) throw new NanoodleError(`the wired 3D models are too large (${Math.ceil(total / 1048576)} MB, 30 MB fit). Use smaller textures or fewer triangles`, { code: "body-too-large" });
-    files.push({ bytes, url: bytesToDataUrl(bytes, "model/gltf-binary") });
-  }
-  return files;
-}
-
-/** What the game's videos are, with still pictures of each, and one labelled sheet of them for the model. */
-async function surveyVideos(host, art, names, ctx, sees) {
-  const videos = {}, clips = [], inPage = typeof document === "object" && document.body;
-  for (const name of names) {
-    ctx.signal?.throwIfAborted();
-    videos[name] = inPage ? await browserStills(art[name], { signal: ctx.signal }) : await videoStills(art[name], { fetch: ctx.fetch, signal: ctx.signal });
-    if (!sees) continue;
-    const { stills, seconds } = videos[name], every = Math.max(1, Math.ceil(stills.length / 6));
-    const tiles = stills.map((src, i) => [`art.${name} at ${(seconds * i / stills.length).toFixed(1)} s`, src]).filter((_, i) => i % every === 0);
-    const sheet = await host.play(gamePage("", { playtest: true }), "sheet", [tiles, 340]);
-    if (sheet) clips.push(sheet);
-  }
-  return { videos, clips };
-}
-
-/** ctx.live for one step. Nothing follows once the step has ended. */
-function liveOf(ctx) {
-  let over = false;
-  return { live: (info) => { if (!over) ctx.live?.(info); }, hush: () => { over = true; } };
-}
-
-/** What is in the 3D files, in words and as a picture for the model. */
-async function surveyMeshes(host, art, names, sees) {
-  const { models = {}, look, errors = [] } = (await host.play(craftPage("", { art: Object.fromEntries(names.map((n) => [n, art[n]])), three: true }), "survey", [names])) || {};
-  const broken = names.find((name) => !models[name]);
-  if (broken) throw new NanoodleError("the wired 3D model could not be read: " + (errors[0] || "no answer"), { code: "invalid-input" });
-  return { look: sees && /^data:image\/jpeg;base64,/.test(look) ? look : null, words: names.map((name) => {
-    const m = models[name];
-    return `- art.${name}: ${m.size.join(" × ")} units (width, height, depth), its lowest point at y = ${m.floor}, ${m.triangles} triangles. Clips: ${m.clips.map((c) => `"${c.name}" (${c.seconds} s)`).join(", ") || "none"}. Parts: ${m.parts.map((p) => JSON.stringify(p)).join(", ") || "without names"}`;
-  }).join("\n") };
-}
-
-/** Draw 2D and Build 3D (craft.mjs). A finished file carries its code, so a later step can change it. */
-async function runCraft(kind, n, inp, ctx) {
-  const model = mdl(n), say = (message) => ctx.progress?.(message), three = kind === "build3d", art = {};
+/** One step of makers.mjs: what it has to make, and the host that answers its questions. */
+export function makerJob(type, n, inp, ctx) {
+  const model = mdl(n), opts = llmOpts(n), files = { ...inp };
   const inline = async (url) => (isDataUrl(url) ? url : ctx.fetchMedia(url));
-  let start, about = "", base = false;
-  if (!three && inp.drawing) {
-    const kept = readNote(dataUrlBytes(await inline(inp.drawing)).bytes, "nanoodle");
-    try { ({ code: start } = JSON.parse(kept)); Object.assign(art, JSON.parse(kept).art); } catch { /* said below */ }
-    if (typeof start !== "string") throw new NanoodleError("the wired drawing holds no code to change. Wire the image of a Draw 2D step here, and any other picture into image", { code: "invalid-input" });
-  }
-  if (three && inp.mesh) {
-    const [file] = await meshes([inp.mesh], ctx), kept = unpackGlb(file.bytes).json.asset?.extras?.nanoodle?.code;
-    if (typeof kept === "string") start = kept; else { base = true; art.model = file.url; }
-  }
-  const images = await Promise.all(collectPorts(inp, EDIT_IMG_RE).map(async (url) => inline(await fitImage(url, ctx, "reference picture"))));
-  let slot = 1;
-  if (!three) for (const url of images) { while (Object.hasOwn(art, slot === 1 ? "image" : "image" + slot)) slot++; art[slot === 1 ? "image" : "image" + slot] = url; }
-  const asked = jsNumber(n.fields.rounds), opts = llmOpts(n), sees = chatModelCan(ctx.catalog, model, "vision");
-  if (isUnset(n.fields.reasoningEffort)) opts.reasoning_effort = CRAFT_EFFORT;
-  const { live, hush } = liveOf(ctx), host = ctx.playGame ? { play: ctx.playGame, close() {} } : await openHost(ctx, NODE_TYPES[n.type].title, three);
-  try {
-    const looks = [...images];
-    if (base) {
-      const { words, look } = await surveyMeshes(host, art, ["model"], sees);
-      about = "\n\nTHE WIRED MODEL\nbase() is a finished model. Put base() into your group, keep its size and place, and add to it. Do not build it again.\n" + words +
-        '\nA new part whose how has on: "part name" follows that part of base(): { on: "head", at: [x, y, z] }. Its place is still given in the space of the whole model at rest. Clips can move the named parts of base() and your own. The clips it has stay.' +
-        (look ? "\nThe last attached picture shows it from the front, from the side, and in its clips." : "");
-      if (look) looks.push(look);
-    }
-    const keep = (code) => (three ? { nanoodle: base ? null : { code } } : undefined);
-    const { code, result, stopped } = await craft({
-      kind, brief: promptOf(n, inp), start, about, art, images: looks, pictures: images.length, sees, signal: ctx.signal, progress: say, live, play: host.play, extras: keep,
-      rounds: asked == null ? CRAFT_ROUNDS : Math.max(start ? 1 : 0, Math.min(CRAFT_ROUNDS_MAX, Math.trunc(asked))),
-      chat: (messages, other, onText) => ctx.chat(messages, other || model, other ? { temperature: 0, reasoning_effort: "none" } : opts, onText),
+  // The game to change is wired in, or kept in the step: as a data URL, or as the text of a saved page.
+  if (type === "game" && !files.game && filledText(n.fields.game)) files.game = String(n.fields.game);
+  const each = (port, read) => Promise.all([files[port]].flat().filter(Boolean).map(read));
+  return {
+    job: {
+      type, model, prompt: promptOf(n, inp), rounds: jsNumber(n.fields.rounds), effort: n.fields.reasoningEffort, sees: chatModelCan(ctx.catalog, model, "vision"),
+      ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
+    },
+    host: {
+      file: (port) => each(port, (url) => (port === "game" && /^\s*</.test(url) ? url : inline(url))),
+      picture: (port) => each(port, async (url) => inline(await fitImage(url, ctx, type === "game" ? "game picture" : "reference picture"))),
+      stills: (url) => (typeof document === "object" && document.body ? browserStills(url, { signal: ctx.signal }) : videoStills(url, { fetch: ctx.fetch, signal: ctx.signal })),
+      open: async (three, size) => (ctx.playGame ? { play: ctx.playGame, close() {} } : openHost(ctx, type === "game" ? "game" : NODE_TYPES[type].title, three, size)),
+      chat: (messages, { repair, effort }, onText) => (repair ? ctx.chat(messages, GAME_REPAIR_MODEL, { temperature: 0, reasoning_effort: "none" }, onText)
+        : ctx.chat(messages, model, { ...opts, ...(effort && { reasoning_effort: effort }) }, onText)),
+      progress: (message) => ctx.progress?.(message),
+      live: (info) => ctx.live?.(info),
       patchling: ctx.patchling || (() => import("./patchling/index.js")),
-    });
-    const report = (craftFinished(result) ? "finished: every check holds\n" : "not finished\n") + craftReport(result, kind) + (stopped ? "\nstopped early: " + stopped : "");
-    if (three) return { model: "data:model/gltf-binary;base64," + result.model, image: result.image, sheet: result.sheet, report };
-    const used = Object.fromEntries(Object.entries(art).filter(([name]) => new RegExp(`\\b${name}\\b`).test(code)));
-    const image = bytesToDataUrl(writeNote(dataUrlBytes(result.image).bytes, "nanoodle", JSON.stringify({ code, ...(Object.keys(used).length && { art: used }) })), "image/png");
-    return { image, sheet: result.sheet, layout: JSON.stringify(result.layout), report };
-  } finally { hush(); await host.close(); }
+      signal: ctx.signal,
+    },
+  };
 }
 
-async function openHost(ctx, step = "game", three = false) {
+/** Game, Draw 2D and Build 3D: a chat model writes a program. A host brings ctx.playGame and ctx.patchling when it cannot start Chromium or import modules, as in a downloaded app. */
+function runMaker(type, n, inp, ctx) {
+  const { job, host } = makerJob(type, n, inp, ctx);
+  return make(job, host);
+}
+
+async function openHost(ctx, step, three, size) {
   if (typeof document === "object" && document.body) return { play: framePlayer({ document, signal: ctx.signal }), close() {} };
   // The driver stays out of the classic browser bundle.
   if (!globalThis.process?.versions?.node) throw new NanoodleError(step + ": this page has no way to run what the model wrote", { code: "missing-tool" });
-  return (await import("./game-host.mjs")).openGameHost({ signal: ctx.signal, step, three });
+  return (await import("./game-host.mjs")).openGameHost({ signal: ctx.signal, step, three, size });
 }
 
 /** The model's own keys. Only an object has any: spreading text would send each character as a key. */
@@ -631,62 +570,14 @@ const STEPS = {
     return { text };
   },
 
-  /**
-   * A model builds a browser game, the host plays it, and the model repairs its page (game.mjs).
-   * With a game wired in or kept in fields.game, the prompt is a change to make to it. A host brings ctx.playGame
-   * and ctx.patchling when it cannot start Chromium or import modules, as in a downloaded app.
-   */
-  async game(n, inp, ctx) {
-    const model = mdl(n), say = (message) => ctx.progress?.(message);
-    const inline = async (url) => (isDataUrl(url) ? url : ctx.fetchMedia(url));
-    // The game to change is wired in, or kept in the step: as a data URL, or as the text of a saved page.
-    const start = inp.game || (filledText(n.fields.game) ? String(n.fields.game) : "");
-    const page = /^\s*</.test(start) ? start : start && new TextDecoder().decode(dataUrlBytes(await inline(start)).bytes);
-    const before = page ? unpackGame(page) : null;
-    const images = await Promise.all(collectPorts(inp, EDIT_IMG_RE).map(async (url) => inline(await fitImage(url, ctx, "game picture"))));
-    const art = { ...before?.art };
-    // A change may bring new files. They must not take the names that the page already uses.
-    let slot = 1;
-    for (const url of images) { while (Object.hasOwn(art, slot === 1 ? "image" : "image" + slot)) slot++; art[slot === 1 ? "image" : "image" + slot] = url; }
-    if (inp.audio) art.audio = await inline(inp.audio);
-    const wired = await meshes(collectPorts(inp, MESH_PORT_RE), ctx);
-    let place = 1;
-    for (const { url } of wired) { while (Object.hasOwn(art, place === 1 ? "model" : "model" + place)) place++; art[place === 1 ? "model" : "model" + place] = url; }
-    const films = await Promise.all(collectPorts(inp, VID_PORT_RE).map(inline)), size = films.reduce((sum, url) => sum + url.length * 0.75, 0);
-    if (size > VIDEO_MAX) throw new NanoodleError(`the wired videos are too large (${Math.ceil(size / 1048576)} MB, 60 MB fit in a game). Trim them or make them smaller first`, { code: "body-too-large" });
-    let reel = 1;
-    for (const url of films) { while (Object.hasOwn(art, reel === 1 ? "video" : "video" + reel)) reel++; art[reel === 1 ? "video" : "video" + reel] = url; }
-    const models = modelNames(art), sees = chatModelCan(ctx.catalog, model, "vision");
-    const known = Object.hasOwn(GAME_BUILDERS, model) ? GAME_BUILDERS[model] : null;
-    if (!known) say(`${model} is not on the list of models that finish a game on their own`);
-    const asked = jsNumber(n.fields.rounds);
-    const opts = llmOpts(n);
-    if (known?.effort) opts.reasoning_effort ??= known.effort;
-    const { live, hush } = liveOf(ctx), host = ctx.playGame ? { play: ctx.playGame, close() {} } : await openHost(ctx, "game", models.length > 0);
-    try {
-      if (films.length) say("looking at the videos…");
-      const { videos, clips } = await surveyVideos(host, art, videoNames(art), ctx, sees);
-      const three = models.length ? await surveyMeshes(host, art, models, sees) : null;
-      const { html, result, stopped } = await buildGame({
-        brief: promptOf(n, inp), start: before?.html, art, images, three, videos, clips, signal: ctx.signal, progress: say, live, play: host.play,
-        rounds: asked == null ? GAME_ROUNDS : Math.max(before ? 1 : 0, Math.min(GAME_ROUNDS_MAX, Math.trunc(asked))),
-        sees,
-        chat: (messages, other, onText) => ctx.chat(messages, other || model, other ? { temperature: 0, reasoning_effort: "none" } : opts, onText),
-        patchling: ctx.patchling || (() => import("./patchling/index.js")),
-      });
-      return {
-        game: bytesToDataUrl(new TextEncoder().encode(gamePage(html, { art, videos })), "text/html"),
-        image: result.basics.start || result.basics.title, map: result.map.picture, cast: result.cast.picture,
-        report: (gameFinished(result) ? "finished: every check holds\n" : "not finished\n") + gameReport(result) + (stopped ? "\nstopped early: " + stopped : ""),
-      };
-    } finally { hush(); await host.close(); }
-  },
+  /** A model builds a browser game, the host plays it, and the model repairs its page. With a game wired in, the prompt is a change to make to it. */
+  game: (n, inp, ctx) => runMaker("game", n, inp, ctx),
 
   /** A model draws a picture or an animated sprite sheet as code, sees it, and improves it. */
-  draw2d: (n, inp, ctx) => runCraft("draw2d", n, inp, ctx),
+  draw2d: (n, inp, ctx) => runMaker("draw2d", n, inp, ctx),
 
   /** A model builds an animated 3D model as code, or adds to a wired one, sees it, and improves it. */
-  build3d: (n, inp, ctx) => runCraft("build3d", n, inp, ctx),
+  build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
 
   async vision(n, inp, ctx) {
     const q = String(n.fields.q ?? "").trim() || "Describe this image.";

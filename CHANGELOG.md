@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **A page that lets other executors run `game`, `draw2d` and `build3d`.** `src/page-assets/makers` holds the whole loop of these steps, made from this package's own source. nanoodle-py and nanoodle-rs can run it in Chromium and answer its questions, instead of translating it. Its README describes the protocol and what an executor must refuse. `page.html` is not in the npm package, which runs the same code directly.
+- The conformance kit can play a chat model that answers differently from turn to turn, whole or streamed, and has cases for these steps.
+
+### Fixed
+- **A page that a model wrote could send UDP packets through WebRTC when the browser was full Chrome.** The setting that stops this has another name there than in the headless shell. Both are given now.
+- Chromium no longer gets environment variables whose name holds "key", "token", "secret", "password" or "credential" when it runs what a model wrote. Full Chrome no longer leaves a folder `org.chromium.Chromium.*` in the temporary folder.
+- `draw2d` and `build3d` take pictures and models from the page of a script only as files. Before, a script could put an address in their place.
+- A `game` with more than 52 MB of sound and other files besides its videos is refused before anything is paid for. Chromium cannot take such a page, so every playtest failed after the build was paid.
+
 ## 0.18.1 (2026-12-25)
 
 ### Added

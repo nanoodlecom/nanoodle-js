@@ -104,7 +104,7 @@ A file holds one case, or a list of cases that each have a `name`. The id is the
 | `env` | Extra environment variables. |
 | `args` | Extra arguments at the end. |
 | `argv` | All arguments after the command, replacing everything above. `{{graph}}` is the graph file. |
-| `requires` | What the case needs: `ffmpeg`, `h264` and `chrome` are looked for on this computer. `h264-fallback` is an H.264 encoder besides libx264. Any other word is a feature a command can opt out of with `--lacks`. The words are `x402` (paying an invoice), `estimate` (cost estimates) and `short-links` (following a short share link). Only `short-links` has a case so far. |
+| `requires` | What the case needs: `ffmpeg`, `h264` and `chrome` are looked for on this computer. `h264-fallback` is an H.264 encoder besides libx264. Any other word is a feature a command can opt out of with `--lacks`. The words are `x402` (paying an invoice), `estimate` (cost estimates), `short-links` (following a short share link) and `streams` (asking a chat model for a streamed answer). Only the last two have cases so far. |
 | `hide` | Programs to take off PATH: `["ffmpeg"]` (also hides ffprobe), `["chrome"]`. |
 | `programs` | `{ "ffmpeg": "#!/bin/sh\n..." }`: shell scripts put first on PATH, to act as a stuck or limited program. `{{real:ffmpeg}}` is the path of the real one. Skipped on Windows. |
 | `interrupt` | `{ "requests": 1, "delayMs": 100, "signal": "SIGINT" }`: send the signal this long after that many requests. With `"file"` instead of `requests`, after that file appears (a stand-in program can make it). A list sends several, one after the other. |
@@ -118,7 +118,7 @@ A file holds one case, or a list of cases that each have a `name`. The id is the
 
 These work in every string of the graph, inputs, settings, catalog, arguments, environment, responses and expectations:
 
-`{{base}}` the provider, `{{other}}` a second origin, `{{closed}}` an address where nothing listens, `{{basePort}}`, `{{otherPort}}`, `{{out}}` the output folder, `{{files}}` the folder with the case's files, `{{graph}}` the graph file. For an asset called `pic`: `{{data:pic}}` a data URL, `{{b64:pic}}` plain base64, `{{file:pic}}` a path.
+`{{base}}` the provider, `{{other}}` a second origin, `{{closed}}` an address where nothing listens, `{{basePort}}`, `{{otherPort}}`, `{{out}}` the output folder, `{{files}}` the folder with the case's files, `{{graph}}` the graph file. For an asset called `pic`: `{{data:pic}}` a data URL, `{{b64:pic}}` plain base64, `{{text:pic}}` its text, `{{file:pic}}` a path.
 
 ### Assets
 
@@ -131,7 +131,7 @@ These work in every string of the graph, inputs, settings, catalog, arguments, e
 | `"mp4": { "width", "height", "fps", "seconds", "color", "audio" }` | Defaults 64, 64, 10, 1, a test pattern, false. Adds `h264` to the requirements. |
 | `"ffmpeg": [arguments], "ext": "mp3"` | Made by ffmpeg. The output file is added for you. |
 | `"bytes": N`, `"text"`, `"json"`, `"base64"` | N filler bytes, or the content itself. `"repeat": N` repeats the text. |
-| `"fixture": "../fixtures/x.glb"` | A file, relative to the case file. |
+| `"fixture": "../fixtures/x.glb"` | A file, relative to the case file. `"swap": { "old": "new" }` replaces the first `old` in it. It must be there. |
 
 `mime` and `ext` override the type and extension.
 
@@ -149,6 +149,9 @@ The first route that fits answers. Without one the answer is 404 and the case fa
 | `times` | Use the route this many times, then go on to the next one that fits. |
 | `status`, `headers` | A header set to `null` is removed. |
 | `json`, `text`, `base64`, `asset` | The body. `asset` is an asset name and sets its content type. |
+| `say` | A chat model's answer with this text. `cost` is its price, 0.01 unless set, or `null` for none, and `reasoning` its thinking. With `"stream": 900`, a request with `"stream": true` gets it in pieces of 900 characters, as server-sent events with the price in the last one. Others get it whole. |
+| `turns` | A list of answers, one for each use of the route: a model that answers differently from turn to turn. An item is the text for `say`, or an object with any of these keys, which go before those of the route. After the last item the route is used up, so one request too many fails the case. |
+| `events` | A list of server-sent events, objects or text such as `"[DONE]"`. For a stream that goes wrong. |
 | `slice` | `[from, to]`: only these bytes of the body. |
 | `redirect` | Location, with status 302 unless `status` is set. |
 | `holdFor` | Do not answer until this many requests have arrived in all (15 s at most). |
@@ -243,9 +246,11 @@ node conformance/sync.mjs --to ../nanoodle-py --to ../nanoodle-rs   # write the 
 node conformance/sync.mjs --check                                   # in any repo
 ```
 
-This covers this folder except hidden folders inside it, `docs/SPEC-*.md` and `docs/report.schema.json`. Hashes cover exact bytes, so git must not convert line endings on Windows. The `.gitattributes` in this folder does that for the folder itself. Each repo also needs these lines in its own `.gitattributes`:
+This covers this folder except hidden folders inside it, `docs/SPEC-*.md`, `docs/report.schema.json` and the pages that steps draw with: `src/page-assets` and `src/render3d-assets`, which the Python package has as `src/nanoodle/page_assets` and `src/nanoodle/render3d_assets`. The manifest has the paths of nanoodle-js. Hashes cover exact bytes, so git must not convert line endings on Windows. The `.gitattributes` in this folder does that for the folder itself. Each repo also needs these lines in its own `.gitattributes`, with its own paths:
 
 ```
 docs/SPEC-*.md -text
 docs/report.schema.json -text
+src/page-assets/** -text
+src/render3d-assets/** -text
 ```

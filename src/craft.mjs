@@ -68,6 +68,10 @@ export async function inspectCraft(play, code, kind, { art = {}, extras } = {}) 
     if (error?.code === "missing-tool" || error?.name === "AbortError") throw error;
     out = { errors: [String(error?.message || error).slice(0, 300)] };
   }
+  // The code is a model's work: take files from its page only as files, never as an address.
+  const isText = (value, form) => typeof value === "string" && form.test(value);
+  for (const key of ["image", "sheet", "look"]) if (!isText(out[key], /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/)) delete out[key];
+  if (!isText(out.model, /^[A-Za-z0-9+/=]+$/)) delete out.model;
   const errors = out.errors || [], made = !!(out.image && (k.three ? out.model : out.sheet)), checks = { runs: made, clean: !errors.length }, why = {};
   for (const name of Object.keys(k.checks).slice(2)) { checks[name] = out.found?.[name]?.ok === true; if (!checks[name]) why[name] = out.found?.[name]?.why || ""; }
   return { ...out, errors, checks, why, score: Object.values(checks).filter(Boolean).length };

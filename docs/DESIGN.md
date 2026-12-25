@@ -134,10 +134,23 @@ Source, by task:
 | `media`, `local-media`, `image-ops`, `image-fit`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*` | Local 3D |
 | `browser-media`, `browser-mp4` | Media in the browser |
+| `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
+| `data-url` | Files as text, for Node and for pages |
 
 `bin/nanoodle.mjs` is the command. `args` reads flags, `load` the key and the graph, `run` and `inspect` do the work, `save` writes files, `report` builds the JSON.
 
 [`model-rules.mjs`](../src/model-rules.mjs) holds data only. Python and Rust carry the same tables.
+
+## Game, Draw 2D and Build 3D
+
+[`makers.mjs`](../src/makers.mjs) holds these steps from their wired files to their outputs. It imports neither Node nor the network, and gets what it needs from a small host: `makerJob` in [`nodes.mjs`](../src/nodes.mjs).
+
+Python and Rust do not translate it. [`makers-page.mjs`](../src/makers-page.mjs) runs the same modules in a page and passes the host's questions on to the executor. The [protocol](../src/page-assets/makers/README.md) says what is asked, and what the executor refuses.
+
+- After a change to one of these modules, run `node scripts/makers-page.mjs` and `node conformance/sync.mjs`. `npm test` fails until then.
+- `tests/harness/loop-page.mjs` is a driver for that page, and the model for the ports. `node --import ./tests/harness/loop-mode.mjs` in front of a program, such as `bin/nanoodle.mjs` or a test file, runs these steps both ways and fails when anything differs. `npm test` does that with all tests of these steps, and CI with the shared cases.
+- A module that the page needs may use named imports and exports only, as the script says when it cannot translate a line. The kits go into played pages as text, so they use nothing from outside their function.
+- What a model wrote runs only in [`game-host.mjs`](../src/game-host.mjs), or in a frame in the browser. Take nothing from such a page without a check.
 
 ## Money and keys in the code
 

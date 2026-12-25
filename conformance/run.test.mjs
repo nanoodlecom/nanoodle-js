@@ -29,11 +29,20 @@ if (mode === "env") { console.error(JSON.stringify(process.env)); }
 if (mode === "--version") { console.log("tool 1.2.3"); process.exit(0); }
 if (mode === "silent") process.exit(0);
 if (mode === "stray") spawn("sleep", ["300"], { stdio: "ignore", detached: true }).unref();
+if (mode === "stray-below") spawn("sleep", ["300"], { stdio: "ignore", detached: true, env: { ...process.env, TMPDIR: process.env.TMPDIR + "/its-own" } }).unref();
 if (mode === "litter") writeFileSync(process.env.TMPDIR + "/left.txt", "x");
 if (mode === "helper") console.error("helper says " + spawnSync("helper", ["a"], { encoding: "utf8" }).stdout + JSON.parse(readFileSync(graph)).nodes.length);
 if (mode === "raw") console.error("raw answer: " + await (await fetch(base + "/raw")).text());
 if (mode === "closed") await fetch(flag("--input").slice(2)).catch((e) => console.error(e.cause.code));
 if (mode === "newsockets") for (let i = 0; i < 3; i++) await fetch(base + "/chat", { method: "POST", headers: { ...auth, connection: "close" }, body: '{"model":"m","n":1}' }).then((r) => r.text());
+if (mode === "chats") {
+  const said = [];
+  for (let i = 0; i < 5; i++) {
+    const r = await fetch(base + "/chat", { method: "POST", headers: auth, body: JSON.stringify({ model: "m", stream: true }) });
+    said.push(r.ok ? r.headers.get("content-type") + " " + await r.text() : String(r.status));
+  }
+  console.error(JSON.stringify(said));
+}
 if (mode === "hang") await new Promise((r) => setTimeout(r, 60000));
 if (mode === "wait") await new Promise((r) => { const t = setTimeout(r, 20000); process.on("SIGINT", () => { clearTimeout(t); r(); }); post({ model: "m", n: 1 }); });
 const reply = mode === "wait" ? { text: "hi", file: null } : await post(mode === "float" ? '{"model":"m","n":1.0}' : { model: mode === "body" ? "wrong" : "m", n: 1, ...(mode === "extrakey" ? { more: true } : {}) });
@@ -156,6 +165,20 @@ test("an answer can wait for other requests, whatever the speed", async () => {
   assert.deepEqual(r.failures, []);
 });
 
+test("a chat model answers differently from turn to turn, whole or in pieces", async () => {
+  writeFileSync(join(dir, "page.html"), "<p>one</p>");
+  const turns = [{ ...GOOD.routes[0], turns: ["```html\n{{text:page}}\n```", { say: "abcdef", reasoning: "hm", stream: 4, cost: 0.03 }, { events: [{ error: { message: "busy" } }, "[DONE]"] }, { status: 500, json: { error: 1 } }] }, ...GOOD.routes];
+  const assets = { ...GOOD.assets, page: { fixture: "../page.html", swap: { one: "two" } } }, expect = { requests: undefined, stderr: { $any: true } };
+  assert.deepEqual((await go("chats", { routes: turns, assets, expect: { ...expect, stderr: { $json: [
+    "application/json {\"choices\":[{\"message\":{\"content\":\"```html\\n<p>two</p>\\n```\"}}],\"cost\":0.01}",
+    { $re: "^text/event-stream data: .*\"reasoning\":\"hm\".*\\n\\ndata: .*\"abcd\".*\\n\\ndata: .*\"ef\"[\\s\\S]*\"cost\":0\\.03[\\s\\S]*data: \\[DONE\\]\\n\\n$" },
+    "text/event-stream data: {\"error\":{\"message\":\"busy\"}}\n\ndata: [DONE]\n\n", "500", { $re: "\"text\":\"hi\"" }] } } })).failures, []);
+  assert.ok(places(await go("chats", { routes: [turns[0], GOOD.routes[1]], assets, expect })).includes("requests"), "one request more than there are turns has no route");
+  assert.match(checkCase({ ...GOOD, routes: [{ path: "x", turns: [{ sya: "a" }] }] })[0], /unknown key "sya"/);
+  const wrong = await go("good", { assets: { ...assets, page: { fixture: "../page.html", swap: { three: "four" } } } });
+  assert.match(wrong.failures[0].actual, /does not hold three/);
+});
+
 test("a route can look at the request as a matcher", async () => {
   const routes = [{ ...GOOD.routes[0], body: { model: { $not: "m" } }, status: 500 }, { ...GOOD.routes[0], body: { model: "m" } }, GOOD.routes[1]];
   assert.equal((await go("good", { routes })).status, "pass");
@@ -188,6 +211,7 @@ test("stand-in programs come first on PATH, and lists can be generated", { skip:
 test("caught: programs and temporary files left behind", { skip: process.platform !== "linux" }, async () => {
   assert.deepEqual((await go("good", { expect: { clean: true } })).failures, []);
   assert.deepEqual(places(await go("stray", { expect: { clean: true } })), ["clean"]);
+  assert.deepEqual(places(await go("stray-below", { expect: { clean: true } })), ["clean"]);
   assert.deepEqual(places(await go("litter", { expect: { clean: true } })), ["clean"]);
 });
 
@@ -408,6 +432,10 @@ test("sync writes, copies, removes and checks", () => {
   cpSync(HERE, join(from, "conformance"), { recursive: true });
   writeFileSync(join(from, "docs", "SPEC-x.md"), "one\ntwo\n");
   writeFileSync(join(from, "docs", "other.md"), "not shared");
+  mkdirSync(join(from, "src", "page-assets", "fonts"), { recursive: true });
+  writeFileSync(join(from, "src", "page-assets", "fonts", "a.woff2"), "a\nb\n");
+  writeFileSync(join(from, "src", "other.mjs"), "not shared");
+  mkdirSync(join(to, "src", "nanoodle"), { recursive: true });
   writeFileSync(join(from, "conformance", "old.txt"), "x");
   mkdirSync(join(from, "conformance", ".tool"));
   writeFileSync(join(from, "conformance", ".tool", "lock"), "");
@@ -417,12 +445,24 @@ test("sync writes, copies, removes and checks", () => {
   assert.deepEqual(readdirSync(join(to, "docs")), ["SPEC-x.md"]);
   assert.equal(existsSync(join(to, "conformance", ".tool")), false, "folders that tools leave are not shared");
   assert.equal(sync("--check", "--to", to).status, 0);
+  const font = join(to, "src", "nanoodle", "page_assets", "fonts", "a.woff2");
+  assert.equal(readFileSync(font, "utf8"), "a\nb\n", "Python keeps the pages under another path");
+  assert.deepEqual(readdirSync(join(to, "src")), ["nanoodle"]);
+  const own = spawnSync(process.execPath, [join(to, "conformance", "sync.mjs"), "--check"], { encoding: "utf8" });
+  assert.equal(own.status, 0, own.stderr);
+  writeFileSync(font, "a\r\nb\r\n");
+  assert.match(sync("--check", "--to", to).stderr, /line endings: src\/page-assets\/fonts\/a\.woff2[\s\S]*src\/nanoodle\/page_assets\/\*\* -text/);
+  writeFileSync(font, "changed");
+  assert.match(sync("--check", "--to", to).stderr, /changed: src\/page-assets\/fonts\/a\.woff2/);
+  assert.equal(sync("--to", to).status, 0);
   writeFileSync(join(to, "docs", "SPEC-x.md"), "one\r\ntwo\r\n");
   const crlf = sync("--check", "--to", to);
   assert.equal(crlf.status, 1);
   assert.match(crlf.stderr, /line endings: docs\/SPEC-x\.md[\s\S]*docs\/SPEC-\*\.md -text/);
   rmSync(join(from, "conformance", "old.txt"));
+  rmSync(join(from, "src", "page-assets", "fonts", "a.woff2"));
   assert.equal(sync("--check").status, 1);
   assert.equal(sync("--to", to).status, 0);
   assert.equal(existsSync(join(to, "conformance", "old.txt")), false);
+  assert.equal(existsSync(font), false);
 });

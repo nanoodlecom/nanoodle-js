@@ -54,6 +54,7 @@ node bin/nanoodle.mjs inspect /tmp/starter.json --json
 | `src/graph.mjs`, `src/io-specs.mjs`, `src/nodes.mjs` | Step types: ports, fields, and what each one does |
 | `src/requirements.mjs` | What is checked before anything is paid for |
 | `src/client.mjs`, `src/http.mjs`, `src/cost.mjs` | Provider requests, redirects, prices |
+| `src/makers.mjs`, `src/makers-page.mjs` | Game, Draw 2D and Build 3D, and the page in which Python and Rust run them |
 | `src/index.d.mts` | Types, written by hand |
 | `bin/` | The command line |
 | `docs/SPEC-*.md`, `docs/report.schema.json` | Behaviour of all three executors |
@@ -88,6 +89,7 @@ node bin/nanoodle.mjs inspect /tmp/starter.json --json
 - **Links from outside** go to `#install`, `#supported-nodes`, `#render-a-3d-model-locally` and `#make-a-sprite-animation` in the README, and to `docs/`.
 - **The editor and exported apps** contain a build of `src/`. Request changes need [their tests](docs/DESIGN.md#replacing-the-browser-executor).
 - **`src/render3d-assets/`** is the same in the Python repo.
+- **`src/page-assets/makers/page.html`** is made from `src/` and runs in the Python and Rust executors. After a change to Game, Draw 2D or Build 3D: `node scripts/makers-page.mjs`, then `node conformance/sync.mjs`. [More](docs/DESIGN.md#game-draw-2d-and-build-3d).
 - **[nanoodle-mcp](https://github.com/nanoodlecom/nanoodle-mcp)** pins an exact version of this package. **run-noodle-action** reads `costUsd` and `costExact`.
 - Existing keys of the report and names in `src/index.mjs` are public. Add, do not rename.
 

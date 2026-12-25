@@ -309,6 +309,7 @@ It ends when every check holds, or after `rounds` repairs. The default is 3, the
 - Wired pictures, videos, sound and 3D models are put into the page. It loads nothing from the web.
 - A 3D model comes in through `mesh`, `mesh2` and so on, as a GLB file with its skins and animations. All of them together may have 30 MB. The model learns their size, their parts and the names of their clips, and sees a picture of them when it can. A page with a 3D model gets a small 3D renderer. A wired model that no play shows is an error in the report. So is a camera that loses the hero: in the plays that an autopilot steers, the thing that stands where `state().player` says may be outside the picture for at most a tenth of the time, and behind something else for at most 15%.
 - A video comes in through `vid1`, `vid2` and so on. All of them together may have 60 MB. The model learns their length, their shape and whether they have sound, and sees a few still pictures of each when it can. A page with a video gets a small player for it. In a playtest the still pictures stand in for the video, on the playtest's clock, so the same play always looks the same and Chromium needs no decoder. A wired video that no play shows is an error in the report.
+- The files besides the videos may have 52 MB together, because the page is tried out with them. More is `body-too-large`, before anything is paid for
 - A model wrote the page, so the step keeps Chromium's sandbox on and refuses every request the page makes. Where the sandbox cannot start, the step fails with `missing-tool`. `NANOODLE_CHROME_NO_SANDBOX=1` turns the sandbox off, for a container that isolates the run itself.
 - `reasoningEffort: default` sends the effort that the model was tested with, when it has one.
 - `report` starts with `finished` or `not finished`.
@@ -326,12 +327,31 @@ It ends when every check holds, or after `rounds` repairs. The default is 3, the
 2. The step runs it and checks it: no error, something is visible, nothing is cut off, every clip moves, a clip that repeats ends as it starts.
 3. An improvement: the script, the report and, for a model that sees, a picture of the result. The answer is a diff, or `DONE`. The step runs the script again. A result with a lower score is undone.
 
-It ends when the model answers `DONE` and every check holds, or after `rounds` improvements. The default is 2, the most is 6, and 0 only builds. A failed request ends the step with the best result so far.
+It ends when every check holds and the model has had one look at it, or after `rounds` improvements. The default is 2, the most is 6, and 0 only builds. After a change, a result that passes gets no extra look. A failed request ends the step with the best result so far.
 
 - `image` of `draw2d` and `model` of `build3d` carry their script inside the file. Wire them into `drawing` or `mesh` of the same kind of step, and the prompt is a change to them, with at least one round. A picture without a script on `drawing` is `invalid-input` before anything is paid for.
 - `mesh` also takes any other GLB file. The step keeps it, with its skins and clips, and adds parts and clips to it.
 - `reasoningEffort` is `low` when it is not set, and `default` sends none.
 - `report` starts with `finished` or `not finished`.
+
+### The chat requests of Game, Draw 2D and Build 3D
+
+The prompts, the checks and the repairs are the same code in every executor. nanoodle-js runs it directly. The others run it in a page of their own, `src/page-assets/makers`, which asks the executor for files, plays and chat answers. The README there has the protocol, and what the executor refuses.
+
+| Request | Model | Messages |
+| --- | --- | --- |
+| Build | the step's | `system`, then `user` with the brief. With pictures, `content` is a list: the text, then the pictures |
+| Repair, improvement or change | the step's | the same form, with the file, the report and a picture of the last play |
+| The parts of a diff that did not fit | `tencent/hy4-flash` | one `user` message with the file and those parts |
+
+- The requests of the step's model have the body of an `llm` step with the same fields: `temperature` 0.8 unless set, and `max_tokens` only when set. `reasoning_effort` is the setting. Where that is empty or `default`, it is as described above for each step.
+- The small model always gets `temperature` 0 and `reasoning_effort` `none`, is never streamed, and gets none of the step's settings. When it fails, the step goes on.
+- Requests go out one after another. There is one build and, for each round, at most one repair and one request to the small model. A step that changes a finished file has no build.
+- An executor may ask the step's model for a streamed answer, with `"stream": true` and `"stream_options": { "include_usage": true }`. The answer then comes as server-sent events, or as plain JSON from a provider that does not stream. Its price is in one of the last pieces. An answer that breaks off is `network`, and an error in the middle is that error. A price that came before it counts. Requests that are paid one by one (x402) are not streamed.
+- Pictures are named `image`, `image2`… in the order of the port numbers, without gaps, whatever the numbers are. 3D models are `model`, `model2`… and videos `video`, `video2`… in the same way, and the sound is `audio`. In a game or drawing that is changed, a new file takes the next name that is free. Only `audio` replaces the old one.
+- Each wired picture is made smaller by itself, [as if it were the only one](#size). The page of the game holds the picture that was sent.
+- Before the first request, all of these are checked: the files can be read and are what they should be, they are not too large, Chromium starts with its sandbox, the videos can be read, and the 3D models can be shown. What fails there costs nothing.
+- What a failed repair said is in `report`, on the last line, after `stopped early: `. A change that fails has no finished file of its own, so the step fails with the error of that request.
 
 ### Decide
 
