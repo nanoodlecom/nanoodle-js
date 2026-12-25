@@ -123,6 +123,9 @@ function paidResponseError(response, payment) {
   return paymentError(payment, `NanoGPT x402 ${stage} failed (HTTP ${httpStatus}${requestId ? `, request ${requestId}` : ""}).`);
 }
 
+/** How base64 begins. Text that begins otherwise holds no picture. */
+const BASE64_START = /^\s*[\w+/-]\s*[\w+/-]/;
+
 /**
  * NanoGPT transport. Each call takes `io` hooks: onSend(neverLeft) just before a request that can
  * bill leaves (it may return a function, called if the request turns out to have cost nothing;
@@ -135,9 +138,6 @@ function paidResponseError(response, payment) {
  * request that can bill may take to answer (0: no limit, for all of them). `maxPollFailures` is
  * how many status checks in a row may fail before a job is given up.
  */
-/** How base64 begins. Text that begins otherwise holds no picture. */
-const BASE64_START = /^\s*[\w+/-]\s*[\w+/-]/;
-
 export class NanoClient {
   constructor({ apiKey, baseUrl = "https://nano-gpt.com", fetch = globalThis.fetch, pollIntervals = {}, timeouts = {}, maxPollFailures = MAX_POLL_FAILURES, payment } = {}) {
     // non-enumerable: console.log/util.inspect/JSON.stringify of a client (or a Workflow holding
@@ -765,7 +765,7 @@ export class NanoClient {
       ({ bytes, mime } = dataUrlBytes(source));
     } else {
       const { bytes: loaded, response: r } = await downloadMedia(source, {
-        fetch: this.fetch, signal, what: "the audio to transcribe", noPage: true, maxBytes: TRANSCRIBE_MAX_BYTES,
+        fetch: this.fetch, signal, what: "the audio to transcribe", noPage: true, maxBytes: TRANSCRIBE_MAX_BYTES, stayOut: true,
       }).catch((e) => { throw e?.tooLarge ? tooBig() : e; });
       bytes = loaded;
       mime = ((r.headers && r.headers.get && r.headers.get("content-type")) || "audio/mpeg").split(";")[0];

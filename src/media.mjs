@@ -1,6 +1,7 @@
 import { NanoodleError } from "./errors.mjs";
 import { throwIfAborted } from "./deadline.mjs";
-import { discard, download, retryGet } from "./http.mjs";
+import { discard, download, isNode, MAX_HOPS, redirectTarget, retryGet } from "./http.mjs";
+import { isLocalLink } from "./local-link.mjs";
 
 /** NanoGPT's edge rejects request bodies over ~4.5 MB; media rides inline as base64 (no upload endpoint). */
 export const MEDIA_INLINE_MAX = 4.4 * 1024 * 1024;
@@ -310,16 +311,35 @@ export function isSvgUrl(value) {
 }
 
 /**
+ * GET a file whose link would have done, had it told more or had the provider been able to open it. Then a public
+ * link must not lead into the user's own network, so its redirects are followed here. A browser does not say where
+ * one leads.
+ */
+async function getOutside(fetchFn, url, init) {
+  if (!isNode() || isLocalLink(url)) return fetchFn(url, init);
+  for (let from = url, hop = 1; ; hop++) {
+    const response = await fetchFn(from, { ...init, redirect: "manual" });
+    const target = redirectTarget(response, from);
+    if (!target) return response;
+    await discard(response);
+    if (isLocalLink(target.href)) throw new NanoodleError(`${redactUrl(url)} leads to an address on your own computer or network, which was not opened`, { code: "download" });
+    if (hop === MAX_HOPS) throw new NanoodleError(`${redactUrl(url)} redirected the request ${MAX_HOPS} times`, { code: "download" });
+    from = target.href;
+  }
+}
+
+/**
  * Internal hosted-media GET, without credentials. A busy host, a lost connection or a cut-off body
  * is tried again from scratch. Errors have code "download" and stay redacted even when fetch puts a
  * signed URL in its exception. More than `maxBytes` is refused as soon as it is known. After `enough`
- * bytes the rest is left.
+ * bytes the rest is left. `stayOut`: see getOutside.
  */
-export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes, enough, idleMs, noPage = false, json = false } = {}) {
+export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes, enough, idleMs, noPage = false, json = false, stayOut = false } = {}) {
   if (typeof fetchFn !== "function") throw new NanoodleError("can't download media: no fetch available", { code: "download" });
   try {
     return await retryGet(() => download(async (get) => {
-      const r = await fetchFn(url, { signal: get.signal, ...get.options });
+      const init = { signal: get.signal, ...get.options };
+      const r = await (stayOut ? getOutside(fetchFn, url, init) : fetchFn(url, init));
       if (!r.ok) {
         throw new NanoodleError(`couldn't download ${what} (${r.status}): ${redactUrl(url)}`, { code: "download", status: r.status });
       }
@@ -349,7 +369,7 @@ const tooLarge = (what, maxBytes) =>
   new NanoodleError(`${what} exceeds ${Math.round(maxBytes / 1024 / 1024)} MiB`, { code: "media-failed", tooLarge: true });
 
 /** The bytes behind a media value: a data: URL, a web link (fetched without credentials) or a MediaRef. */
-export async function mediaBytes(value, { fetch, signal, what = "media", maxBytes } = {}) {
+export async function mediaBytes(value, { fetch, signal, what = "media", maxBytes, stayOut } = {}) {
   const url = value?.url ?? value;
   if (url == null || url === "") throw new NanoodleError("no media input", { code: "missing-input" });
   if (isDataUrl(url)) {
@@ -361,7 +381,7 @@ export async function mediaBytes(value, { fetch, signal, what = "media", maxByte
   if (typeof url !== "string" || !/^https?:/i.test(url)) {
     throw new NanoodleError(`${what} must be a data: or http(s) URL`, { code: "invalid-input" });
   }
-  return (await downloadMedia(url, { ...(fetch ? { fetch } : {}), signal, what, maxBytes })).bytes;
+  return (await downloadMedia(url, { ...(fetch ? { fetch } : {}), signal, what, maxBytes, stayOut })).bytes;
 }
 
 /**

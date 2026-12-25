@@ -14,7 +14,7 @@
 import { isAirModel } from "./air.mjs";
 import { modelId, modelOpts } from "./catalog.mjs";
 import { ASPECT_RATIO_MODELS, EXTRA_IMAGE_SIZES, SAMPLE_COUNT_MODELS, ruleFor } from "./model-rules.mjs";
-import { isAutomatic, sidesOf, sourceShape } from "./source-shape.mjs";
+import { shapeOf, sourceShape } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber, yesNo } from "./values.mjs";
 
@@ -28,14 +28,9 @@ function rangeOf(d) {
   return min != null && max != null && min < max ? { min, max } : null;
 }
 
-const NAMED_SHAPES = { square: 1, landscape: 3 / 2, portrait: 2 / 3 };
-/** Width over height of "16:9", "1920x1080" or "landscape", else null. */
-function shapeOf(text) {
-  const named = ruleFor(NAMED_SHAPES, text.toLowerCase());
-  if (named) return named;
-  const sides = sidesOf(text);
-  return sides && sides.w / sides.h;
-}
+const farApart = (a, b) => Math.abs(Math.log(a / b));
+/** How different two shapes are. The ratio counts four times as much as the pixels, which a bare ratio does not have. */
+const unlike = (a, b) => 4 * farApart(a.ratio, b.ratio) + (a.pixels && b.pixels ? farApart(a.pixels, b.pixels) : 0);
 const firstNumber = (text) => /-?\d+(?:\.\d+)?/.exec(text)?.[0] ?? null;
 
 /** The option closest in shape, else closest to the first number in the text, else the first one. */
@@ -49,7 +44,7 @@ function closest(text, options) {
     }
     return best;
   };
-  return nearest(shapeOf, (a, b) => Math.abs(Math.log(a / b))) ?? nearest(firstNumber, (a, b) => Math.abs(a - b)) ?? options[0];
+  return nearest(shapeOf, unlike) ?? nearest(firstNumber, (a, b) => Math.abs(a - b)) ?? options[0];
 }
 
 /** The same text, or the same number ("3.0" is 3)? */
@@ -66,7 +61,7 @@ function fromList(value, options, def) {
   const text = String(value).trim(), listed = options.find((o) => isSame(text, o));
   if (listed !== undefined) return typeof value === "number" ? value : listed;
   if (def === "auto" && /^\d+\s*[x×*]/.test(text)) {
-    const same = options.find((o) => o.includes(":") && shapeOf(o) === shapeOf(text));
+    const same = options.find((o) => o.includes(":") && shapeOf(o)?.ratio === shapeOf(text)?.ratio);
     if (same) return same;
   }
   return options.includes(def) ? def : closest(text, options);
@@ -123,10 +118,8 @@ function imageLists(node, row) {
   return { sizes, shapes };
 }
 
-/** Does a picture step leave the shape to its model? Only the setting that holds the shape counts, and only for a model that the catalog has. */
-export function leavesShapeToModel(node, row) {
-  return !!row && isAutomatic(node.fields[imageLists(node, row).shapes ? "aspect" : "size"]);
-}
+/** The field of a picture step that holds the shape for the model of this row. */
+export const shapeField = (node, row) => (imageLists(node, row).shapes ? "aspect" : "size");
 
 const within = (d, round = (n) => n) => { const range = rangeOf(d); return range && ((n) => round(clamp(n, range))); };
 const asChosen = (value) => value;

@@ -18,13 +18,13 @@ const NAMED = {
 export const isAutomatic = (value) => /^(?:auto|match_input_image|adaptive)$/.test(value);
 
 /** The two numbers of "1024x1536" or "2:3", else null. `bare` tells a ratio from pixels. */
-export function sidesOf(text) {
+function sidesOf(text) {
   const [, w, sign, h] = /^(\d+)\s*([x×*:])\s*(\d+)$/i.exec(text) ?? [];
   return +w > 0 && +h > 0 ? { w: +w, h: +h, bare: sign === ":" } : null;
 }
 
 /** What "1024x1536", "2:3" or "portrait" stands for: { ratio, pixels }, where pixels is null for a bare ratio. null for other words. */
-function shapeOf(value) {
+export function shapeOf(value) {
   const text = String(value ?? "").trim().toLowerCase();
   const [w, h] = Object.hasOwn(NAMED, text) ? NAMED[text] : [];
   const sides = w ? { w, h } : sidesOf(text);

@@ -238,7 +238,7 @@ function drawnSize({ w, h }, vector) {
 /** Upright size of the picture behind a link or in a data: URL, or null when it cannot be read. */
 export async function pictureSize(url, { fetch, signal } = {}) {
   try {
-    const bytes = await mediaBytes(url, { fetch, signal, what: "the picture" });
+    const bytes = await mediaBytes(url, { fetch, signal, what: "the picture", stayOut: true });
     let size = headerSize(bytes);
     if (!size && isForChromium(bytes, url)) await drawSvg(bytes, PNG, (w, h) => { size = { w, h }; return resizePlan(w, h, "exact", 1, 1); }, signal);
     if (size) return size;
