@@ -127,12 +127,7 @@ test("render budgets are checked before obtaining the model", async () => {
 });
 
 test("a renderer deadline and a caller cancellation both interrupt the model read", async t => {
-  let deadline;
-  t.mock.method(AbortSignal, "timeout", ms => {
-    assert.equal(ms, 120_000);
-    deadline = new AbortController();
-    return deadline.signal;
-  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const cancel of [false, true]) {
     const caller = new AbortController();
     const stopped = new Error("cancelled by caller");
@@ -143,7 +138,7 @@ test("a renderer deadline and a caller cancellation both interrupt the model rea
         readSignal = signal;
         assert.equal(signal.aborted, false);
         if (cancel) caller.abort(stopped);
-        else deadline.abort();
+        else t.mock.timers.tick(120_000);
         signal.throwIfAborted();
         assert.fail("model read continued after abort");
       },

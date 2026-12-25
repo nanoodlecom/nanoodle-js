@@ -582,13 +582,13 @@ The editor's own modules draw this film too, in the same Chromium. They need no 
 - Blank words are `missing-input`, and an unknown finish is `invalid-setting`. That is decided without Chromium.
 - Only when the words hold a digit, a colon and a digit, the page is asked (its job `vletteringCheck`). It refuses times without words with `missing-input`, and words that all start after `duration` with `invalid-input`. When a clip or a song decides the length, that is known only later. When Chromium itself fails in this check, the run goes on.
 
-**The clip.** ffmpeg hands it over as raw pictures, one after the other, at the rate of the film: at each time the picture on screen, [with half a millisecond to spare](#reading-a-clip). Its size and pixel shape are those of [every clip](#reading-a-clip). Its colors keep the matrix that the file names, BT.709 when it names none. See-through parts are not kept. A clip that cannot be read, or has no picture, is `media-failed`.
+**The clip.** ffmpeg hands it over as raw pictures, one after the other, at the rate of the film: at each time the picture on screen, [with half a millisecond to spare](#reading-a-clip). Its size and pixel shape are those of [every clip](#reading-a-clip). Its colors keep the matrix that the file names, BT.709 when it names none. See-through parts are not kept. The filter, with the size as shown and the rate of the film, is `scale=W:H:out_range=tv,format=yuv420p,setpts=PTS-STARTPTS,settb=1/1000000,setpts=PTS-500,fps=FPS:round=up`, and `scale` gets `:out_color_matrix=bt709` when the clip is stored as RGB. A clip that cannot be read, or has no picture, is `media-failed`.
 
-**The film.** H.264 at quality 18, `yuv420p`, BT.709, with the index at the front. Each picture goes to ffmpeg as it is drawn and the page waits for it, so neither memory nor the disk holds a film of raw pictures.
+**The film.** H.264 at quality 18, `yuv420p`, BT.709, with the index at the front. The filter is `scale=out_color_matrix=bt709:out_range=tv,format=yuv420p`. Each picture goes to ffmpeg as it is drawn and the page waits for it, so neither memory nor the disk holds a film of raw pictures.
 
 **The sound.**
 
 - A wired song is AAC, 48 kHz and 128 kbit/s. The page cuts and fades it, and picks out its beat, which the letters follow. One that cannot be read is `media-failed`.
-- The clip's own sound is copied when it is AAC, MP3 or Opus and starts within 0.05 seconds of the picture. Otherwise it is written again as AAC, and starts as long after the picture as in the clip. One that cannot be read is left out, with a `node-progress`.
+- The clip's own sound is copied when it is AAC, MP3 or Opus and starts within 0.05 seconds of the picture. Otherwise it is written again as AAC, and starts as long after the picture as in the clip: `asetpts=PTS-START/TB,aresample=async=1:first_pts=0`, where `START` is when the picture starts in the file. One that cannot be read is left out, with a `node-progress`.
 
-**Time.** Two minutes without a new picture end the step with `timeout`. The processor does all the drawing, also in a computer with a graphics chip. Cloth finishes take about 2 seconds for each second of film at 1280 × 720, and those that glow or move 5 to 15.
+**Time.** Two minutes without a new picture end the step with `timeout`. The processor does all the drawing, also in a computer with a graphics chip. On 6 cores of a busy computer a second of film at 1280 × 720 takes 2 to 4 seconds with a cloth finish, and 8 to 25 with one that glows or moves.

@@ -315,8 +315,8 @@ Change `lettering` to `vlettering` in `sign.json` and try
 npx nanoodle run sign.json --set sign.finish=neon --set sign.duration=3 --out ./sign
 ```
 
-An empty line starts a new page, and `[0:12]` before a line shows it at that moment.
-[All settings](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#video-lettering).
+Glowing letters take their time to draw: this film about a minute. An empty line starts a new page,
+and `[0:12]` before a line shows it at that moment. [All settings](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#video-lettering).
 
 ### Make a sprite animation
 
