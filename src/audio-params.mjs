@@ -22,6 +22,29 @@ export function extraParams(f) {
 }
 
 /**
+ * The spoken language of a Speech step: { send } when it goes out, { ignored } with the reason when a
+ * filled-in one does not, else {}. It goes out only to a model whose row lists languages.
+ *
+ * Until December 2026 the editor filled in the first language of the list where the row names no
+ * default, or says that the model detects the language by itself: "ar" for HeyGen. Nobody chose that
+ * one, and an English text must not be read as Arabic. So there the first one never goes out.
+ */
+export function speechLanguage(f, catalog) {
+  const listed = catItem(catalog, "audio", modelId({ fields: f }))?.supported_parameters?.language;
+  const language = typeof f.language === "string" ? f.language.trim() : "";
+  if (!Array.isArray(listed?.values) || !listed.values.length || !language) return {};
+  if (language.toLowerCase() === "auto" || language === listed.default) return {};
+  const byHand = `To ask for it, put {"language": ${JSON.stringify(language)}} into extraJson.`;
+  if (!listed.values.includes(language)) {
+    return { ignored: `the language "${language}" was not sent, because this model does not list it. ${byHand}` };
+  }
+  if (language === listed.values[0] && (listed.default == null || listed.autodetect_when_omitted === true)) {
+    return { ignored: `the language "${language}" was not sent, because the editor used to fill it in by itself. The model detects the language. ${byHand}` };
+  }
+  return { send: language };
+}
+
+/**
  * Faithful to the app's collectAudioParams: only what is filled in, defaults left out, extraJson
  * last. With an opt-in catalog the app's cat:* gates apply: a setting is left out only when the
  * model is IN the catalog and does not list it. No catalog: everything goes out.
@@ -59,6 +82,7 @@ export function audioParams(n, catalog) {
     const speed = jsNumber(f.speed);
     if (speed !== 1) put("speed", speed);
     putText("instructions");
+    put("language", speechLanguage(f, catalog).send);
     putFormat();
   } else if (n.type === "remix") {
     putText("lyrics");

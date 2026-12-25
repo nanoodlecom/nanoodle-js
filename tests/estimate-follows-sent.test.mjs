@@ -797,3 +797,19 @@ test("strict mode leaves unpriced an Avatar step whose modelOpts empties its wir
     }
   }
 });
+
+test("the frame rate of a video step is priced as it is sent", async () => {
+  const entry = (key) => ({ video: [{ id: "x/fps", pricing: { per_second: 0.02, high_fps_threshold: 30, high_fps_multiplier: 2 },
+    supported_parameters: { parameters: { duration: { options: [5, 10], default: 5 }, ...(key ? { [key]: { options: ["24", "60"], default: "24" } } : {}) } } }] });
+  const node = (fps, modelOpts) => ({ id: "v", type: "tvideo", fields: { model: "x/fps", prompt: "a fox", duration: "5", fps, modelOpts } });
+  const usdFor = (key, step) => priced(step, entry(key)).loose.usd;
+  const slow = usdFor("fps", node("24")), fast = usdFor("fps", node("", { fps: "60" }));
+  for (const [key, fps, modelOpts] of [["fps", "60"], ["frames_per_second", "60"], ["fps", "60", { fps: "24" }], ["fps", "24", { fps: "60" }], ["fps", ""], [null, "60"]]) {
+    const what = `${key} ${fps} ${JSON.stringify(modelOpts)}`;
+    const body = await sentBody(node(fps, modelOpts), entry(key));
+    const rate = body.fps ?? body.frames_per_second;
+    assert.equal(rate, modelOpts?.fps ?? (key && fps ? fps : undefined), what);
+    near(usdFor(key, node(fps, modelOpts)), usdFor(key, node("", rate == null ? undefined : { [key]: rate })), what);
+  }
+  assert.ok(fast > slow, `${fast} > ${slow}: this price depends on the rate`);
+});

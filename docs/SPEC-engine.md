@@ -165,18 +165,18 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 | `music`, `remix`, `tts`, `cleanvoice` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
 | `transcribe` | `POST /api/v1/audio/transcriptions` as a form with a file |
 
-Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.17.1`, `nanoodle-py/0.10.0` or `nanoodle-rs/0.4.0`. The download of a finished result carries `Authorization` without `x-api-key`.
+Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.17.2`, `nanoodle-py/0.10.1` or `nanoodle-rs/0.4.1`. The download of a finished result carries `Authorization` without `x-api-key`.
 
 Spaces and line breaks around the key and the base URL are removed. A key with a control character or a character outside ASCII is refused with `auth`, and a base URL that is not `http` or `https` with `invalid-setting`. Both happen before the run, and the value is not printed. Half of a surrogate pair in a text goes out as an escape such as `\ud83d`.
 
 ### Sent once
 
-A request that can bill is never sent again, whatever goes wrong. There is one exception. When a `lipsync` request is rejected because its audio is too long or too large, the audio is cut and the request is sent once more. That needs all of these:
+A request that can bill is never sent again, whatever goes wrong. There is one exception. When a `lipsync` request is rejected because its audio is too long, and the answer names the longest length, the audio is cut to just under that and the request is sent once more. The warning `audio-trimmed` says how much was used. That needs all of these:
 
-- The request never left because of its size, or the answer was 400, 413, 415 or 422 without a redirect before it.
+- The answer was 400, 413, 415 or 422 without a redirect before it.
 - The answer names no job, and no price above zero in its headers or its body. A refusal with a price was billed.
 - Nothing was paid for it with x402.
-- The words of the answer say so. They are matched whole: "enlarge" is not "large".
+- The answer speaks of the duration of the audio and gives a number, as in "audio duration may be up to 30 seconds". An answer that only calls something too large is final, because it does not say what would fit.
 
 These cost nothing and are repeated after status 408, 409, 425, 429 or 5xx or a lost connection:
 
@@ -220,6 +220,19 @@ A result can be paid for and finished, and its link can still lead nowhere. What
 
 A request body holds about 4.4 MiB, and an audio file to transcribe 3.5 MiB. A picture that is too large is made smaller. Anything else over the limit is refused with `body-too-large` before it is sent. Results have no size limit.
 
+How a picture is made smaller. This is for a picture whose data URL has more than 4,482,662 characters: the limit less 128 KiB for the rest of the request. Links are never touched.
+
+1. A picture in which no pixel is see-through becomes a JPEG at its own size, first with a quality of about 92 of 100, then about 80. Whether it is a PNG, a JPEG or something else, and whether the file has an unused alpha channel, makes no difference.
+2. When that is still too large, both qualities are tried with the longer side at 4096, 2896, 2048, 1448, 1024, 724 and 512 pixels. Sides that are not shorter than the picture's own are skipped. The shape stays.
+3. A picture with see-through pixels stays a PNG with them. It goes through the same sizes, starting with its own.
+4. A picture that is still too large is refused with `body-too-large`.
+
+Encoders differ a little, so near a limit two executors may end up with different sizes.
+
+When the size in pixels changed, the warning `image-resized` gives both sizes. When only the file changed, a progress remark says so. The picture for `inpaint` is refused instead, because it must match its mask, and `decide` has limits of its own.
+
+`lipsync` sends a sound and a picture in one request. When both are inline and do not fit together, the picture is made smaller in the same way, down to the room that the sound leaves. The sound is never cut for this. When the smallest version does not fit either, when the sound leaves less than 16,384 characters, or when there is no inline picture, the step fails with `body-too-large` before anything is sent. The message says how many seconds would fit: 4,482,662 less the characters of the inline picture (at most 524,288), divided by the 42,667 characters of one second from a `trim` step, rounded down. That is 105 without an inline picture and 92 with a large one. A sound in the graph that is over the limit alone is refused like this before the run starts.
+
 ### Empty lengths and sizes
 
 A length, size or token limit is empty when it is missing, blank, `false`, `0`, `"0"`, or not text or a number.
@@ -229,9 +242,11 @@ A length, size or token limit is empty when it is missing, blank, `false`, `0`, 
 | `size` of a picture | `1024x1024` is sent |
 | `duration`, `aspect` of a video | the default in the catalog, or nothing |
 | `resolution` of a video | nothing. The provider then picks one, which may cost more. |
+| `fps` of a video | nothing. The provider then picks one. |
+| `aspect` of a picture | nothing, but `1:1` for `bria/fibo-generate-1.5/text-to-image` |
 | `duration` of music or a remix, `maxTokens` | nothing |
 
-Without a catalog, `resolution` is never sent.
+Without a catalog, `resolution` and `fps` are never sent, and neither is the `aspect` of a picture, with the exception in the table. The same holds for a model that is not in the catalog.
 
 ### Media on a wire
 
@@ -267,10 +282,13 @@ Without a catalog, `resolution` is never sent.
 - `image` sends model, prompt, size and the number of pictures (`variations`). `sel` picks the one on the port `image`, counted from 0. All of them are on `images`.
 - `edit` sends its pictures in port order. The order can carry meaning: for a try-on model, `image` is the person and `image2` the garment.
 - `inpaint` puts the mask on black at the size of the picture. White is repainted.
+- `aspect` goes out as `aspect_ratio`, as given, from all three. It goes to a model whose catalog entry has a list `aspect_ratio` with two or more ratios that are not all in its list `resolutions` too. In that case `size` already carries the shape. A blank ratio does not count. `bria/fibo-generate-1.5/text-to-image` gets it without a catalog as well. An `aspect_ratio` in `modelOpts` wins, unless it is blank.
 - `modelOpts` adds the model's own keys. It cannot replace the model, prompt, size, count, picture or mask.
 
 ### Video and 3D
 
+- `fps` of `tvideo`, `ivideo`, `vedit` and `lipsync` goes out as given, under the name that the catalog entry lists: `fps`, else `frames_per_second`. To a model that lists neither, it is not sent. A value under that name in `modelOpts` wins. For `duration`, `aspect` and `resolution` it is the other way round: the step's own value wins.
+- `num_frames` is only sent from `modelOpts`.
 - `tvideo` and `vedit` send `ref1…` as references in port order.
 - `ivideo` sends `image` as the first picture. `endframe`, when wired, is always sent as the last one.
 - `vedit` sends the clip, and `keyframe` with `keyframeTime` in seconds. `background` must be a public `https` link, with MP4 output.
@@ -280,8 +298,22 @@ Without a catalog, `resolution` is never sent.
 ### Sound
 
 - `music`, `remix` and `tts` send the settings that are filled in. `extraJson` is added last and can replace any of them, `model` too. Keys that order several songs are removed, because the step keeps one.
+- `language` of `tts` goes out as given to a model whose catalog entry lists languages (`supported_parameters.language.values`). [More below](#the-language-of-speech).
 - `cleanvoice` needs a public `http(s)` link. The provider cannot read an inline file.
 - `transcribe` sends the sound as a file. `language` is `auto` unless set.
+
+### The language of speech
+
+`language` of a `tts` step is left out in these cases. Spaces around it do not count.
+
+| Case | Warning |
+| --- | --- |
+| It is empty, `auto` in any letter case, or the default that the catalog entry names | none |
+| There is no catalog, the model is not in it, or its entry has no list of languages | none |
+| The list does not have it. Letter case counts. | `setting-dropped` |
+| It is the first one in the list, and the entry names no default or says `autodetect_when_omitted: true` | `setting-dropped` |
+
+The last case is for saved graphs. For such models the editor used to fill in the first language by itself, which is `ar` for HeyGen. Nobody can tell that from a choice, and an English text must not be asked for in Arabic. The model then detects the language. To ask for that language all the same, put `{"language": "ar"}` into `extraJson`. A `language` there always goes out, and no warning is given.
 
 ### Long prompts
 
@@ -297,7 +329,7 @@ Some picture, video and sound models limit the length of a prompt. The executors
 
 ## Catalogs
 
-A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors never fetch one. Without it nothing that depends on a model is checked, and a model that is not in it is treated as unknown.
+A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors never fetch one. Without it nothing that depends on a model is checked, and a model that is not in it is treated as unknown. These settings go out only to a model that is in the catalog and lists them: `resolution` and `fps` of a video, `aspect` of a picture, and `language` of speech.
 
 The file is one of these:
 

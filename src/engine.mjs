@@ -487,6 +487,8 @@ class GraphRun {
       paysPerCall: this.canPay,
       catalog: this.catalog,
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
+      // Something else went out than what was wired or set. It stays in the result.
+      note: (code, message) => this.note(step, code, message),
       // A wired extra the model cannot take.
       inputDropped: (message) => this.note(step, "input-dropped", message),
     };

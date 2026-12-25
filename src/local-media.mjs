@@ -11,9 +11,9 @@ export { throwIfAborted } from "./deadline.mjs";
 export { MAX_FRAMES } from "./graph.mjs";
 export { MP4CAT } from "./mp4cat.mjs";
 export {
-  compositeImages, compositePlan, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET, maskToSource,
-  MAX_IMAGE_DIM, resizeCropImage, resizePlan,
+  compositeImages, compositePlan, fitImageJpeg, maskToSource, MAX_IMAGE_DIM, resizeCropImage, resizePlan,
 } from "./image-ops.mjs";
+export { fitImageInline, INLINE_IMAGE_BUDGET } from "./image-fit.mjs";
 export { encodeWavMono, extractAudioToWav, trimAudioToWav } from "./audio-ops.mjs";
 export { concatVideos, depthShiftFrame, depthShiftVideo, extractVideoFrames, muxSoundtrack } from "./video-ops.mjs";
 // PNG codec internals — used by the nanoodle repo's dual-engine parity harness

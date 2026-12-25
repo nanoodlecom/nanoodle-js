@@ -139,6 +139,7 @@
     ],
     "expect": {
       "nodes": {"v": {"status": "done", "runId": "run-1"}},
+      "warnings": ["image-resized"],
       "costUsd": 0.5,
       "costExact": true,
       "requests": [

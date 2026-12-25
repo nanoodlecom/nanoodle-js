@@ -80,12 +80,15 @@ function isPlainObject(v) {
   return proto === Object.prototype || proto === null;
 }
 
-/** Does this clip only feed Trim steps? Then just the trimmed output can reach a request. */
-function isTrimmedAudioInput(entry, outbound, byId) {
+/**
+ * Does this clip only feed Trim steps, whose output is what reaches a request, or avatars, which say
+ * themselves how much of it would fit?
+ */
+function isCheckedLater(entry, outbound, byId) {
   if (entry.kind !== "audio" || byId.get(entry.nodeId)?.type !== "aupload") return false;
   const destinations = outbound.get(entry.nodeId);
   return destinations.length > 0 && destinations.every(({ from, to }) =>
-    from.port === "audio" && to.port === "audio" && byId.get(to.node)?.type === "trim");
+    from.port === "audio" && to.port === "audio" && ["trim", "lipsync"].includes(byId.get(to.node)?.type));
 }
 
 /** An optional media input left empty: its wire will deliver a blank, not a file. */
@@ -323,7 +326,7 @@ export class Workflow {
     for (const { entry, value } of suppliedInputs) {
       // Mixed/network graphs keep the ~4 MB inline cap so we fail before spending on an
       // oversize body. Local-only graphs never POST media.
-      const enforceInlineMax = hasNetwork && !isTrimmedAudioInput(entry, outbound, byId);
+      const enforceInlineMax = hasNetwork && !isCheckedLater(entry, outbound, byId);
       fields.get(entry.nodeId)[entry.field] = forNode(entry.nodeId, () => coerceInput(entry, value, { enforceInlineMax }));
     }
     const pending = new Map(graph.nodes.map((n) =>

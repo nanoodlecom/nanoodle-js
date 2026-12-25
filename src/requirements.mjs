@@ -11,7 +11,8 @@ import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE, optionalNode } from "./graph.mjs";
 import { loraParams } from "./lora.mjs";
-import { MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
+import { INLINE_IMAGE_BUDGET } from "./image-fit.mjs";
+import { isDataUrl, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { AUDIO_URL_MODELS, IMG_INPUT_ROLES, ruleFor } from "./model-rules.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
@@ -95,6 +96,20 @@ export function avatarNeedsPortrait(catalog, model) {
 export function avatarRefusesPortrait(catalog, model) {
   const m = catItem(catalog, "video", String(model ?? "").trim());
   return !avatarNeedsPortrait(catalog, model) && (!!m.capabilities || m.i2v === false);
+}
+
+/** Characters of a request that are kept free for an avatar's picture. */
+export const PORTRAIT_SHARE = 512 * 1024;
+/** Characters that a second of sound takes as a Trim step makes it: 16-bit mono WAV at 16 kHz, in base64. */
+const TRIMMED_SECOND = 16000 * 2 * 4 / 3;
+
+/** The sound for an avatar cannot go out, not even with a small picture. Says how much of it would. */
+export function soundTooLong(picture, cause) {
+  const taken = isDataUrl(picture) ? Math.min(picture.length, PORTRAIT_SHARE) : 0;
+  const seconds = Math.floor((INLINE_IMAGE_BUDGET - taken) / TRIMMED_SECOND);
+  return new NanoodleError(`the audio is too long to send${taken ? " together with the picture" : ""} (~4 MB limit of one request). `
+    + `About ${seconds} seconds fit: put a Trim audio step with a length of ${seconds} or less before this one, or use a hosted link`,
+    { code: "body-too-large", ...(cause ? { cause } : {}) });
 }
 
 /** The image limits of a Decide model, or null when the catalog says it takes none. */
@@ -196,6 +211,7 @@ function checkHeldMedia(type, f, { media, ports, known }) {
     throw tooLarge("source audio is too large to inline (~4 MB send limit) — use a shorter clip");
   }
   if (type === "llm" && held("audio").length > MEDIA_INLINE_MAX) throw tooLarge("audio clip is too large to inline (~4 MB send limit) — use a shorter clip");
+  if (type === "lipsync" && held("audio").length > MEDIA_INLINE_MAX) throw soundTooLong(held("image"));
   if (type === "transcribe" && /;base64,/i.test(held("audio")) && held("audio").length > TRANSCRIBE_MAX_BYTES / 3 * 4 + 200) {
     throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip");
   }

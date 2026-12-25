@@ -46,7 +46,7 @@
 
 import { wholeNumber } from "./values.mjs";
 import { REF_PORT_RE, EDIT_IMG_RE, isInputPort } from "./graph.mjs";
-import { catItem, pricingAdvertisesRefs, model3dInputMods } from "./catalog.mjs";
+import { catItem, frameRateKey, pricingAdvertisesRefs, model3dInputMods } from "./catalog.mjs";
 import { cleanVoiceEstSeconds, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
@@ -1345,6 +1345,15 @@ function imageRefCount(node, model, graph) {
   return Math.min(ports.size, mi > 0 ? mi : 1);
 }
 
+// The step's frame rate goes out under the model's name for it, unless modelOpts has one (client.video).
+// The prices read it there.
+function withFrameRate(node, m) {
+  const f = node.fields || {};
+  const key = node.type === "model3d" ? null : frameRateKey(m.supported_parameters?.parameters);
+  const opts = f.modelOpts && typeof f.modelOpts === "object" && !Array.isArray(f.modelOpts) ? f.modelOpts : {};
+  return key && !isUnset(f.fps) && !Object.hasOwn(opts, key) ? { ...f, modelOpts: { ...opts, [key]: f.fps } } : f;
+}
+
 // One node's USD/run from its chosen model + settings. `catItem` is the raw
 // catalog entry for node.fields.model (null → unpriceable). `graph` is needed
 // only to detect wired reference-image ports (video ref tier).
@@ -1352,7 +1361,7 @@ function nodeUnitUsd(node, catItem, graph) {
   const kind = PRICE_KIND[node.type]; if (!kind) return null;
   const id = pricedModelId(node); if (!id) return null;
   const m = catItem; if (!m) return null;
-  const pricing = m.pricing, f = node.fields || {};
+  const pricing = m.pricing, f = kind === "video" ? withFrameRate(node, m) : node.fields || {};
   if (kind === "image") {
     const sp = m.supported_parameters || {}, maxOut = sp.max_output_images || 1, fixed = sp.fixed_image_count || 0;
     // Only the Image step asks for variations (n). Edit and Inpaint request one image: the runner sends n=1.

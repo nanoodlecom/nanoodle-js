@@ -563,6 +563,10 @@ export class NanoClient {
     if (opts.seconds) body.seconds = opts.seconds;
     if (opts.orientation) body.orientation = opts.orientation;
     if (opts.resolution_ratio) body.resolution_ratio = opts.resolution_ratio;
+    // The frame rate alone gives way to a modelOpts copy: for long that was the only way to set one,
+    // while the step's own holds the model's default until somebody changes it.
+    if (opts.fps) body.fps = opts.fps;
+    if (opts.frames_per_second) body.frames_per_second = opts.frames_per_second;
     if (imageDataUrl) body.imageDataUrl = imageDataUrl;
     if (opts.last_image) body.last_image = opts.last_image;
     if (opts.videoUrl) body.videoUrl = opts.videoUrl;

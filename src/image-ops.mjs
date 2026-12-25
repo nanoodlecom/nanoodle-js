@@ -1,5 +1,5 @@
 /**
- * Pictures: the PNG codec, resizing, masks, composites, and shrinking a picture to fit a request.
+ * Pictures: the PNG codec, resizing, masks and composites. Shrinking one to fit a request is in image-fit.
  *
  * PNG is read, drawn and written here, with the same geometry as a browser canvas. Other formats go
  * through ffmpeg. Camera orientation counts everywhere, as it does in a browser.
@@ -7,7 +7,7 @@
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, ffprobe, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
-import { bytesToDataUrl, mediaBytes, MEDIA_INLINE_MAX, sniffMime } from "./media.mjs";
+import { bytesToDataUrl, mediaBytes, sniffMime } from "./media.mjs";
 import { decodePngPixels } from "./png-decoder.mjs";
 import { orientImage, pngOrientation, takeJpegOrientation } from "./sprite-orientation.mjs";
 import { wholeNumber } from "./values.mjs";
@@ -250,42 +250,7 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
   });
 }
 
-/* ---------- fitting a picture into a request ---------- */
-
-/** Ladder of long-edge caps tried in order; "fit" never upscales, so a dense
-    small image just re-encodes at its own size until a smaller rung shrinks it. */
-const FIT_DIMS = [2048, 1448, 1024, 724, 512];
-/** Headroom under MEDIA_INLINE_MAX for the JSON envelope around the data URL
-    (model id, prompt, opts) so a just-fitting image doesn't tip the whole body over. */
-export const INLINE_IMAGE_BUDGET = MEDIA_INLINE_MAX - 128 * 1024;
-
-/**
- * Return `url` unchanged when it already fits the inline send budget; otherwise
- * downscale it (aspect preserved) until it does. NanoGPT has no upload endpoint —
- * media rides base64 inside a ~4.4 MB request body (verified live: 413
- * FUNCTION_PAYLOAD_TOO_LARGE at 4.5 MB) — so an image over the budget is a
- * guaranteed reject; a resized frame beats a dead node. http(s) URLs pass through
- * (they ride by reference). Callers announce the shrink via onShrink/progress.
- */
-export async function fitImageInline(url, { budget = INLINE_IMAGE_BUDGET, fetch, signal, onShrink } = {}) {
-  if (typeof url !== "string" || !url.startsWith("data:") || url.length <= budget) return url;
-  for (const dim of FIT_DIMS) {
-    let out;
-    try {
-      out = await resizeCropImage(url, "fit", dim, dim, { fetch, signal });
-    } catch (e) {
-      throwIfAborted(signal);
-      throw new NanoodleError(
-        "image is too large to send inline (~4 MB max) and couldn't be resized down (" +
-        (e?.message ?? e) + ") — use a smaller image", { code: isFinal(e) ? e.code : "body-too-large", cause: e });
-    }
-    if (out.length <= budget) {
-      if (onShrink) onShrink(dim);
-      return out;
-    }
-  }
-  throw new NanoodleError("image is too large to send inline even after resizing (~4 MB max) — use a smaller image", { code: "body-too-large" });
-}
+/* ---------- fitting a picture into a request (more in image-fit.mjs) ---------- */
 
 /**
  * Shrink an image to fit a decision model's limits (⚖️ Decide): long edge ≤ maxDim and the
