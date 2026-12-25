@@ -113,6 +113,8 @@ export const AUDIO_FORMAT_MODELS = [
 ];
 /** Speech models that take a language. For a run without a catalog row. */
 export const AUDIO_LANGUAGE_RE = /qwen[^/]*tts|seed-(?:speech-)?tts|^async\/tts-pro|^heygen\/heygen-voice/i;
+/** Of those → the language that the editor used to fill in by itself. The others have a default, which is "Auto" or blank. */
+export const FILLED_IN_LANGUAGES = [[/^heygen\/heygen-voice/i, "ar"]];
 /** Keys that order more than one track. The steps keep one, so none is ever sent. */
 export const SONG_COUNT_RE = /^n$|^number_of_songs$|generation_count|num_?songs|song_?count/i;
 /** Covers a hosted source given as audio_url; other remix models take it as audio. */

@@ -42,17 +42,18 @@ function wav(seconds) {
   return b.toString("base64");
 }
 
-test("Lipsync reads the words of a refusal whole", async () => {
+test("Lipsync submits again only when a refusal names the longest length", async () => {
   for (const [message, submits] of [
-    ["the payload is too large", 2], ["FUNCTION_PAYLOAD_TOO_LARGE", 2], ["MEDIA_INLINE limit", 2], ["over the ~4 MB limit", 2], ["INVALID_AUDIO_DURATION: up to 10 seconds", 2],
-    ["cannot enlarge the face", 1], ["send it largely unchanged", 1], ["inlined media is not allowed", 1], ["the 14 MB file has a bad header", 1],
+    ["INVALID_AUDIO_DURATION: up to 10 seconds", 2], ["audio duration must be up to 9.5 seconds", 2],
+    ["the payload is too large", 1], ["FUNCTION_PAYLOAD_TOO_LARGE", 1], ["MEDIA_INLINE limit", 1], ["over the ~4 MB limit", 1],
+    ["the audio duration is too long", 1], ["video of up to 10 seconds", 1], ["cannot enlarge the face", 1],
   ]) {
     assert.equal((await lipsync(() => json({ error: message }, 400))).submits, submits, message);
   }
 });
 
 test("Lipsync does not submit again after a redirect, a price or a job id", async () => {
-  const large = { error: "too large" };
+  const large = { error: "audio duration may be up to 10 seconds" };
   for (const [name, answer] of [
     ["redirect", (url) => (url.endsWith("/next") ? json(large, 400) : new Response(null, { status: 307, headers: { location: "/next" } }))],
     ["price", () => json({ ...large, x_nanogpt_pricing: { costUsd: 0.2 } }, 400)],

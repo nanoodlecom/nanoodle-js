@@ -864,3 +864,118 @@ test("the estimate reads any stored value without throwing", () => {
     assert.equal(estimateGraphCost({ nodes: [{ id: "a", type, fields }], links: [] }, cats).items.length, 1);
   }
 });
+
+test("the frame rate of a video step is priced as it is sent", async () => {
+  const entry = (key) => ({ video: [{ id: "x/fps", pricing: { per_second: 0.02, high_fps_threshold: 30, high_fps_multiplier: 2 },
+    supported_parameters: { parameters: { duration: { options: [5, 10], default: 5 }, ...(key ? { [key]: { options: ["24", "60"], default: "24" } } : {}) } } }] });
+  const node = (fps, modelOpts) => ({ id: "v", type: "tvideo", fields: { model: "x/fps", prompt: "a fox", duration: "5", fps, modelOpts } });
+  const usdFor = (key, step) => priced(step, entry(key)).loose.usd;
+  const slow = usdFor("fps", node("24")), fast = usdFor("fps", node("", { fps: "60" }));
+  for (const [key, fps, modelOpts] of [["fps", "60"], ["frames_per_second", "60"], ["fps", "60", { fps: "24" }], ["fps", "24", { fps: "60" }], ["fps", "", { fps: "60" }], ["fps", ""], [null, "60"]]) {
+    const what = `${key} ${fps} ${JSON.stringify(modelOpts)}`;
+    const body = await sentBody(node(fps, modelOpts), entry(key));
+    const rate = body.fps ?? body.frames_per_second;
+    assert.equal(rate, key ? fps || modelOpts?.fps || "24" : undefined, what);
+    near(usdFor(key, node(fps, modelOpts)), usdFor(key, node("", rate == null ? undefined : { [key]: rate })), what);
+  }
+  assert.ok(fast > slow, `${fast} > ${slow}: this price depends on the rate`);
+});
+
+/* ---------- the length of the step before ---------- */
+
+const wire = (from, output, to, input) => ({ from: { node: from, port: output }, to: { node: to, port: input } });
+const FOLLOWS = {
+  audio: [
+    { id: "a/flat", supported_parameters: {}, pricing: { per_generation: 0.05 } },
+    { id: "a/silent", pricing: { per_generation: 0.05 } },
+    { id: "a/ranged", supported_parameters: { min_duration: 3, max_duration: 60 }, pricing: { per_generation: 0.05 } },
+    { id: "a/clean", pricing: { per_second: 0.002 } },
+  ],
+  video: [
+    ...["v/avatar", "v/edit"].map((id) => ({ id, supported_parameters: { parameters: {} }, pricing: { per_second: 0.1, default_duration: 5 } })),
+    { id: "v/bysource", supported_parameters: { parameters: {} }, pricing: { unit: "input_video_second", per_second_by_output_resolution: { "720p": 0.1 }, default_resolution: "720p" } },
+    { id: "v/fixed8", supported_parameters: { parameters: {} }, pricing: { per_video: 0.4, fixed_duration_seconds: 8 } },
+    { id: "v/makes5", supported_parameters: { parameters: {} }, pricing: { per_video: 0.4, supported_durations: [5] } },
+    { id: "v/listed", supported_parameters: { parameters: { duration: { default: "5", options: [{ value: "5" }, { value: "10" }] } } }, pricing: { per_video: 0.3 } },
+  ],
+};
+/** The price line of a step behind `source`. `wires` are more wires, into the source. */
+function behind(source, type, model, wires = []) {
+  const port = { lipsync: "audio", vedit: "video", transcribe: "audio", cleanvoice: "audio" }[type];
+  return priced({ id: "n", type, fields: { model, prompt: "x" } }, FOLLOWS, [wire("s", "out", "n", port), ...wires], [{ id: "s", ...source }, { id: "t", type: "text", fields: { text: "30" } }]);
+}
+
+test("strict mode trusts the length of the step before only when that step surely makes it", () => {
+  const video = (type, model, fields) => ({ type, fields: { model, prompt: "x", duration: "5", ...fields } });
+  const known = [
+    [{ type: "aupload", fields: { duration: 7 } }, "lipsync", "v/avatar", 0.7],
+    [{ type: "aupload", fields: { duration: 7 } }, "cleanvoice", "a/clean", 0.014],
+    [{ type: "vupload", fields: { duration: 7 } }, "vedit", "v/edit", 0.7],
+    [{ type: "vupload", fields: { duration: 7 } }, "vedit", "v/bysource", 0.7],
+    [{ type: "render3d", fields: { duration: "2" } }, "vedit", "v/edit", 0.2],
+    [{ type: "music", fields: { model: "a/ranged", prompt: "x", duration: "90" } }, "transcribe", "a/clean", 0.12],   // held to 60 s
+    [video("tvideo", "v/listed"), "vedit", "v/edit", 0.5],
+    [video("tvideo", "v/listed", { duration: "7" }), "vedit", "v/bysource", 0.5],   // not listed: 5 s go out
+    [video("ivideo", "v/makes5"), "vedit", "v/edit", 0.5],
+  ];
+  for (const [source, type, model, usd] of known) {
+    const what = `${type} behind ${JSON.stringify(source)}`, line = behind(source, type, model);
+    assert.equal(line.strict.basis, "catalog", what);
+    near(line.strict.usd, usd, what);
+  }
+  const wired = (port) => [wire("t", "text", "s", port)];
+  const unknown = [
+    [{ type: "aupload", fields: {} }, "lipsync", "v/avatar"],
+    [{ type: "music", fields: { model: "a/flat", prompt: "x", duration: "5" } }, "lipsync", "v/avatar"],
+    [{ type: "music", fields: { model: "a/silent", prompt: "x", duration: "5" } }, "transcribe", "a/clean"],
+    [{ type: "music", fields: { model: "a/ranged", prompt: "x", duration: "5" } }, "transcribe", "a/clean", wired("duration")],
+    [{ type: "music", fields: { model: "a/ranged", prompt: "x", duration: "5", extraJson: "{\"duration\":50}" } }, "transcribe", "a/clean"],
+    [{ type: "music", fields: { model: "a/unlisted", prompt: "x", duration: "5" } }, "cleanvoice", "a/clean"],
+    [{ type: "render3d", fields: { duration: "2" } }, "vedit", "v/edit", wired("duration")],
+    [{ type: "render3d", fields: { duration: "2" } }, "vedit", "v/bysource", wired("duration")],
+    [video("tvideo", "v/fixed8"), "vedit", "v/edit"],
+    [video("ivideo", "v/makes5", { duration: "10" }), "vedit", "v/edit"],
+    [video("tvideo", "v/listed", { modelOpts: { seconds: 10 } }), "vedit", "v/edit"],
+    [video("tvideo", "v/listed"), "vedit", "v/edit", wired("model")],
+    [video("vedit", "v/edit"), "vedit", "v/edit"],
+    [video("lipsync", "v/listed"), "vedit", "v/edit"],   // it may last as long as its voice
+  ];
+  for (const [source, type, model, wires] of unknown) {
+    const what = `${type} behind ${JSON.stringify(source)}`, line = behind(source, type, model, wires);
+    assert.equal(line.strict.usd, null, what);
+    assert.ok(line.strict.guesses.some((g) => /^the price follows the length of the (?:voice|clip|recording), which is not known$/.test(g)), `${what}: ${line.strict.guesses}`);
+  }
+});
+
+test("Clean voice is priced by the file that goes out: the sound, also when its length is unknown and a clip has one", () => {
+  const step = { id: "n", type: "cleanvoice", fields: { model: "a/clean" } };
+  const both = [wire("c", "video", "n", "video"), wire("u", "audio", "n", "audio")];
+  const line = (seconds) => priced(step, FOLLOWS, both, [{ id: "c", type: "vupload", fields: { duration: 5 } }, { id: "u", type: "aupload", fields: { duration: seconds } }]);
+  near(line(12).strict.usd, 0.024);
+  assert.equal(line(undefined).strict.usd, null);
+  near(line(undefined).loose.usd, 0.06, "30 s are assumed");
+});
+
+test("a duration_multiplier is for clips longer than the base length only", () => {
+  const cats = (more) => ({ video: [{ id: "v", supported_parameters: { parameters: { resolution: { default: "480p", options: ["480p", "720p"] }, duration: { default: "5", options: ["5", "10"] } } },
+    pricing: { base_prices_by_resolution: { "480p": 0.08007, "720p": 0.16201 }, duration_multiplier: 2, ...more } }] });
+  const usd = (fields, more) => priced({ id: "v", type: "tvideo", fields: { model: "v", prompt: "x", ...fields } }, cats(more)).strict.usd;
+  near(usd({ duration: "5" }), 0.08007);
+  near(usd({ duration: "5", resolution: "720p" }), 0.16201);
+  near(usd({}), 0.08007);
+  near(usd({ duration: "10" }), 0.16014);
+  near(usd({ duration: "10" }, { base_duration: 10 }), 0.08007);
+});
+
+test("FLUX.3 is priced by quality, by whether a clip is made or edited, and by resolution", () => {
+  const cats = { video: [{ id: "flux-3", supported_parameters: { parameters: { quality: { default: "full", options: ["full", "draft"] }, resolution: { default: "720p", options: ["720p", "1080p"] }, duration: { default: "5", options: ["5", "6"] } } },
+    pricing: { full_per_second_by_mode_and_resolution: { standard: { "720p": 0.17, "1080p": 0.29 }, extend: { "720p": 0.41, "1080p": 0.53 } },
+      draft_per_second_by_mode: { standard: 0.06, extend: 0.12 }, enhance_per_second: 0.29, default_duration: 5, default_resolution: "720p" } }] };
+  const line = (type, fields) => priced({ id: "v", type, fields: { model: "flux-3", prompt: "x", ...fields } }, cats);
+  for (const [type, fields, usd] of [["tvideo", {}, 0.85], ["ivideo", { resolution: "1080p", duration: "6" }, 1.74], ["vedit", { duration: "6" }, 2.46], ["vedit", { duration: "6", resolution: "1080p" }, 3.18]]) {
+    near(line(type, fields).strict.usd, usd, `${type} ${JSON.stringify(fields)}`);
+  }
+  for (const [type, modelOpts, usd] of [["tvideo", { quality: "draft" }, 0.3], ["vedit", { quality: "draft" }, 0.6], ["tvideo", { quality: "enhance" }, 1.45], ["tvideo", { mode: "extend" }, 2.05]]) {
+    looseOnly(line(type, { modelOpts }), usd, `${type} ${JSON.stringify(modelOpts)}`);
+  }
+});

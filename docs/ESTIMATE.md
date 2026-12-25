@@ -53,15 +53,24 @@ Give the run the same lists, with `catalog` or `--catalog`. Without them it [lea
 | Frame rate | the one on the step, else the default in the list | — |
 | Sound in a video | the default in the list, or the model's own switch in `modelOpts` | another switch is set that may change the price |
 | End frame | the start-to-end price, when the list has one | — |
-| Avatar | the length of the voice: `duration` of the step before, or its words at about 2.8 a second. Not below the length that is sent beside the voice | the voice has no `duration`, or the length that is sent costs more |
-| Video as source | the length that is sent, else `duration` of the step before. The rate is the one for an edit, else the one for a reference video | neither is known, the list bills the clip as well, or it lists no clip among the inputs of the model. Models that bill by the second of source video are `unpriced` when the length is not known |
+| Avatar | the length of the voice: `duration` of the step before, or its words at about 2.8 a second. Not below the length that is sent beside the voice | the length is [not certain](#the-length-of-the-step-before), or the length that is sent costs more |
+| Video as source | the length that is sent, else `duration` of the step before. The rate is the one for an edit, else the one for a reference video | the length is not sent and [not certain](#the-length-of-the-step-before), the list bills the clip as well, or it lists no clip among the inputs of the model. Models that bill by the second of source video are `unpriced` when the step before has no `duration` |
 | Music, Remix | the length on the step, held to the range in the list as the run does, else the default in the list, else 30 seconds | the price depends on a length that nobody states |
 | Speech | the text, else 600 characters | — |
-| Transcribe, Clean voice | the length of the recording: `duration` of the step before, else 30 seconds | the step before has no `duration` and the price depends on it |
+| Transcribe, Clean voice | the length of the recording: `duration` of the step before, else 30 seconds. With a sound and a clip wired, Clean voice sends the sound | the price depends on it and it is [not certain](#the-length-of-the-step-before) |
 | Price per minute | every started minute | — |
 | Per song or per sample | the number that is sent, else the default in the list, else the most it allows | the list has no default |
 | 3D model | the input that is sent (text, picture, several pictures or a mesh) and the chosen variant | what is wired differs from what the model takes |
 | Minimum charge | always applied | it is the only price in the list |
+
+### The length of the step before
+
+Its `duration` is taken as the length of the sound or clip that it hands on, in the form in which it is sent. That is certain only for these:
+
+- an `aupload`, a `vupload` or a `render3d`
+- a step that sends the length to a model whose entry in the list takes one
+
+It is a guess when a wire sets the `duration`, `model`, `modelOpts` or `extraJson` of that step, or when its `modelOpts` or `extraJson` can change the length. It is always a guess behind an avatar, which can last as long as its voice instead.
 
 ### Lengths of video
 

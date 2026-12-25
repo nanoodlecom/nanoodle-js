@@ -131,7 +131,7 @@ Source, by task:
 | `decide`, `endpoint`, `cleanvoice`, `audio-params`, `air`, `lora`, `image-options` | Request details of single steps |
 | `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
 | `estimate` | [Price forecast](ESTIMATE.md) |
-| `media`, `local-media`, `image-ops`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
+| `media`, `local-media`, `image-ops`, `image-fit`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*` | Local 3D |
 | `chromium` | Opens one of our pages in a local Chromium, for `render3d`, `page-drawing` and `vlettering` |
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
@@ -169,3 +169,14 @@ Do it in this order. An example for each place is the step type closest to yours
 ## Replacing the browser executor
 
 The editor and exported apps keep their own interface, and hand model requests to a build of this library. When you change a request, run these in the [nanoodle](https://github.com/nanoodlecom/nanoodle) repo: the [bundle generator](https://github.com/nanoodlecom/nanoodle/blob/main/scripts/gen-js-engine.mjs), the [editor test](https://github.com/nanoodlecom/nanoodle/blob/main/scripts/check-njs-editor-delegation.mjs) and the [player test](https://github.com/nanoodlecom/nanoodle/blob/main/scripts/check-njs-delegation.mjs). Apps that were exported earlier keep the build they have.
+
+A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `video`, `audio`, `chat` …), the `catalog` and these optional functions:
+
+| `ctx` | Default | What it does |
+| --- | --- | --- |
+| `progress(message)` | none | A passing remark. |
+| `note(code, message)` | `progress` | Something else went out than what was wired or set. Keep it with the result. The codes are `setting-dropped`, `image-resized` and `audio-trimmed`. |
+| `inputDropped(message)` | `progress` | A wired file was left out. |
+| `fitImage(url, { budget, onShrink, fetch, signal })` | the canvas of the page | Returns the picture as a data URL of at most `budget` characters. Call `onShrink({ from: { w, h }, to: { w, h } })` so that the sizes can be reported. |
+| `maskToSource(mask, source, { fetch, signal })` | PNG only | The mask at the size of the picture. |
+| `trimAudio(url, start, seconds, rate)` | PCM WAV only | The piece as a mono WAV data URL. |

@@ -465,6 +465,23 @@ function tieredRate(p, f, req, pickRate) {
   return rates.length ? Math.max(...rates) : null;
 }
 
+// FLUX.3 lists rates by quality (full, draft, enhance), then by mode (standard, or extend for a clip that
+// goes on or is edited), and those of full by resolution.
+function flux3Rate(p, f, nodeType, pickRate) {
+  const full = p.full_per_second_by_mode_and_resolution, draft = p.draft_per_second_by_mode;
+  if (!full && !draft) return null;
+  const opts = f.modelOpts || {}, enhance = _num(p.enhance_per_second);
+  const quality = String(opts.quality ?? "full").toLowerCase();
+  const mode = nodeType === "vedit" || /extend/i.test(`${opts.mode} ${opts.task}`) ? "extend" : "standard";
+  const ofMode = (table) => {
+    if (!table || typeof table !== "object") return null;
+    if (table[mode] == null) guess(`the catalog lists no ${mode} rate`);
+    const own = table[mode] ?? table.standard ?? Object.values(table)[0];
+    return own && typeof own === "object" ? pickRate(own) : _num(own);
+  };
+  return (quality === "draft" ? ofMode(draft) : quality === "enhance" ? enhance : null) ?? ofMode(full) ?? enhance;
+}
+
 function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx, nodeType, endFrame = false) {
   const p = pricing || {}, raw = (p.raw && typeof p.raw === "object") ? p.raw : {};
   const f = fields || {};
@@ -490,7 +507,8 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx, nodeType, endFr
   billDur += modeBillingSeconds(p, nodeType, refOn);
   const rp = (m) => pickByRes(m, frameBill ? frameBill.resolution : res, defRes);
   const req = { nodeType, refOn, audioOn, loraOn: videoLoraOn(f), task: videoTask(nodeType, refOn), sp: audioCtx && audioCtx.sp };
-  let v;
+  let v = flux3Rate(p, f, nodeType, rp);
+  if (v != null) return v * dur;
   // PixVerse C1 bills a start + end frame request as a transition: the base
   // rate × the resolution's multiplier × seconds, plus a flat fee with audio on.
   if (endFrame && nodeType === "ivideo" && p.transition_base_price_per_second != null) {
@@ -604,7 +622,8 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx, nodeType, endFr
     if (p.duration_overrides && p.duration_overrides[dk]) { v = rp(p.duration_overrides[dk]); if (v != null) return v; }
     const base = rp(p.base_prices_by_resolution);
     let mult = 1;
-    if (p.duration_multiplier != null) mult = _num(p.duration_multiplier) ?? 1;
+    // The multiplier is for the longer clip only: Seedance lists the price of 5 seconds.
+    if (p.duration_multiplier != null) mult = dur > (_num(p.base_duration) || 5) ? _num(p.duration_multiplier) ?? 1 : 1;
     else if (p.duration_multipliers) mult = _num(p.duration_multipliers[dk]) ?? pickByRes(p.duration_multipliers) ?? 1;
     if (base != null) return base * mult;
   }
@@ -1158,12 +1177,29 @@ function lipsyncAudioSeconds(node, graph) {
   const txt = ts ? ((ts.out && typeof ts.out.text === "string" && ts.out.text) || (ts.type === "text" && ts.fields && ts.fields.text) || "") : "";
   return avatarAudioEstSeconds(src, txt, null);
 }
-// The length that the step before an avatar or a video edit gives its sound or clip.
-function sourceSeconds(node, graph, port) {
-  const link = ((graph && graph.links) || []).find((l) => l.to && l.to.node === node.id && l.to.port === port);
-  const source = link && link.from && (graph.nodes || []).find((n) => n.id === link.from.node);
+// The length of the sound or clip that the step before hands on: { seconds, known }, `seconds` being null when
+// that step has none. Of several ports the first one with a wire counts, as in the run.
+function sourceSeconds(node, graph, ...ports) {
+  const wires = ((graph && graph.links) || []).filter((l) => l.to && l.to.node === node.id && l.from);
+  const link = ports.map((port) => wires.find((l) => l.to.port === port)).find(Boolean);
+  const source = link && (graph.nodes || []).find((n) => n.id === link.from.node);
   const length = source && source.fields && source.fields.duration;
-  return isUnset(length) || !(parseFloat(length) > 0) ? null : parseFloat(length);
+  return isUnset(length) || !(parseFloat(length) > 0) ? { seconds: null, known: false }
+    : { seconds: parseFloat(length), known: graph.ofKnownLength.has(source.id) };
+}
+// Whether what a step hands on is sure to be as long as its `duration` says: an upload, a render3d, or a step
+// that sends the length (`sent`) to a model whose row takes one. An avatar can last as long as its voice instead.
+function keepsLength(node, row, sent, graph) {
+  if ((graph.links || []).some((l) => l.to && l.to.node === node.id && /^(?:duration|model|modelOpts|extraJson)$/.test(l.to.port))) return false;
+  const f = node.fields || {}, sp = row?.supported_parameters;
+  switch (PRICE_KIND[node.type]) {
+    case undefined: return ["aupload", "vupload", "render3d"].includes(node.type);
+    case "audio": return !!sp && sent != null && emptyFreeForm(f.extraJson, true);
+    case "video": return node.type !== "lipsync" && sent != null
+      && !!(sp?.parameters?.duration || sp?.parameters?.seconds || (row.pricing?.supported_durations || []).map?.(_num).includes(_num(sent)))
+      && !Object.keys(f.modelOpts || {}).some((k) => isLengthKey(k) || snakeKey(k) === "model");
+    default: return false;
+  }
 }
 
 const VIDEO_REFERENCE_KEYS = ["reference_images", "reference_image_urls", "referenceImages"];
@@ -1437,8 +1473,9 @@ function nodeUnitUsd(node, catItem, graph) {
     const source = sourceLink && (graph.nodes || []).find(n => n.id === sourceLink.from.node);
     let quoteFields = inputVideoPriceFields(pricing, videoRequestFields(m, f, node.type, send), source, null);
     // An avatar lasts as long as its voice, and an edit that is sent no length as long as its clip.
-    const follows = node.type === "lipsync" ? "audio" : node.type === "vedit" && isUnset(quoteFields.duration) ? "video" : null;
-    const inputSeconds = follows && sourceSeconds(node, graph, follows);
+    const bySource = pricing?.unit === "input_video_second";
+    const follows = node.type === "lipsync" ? "audio" : node.type === "vedit" && (bySource || isUnset(quoteFields.duration)) ? "video" : null;
+    const input = follows && sourceSeconds(node, graph, follows);
     let ownLength = null;
     if (node.type === "lipsync") {
       const secs = lipsyncAudioSeconds(node, graph);
@@ -1446,10 +1483,10 @@ function nodeUnitUsd(node, catItem, graph) {
         if (!quoteFields.lengthHint) ownLength = quoteFields.duration;
         quoteFields = { ...quoteFields, duration: avatarClampSecs(id, secs, pricing), lengthHint: false };
       }
-    } else if (inputSeconds != null) quoteFields = { ...quoteFields, duration: inputSeconds };
+    } else if (input?.seconds != null && !bySource) quoteFields = { ...quoteFields, duration: input.seconds };
     if (quoteFields.lengthHint) guess("the run does not send this length to the model, which bills its own or the input's length");
     // (A modelOpts duration is merged by videoRequestFields, under the same length rules.)
-    const assumed = assumedClipSeconds(untracked(pricing), quoteFields, sp);
+    const assumed = bySource ? null : assumedClipSeconds(untracked(pricing), quoteFields, sp);
     if (assumed != null) quoteFields = { ...quoteFields, duration: assumed.seconds };
     // Still images the request carries: Image→Video's start frame (wired or an input) and end frame.
     const stills = new Set(node.type === "ivideo" ? ["image"] : []);
@@ -1479,8 +1516,8 @@ function nodeUnitUsd(node, catItem, graph) {
       }
       const said = [untracked(pricing).notes, untracked(pricing).note, m.description];
       if (billsInputLength(untracked(pricing)) || (node.type === "vedit" && said.some((text) => CLIP_BILLING_RE.test(String(text ?? ""))))) guess("the catalog bills the length of an input the estimate cannot measure");
-      const priceAt = (secs) => quietly(() => videoUnitUsd(untracked(pricing), { ...quoteFields, duration: secs }, refCount, audioCtx, node.type, stills.size, endFrame));
-      if (follows && inputSeconds == null && assumed == null && priceAt(Math.max(300, (Number(quoteFields.duration) || 0) * 10)) !== u) {
+      const priceAt = (secs) => quietly(() => videoUnitUsd(untracked(pricing), { ...quoteFields, duration: secs, inputVideoSeconds: secs }, refCount, audioCtx, node.type, stills.size, endFrame));
+      if (follows && !input.known && assumed == null && priceAt(Math.max(300, (Number(quoteFields.duration) || 0) * 10)) !== u) {
         guess(`the price follows the length of the ${follows === "audio" ? "voice" : "clip"}, which is not known`);
       }
       // A model that is sent a length beside the voice may bill either.
@@ -1598,9 +1635,9 @@ function nodeUnitUsd(node, catItem, graph) {
   if (kind === "audio") {
     if (node.type === "transcribe" || node.type === "cleanvoice") {
       // The provider bills the recording, whose length only the step before may state.
-      const known = sourceSeconds(node, graph, "audio") ?? sourceSeconds(node, graph, "video");
-      const u = audioUnitUsd(pricing, undefined, known, known != null);
-      if (known == null && quietly(() => audioUnitUsd(pricing, undefined, FAR_SECONDS, true)) !== u) guess("the price follows the length of the recording, which is not known");
+      const { seconds, known } = sourceSeconds(node, graph, "audio", "video");
+      const u = audioUnitUsd(pricing, undefined, seconds, seconds != null);
+      if (!known && quietly(() => audioUnitUsd(pricing, undefined, FAR_SECONDS, true)) !== u) guess("the price follows the length of the recording, which is not known");
       return (u != null && isFinite(u)) ? u * sampleCount(pricing, m, null) : null;
     }
     const chars = (f.prompt || "").length || EST.ttsChars;
@@ -1886,10 +1923,13 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
     byKind[kind] = map;
   }
   // A step can send another length than the one saved in it. The steps after it get a clip of that length.
-  const made = { ...graph, nodes: nodes.map((n) => {
+  const ofKnownLength = new Set();
+  const made = { ...graph, ofKnownLength, nodes: nodes.map((n) => {
+    if (isUnset(n.fields?.duration)) return n;
     const kind = PRICE_KIND[n.type], settings = { video: videoSettings, audio: audioSettings }[kind];
-    const m = settings && !isUnset(n.fields?.duration) && byKind[kind].get(pricedModelId(n))?.[0];
+    const m = settings && byKind[kind].get(pricedModelId(n))?.[0];
     const { send } = m ? settings(n, m) : { send: {} }, duration = send.duration ?? send.seconds;
+    if (keepsLength(n, m, duration, graph)) ofKnownLength.add(n.id);
     return duration == null ? n : { ...n, fields: { ...n.fields, duration } };
   }) };
   let usd = 0, priced = 0, unpriced = 0, guessed = 0, exact = true;
