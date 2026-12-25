@@ -8,7 +8,7 @@
 import { NanoodleError } from "./errors.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { fetchAtHome, patientOptions, SUBMIT_TIMEOUT_MS, withinLimit } from "./http.mjs";
-import { audioFormat, b64ImageMime, bytesToDataUrl, downloadMedia, isPageType, mediaTypeOf, readFileOfKind, sniffMime } from "./media.mjs";
+import { audioFormat, b64ImageMime, bytesToDataUrl, downloadMedia, isPageType, mediaTypeOf, sniffMime } from "./media.mjs";
 import { wiredText } from "./values.mjs";
 
 export const ENDPOINT_DEF_URL = "http://127.0.0.1:8787/v1/chat/completions";
@@ -404,17 +404,6 @@ export function isLocalLink(url) {
   } catch { return false; }
 }
 
-/** Results with a local link become the file itself, for the steps that follow. A link that cannot be read stays. */
-async function withLocalFiles(out, io) {
-  const read = async (kind, link) => (isLocalLink(link) && await readFileOfKind(link, kind, io)) || link;
-  if (out.images) {
-    const images = await Promise.all(out.images.map((link) => read("image", link)));
-    return { ...out, image: images[0], images };
-  }
-  const kind = ["video", "audio"].find((k) => out[k]);
-  return kind ? { ...out, [kind]: await read(kind, out[kind]) } : out;
-}
-
 /** A browser reports CORS and network failures alike, without a reason. Node keeps one in `cause`. */
 function browserHidesReason(e) {
   if (e?.cause) return false;
@@ -452,7 +441,7 @@ export async function runEndpoint(n, inp, io = {}) {
   const headers = endpointHeaders(n.fields && n.fields.auth);
   const patience = await patientOptions(doFetch);
   const ms = io.submitTimeoutMs === undefined ? SUBMIT_TIMEOUT_MS : io.submitTimeoutMs;
-  const out = await withinLimit(async ({ signal }) => {
+  return withinLimit(async ({ signal }) => {
     try {
       const r = await fetchAtHome(doFetch, url, { method: "POST", headers, body: payload, signal, ...patience }, { keepMethod: true });
       if (!r.ok) {
@@ -467,5 +456,4 @@ export async function runEndpoint(n, inp, io = {}) {
       throw new NanoodleError(endpointFetchError(e.cause ?? e, url), { code: "network", cause: e });
     }
   }, { signal: io.signal, ms, message: `no answer from ${new URL(url).origin} within ${ms / 1000}s — the endpoint may have done the work` });
-  return withLocalFiles(out, { fetch: doFetch, signal: io.signal });
 }

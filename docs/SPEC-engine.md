@@ -302,7 +302,7 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 
 - A picture step can pass on all its pictures as a list, on the port `images`. `edit`, `llm` and `decide` send all of them in order, before the picture of the next port. A custom endpoint gets the list. Every other step uses the first.
 - A value on a media port that is no link and no file is refused with `invalid-input` before the request.
-- NanoGPT cannot open a link to this computer or its network: `localhost`, `127.0.0.1`, `::1`, a private IPv4 address or a `.local` name. A step at the provider gets the file behind such a link instead, read without a key. When it cannot be read, or is no picture, sound, clip or 3D file as the port needs, the step fails with `download` before it is paid for. A link that an earlier step at the provider or the graph itself supplied goes on as it is when the base URL is such an address too. One from a custom endpoint is always read.
+- NanoGPT cannot open a link to this computer or its network: `localhost`, `127.0.0.1`, `::1`, a private IPv4 address or a `.local` name. A step at the provider gets the file behind such a link instead, read without a key. When it cannot be read, or is no picture, sound, clip or 3D file as the port needs, the step fails with `download` before it is paid for. A link that an earlier step at the provider or the graph itself supplied goes on as it is when the base URL is such an address too. One from a [custom endpoint](#custom-endpoints) is always read.
 - The same holds for a hosted file that has to be read before the request, such as a sound for `llm` or `transcribe`: an error status or a page fails the step with `download`, and nothing is paid.
 
 ## What each kind of step sends
@@ -443,9 +443,9 @@ The `endpoint` step posts JSON to the `url` in the graph.
 
 `mode` can also carry an address, as in `image · /v1/images`. A path is joined to the host in `url`.
 
-A picture, clip or sound that comes back as a link to this computer or its network is read right away, and the file goes on to the next steps. Its type is the one the server names, else what the bytes say. When it cannot be read, the link stays.
+The result can be a picture, clip or sound behind a link to this computer or its network. The step is then done, with the link as its result. A step at the provider or another custom endpoint that is wired to it gets the file, which is read once for all of them. Its type is the one the server names, else what the bytes say. When it cannot be read, another endpoint gets the link. A step at the provider tries once more, and then fails with `download`.
 
-A wire into `mode` or `url` can switch the step to another kind of result than the next step is wired to. When none of the ports that a step is wired to came back, that step does not run on its saved fields:
+A wire into `mode` or `url` can switch the step to another kind of result than the next step is wired to. When none of the ports that a step is wired to came back, that step does not run on its saved fields. A wire whose input another wire fills does not count.
 
 - When another step is wired to something that did come back, it is `skipped` with the reason `branch`, like the other route of a Decide. So is every step after it, also one that has other inputs.
 - Otherwise it fails with `missing-input`.

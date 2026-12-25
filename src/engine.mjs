@@ -193,6 +193,7 @@ class GraphRun {
     this.nodes = Object.fromEntries(plan.graph.nodes.map((n) => [n.id, null]));
     this.settled = new Map();
     this.closedGates = new Map();
+    this.localFiles = new Map(); // kind and link → the file, read once for all steps
     this.errors = [];
     this.gated = [];
     this.payments = [];
@@ -320,10 +321,11 @@ class GraphRun {
   /**
    * A wire from a custom endpoint that returned nothing for this step: its mode can be switched to another kind of
    * result than the step is wired to. The step would then run, and be paid for, on what is saved in its fields.
+   * Not when another wire fills the same input.
    */
   unansweredWire(inbound) {
-    return inbound.find(({ from }) => this.byId.get(from.node).type === "endpoint" && this.nodes[from.node].status === "done"
-      && !inbound.some((link) => link.from.node === from.node && this.carries(link)));
+    return inbound.find(({ from, to }) => this.byId.get(from.node).type === "endpoint" && this.nodes[from.node].status === "done"
+      && !inbound.some((link) => (link.from.node === from.node || link.to.port === to.port) && this.carries(link)));
   }
 
   /** Sort wired values into port inputs and field overrides. */
@@ -385,14 +387,19 @@ class GraphRun {
 
   /**
    * NanoGPT cannot open a link to the user's own computer or network, so a paid step gets the file.
-   * One that runs on this network itself can. What a custom endpoint wrote is read all the same.
+   * One that runs on this network itself can. What a custom endpoint wrote is read all the same, for
+   * another endpoint too, which gets the link when there is no file.
    */
   async openLink(n, { from, to }, media) {
-    if (!NODE_TYPES[n.type].network || !isLocalLink(media)) return media;
-    if (isLocalLink(this.client.baseUrl) && !this.foreign.has(from.node)) return media;
-    const kind = /^(?:audio|video|model)$/.exec(to.port)?.[0] ?? "image";
-    const file = await withSignal(() => readFileOfKind(media, kind, { fetch: this.client.fetch, signal: this.signal }), this.signal);
-    if (file) return file;
+    const paid = NODE_TYPES[n.type].network, foreign = this.foreign.has(from.node);
+    if (!isLocalLink(media) || !(paid || (foreign && n.type === "endpoint"))) return media;
+    if (!foreign && isLocalLink(this.client.baseUrl)) return media;
+    const kind = /^(?:audio|video|model)$/.exec(to.port)?.[0] ?? "image", key = `${kind} ${media}`;
+    const read = () => withSignal(() => readFileOfKind(media, kind, { fetch: this.client.fetch, signal: this.signal }), this.signal);
+    if (!this.localFiles.has(key)) this.localFiles.set(key, read());
+    // The server may still be writing it, and without it the step cannot be paid for.
+    const file = await this.localFiles.get(key) ?? (paid && foreign ? await read() : null);
+    if (file || !paid) return file ?? media;
     throw new NanoodleError(`NanoGPT can't open ${redactUrl(media)}, which is on your own computer or network, and the ${kind} could not be read there. `
       + "Have your server return the file itself, or use a public link", { code: "download", url: media });
   }

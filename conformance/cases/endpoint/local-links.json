@@ -1,7 +1,7 @@
 [
   {
     "name": "picture",
-    "note": "a link to this computer or its network is read at once, without a key, and the picture goes on to the paid step",
+    "note": "a link to this computer or its network is read without a key, and the picture goes on to the paid step",
     "graph": {
       "nodes": [
         {"id": "e", "type": "endpoint", "name": "Reply", "fields": {"url": "{{other}}/x", "prompt": "p", "mode": "image"}},
@@ -22,6 +22,54 @@
         {"method": "GET", "origin": "other", "path": "/i.png", "auth": false},
         {"body": {"model": "m", "messages": [{"role": "user", "content": {"$contains": {"type": "image_url", "image_url": {"url": "{{data:pic}}"}}}}]}}
       ],
+      "noCredentialsAtOther": true
+    }
+  },
+  {
+    "name": "read-once",
+    "note": "for two steps it is read once",
+    "graph": {
+      "nodes": [
+        {"id": "e", "type": "endpoint", "name": "Reply", "fields": {"url": "{{other}}/x", "prompt": "p", "mode": "image"}},
+        {"id": "v", "type": "vision", "name": "Out", "fields": {"model": "m", "q": "what?"}},
+        {"id": "w", "type": "vision", "name": "Too", "fields": {"model": "m2", "q": "what?"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "e", "port": "image"}, "to": {"node": "v", "port": "image"}},
+        {"id": "2", "from": {"node": "e", "port": "image"}, "to": {"node": "w", "port": "image"}}
+      ]
+    },
+    "assets": {"pic": {"png": [8, 6, "#336699"]}, "two": {"png": [4, 4, "#ff0000"]}},
+    "routes": [
+      {"origin": "other", "path": "^/x$", "json": {"data": [{"url": "{{other}}/i.png"}]}},
+      {"origin": "other", "path": "^/i\\.png$", "asset": "pic"},
+      {"path": "/chat/completions$", "json": {"choices": [{"message": {"content": "ok"}}], "cost": 0.01}}
+    ],
+    "expect": {
+      "outputs": {"Out": "ok", "Too": "ok"},
+      "requests": [
+        {"method": "POST", "origin": "other", "path": "/x"},
+        {"method": "GET", "origin": "other", "path": "/i.png", "auth": false},
+        {"body": {"model": "m"}},
+        {"body": {"model": "m2"}}
+      ]
+    }
+  },
+  {
+    "name": "to-a-free-step",
+    "note": "a step that runs here reads the link itself",
+    "graph": {
+      "nodes": [
+        {"id": "e", "type": "endpoint", "name": "Reply", "fields": {"url": "{{other}}/x", "prompt": "p", "mode": "image"}},
+        {"id": "r", "type": "resize", "name": "Small", "fields": {"mode": "stretch", "width": 4, "height": 4}}
+      ],
+      "links": [{"id": "1", "from": {"node": "e", "port": "image"}, "to": {"node": "r", "port": "image"}}]
+    },
+    "assets": {"pic": {"png": [8, 6, "#336699"]}, "two": {"png": [4, 4, "#ff0000"]}},
+    "routes": [{"origin": "other", "path": "^/x$", "json": {"data": [{"url": "{{other}}/i.png"}]}}, {"origin": "other", "path": "^/i\\.png$", "asset": "pic"}],
+    "expect": {
+      "outputs": {"Small": {"$media": "image/png", "width": 4, "height": 4}},
+      "requests": [{"method": "POST", "origin": "other", "path": "/x"}, {"method": "GET", "origin": "other", "path": "/i.png", "auth": false}],
       "noCredentialsAtOther": true
     }
   },
@@ -139,6 +187,7 @@
     "expect": {
       "exit": 1,
       "runError": "download",
+      "statuses": {"e": "done", "v": "error"},
       "errors": [{"nodeId": "v", "code": "download", "url": "{{other}}/i.png?sig=1"}],
       "requests": [{"method": "POST", "origin": "other", "path": "/x"}, {"method": "GET", "origin": "other", "path": "/i.png?sig=1", "auth": false, "times": 2}],
       "costUsd": 0,
@@ -204,6 +253,30 @@
         {"method": "POST", "origin": "other", "path": "/x"},
         {"method": "GET", "origin": "other", "path": "/s.ogg", "auth": false},
         {"method": "POST", "origin": "other", "path": "/y", "body": {"audio": "data:audio/ogg;base64,T2dnUwAC"}}
+      ]
+    }
+  },
+  {
+    "name": "endpoint-keeps-a-link",
+    "note": "or the link, when there is no file to read",
+    "graph": {
+      "nodes": [
+        {"id": "e", "type": "endpoint", "name": "Reply", "fields": {"url": "{{other}}/x", "prompt": "p", "mode": "audio"}},
+        {"id": "f", "type": "endpoint", "name": "Out", "fields": {"url": "{{other}}/y", "mode": "json", "prompt": "p"}}
+      ],
+      "links": [{"id": "1", "from": {"node": "e", "port": "audio"}, "to": {"node": "f", "port": "audio"}}]
+    },
+    "routes": [
+      {"origin": "other", "path": "^/x$", "json": {"url": "{{other}}/s.ogg"}},
+      {"origin": "other", "path": "^/s\\.ogg$", "status": 404, "text": "gone"},
+      {"origin": "other", "path": "^/y$", "json": {"text": "ok"}}
+    ],
+    "expect": {
+      "outputs": {"Out": "ok"},
+      "requests": [
+        {"method": "POST", "origin": "other", "path": "/x"},
+        {"method": "GET", "origin": "other", "path": "/s.ogg", "auth": false},
+        {"method": "POST", "origin": "other", "path": "/y", "body": {"audio": "{{other}}/s.ogg"}}
       ]
     }
   },
