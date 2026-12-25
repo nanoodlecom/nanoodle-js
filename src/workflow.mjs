@@ -15,7 +15,7 @@ import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { planBranches } from "./branches.mjs";
 import { savedFields } from "./texture-recipe.mjs";
-import { chosenOption, coerceInput, coerceSetting, normalizeFields, settingValueProblem } from "./values.mjs";
+import { chosenOption, coerceInput, coerceSetting, normalizeFields, settingValueProblem, wiredFieldValue } from "./values.mjs";
 
 export { RunResult };
 
@@ -115,9 +115,9 @@ function bringsSvg(link, byId, fields, pending) {
 function broughtFields(node, inbound, byId, fields, pending) {
   const brought = {};
   for (const { from, to } of inbound.get(node.id)) {
-    const { type } = byId.get(from.node);
+    const { type } = byId.get(from.node), held = fields.get(from.node);
     if (!pending.get(node.id).has(to.port) || inbound.get(from.node).length || !["text", "choice"].includes(type)) continue;
-    brought[to.port] = type === "text" ? fields.get(from.node).text : chosenOption(fields.get(from.node));
+    brought[to.port] = wiredFieldValue(node, to.port, (type === "text" ? held.text : chosenOption(held)) ?? "");
   }
   return brought;
 }
@@ -378,7 +378,7 @@ export class Workflow {
       const media = new Map(wires.map((l) => [l.to.port, heldMedia(l, byId, fields, pending)]));
       const svg = new Set(wires.filter((l) => bringsSvg(l, byId, fields, pending)).map((l) => l.to.port));
       // The editor looks this far ahead for a film, which may stand behind steps that cost money.
-      const brought = n.type === "vlettering" ? broughtFields(n, inbound, byId, fields, pending) : {};
+      const brought = n.type === "vlettering" ? forNode(n.id, () => broughtFields(n, inbound, byId, fields, pending)) : {};
       const later = new Set([...pending.get(n.id)].filter((port) => !Object.hasOwn(brought, port)));
       const own = { ...fields.get(n.id), ...brought };
       const given = { ports, media, svg, pending: later, catalog: this.catalog };

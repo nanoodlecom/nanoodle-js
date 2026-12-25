@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import { findChromium, withChromium } from "../src/chromium.mjs";
 import { SETTING_SPECS } from "../src/io-specs.mjs";
 import { checkFilmWords, checkFinish, hasTimes } from "../src/lettering.mjs";
@@ -51,4 +52,17 @@ test("the quicker sums give the same pictures", async (t) => {
   });
   const [quick, slow] = await Promise.all([pictures(own), pictures(usual)]);
   assert.equal(quick, slow);
+});
+
+test("a picture that isn't taken, or doesn't come, is no sign of life", async (t) => {
+  if (!(await findChromium())) return t.skip("no chromium discoverable");
+  const stuck = (address, input) => withChromium("vlettering", undefined, async ({ open }) => {
+    let last, waits = false;
+    const alive = () => { last = Date.now(); };
+    const run = await start(open, new Map(), { "/alive": alive, [address]() { alive(); waits = true; return new Promise(() => {}); } });
+    run("vlettering", { fields: { text: "I", duration: "2", aspect: "1:1" }, ...input }).catch(() => {});
+    for (const end = Date.now() + 20_000; Date.now() < end; await sleep(100)) if (waits && Date.now() > last + 2500) return;
+    assert.fail(`${address} is stuck, and the page goes on as if it were not`);
+  });
+  await Promise.all([stuck("/film"), stuck("/clip", { clip: { width: 64, height: 64, seconds: 1, fps: 10, sound: false } })]);
 });

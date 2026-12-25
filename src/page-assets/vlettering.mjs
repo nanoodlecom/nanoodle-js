@@ -202,6 +202,9 @@ const coded = (message) => Object.assign(new Error(message), { code: CODES.find(
 function setUp(clip) {
   Object.assign(globalThis, { VideoEncoder: Pictures, AudioEncoder: Song, MediaRecorder: undefined, VideoDecoder: clip && videoDecoder(clip) });
   HTMLMediaElement.prototype.canPlayType = () => "probably";
+  // film.mjs looks again after a while without a picture, and gives up after half a minute. That is up to the executor here.
+  const { setTimeout } = globalThis;
+  globalThis.setTimeout = (done, ms) => (ms >= 200 ? 0 : setTimeout(done, ms));
   drawQuicker();
 }
 
@@ -239,7 +242,10 @@ export async function makeFilm({ fields, clip: facts, background, audio, materia
 /** What the editor would say before the run about a card with these fields and these wired ports. It stops the run with an error. */
 export async function checkCard({ fields, wired }) {
   setUp();
-  const graph = { nodes: [{ id: "card", type: "vlettering", fields }], links: wired.map((port) => ({ from: {}, to: { node: "card", port } })) };
+  // No film is longer than 3 minutes. A song doesn't change the length that `duration` gives, and a clip does.
+  const duration = parseFloat(fields.duration) > 0 && !wired.includes("video") ? fields.duration : 180;
+  const links = wired.filter((port) => !["video", "audio", "duration"].includes(port)).map((port) => ({ from: {}, to: { node: "card", port } }));
+  const graph = { nodes: [{ id: "card", type: "vlettering", fields: { ...fields, duration } }], links };
   const problem = await card.blocked(graph, new Set(["card"]), async () => ({ lettering, film }));
   if (problem) throw coded(problem.message);
 }
