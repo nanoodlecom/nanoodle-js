@@ -13,6 +13,7 @@ const NEEDS = {
   soundtrack: () => ["ffmpeg"],
   mixaudio: () => ["ffmpeg"],
   vframes: () => ["ffmpeg", "ffprobe"],
+  trimvideo: () => ["ffmpeg", "ffprobe", H264],
   depthshift: () => ["ffmpeg", H264],
   // Matching clips are joined without ffmpeg when every picture stays.
   combine: (f, { known }) => (known("dedup") && dropsSeam(f.dedup) ? ["ffmpeg", "ffprobe", H264] : []),

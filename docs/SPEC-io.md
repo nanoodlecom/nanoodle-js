@@ -248,6 +248,9 @@ The aspect of a picture, `negativePrompt`, `steps`, `guidance`, `promptExpansion
 | `transcribe` | language | text | `auto` | — |
 | `trim` | start | number | `0` | — |
 | `trim` | length | number | `30` | — |
+| `trimvideo` | start | number | `0` | — |
+| `trimvideo` | length | number | — | — |
+| `trimvideo` | size | select | `send` | send, keep, 1920, 1280, 854, 640 |
 | `tts` | voice | text | — | — |
 | `tts` | language | text | — | — |
 | `tts` | speed | number | `1` | — |

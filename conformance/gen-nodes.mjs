@@ -52,6 +52,7 @@ const REQUIRED = {
   combine: [{ ports: ["vid*", "clip*"], count: 2 }],
   soundtrack: [{ ports: ["video"] }, { ports: ["audio"] }],
   mixaudio: [{ ports: ["audio*"] }],
+  trimvideo: [{ ports: ["video"] }],
   depthshift: [{ ports: ["image"] }, { ports: ["depth"] }],
   render3d: [{ ports: ["model"] }],
   lettering: [{ ports: ["text"], fields: ["text"] }],
@@ -61,7 +62,7 @@ const REQUIRED = {
 };
 
 // Programs a step cannot do without, whatever its input. Other local steps need ffmpeg only for some formats.
-const NEEDS = { vframes: ["ffmpeg"], extractaudio: ["ffmpeg"], soundtrack: ["ffmpeg"], mixaudio: ["ffmpeg"], depthshift: ["ffmpeg"], render3d: ["chrome"], lettering: ["chrome"] };
+const NEEDS = { vframes: ["ffmpeg"], extractaudio: ["ffmpeg"], soundtrack: ["ffmpeg"], mixaudio: ["ffmpeg"], trimvideo: ["ffmpeg"], depthshift: ["ffmpeg"], render3d: ["chrome"], lettering: ["chrome"] };
 
 // The same, but only in one case.
 const SVG = [{ program: "chrome", when: "a picture is an SVG" }];

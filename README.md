@@ -209,7 +209,8 @@ await wf.run({ Image: bytesUint8Array });                      // bytes
 
 Files travel inside the request, so they are limited to about 4.4 MB (3.5 MB for
 Transcribe). Larger pictures are compressed, and made smaller only when that is not enough.
-`result.warnings` then has both sizes. Other files are refused before paying.
+`result.warnings` then has both sizes. Other files are refused before paying. A Trim video step
+makes a video small enough.
 
 ### Progress and errors
 
@@ -264,7 +265,7 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 |---|---|
 | local | text, upload (image/audio/video), mupload (3D asset), choice, join, comment |
 | local 3D rendering | slice-3d, sprite-stack-render, render3d |
-| local media† | resize, vframes, combine, soundtrack, trim, extractaudio, mixaudio |
+| local media† | resize, vframes, combine, soundtrack, trim, trimvideo, extractaudio, mixaudio |
 | NanoGPT | llm (incl. picture, sound and video input), image, edit, inpaint*, vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts, transcribe, cleanvoice§ |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 

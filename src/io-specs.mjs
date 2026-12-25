@@ -228,6 +228,11 @@ export const SETTING_SPECS = {
   mixaudio: [ // the volumes and starts of its sounds are listed by mixSettings below
     { f: "mode", label: "Play them", kind: "select", options: ["together", "sequence"], def: "together" },
   ],
+  trimvideo: [
+    { f: "start", label: "Start (s)", kind: "number", def: "0" },
+    { f: "length", label: "Length (s)", kind: "number" },
+    { f: "size", label: "Size", kind: "select", options: ["send", "keep", "1920", "1280", "854", "640"], def: "send" },
+  ],
   trim: [
     { f: "start", label: "Start (s)", kind: "number", def: "0" },
     { f: "length", label: "Length (s)", kind: "number", def: "30" },

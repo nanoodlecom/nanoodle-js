@@ -8,7 +8,7 @@ import {
 } from "./http.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { failureReason, jobStage, model3dStatusUrl, parseStatusAssets, statusOf } from "./job-status.mjs";
-import { b64ImageMime, bytesToDataUrl, dataUrlBytes, downloadMedia, isDataUrl, isJsonType, isPageType, mediaTypeOf, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
+import { b64ImageMime, bytesToDataUrl, dataUrlBytes, downloadMedia, isDataUrl, isJsonType, isPageType, MAKE_SMALLER, mediaTypeOf, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, FIXED_SAMPLING_MODELS, ruleFor } from "./model-rules.mjs";
 import { stringifyInOrder } from "./ordered-json.mjs";
 import { isUnset } from "./unset.mjs";
@@ -398,7 +398,7 @@ export class NanoClient {
   async _postJson(path, body, io, read, { stringify = JSON.stringify, startsJob } = {}) {
     const payload = stringify(body);
     if (overInlineMax(payload)) {
-      throw new NanoodleError("request body is too large (~4 MB max) — nanoodle sends media inline as base64; use smaller/shorter media", { code: "body-too-large" });
+      throw new NanoodleError("request body is too large (~4 MB max) — nanoodle sends media inline as base64; make a video smaller with a Trim video step, or cut a sound with a Trim audio step", { code: "body-too-large" });
     }
     return this._submit(path, { headers: { "Content-Type": "application/json" }, body: payload }, io, read, { startsJob });
   }
@@ -691,7 +691,7 @@ export class NanoClient {
       mime = ((r.headers && r.headers.get && r.headers.get("content-type")) || "audio/mpeg").split(";")[0];
     }
     if (bytes.length > TRANSCRIBE_MAX_BYTES) {
-      throw new NanoodleError("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip", { code: "body-too-large" });
+      throw new NanoodleError(`this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; ${MAKE_SMALLER.audio}`, { code: "body-too-large" });
     }
     const ext = ((mime || "audio/mp3").split("/")[1] || "mp3").split(";")[0];
     const fd = new FormData();

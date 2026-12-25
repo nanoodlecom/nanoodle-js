@@ -2302,6 +2302,69 @@
     }
    ]
   },
+  "trimvideo": {
+   "title": "Trim video",
+   "runs": "local",
+   "aliases": [],
+   "portAliases": {},
+   "inputPorts": [
+    "video"
+   ],
+   "inputPortFamilies": [],
+   "unsupportedInputPorts": [],
+   "wireableFields": [
+    "length",
+    "size",
+    "start",
+    "timeoutMs"
+   ],
+   "outputs": [
+    {
+     "name": "video",
+     "type": "video"
+    }
+   ],
+   "extraOutputPorts": [],
+   "outputPortFamilies": [],
+   "required": [
+    {
+     "ports": [
+      "video"
+     ]
+    }
+   ],
+   "needs": [
+    "ffmpeg"
+   ],
+   "inputs": [],
+   "settings": [
+    {
+     "field": "start",
+     "label": "Start (s)",
+     "kind": "number",
+     "default": "0"
+    },
+    {
+     "field": "length",
+     "label": "Length (s)",
+     "kind": "number"
+    },
+    {
+     "field": "size",
+     "label": "Size",
+     "kind": "select",
+     "options": [
+      "send",
+      "keep",
+      "1920",
+      "1280",
+      "854",
+      "640"
+     ],
+     "default": "send"
+    }
+   ]
+  },
   "tts": {
    "title": "Speech",
    "runs": "network",

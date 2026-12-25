@@ -81,15 +81,14 @@ function isPlainObject(v) {
   return proto === Object.prototype || proto === null;
 }
 
-/**
- * Does this clip only feed Trim and Mix steps, whose output is what reaches a request, or avatars, for
- * which soundOverLimit looks?
- */
-function isCheckedLater(entry, outbound, byId) {
-  if (entry.kind !== "audio" || byId.get(entry.nodeId)?.type !== "aupload") return false;
-  const destinations = outbound.get(entry.nodeId);
-  return destinations.length > 0 && destinations.every(({ from, to }) =>
-    from.port === "audio" && to.port === "audio" && ["trim", "mixaudio", "lipsync"].includes(byId.get(to.node)?.type));
+/** Steps whose output is what reaches a request, and avatars, for which soundOverLimit looks. */
+const CHECKED_LATER = { aupload: ["trim", "mixaudio", "lipsync"], vupload: ["trimvideo", "extractaudio", "vframes"] };
+
+/** Does this clip only feed such steps? */
+function isCheckedLater({ nodeId, kind }, outbound, byId) {
+  const steps = CHECKED_LATER[byId.get(nodeId)?.type], destinations = outbound.get(nodeId);
+  return !!steps && destinations.length > 0 && destinations.every(({ from, to }) =>
+    from.port === kind && to.port === kind && steps.includes(byId.get(to.node)?.type));
 }
 
 /** An optional media input left empty: its wire will deliver a blank, not a file. */

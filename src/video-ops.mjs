@@ -24,7 +24,7 @@ const outputUrl = async (file, mime) => bytesToDataUrl(await readOutput(file), m
 /* ---------- reading a clip ---------- */
 
 /** Half a millisecond. Times in files are rounded, in WebM to whole milliseconds. */
-const SLACK = 0.0005;
+export const SLACK = 0.0005;
 
 /** Filter that makes the pixels square, as a browser shows them: the shorter side grows. */
 const SQUARE = "scale=round(iw*max(sar\\,1)):round(ih/min(sar\\,1)),setsar=1";
@@ -33,7 +33,7 @@ const SQUARE = "scale=round(iw*max(sar\\,1)):round(ih/min(sar\\,1)),setsar=1";
  * What a file says about its picture: the size it is shown at, how many seconds it lasts (NaN when it
  * does not say) and how far apart the pictures are. `even`: they are all that far apart, for sure.
  */
-async function probeClip(file, signal) {
+export async function probeClip(file, signal) {
   const { streams = [], format } = await ffprobe(["-show_entries",
     "stream=codec_type,width,height,sample_aspect_ratio,duration,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:" +
     "stream_side_data_list:format=duration", // before 5.1 "stream_side_data=rotation" is an error
@@ -60,7 +60,7 @@ async function probeClip(file, signal) {
  * `start` is where the file's own clock starts. Nothing is decoded. There are no pictures in the answer
  * when one of them has no time, as in AVI files with B-frames.
  */
-async function readPictures(file, signal) {
+export async function readPictures(file, signal) {
   const { packets = [], format } = await ffprobe(["-select_streams", "V:0",
     "-show_entries", "packet=pts_time,duration_time,flags:format=start_time"], file, { signal });
   const start = parseFloat(format?.start_time) || 0;
@@ -73,7 +73,7 @@ async function readPictures(file, signal) {
  * When the last of these pictures ends, or NaN when that is not known. A stated length of 1 ms is only
  * the tick of a recording's clock. Without a real one the last picture stays as long as the one before.
  */
-function endOf(pictures) {
+export function endOf(pictures) {
   const last = pictures.at(-1);
   return last?.at + (last?.length > 0.001 ? last.length : last?.at - pictures.at(-2)?.at);
 }

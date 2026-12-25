@@ -11,11 +11,11 @@ import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./mo
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, REF_PORT_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx, soundPorts } from "./graph.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
-import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, soundFormat } from "./media.mjs";
+import { checkInlineClip, clipType, isDataUrl, MAKE_SMALLER, MEDIA_INLINE_MAX, soundFormat } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
-  compositeImages, depthShiftVideo, mixSounds,
+  compositeImages, depthShiftVideo, mixSounds, trimVideo,
 } from "./local-media.mjs";
 import { loudness, startOf } from "./audio-mix.mjs";
 import { dropsSeam } from "./video-ops.mjs";
@@ -503,6 +503,11 @@ const STEPS = {
     return { audio: await trimAudioToWav(inp.audio, n.fields.start, n.fields.length, 16000, mediaOpts(ctx)) };
   },
 
+  async trimvideo(n, inp, ctx) {
+    const { start, length, size } = n.fields;
+    return { video: await trimVideo(inp.video, { start, length, size }, { ...mediaOpts(ctx), onProgress: ctx && ctx.progress }) };
+  },
+
   async extractaudio(n, inp, ctx) {
     return { audio: await extractAudioToWav(inp.video, n.fields.start, n.fields.length, 16000, mediaOpts(ctx)) };
   },
@@ -712,7 +717,7 @@ const STEPS = {
     } else {
       // Leave the generic Remix/inline-audio transport unchanged.
       if (!hosted && inp.audio.length > MEDIA_INLINE_MAX) {
-        throw new NanoodleError("source audio is too large to inline (~4 MB send limit) — use a shorter clip", { code: "body-too-large" });
+        throw new NanoodleError(`source audio is too large to inline (~4 MB send limit) — ${MAKE_SMALLER.audio}`, { code: "body-too-large" });
       }
       params.audio = inp.audio;
     }
