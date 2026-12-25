@@ -115,9 +115,10 @@ Other keys may be added. Ignore the ones you do not know.
 | `costUsd` | Its price, or `null` when none was reported. Local steps have `null`. |
 | `error` | Message or `null`. |
 | `runId` | Id of its job at the provider, or `null`. Keep it: the job goes on after the run has stopped. |
-| `skipReason` | Only on skipped steps: `branch`, `gated` or `error`. |
+| `skipReason` | Only on skipped steps: `branch`, `gated` or `error`. See [statuses](SPEC-engine.md#step-statuses). |
 | `gatedBy` | Only behind a closed gate: the id of the gate. |
 | `gate` | Only on a closed gate: `yes` and `message`. |
+| `thinking` | Only on an `llm` step with `showThinking` whose model told its thoughts. |
 
 ### All results of a step
 
@@ -485,7 +486,7 @@ A warning does not stop `inspect`. The codes in the first row refuse a run.
 | `share-link-recovered` | The link was damaged. The steps and wires could be read. Copy it again to be sure. |
 | `input-dropped` | A wired file was left out because the model does not take it. |
 | `setting-dropped` | A chosen setting did not go out as it is. It was left out, or it gave way to a value that the model offers or that the step itself holds. The message names the setting and the model, and says what to do. See [which settings go out](SPEC-engine.md#settings-that-only-some-models-take). |
-| `image-resized` | A picture was too large to send, so a copy with fewer pixels went out. The message has both sizes. |
+| `image-resized` | A picture was too large to send, or larger than the model takes, so a copy with fewer pixels went out. The message has both sizes. |
 | `audio-trimmed` | The provider takes only a shorter sound for this model, so the first part went out. The message has the seconds that were used. |
 | `download` | A file beside the main result, or one of several pictures, could not be collected. Its link is in `url`. The step still counts as done. |
 | `graph` | Another remark about the graph. |

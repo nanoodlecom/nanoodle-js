@@ -52,6 +52,11 @@ export function pricingAdvertisesRefs(pricing) {
   return !!(mm && mm.reference_to_video != null);
 }
 
+/** Does the catalog say that this image model works from the picture alone, such as one that removes the background? */
+export function takesNoPrompt(catalog, model) {
+  return catItem(catalog, "image", model)?.supported_parameters?.prompt_length?.status === "not_applicable";
+}
+
 /** Permissive capability probe: false only when the catalog lists the model's capabilities without the flag. */
 export function chatModelCan(catalog, model, flag) {
   const capabilities = catItem(catalog, "chat", model)?.capabilities;

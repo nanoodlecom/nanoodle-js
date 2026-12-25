@@ -947,15 +947,6 @@ test("strict mode trusts the length of the step before only when that step surel
   }
 });
 
-test("Clean voice is priced by the file that goes out: the sound, also when its length is unknown and a clip has one", () => {
-  const step = { id: "n", type: "cleanvoice", fields: { model: "a/clean" } };
-  const both = [wire("c", "video", "n", "video"), wire("u", "audio", "n", "audio")];
-  const line = (seconds) => priced(step, FOLLOWS, both, [{ id: "c", type: "vupload", fields: { duration: 5 } }, { id: "u", type: "aupload", fields: { duration: seconds } }]);
-  near(line(12).strict.usd, 0.024);
-  assert.equal(line(undefined).strict.usd, null);
-  near(line(undefined).loose.usd, 0.06, "30 s are assumed");
-});
-
 test("a duration_multiplier is for clips longer than the base length only", () => {
   const cats = (more) => ({ video: [{ id: "v", supported_parameters: { parameters: { resolution: { default: "480p", options: ["480p", "720p"] }, duration: { default: "5", options: ["5", "10"] } } },
     pricing: { base_prices_by_resolution: { "480p": 0.08007, "720p": 0.16201 }, duration_multiplier: 2, ...more } }] });

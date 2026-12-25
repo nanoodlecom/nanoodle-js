@@ -4,7 +4,7 @@
  */
 import { airParams } from "./air.mjs";
 import { extraParams, filledText } from "./audio-params.mjs";
-import { catItem, chatModelCan, model3dInputMods, modelId, modelOpts, MODEL3D_IMAGE_DEFAULT, videoInputMods } from "./catalog.mjs";
+import { catItem, chatModelCan, model3dInputMods, modelId, modelOpts, MODEL3D_IMAGE_DEFAULT, takesNoPrompt, videoInputMods } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
@@ -19,7 +19,7 @@ import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
-import { choiceOptions, jsNumber } from "./values.mjs";
+import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
 import { checkVideoWires, videoEntry } from "./video-reference.mjs";
 
@@ -136,16 +136,30 @@ export function deliveredPorts(inp) {
   return new Map(Object.entries(inp || {}).filter(([, value]) => value != null).map(([port, value]) => [port, filled(value)]));
 }
 
+/** The ports that a run delivered several pictures to, for checkRequirements: port → how many. */
+export function deliveredLists(inp) {
+  return new Map(Object.entries(inp || {}).filter(([, value]) => Array.isArray(value) && value.length > 1).map(([port, value]) => [port, value.length]));
+}
+
+/** How many pictures the `images` port of a step will bring, 0 as long as nobody knows. A list of one is only certain when the catalog knows the model. */
+export function plannedPictures(node, fields, pending, catalog) {
+  const makes = node.type === "image" && !pending.has("model") && !pending.has("variations")
+    && catItem(catalog, "image", modelId({ fields }))?.supported_parameters;
+  if (!makes || makes.fixed_image_count > 1) return 0;
+  return Math.min(Math.max(1, wholeNumber(fields.variations, 1)), makes.max_output_images || 1) === 1 ? 1 : 0;
+}
+
 /**
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, media?: Map<string, string>, pending?: Set<string>, catalog?: object }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, pending?: Set<string>, catalog?: object }} given
  *   media: what a port will carry, where the graph already holds it.
+ *   lists: the ports that bring a list of pictures, with their number, or 0 as long as nobody knows it.
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, media = new Map(), pending = new Set(), catalog = null }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), pending = new Set(), catalog = null }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -168,7 +182,7 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
     throw unsupported(`${modelId({ fields: f })} takes no character image — remove the image wire, or pick a model that does`);
   }
   if (type === "lipsync" && known("model") && avatarNeedsPortrait(catalog, f.model) && !has("image")) throw missing(IMAGE);
-  if (type === "edit") checkEditImages(f, { known, has, count });
+  if (type === "edit") checkEditImages(f, { known, has, count, lists, catalog });
   for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
   if (VIDEO_STEPS.has(type) && known("model", "modelOpts")) {
     checkVideoWires(type, videoEntry(catalog, modelId(node)), modelOpts(node), [...ports.keys()].filter(has), media);
@@ -192,9 +206,10 @@ export function checkRequirements(type, node, { ports, media = new Map(), pendin
     if (source ? media.get(source) : known("url")) cleanVoiceSource({ [source]: media.get(source) }, f);
   }
   checkHeldMedia(type, f, { media, ports, known });
-  if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), limits: decideLimits(catalog, modelId({ type, fields: f })) });
+  if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), lists, limits: decideLimits(catalog, modelId({ type, fields: f })) });
   if (type === "model3d" && known("model")) checkModel3d(f, { known, has, count, hasPortOrField, catalog });
-  if (PROMPT_STEPS.has(type) && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
+  const alone = type === "inpaint" && known("model") && takesNoPrompt(catalog, f.model);
+  if (PROMPT_STEPS.has(type) && !alone && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
 
   const step = { ...node, type, fields: f };
   // A chat model that cannot see or hear would be paid for an answer about nothing.
@@ -258,7 +273,7 @@ function checkLimits(type, f, known) {
   }
 }
 
-function checkEditImages(f, { known, has, count }) {
+function checkEditImages(f, { known, has, count, lists, catalog }) {
   // Read the slots themselves: compacting them would promote a lone `image2` garment into the
   // person slot and buy a silently wrong result.
   const roles = known("model") && ruleFor(IMG_INPUT_ROLES, String(f.model || "").trim());
@@ -268,22 +283,30 @@ function checkEditImages(f, { known, has, count }) {
       const slots = roles.map((role, i) => `${role} (${imgSlot(i + 1)})`).join(", ");
       throw missing(`${f.model} needs ${roles.length} images: ${slots} — ${roles.length - holes.length} wired (missing: ${holes.join(", ")})`);
     }
+    // A list would push the pictures after it into the wrong place.
+    const crowded = roles.findIndex((_, i) => lists.get(imgSlot(i + 1)) > 1);
+    if (crowded >= 0) {
+      const port = imgSlot(crowded + 1);
+      throw new NanoodleError(`${f.model} takes one picture as the ${roles[crowded]} (${port}), but its wire brings ${lists.get(port)} — wire a single picture there`, { code: "invalid-input" });
+    }
   }
   if (!count(EDIT_IMG_RE)) throw missing(IMAGE);
-  // Upscalers and vector conversion work without an instruction.
+  // Upscalers, vector conversion and models that work from the picture alone need no instruction.
   if (known("model", "modelOpts", "prompt") && !has("prompt") && !filled(f.prompt) && !/upscal/i.test(f.model || "")
+      && !takesNoPrompt(catalog, f.model)
       && !(f.model === "ideogram/vector" && f.modelOpts?.vector_operation === "convert")) {
     throw missing("no edit instruction");
   }
 }
 
-function checkDecide(f, { known, has, images, limits }) {
+function checkDecide(f, { known, has, images: ports, lists, limits }) {
+  const images = [...lists.values()].reduce((sum, several) => sum + Math.max(1, several) - 1, ports);
   if (images && known("model")) {
     if (!limits) throw unsupported("this decision model can’t see images — pick one that can (e.g. PPLX Decider or Clef)");
     if (images > limits.maxImages) throw unsupported("this decision model takes at most " + limits.maxImages + " images — unwire the extras");
   }
   // The question builder already knows which setups cannot be asked.
-  if (known("mode", "branch", "options", "levels")) decideQuestionFor(decideMode(f), f, images);
+  if (known("mode", "branch", "options", "levels")) decideQuestionFor(decideMode(f), f, [...lists.values()].includes(0) ? Math.max(2, images) : images);
   if (known("question") && !has("text") && !images && !filled(f.question)) {
     throw missing("nothing to judge — wire text or an image into Decide");
   }

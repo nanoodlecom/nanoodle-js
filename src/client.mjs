@@ -91,6 +91,10 @@ function replyText(content) {
   return content.map((part) => (typeof part?.text === "string" ? part.text : "")).join("");
 }
 
+/** What the model thought, as text. Some providers send it as a list. */
+const thinkingText = (reasoning) =>
+  replyText(Array.isArray(reasoning) ? reasoning.map((part) => (typeof part === "string" ? { text: part } : part)) : reasoning);
+
 function notePaymentResponse(payment, response) {
   const requestId = response.headers?.get?.("x-request-id");
   payment.httpStatus = response.status;
@@ -481,7 +485,10 @@ export class NanoClient {
     }
   }
 
-  /** POST /api/v1/chat/completions (non-streaming). Returns the assistant text. */
+  /**
+   * POST /api/v1/chat/completions (non-streaming). Returns the assistant text, and nothing else: it goes
+   * into the next step. opts.onThinking(text) hears what the model thought, when the reply says.
+   */
   async chat(messages, model, opts = {}, io = {}) {
     const body = { model, messages };
     const adjustable = !FIXED_SAMPLING_MODELS.has(model);
@@ -495,13 +502,11 @@ export class NanoClient {
     if (opts.max_tokens != null) body.max_tokens = opts.max_tokens;
     const j = await this._postJson("/api/v1/chat/completions", body, io, (r, call) => this._billedJson(r, call));
     const msg = j.choices?.[0]?.message || {};
-    // empty-string content is a billed-but-empty reply, not a protocol failure — return it
-    // (showThinking can still surface msg.reasoning), matching the editor/play built-in parsers
-    let out = replyText(msg.content);
+    // empty-string content is a billed-but-empty reply, not a protocol failure
+    const out = replyText(msg.content);
     if (out == null) throw emptyResult("no text in response");
-    if (opts.showThinking && msg.reasoning) {
-      out = "```thinking\n" + msg.reasoning + "\n```\n\n" + out;
-    }
+    const thinking = thinkingText(msg.reasoning);
+    if (thinking) opts.onThinking?.(thinking);
     return out;
   }
 

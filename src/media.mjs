@@ -205,9 +205,9 @@ export function clipType(url) {
 
 /** The word an input_audio part has for a sound's format, "" when it is unknown. */
 export function soundFormat(url) {
-  const format = clipType(url).split("/")[1] || "";
+  const format = (clipType(url).split("/")[1] || "").replace(/^x-/, "");
   if (format === "mpeg") return "mp3";
-  return format === "x-wav" || format === "wave" ? "wav" : format;
+  return format === "wave" || format === "vnd.wave" ? "wav" : format;
 }
 
 /** Refuse a clip (what: "audio" or "video") that no chat request can carry. */
@@ -253,6 +253,19 @@ function fileType(stated, bytes, url) {
   return MEDIA_TYPE.test(named) ? named : stated || "application/octet-stream";
 }
 
+/** The bytes of a percent-encoded text. As in a browser, a percent sign that starts no escape stands for itself: width="50%". */
+function percentBytes(text) {
+  const bytes = new TextEncoder().encode(text);
+  if (!text.includes("%")) return bytes;
+  let size = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    const code = bytes[i] === 0x25 ? String.fromCharCode(bytes[i + 1], bytes[i + 2]) : "";
+    if (/^[\da-f]{2}$/i.test(code)) { bytes[size++] = parseInt(code, 16); i += 2; }
+    else bytes[size++] = bytes[i];
+  }
+  return bytes.subarray(0, size);
+}
+
 /** Decode a data: URL into { bytes, mime }. */
 export function dataUrlBytes(url) {
   const comma = url.indexOf(",");
@@ -261,11 +274,26 @@ export function dataUrlBytes(url) {
   const mime = (head.split(";")[0] || "application/octet-stream") || "application/octet-stream";
   const body = url.slice(comma + 1);
   if (/;base64$/i.test(head) || /;base64;/i.test(head + ";")) return { bytes: base64ToBytes(body), mime };
-  try {
-    return { bytes: new TextEncoder().encode(decodeURIComponent(body)), mime };
-  } catch (e) {
-    throw new NanoodleError("a data: URL has a broken percent escape", { code: "invalid-input", cause: e });
+  return { bytes: percentBytes(body), mime };
+}
+
+const USUAL_TYPE = { image: "image/png", video: "video/mp4", audio: "audio/mpeg", model: "model/gltf-binary" };
+
+/**
+ * The file behind a link, as a data: URL of that kind (image, video, audio or model), or null when it
+ * cannot be read or is something else.
+ */
+export async function readFileOfKind(link, kind, { fetch, signal } = {}) {
+  let file;
+  try { file = await downloadMedia(link, { ...(fetch ? { fetch } : {}), signal, what: `the ${kind}`, noPage: true }); }
+  catch {
+    throwIfAborted(signal);
+    return null;
   }
+  const fits = (type) => type.startsWith(kind + "/") || (kind === "audio" && type.startsWith("video/")); // a recording may be both
+  const declared = mediaTypeOf(file.response), found = sniffMime(file.bytes);
+  const type = [declared, found].find(fits) ?? (declared ? null : USUAL_TYPE[kind]);
+  return type && bytesToDataUrl(file.bytes, type);
 }
 
 /** Does this data: URL hold an SVG? Only its start is decoded. A link says no: nobody knows yet what it leads to. */

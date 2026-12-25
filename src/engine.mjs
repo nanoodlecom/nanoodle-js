@@ -4,20 +4,28 @@
  * (workflow.mjs); what a step does is in nodes.mjs.
  */
 import { isBranchDecider } from "./branches.mjs";
+import { modelId } from "./catalog.mjs";
 import { absoluteLink } from "./content-url.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
+import { endpointResolveTarget, isLocalLink } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { EDIT_IMG_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
+import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
+import { readFileOfKind, redactUrl } from "./media.mjs";
+import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
+import { withoutQuietWires } from "./quiet-wires.mjs";
 import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
+import { fitWiredModel } from "./wired-model.mjs";
 
 /** Steps in flight at once unless the caller says otherwise. The same in every executor. */
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
 /** Ports whose value is media a later node will fetch or inline. */
 const HANDED_MEDIA_PORT = /^(?:video|audio2?|image|mask|depth|endframe|keyframe|background|material|model|sheet|paletteImage|(?:presenter|guest)_(?:image|audio))$|^(?:img|image|vid|clip|ref|refvideo|refaudio|frame)\d*$/;
+/** The ports that take a whole list of pictures. */
+const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
 
 export function mediaOutputKeys(node, out) {
@@ -110,17 +118,22 @@ async function publishNodeMedia(client, node, out, { signal, runId, foreign, lef
 }
 
 /**
- * The steps whose output a custom endpoint wrote, also when a local step only passes it on. Their
- * links are never read with the user's NanoGPT key: the endpoint would choose what the key opens.
+ * The steps whose output a custom endpoint wrote, also when a local step only passes it on → the ids of
+ * those endpoints. Their links are never read with the user's NanoGPT key: the endpoint would choose
+ * what the key opens.
  */
 function foreignSteps(order, inbound) {
-  const foreign = new Set();
+  const foreign = new Map();
   for (const n of order) {
-    const { network } = NODE_TYPES[n.type];
-    if (n.type === "endpoint" || (!network && inbound.get(n.id).some((l) => foreign.has(l.from.node)))) foreign.add(n.id);
+    if (NODE_TYPES[n.type].network) continue;
+    const writers = n.type === "endpoint" ? [n.id] : inbound.get(n.id).flatMap((l) => [...(foreign.get(l.from.node) ?? [])]);
+    if (writers.length) foreign.set(n.id, new Set(writers));
   }
   return foreign;
 }
+
+const strangersLink = (url) => new NanoodleError(`${redactUrl(url)} is on your own computer or network, but the custom endpoint that returned it is not, `
+  + "so it was not opened. Have the endpoint return the file itself, or a public link", { code: "download", url });
 
 const isMediaValue = (value) => /^(?:https?|data|blob):/i.test(value);
 const isBlank = (value) => value == null || (typeof value === "string" && value.trim() === "");
@@ -180,6 +193,7 @@ class GraphRun {
     this.controller = controller;
     this.signal = controller.signal;
     this.foreign = foreignSteps(this.order, this.inbound);
+    this.atHome = new Set(); // the custom endpoints with an address on this computer or its network
     this.emit = progressEmitter(onProgress);
     this.slots = slots(maxConcurrency);
     // Without a key every paid call settles its own invoice, which needs its own abort signal.
@@ -187,6 +201,7 @@ class GraphRun {
     this.nodes = Object.fromEntries(plan.graph.nodes.map((n) => [n.id, null]));
     this.settled = new Map();
     this.closedGates = new Map();
+    this.localFiles = new Map(); // kind and link → the file, read once for all steps
     this.errors = [];
     this.gated = [];
     this.payments = [];
@@ -268,7 +283,7 @@ class GraphRun {
       if (inbound === null) { this.skip(step, "branch"); return null; }
     }
     const supplied = [], skipped = [];
-    let failed = null, gatedBy = null;
+    let failed = null, gatedBy = null, offRoute = false;
     for (const link of inbound) {
       const source = this.nodes[link.from.node];
       if (source.status === "done") {
@@ -277,6 +292,7 @@ class GraphRun {
       } else if (source.skipReason === "error") skipped.push(link.from.node);
       else if (source.status === "gated") gatedBy ??= link.from.node;
       else if (source.gatedBy) gatedBy ??= source.gatedBy;
+      else if (source.offRoute) offRoute = true;
       else if (source.status === "error") failed ??= link.from.node;
     }
     throwIfAborted(this.signal);
@@ -294,9 +310,31 @@ class GraphRun {
       this.skip(step, "gated", { gatedBy });
       return null;
     }
+    const unanswered = this.unansweredWire(inbound);
+    if (unanswered && !this.outbound.get(unanswered.from.node).some((link) => this.carries(link))) {
+      throw new NanoodleError(`${this.nameOf(unanswered.from.node)} returned no ${unanswered.from.port}, which this step is wired to — `
+        + "wire the output that it did return, or change its mode", { code: "missing-input" });
+    }
+    if (unanswered || offRoute) {
+      rec.offRoute = true;
+      this.skip(step, "branch");
+      return null;
+    }
     const conflict = competingInputIssues(supplied.map(({ link }) => link))[0];
     if (conflict) throw new NanoodleError(conflict, { code: COMPETING_INPUT_WIRES });
-    return supplied;
+    return withoutQuietWires(n, this.fields.get(n.id), supplied, (id) => ({ node: this.byId.get(id), out: this.nodes[id].out }));
+  }
+
+  carries({ from }) { return this.nodes[from.node]?.out?.[from.port] != null; }
+
+  /**
+   * A wire from a custom endpoint that returned nothing for this step: its mode can be switched to another kind of
+   * result than the step is wired to. The step would then run, and be paid for, on what is saved in its fields.
+   * Not when another wire fills the same input.
+   */
+  unansweredWire(inbound) {
+    return inbound.find(({ from, to }) => this.byId.get(from.node).type === "endpoint" && this.nodes[from.node].status === "done"
+      && !inbound.some((link) => (link.from.node === from.node || link.to.port === to.port) && this.carries(link)));
   }
 
   /** Sort wired values into port inputs and field overrides. */
@@ -320,6 +358,8 @@ class GraphRun {
         if (port === "language") fields.languagePicked = fields.language; // a choice (audio-params.mjs)
       }
     }
+    const own = this.fields.get(n.id), fitted = brought.has("model") ? fitWiredModel(n, fields, { catalog: this.catalog, saved: own, wired: brought }) : null;
+    if (fitted) ({ fields } = fitted);
     // The floor applies to the resolved frame count, which a wire can override.
     // The extractor still uses the requested stride and range.
     if (n.type === "vframes") {
@@ -327,14 +367,15 @@ class GraphRun {
       const count = Math.max(1, Math.min(MAX_FRAMES, wholeNumber(fields.frames, 1)));
       if (floor > count) fields = { ...fields, frames: String(floor) };
     }
+    if (n.type === "endpoint") this.checkEndpoint({ ...n, fields }, inp, supplied);
     // Whether a Decide routes is fixed by the graph: the plan was built on it.
     if (n.type === "decide" && fields.branch !== n.fields.branch) fields = { ...fields, branch: n.fields.branch };
-    return { inp, fields };
+    return { inp, fields, notSent: fitted?.notSent ?? [] };
   }
 
   /**
    * The media a wire brings. A list of pictures (`images`) goes on whole to the steps that take
-   * several on one port; the others get the first.
+   * several pictures; the others get the first.
    */
   async wiredMedia(n, link, value) {
     const read = async (item) => {
@@ -343,16 +384,59 @@ class GraphRun {
       const media = typeof item !== "string" ? null
         : this.foreign.has(link.from.node) ? foreignLink(item)
         : await withSignal(() => this.client.resolveContentUrl(item, { signal: this.signal }), this.signal);
-      if (media != null && isMediaValue(media)) return media;
+      if (media != null && isMediaValue(media)) return this.openLink(n, link, media);
       throw new NanoodleError(`the ${link.to.port} port needs a link to a file or the file itself, but ${this.nameOf(link.from.node)} gave something else`, { code: "invalid-input" });
     };
     if (!Array.isArray(value)) return read(value);
     const list = value.filter((item) => !isBlank(item));
-    const takesList = n.type === "endpoint" || (n.type === "edit" && EDIT_IMG_RE.test(link.to.port));
+    const takesList = n.type === "endpoint" || LIST_PORTS[n.type]?.test(link.to.port);
     if (!takesList || list.length < 2) return read(list[0]);
     const media = [];
     for (const item of list) media.push(await read(item));
     return media;
+  }
+
+  /**
+   * NanoGPT cannot open a link to the user's own computer or network, so a paid step gets the file, and
+   * another custom endpoint does too. Whoever wrote such a link chooses what is read on that network. So
+   * only one that the user put into an input step is read, or that an endpoint on this network returned.
+   */
+  async openLink(n, { from, to }, media) {
+    if (!isLocalLink(media)) return media;
+    const { network: paid } = NODE_TYPES[n.type], foreign = this.foreign.has(from.node), endpoint = n.type === "endpoint";
+    if (foreign && !this.isHomeLink(from.node, media)) {
+      if (endpoint) return media;
+      throw strangersLink(media);
+    }
+    if (!paid && !(foreign && endpoint)) return media;
+    if (!foreign && isLocalLink(this.client.baseUrl)) return media;
+    const kind = /audio|video|^model$/.exec(to.port)?.[0] ?? "image", key = `${kind} ${media}`;
+    const refuse = (why, instead) => { throw new NanoodleError(`NanoGPT can't open ${redactUrl(media)}, which is on your own computer or network, and ${why}. ${instead}, or use a public link`, { code: "download", url: media }); };
+    if (!foreign && !this.isUsersLink(media)) refuse("only an input step or a custom endpoint may bring such a link", "Put the file into an input step");
+    const read = () => withSignal(() => readFileOfKind(media, kind, { fetch: this.client.fetch, signal: this.signal }), this.signal);
+    if (!this.localFiles.has(key)) this.localFiles.set(key, read());
+    // The server may still be writing it, and without it the step cannot be paid for.
+    const file = await this.localFiles.get(key) ?? (paid && foreign ? await read() : null);
+    if (file || !paid) return file ?? media;
+    refuse(`the ${kind} could not be read there`, foreign ? "Have your server return the file itself" : "Put the file itself into the input step");
+  }
+
+  /** Did the user put this link into an input step of the graph? */
+  isUsersLink(media) {
+    return [...this.byId.values()].some((n) => /upload$/.test(n.type) && Object.values(this.fields.get(n.id) ?? {}).includes(media));
+  }
+
+  /** Did a custom endpoint on this computer or its network return exactly this link, which `id` gives or passes on? */
+  isHomeLink(id, media) {
+    return [...this.foreign.get(id)].some((writer) => this.atHome.has(writer)
+      && Object.values(this.nodes[writer].out ?? {}).flat().includes(media));
+  }
+
+  /** Note where a custom endpoint is, before it is asked. In a chat the sound itself goes out, so it must not come from a link that stays closed. */
+  checkEndpoint(n, inp, supplied) {
+    const { url, mode } = endpointResolveTarget(n, inp), sound = supplied.find(({ link }) => link.to.port === "audio")?.link.from.node;
+    if (isLocalLink(url)) this.atHome.add(n.id);
+    if (mode === "chat" && this.foreign.has(sound) && isLocalLink(inp.audio) && !this.isHomeLink(sound, inp.audio)) throw strangersLink(inp.audio);
   }
 
   async work(step, supplied) {
@@ -365,6 +449,7 @@ class GraphRun {
     // and report it below. The graph's own prompts are never rewritten to avoid this.
     const { fields, trimmed } = withFittedPrompt(n, resolved.fields, { catalog: this.catalog, learned: this.promptCaps });
     this.startStep(step, fields.timeoutMs);
+    for (const entry of resolved.notSent) this.note(step, "setting-dropped", notSentMessage(entry, modelId({ fields })));
     // A fitted prompt changed what this run pays for — never silent, even headless.
     if (trimmed) {
       this.promptTrims.push({ nodeId: n.id, name, ...trimmed });

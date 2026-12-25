@@ -8,10 +8,12 @@
  * not use as it is, for a warning. { field, value } was left out because nothing says that the model
  * takes the setting; { field, value, used } gave way to a value that the model offers. With `copy`
  * the value stood in modelOpts and gave way to the step's own; with `filledIn` nobody chose it.
+ * What a step saved for another model than the one a wire names is taken out first: wired-model.mjs.
  */
 import { isAirModel } from "./air.mjs";
 import { modelId, modelOpts } from "./catalog.mjs";
 import { ASPECT_RATIO_MODELS, EXTRA_IMAGE_SIZES, SAMPLE_COUNT_MODELS, ruleFor } from "./model-rules.mjs";
+import { isAutomatic, sidesOf, sourceShape } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber, yesNo } from "./values.mjs";
 
@@ -30,8 +32,8 @@ const NAMED_SHAPES = { square: 1, landscape: 3 / 2, portrait: 2 / 3 };
 function shapeOf(text) {
   const named = ruleFor(NAMED_SHAPES, text.toLowerCase());
   if (named) return named;
-  const m = /^(\d+)\s*[x×*:]\s*(\d+)$/i.exec(text);
-  return m && +m[1] > 0 && +m[2] > 0 ? m[1] / m[2] : null;
+  const sides = sidesOf(text);
+  return sides && sides.w / sides.h;
 }
 const firstNumber = (text) => /-?\d+(?:\.\d+)?/.exec(text)?.[0] ?? null;
 
@@ -109,10 +111,20 @@ export function chatSettings(node, row) {
 
 const texts = (list) => (Array.isArray(list) ? list : []).filter((s) => typeof s === "string" && !isUnset(s));
 
-/** The shapes a picture model takes as aspect_ratio beside its size. A list that only repeats the sizes is none. */
-function aspectList(sp) {
-  const sizes = texts(sp.resolutions), shapes = texts(sp.aspect_ratio);
-  return shapes.length > 1 && shapes.some((s) => !sizes.includes(s)) ? shapes : null;
+/**
+ * What a picture model lists: its sizes, and the shapes it takes as aspect_ratio beside them, or null.
+ * A list that only repeats the sizes is none: then the size carries the shape.
+ */
+function imageLists(node, row) {
+  const sizes = texts(row?.supported_parameters?.resolutions), ratios = texts(row?.supported_parameters?.aspect_ratio);
+  const shapes = ratios.length > 1 && ratios.some((s) => !sizes.includes(s)) ? ratios : null;
+  if (sizes.length) sizes.push(...(ruleFor(EXTRA_IMAGE_SIZES, modelId(node)) ?? []));
+  return { sizes, shapes };
+}
+
+/** Does a picture step leave the shape to its model? Only the setting that holds the shape counts, and only for a model that the catalog has. */
+export function leavesShapeToModel(node, row) {
+  return !!row && isAutomatic(node.fields[imageLists(node, row).shapes ? "aspect" : "size"]);
 }
 
 const within = (d, round = (n) => n) => { const range = rangeOf(d); return range && ((n) => round(clamp(n, range))); };
@@ -125,11 +137,14 @@ const IMAGE_KNOBS = [
   ["promptExpansion", "enable_prompt_expansion", yesNo, (d) => (d === true || (d !== null && typeof d === "object")) && asChosen],
 ];
 
-/** For a picture step. A size always goes out. `taken` are the keys that already go out: modelOpts, LoRA and AIR parameters. */
-export function imageSettings(node, row, taken = {}) {
-  const f = node.fields, sp = row?.supported_parameters, send = {}, notSent = [];
-  const sizes = texts(sp?.resolutions);
-  if (sizes.length) sizes.push(...(ruleFor(EXTRA_IMAGE_SIZES, modelId(node)) ?? []));
+/**
+ * For a picture step. A size always goes out. `taken` are the keys that already go out: modelOpts, LoRA and AIR
+ * parameters. An edit with matchSource can also give `open`: { key, values }, what can go out for that key once
+ * the size { w, h } of its first picture is known and passed in as `source`.
+ */
+export function imageSettings(node, row, taken = {}, source) {
+  const f = node.fields, sp = row?.supported_parameters, send = {}, { sizes, shapes } = imageLists(node, row);
+  let notSent = [];
   if (isUnset(f.size)) send.size = !sizes.length || sizes.includes("1024x1024") ? "1024x1024" : sizes[0];
   else {
     send.size = sizes.length ? fromList(f.size, sizes, sizes[0]) : f.size;
@@ -137,12 +152,19 @@ export function imageSettings(node, row, taken = {}) {
   }
 
   const copied = isUnset(f.aspect) && !isUnset(taken.aspect_ratio);
-  const shapes = sp && aspectList(sp), own = sp ? undefined : ruleFor(ASPECT_RATIO_MODELS, modelId(node));
+  const own = sp ? undefined : ruleFor(ASPECT_RATIO_MODELS, modelId(node));
   if (shapes && !copied) {
     const used = send.aspect_ratio = isUnset(f.aspect) ? shapes[0] : fromList(String(f.aspect), shapes, shapes[0]);
     if (!isUnset(f.aspect) && !isSame(f.aspect, used)) notSent.push({ field: "aspect", value: f.aspect, used });
   } else if (own && !copied) send.aspect_ratio = isUnset(f.aspect) ? own : String(f.aspect);
   else if (!sp && !own && !isUnset(f.aspect) && isUnset(taken.aspect_ratio)) notSent.push({ field: "aspect", value: f.aspect });
+
+  const [field, key, listed] = shapes ? ["aspect", "aspect_ratio", shapes] : ["size", "size", sizes];
+  const match = f.matchSource === true && node.type !== "image" ? sourceShape(listed, send[key] ?? taken[key], source) : null;
+  if (match?.value) {
+    send[key] = match.value;
+    notSent = notSent.filter((entry) => entry.field !== field);
+  }
   notSent.push(...overruled(taken, send));
 
   for (const [field, key, read, offer] of IMAGE_KNOBS) {
@@ -154,7 +176,7 @@ export function imageSettings(node, row, taken = {}) {
     if (!sp && !(field === "negativePrompt" && isAirModel(node))) notSent.push({ field, value });
     else if (fit && send[key] !== value) notSent.push({ field, value, used: send[key] });
   }
-  return { send, notSent };
+  return { send, notSent, ...(match?.open ? { open: { key, values: match.open } } : {}) };
 }
 
 /* ---- video ---- */

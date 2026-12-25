@@ -9,7 +9,10 @@
 - **Video steps take every extra input that the model lists**: end frames, reference pictures, clips and sounds, a sound for the lips, a second voice, presenter and guest, and lists of shots, elements or keyframes. Each goes out under the name that the model's catalog entry uses, up to the number the model takes. What is left out is listed as a warning, also an end frame or a sound that gives way to one saved in `modelOpts`.
 - **More settings that only some models take reach the model, as in the editor.** Pictures send `negativePrompt`, `steps`, `guidance` and `promptExpansion` beside `aspect`. Video and Music send `num_samples`. Most need `--catalog`. `inspect` lists them, and `--set` and wires can change them. On `edit` and `inpaint` that holds for `aspect` only, and the others go out as saved.
 - **Every setting that the model does not get as chosen is reported** with the warning `setting-dropped`. In 0.17.2 only a language was. The warning names the setting and the model.
-- **An SVG works in `resize`, `inpaint`, `composite`, `depthshift` and `decide`.** It is drawn at the size the editor gives it, which needs Chromium. Scripts in it do not run, and nothing is fetched for it.
+- **An SVG works in `resize`, `composite`, `depthshift` and every step that sends a picture to a model.** It is drawn by Chromium, as in the editor. Scripts in it do not run, and nothing is fetched for it.
+- **`matchSource: true` on `edit` and `inpaint` keeps the shape of the source picture.** The model gets its automatic shape, or else the listed one that is nearest to the picture.
+- **An LLM and a Decide step get every picture of a list wired from `images`.** They used to see only the first.
+- The estimate covers Topaz upscalers and restorers, MoGe 3D models and web searches. When the size of a picture is not known, it is the least that the run can cost, and a guess.
 - `--catalog` takes a sixth list, `decision`. A Decide step reads its picture limits there first, then under `chat`. A text-only model in that list is refused before anything is paid.
 - Settings have a new kind, `color`: six hexadecimal digits, with or without `#`.
 
@@ -17,6 +20,12 @@
 - **Everything that a step returned is saved, not only its main output.** A run used to pay for four variations and keep one. The other pictures, the matte, cutout and maps that come with a video or 3D model, the layout and preview of `slice-3d`, the picture and scores of `decide` and the layer notes of `edit` are now in `extraOutputs`, and with `--save-step` in `stepFiles`. One that cannot be saved fails the run with `output-save-failed` and its link.
 - **With a catalog, a value that the model does not offer goes out as one that it does**, as in the editor. For a video that is the default, for a number of samples and for the length of Music and Remix the nearest one. It used to go out as it was, `fps` too. A blank `resolution` or `fps` of a video goes out as the default. The size and the `aspect` of a picture become the first one that the model offers, `aspect` also when it is blank, and a `reasoningEffort` becomes `medium`, or the first one offered.
 - **The step's own `fps` and picture `aspect` win over a copy in `modelOpts`**, as its length and resolution did before. In 0.17.2 the copy won. A warning names a copy that is not used.
+- **With Show thinking, the model's thoughts are beside the answer**: in `result.nodes[id].out.thinking` in the library, and in `nodes.<id>.thinking` in the JSON report. The text is the answer alone, so the next step no longer gets the thoughts.
+- **A branching Decide without text to pass on only says whether the next step runs.** A prompt that is typed there is no longer replaced by the word yes or no.
+- An optional Text step that is left empty no longer blanks the field it is wired to.
+- **When a wire names another model for an LLM, Image, Edit or Inpaint step, settings that this model does not have are left out.** Its size and aspect are held to the lists of the new model, and an effort that it does not list is left to it.
+- **A link to your own computer or network is opened for a step at NanoGPT, which gets the file itself**, when you put it into an input step, or when it comes from a custom endpoint that is on your computer or network too. When the file cannot be read, the step stops before it is paid for. Such a link from any other custom endpoint is never opened: a graph from a stranger could otherwise read a camera or a server on your network.
+- A graph in which two wires always compete for one input is refused before anything is paid.
 - Speech sends its `language` without a catalog too, to the model families that are known to take one. The `ar` that the editor used to fill in for HeyGen still stays out unless somebody picked it. `auto` goes out to a model that lists it and has another default.
 - **With a catalog, a LoRA goes only to a video model that lists one**, and a `reasoningEffort` only to a model that reasons, as in the editor.
 - **A song model that needs lyrics and has none stops the run before it starts**: Mureka Generate Song and Yue2, in Music and Remix. The provider used to refuse the request, after the steps before it were paid.
@@ -28,7 +37,13 @@
 ### Fixed
 - **Mirelo SFX makes the number of samples that is saved in the step.** Music and video steps used to make, and bill, two. The file type goes out under the name the model knows, and sound effect models no longer get lyrics or `instrumental`.
 - **The estimate of a video step follows its `num_samples`**, and the `fps` that goes out for a blank one.
-- Reference pictures of a video are made smaller when the request would be too large.
+- Reference pictures of a video are made smaller when the request would be too large. The step was refused before.
+- **SVG, GIF, AVIF and other pictures are turned into PNG for models, which read only PNG, JPEG and WebP.** When the PNG is too large to send, it goes out as a JPEG of the same size.
+- **Pictures larger than a model takes are made smaller before they are sent**, with the warning `image-resized`.
+- `edit` and `inpaint` run without a prompt on models that take none, such as background removers.
+- Google and Bria virtual try-on and Bria product holding are refused before payment when one of their two pictures is missing.
+- When a custom endpoint returns another kind of result than a step is wired to, the step no longer runs, and is not paid for, on its saved prompt.
+- A data URL written by hand may hold a bare percent sign, such as `width="50%"` in an SVG.
 - **A picture that is made much smaller keeps its thin lines, and a cut-out gets no dark line at its edge.** Every pixel now counts in `resize`, `composite` and `inpaint`, and colors count by their opacity there and in `decide`. The pixels of such a picture differ from those of 0.17.
 - **`vframes`, `combine` and `soundtrack` read uneven clips, screen and browser recordings, and clips that do not state their length.** They used to fail, drop or repeat pictures, or take an earlier picture than the last. Counting back from the end takes the picture that is on screen at that time.
 - `vframes` and `combine` show clips with wide or narrow pixels, such as DV, in their real shape.
@@ -50,9 +65,9 @@
 - **The estimate uses the catalog's own rate for edits, longer clips, motion from a clip and references**, and adds the fees for reference pictures. An edit was often priced at about half. With a LoRA it uses the LoRA's rates and fees.
 - **An estimate that depends on the length of a wired clip is a guess**, because that length is not known before the run. With `strict` it has no price.
 - The estimate counts only the references that the model takes, and no longer charges reference clips and sounds as pictures. Videos above 30 frames a second get the dearer rate when the catalog has one. Two voices are priced by both lengths, as a guess.
-- `resize` makes see-through parts of a WebP, GIF or AVIF black, as in the editor. They used to show the colors stored under them.
+- `resize` keeps the see-through parts of a WebP, GIF, AVIF or SVG by writing a PNG, as in the editor. They used to show the colors stored under them.
 - The first picture of an animated WebP is used in `resize`, `inpaint`, `composite`, `depthshift` and `decide`.
-- An AVIF file given as an input goes out as `image/avif`, and an SVG that starts with a document type is recognised. They were called a video and text.
+- An AVIF file given as an input and an SVG that starts with a document type are recognised. They were called a video and text.
 - A `render3d` video with a `transparent` background has soft edges on black. They were jagged.
 - `render3d` left an empty folder named `org.chromium.Chromium.*` or `com.google.Chrome.*` in the temporary folder each time it ran with full Chrome.
 - `render3d` with full Chrome no longer connects to Google. Chrome did so by itself when it started.

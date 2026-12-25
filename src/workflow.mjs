@@ -8,7 +8,7 @@ import { DEFAULT_MAX_CONCURRENCY, executeGraph } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { isDataUrl, isSvgUrl, MediaRef, MEDIA_INLINE_MAX } from "./media.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
-import { checkRequirements, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
+import { checkRequirements, plannedPictures, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { planBranches } from "./branches.mjs";
@@ -124,12 +124,12 @@ function heldMedia({ from, to }, byId, fields, pending) {
   return field && !pending.get(from.node).has(field) ? fields.get(from.node)[field] : undefined;
 }
 
-/** Is this wire sure to bring an SVG, from an upload step or from a model that makes nothing else? */
-function bringsSvg(link, byId, fields, pending) {
+/** Is this wire sure to bring an SVG? "file" when an upload step holds it, "result" when a model makes nothing else, which can come as a link. */
+function svgFrom(link, byId, fields, pending) {
   const { node, port } = link.from, { type } = byId.get(node);
-  if (type === "upload") return isSvgUrl(heldMedia(link, byId, fields, pending));
-  return ["image", "edit", "inpaint"].includes(type) && /^images?$/.test(port) &&
-    !pending.get(node).has("model") && SVG_MODELS.has(String(fields.get(node).model ?? "").trim());
+  if (type === "upload") return isSvgUrl(heldMedia(link, byId, fields, pending)) ? "file" : null;
+  const makes = ["image", "edit", "inpaint"].includes(type) && /^images?$/.test(port) && !pending.get(node).has("model");
+  return makes && SVG_MODELS.has(String(fields.get(node).model ?? "").trim()) ? "result" : null;
 }
 
 /** The same failure, saying which step it belongs to. */
@@ -379,8 +379,13 @@ export class Workflow {
       const wires = inbound.get(n.id).filter((l) => !isFieldWire(n, l));
       const ports = new Map(wires.map((l) => [l.to.port, !isEmptyUpload(byId.get(l.from.node), fields, pending)]));
       const media = new Map(wires.map((l) => [l.to.port, heldMedia(l, byId, fields, pending)]));
-      const svg = new Set(wires.filter((l) => bringsSvg(l, byId, fields, pending)).map((l) => l.to.port));
-      const given = { ports, media, svg, pending: pending.get(n.id), catalog: this.catalog };
+      const svg = new Map(wires.map((l) => [l.to.port, svgFrom(l, byId, fields, pending)]).filter(([, from]) => from));
+      const lists = new Map();
+      for (const { from, to } of wires) {
+        // Two sides of a Decide can share the port: then one that nobody knows leaves it open.
+        if (from.port === "images" && lists.get(to.port) !== 0) lists.set(to.port, plannedPictures(byId.get(from.node), fields.get(from.node), pending.get(from.node), this.catalog));
+      }
+      const given = { ports, lists, media, svg, pending: pending.get(n.id), catalog: this.catalog };
       try {
         checkRequirements(n.type, { ...n, fields: fields.get(n.id) }, given);
       } catch (e) {

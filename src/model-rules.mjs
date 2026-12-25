@@ -22,7 +22,7 @@ export const FIXED_SAMPLING_MODELS = new Set(["google/gemini-4-carbon"]);
 /** Decision models NanoGPT took away → the one that took over. */
 export const RETIRED_DECIDE_MODELS = { "perplexity/pplx-decider-v1.1-27b": "perplexity/pplx-decider-v1.2" };
 
-/* ---- images (model-settings.mjs, requirements.mjs) ---- */
+/* ---- images (model-settings.mjs, requirements.mjs, tools.mjs) ---- */
 
 /**
  * Image models that take their shape as aspect_ratio beside a size in megapixels → the shape sent
@@ -43,7 +43,16 @@ export const EXTRA_IMAGE_SIZES = { "gpt-image-2.6-flare": ["960x960"], "gpt-imag
  */
 export const IMG_INPUT_ROLES = {
   "flux-pro/v1/vto": ["person", "garment"],
+  "google/virtual-try-on": ["person", "garment"],
+  "bria/virtual-try-on": ["person", "garment"],
+  "bria/product-holding": ["person", "product"],
 };
+
+/** The longest long and short side of a picture, for models that say so in their description only (picture-size.mjs). */
+export const PICTURE_SIDES = { "bytedance/dreamactor-v2": [1920, 1080] };
+
+/** Models whose listed price is for each started block of this many megapixels, which they say in their description only (area-pricing.mjs). */
+export const PICTURE_BLOCKS = { "topaz/restore/image": 4 };
 
 /** Models whose pictures are always SVG. */
 export const SVG_MODELS = new Set(["ideogram/vector", "recraft-ai/recraft-vectorize/image-to-vector"]);

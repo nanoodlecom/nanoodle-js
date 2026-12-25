@@ -86,6 +86,8 @@ const UPRIGHT = [[], [], ["hflip"], ["hflip", "vflip"], ["vflip"], ["transpose=0
 
 /** The ffmpeg filters that lay a picture on black, before it is scaled. Its opacity is kept beside it. */
 const ON_BLACK = ["format=gbrap", "premultiply=inplace=1"];
+/** The pixel formats of ffmpeg that can have see-through parts. */
+const WITH_ALPHA = /^(?:rgba|bgra|argb|abgr|gbrap|yuva|ya\d|ayuv|vuya|pal8)/;
 
 /** Upright pixels of a PNG: { w, h, rgba }. */
 async function pngPixels(bytes, breathe) {
@@ -94,7 +96,8 @@ async function pngPixels(bytes, breathe) {
   return { w: width, h: height, rgba: data };
 }
 
-async function drawSvg(bytes, type, plan, signal) {
+/** See page-drawing.mjs. */
+export async function drawSvg(bytes, type, plan, signal) {
   const page = await headless(() => import("./page-drawing.mjs"));
   return page.drawSvg(bytes, type, plan, { signal });
 }
@@ -129,17 +132,17 @@ async function ownPixels(bytes, { signal, size, breathe = breather(signal) } = {
   } catch { return null; } // ffmpeg reads larger ones
 }
 
-/** Write a picture for ffmpeg. Returns its path, its upright size, and the filters that turn it upright. */
+/** Write a picture for ffmpeg. Returns its path, its upright size, the filters that turn it upright, and whether it may have see-through parts. */
 async function writePicture(dir, name, stored, url, signal) {
   const upright = sniffMime(stored) === PNG && pngOrientation(stored) === 1;
   const own = !upright && await ownPixels(stored, { signal });
-  if (own) return { file: await writeInput(dir, name, await encodePngRgba(own.w, own.h, own.rgba)), turn: [], w: own.w, h: own.h };
+  if (own) return { file: await writeInput(dir, name, await encodePngRgba(own.w, own.h, own.rgba)), turn: [], w: own.w, h: own.h, alpha: seeThrough(own) };
   const { tag, bytes } = sniffMime(stored) === JPEG ? takeJpegOrientation(stored) : { tag: 1, bytes: stored };
   const file = await writeInput(dir, name, bytes, url);
-  const { streams } = await ffprobe(["-select_streams", "v:0", "-show_entries", "stream=width,height"], file, { signal });
-  const { width, height } = streams?.[0] ?? {};
+  const { streams } = await ffprobe(["-select_streams", "v:0", "-show_entries", "stream=width,height,pix_fmt"], file, { signal });
+  const { width, height, pix_fmt } = streams?.[0] ?? {};
   if (!(width > 0 && height > 0)) throw unreadable("couldn't read that image");
-  return { file, turn: UPRIGHT[tag], ...(tag >= 5 ? { w: height, h: width } : { w: width, h: height }) };
+  return { file, turn: UPRIGHT[tag], alpha: !pix_fmt || WITH_ALPHA.test(pix_fmt), ...(tag >= 5 ? { w: height, h: width } : { w: width, h: height }) };
 }
 
 /** Upright pixels of any picture. */
@@ -283,9 +286,9 @@ function assertOutputSize(w, h) {
 }
 
 /**
- * Resize/crop an image URL. mode: fit | fill | exact. A PNG stays a PNG and needs no other program;
- * anything else comes back as a JPEG, on black. The size is only limited in pixels: whether the result fits
- * into a request is up to the step that sends it.
+ * Resize/crop an image URL. mode: fit | fill | exact. A PNG stays a PNG and needs no other program.
+ * Anything else comes back as a JPEG, or as a PNG when some of the result is see-through. The size is only
+ * limited in pixels: whether the result fits into a request is up to the step that sends it.
  */
 export async function resizeCropImage(url, mode, width, height, { fetch, signal } = {}) {
   throwIfAborted(signal);
@@ -305,17 +308,28 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
     await drawImage(canvas, img, { x: p.dx, y: p.dy, w: p.dw, h: p.dh }, { breathe });
     return canvasPng(canvas);
   }
-  if (type === SVG) return drawSvg(bytes, JPEG, planFor, signal);
+  if (type === SVG) return drawSvg(bytes, null, planFor, signal);
   return withTemp(async (dir) => {
-    const { file, turn, w, h } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
+    const { file, turn, alpha, w, h } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     const { cw, ch, dw, dh } = planFor(w, h);
     const scale = dw === cw && dh === ch ? [`scale=${cw}:${ch}`]
       : [`scale=${cw}:${ch}:force_original_aspect_ratio=increase`, `crop=${cw}:${ch}:exact=1`];
-    const out = file + ".out.jpg";
-    const flat = type === JPEG ? [] : ON_BLACK;
-    await ffmpeg(["-i", file, "-vf", [...turn, ...flat, ...scale].join(","), "-frames:v", "1", "-q:v", "2", out], { signal });
-    return bytesToDataUrl(await readOutput(out), JPEG);
+    const draw = async (ending, filters, ...more) => {
+      const out = file + ending;
+      await ffmpeg(["-i", file, "-vf", [...turn, ...filters].join(","), "-frames:v", "1", ...more, out], { signal });
+      return readOutput(out);
+    };
+    if (alpha) {
+      const png = await draw(".out.png", [...ON_BLACK, ...scale, "format=gbrap", "unpremultiply=inplace=1"], "-pix_fmt", "rgba");
+      if (seeThrough(await decodePng(png, false, breather(signal)))) return bytesToDataUrl(png, PNG);
+    }
+    return bytesToDataUrl(await draw(".out.jpg", scale, "-q:v", "2"), JPEG);
   });
+}
+
+function seeThrough({ rgba }) {
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return true;
+  return false;
 }
 
 /* ---------- fitting a picture into a request (more in image-fit.mjs) ---------- */

@@ -58,7 +58,7 @@ export async function drawTexture(recipe, { signal, drawings = new Map() } = {})
 }
 
 /**
- * An SVG as a data URL of `type`: a PNG, or a JPEG on black.
+ * An SVG as a data URL of `type`. With null it is a PNG when some of the picture is see-through, else a JPEG.
  * @param {(width: number, height: number) => { cw, ch, dx, dy, dw, dh }} plan gets the size a browser gives the
  *   SVG, and answers with the size of the picture and where on it the SVG goes
  */

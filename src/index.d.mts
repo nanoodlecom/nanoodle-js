@@ -136,7 +136,7 @@ export type NodeStatus = "done" | "error" | "gated" | "skipped";
 
 export interface NodeRun {
   status: NodeStatus;
-  /** Raw port values. Media are data: or http(s) URLs. */
+  /** Raw port values. Media are data: or http(s) URLs. An LLM step with showThinking has the model's thoughts in `thinking`. */
   out: Record<string, any> | null;
   error?: string | null;
   /** USD. null when no price was reported. */
@@ -144,7 +144,7 @@ export interface NodeRun {
   ms?: number | null;
   /** The provider's job id, also kept on a failure, so that a paid job can be traced. */
   runId?: string | null;
-  /** Why a step was skipped: behind a closed gate, on a branch not taken, or failed with onError "skip". */
+  /** Why a step was skipped: behind a closed gate, on a branch not taken (or wired to what a custom endpoint did not return), or failed with onError "skip". */
   skipReason?: "gated" | "branch" | "error";
   /** The Decide step that closed the gate. */
   gatedBy?: string;
@@ -395,6 +395,7 @@ export class NanoClient {
   /** How long a request that can bill may take to answer. null is no limit. */
   submitTimeoutMs: number | null;
   maxPollFailures: number;
+  /** The answer alone. `options.onThinking(text)` is called with the model's thoughts when the reply has them. */
   chat(messages: any[], model: string, options?: Record<string, any>, hooks?: CallHooks): Promise<string>;
   decide(body: Record<string, any>, hooks?: CallHooks): Promise<any>;
   image(request: {

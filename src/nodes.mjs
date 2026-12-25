@@ -4,12 +4,12 @@ import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { airParams } from "./air.mjs";
 import { audioParams, filledText } from "./audio-params.mjs";
-import { catItem, chatModelCan, modelId as mdl, modelOpts, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
+import { catItem, chatModelCan, modelId as mdl, modelOpts, model3dInputMods, MODEL3D_IMAGE_DEFAULT, takesNoPrompt, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { AUDIO_URL_MODELS, MESH_MODE_MODELS } from "./model-rules.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx } from "./graph.mjs";
-import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredPorts, soundTooLong } from "./requirements.mjs";
+import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredLists, deliveredPorts, soundTooLong } from "./requirements.mjs";
 import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
 import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, soundFormat } from "./media.mjs";
 import {
@@ -17,6 +17,10 @@ import {
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
   compositeImages, depthShiftVideo,
 } from "./local-media.mjs";
+import { modelImage, pictureSize } from "./image-fit.mjs";
+import { throwIfAborted } from "./deadline.mjs";
+import { withinLimit } from "./http.mjs";
+import { pictureLimit } from "./picture-size.mjs";
 import { dropsSeam } from "./video-ops.mjs";
 import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
@@ -90,6 +94,27 @@ async function fitImage(url, ctx, what, budget = INLINE_IMAGE_BUDGET) {
   return out;
 }
 
+/** Pictures as the step's model takes them (modelImage), before they share the room in the request. */
+function modelPictures(n, pictures, ctx) {
+  const limit = pictureLimit(ctx?.catalog, n.type, n.fields);
+  return Promise.all(pictures.map(async ({ url, what }) => {
+    const onShrink = ({ from, to }) =>
+      noteChanged(ctx, "image-resized", `${what} made smaller for ${mdl(n)}, which takes no larger one: ${to.w}×${to.h} instead of ${from.w}×${from.h}`);
+    return { what, url: await modelImage(url, { ...mediaOpts(ctx), limit, onShrink }) };
+  }));
+}
+
+/** How long the link to a picture may take to show its shape. */
+const LOOK_MS = 10 * 1000;
+
+/** The size of the picture that an edit starts from, null when that cannot be told in time. */
+async function sourceSize(url, { fetch, signal }) {
+  const size = await withinLimit((limit) => pictureSize(url, { fetch, signal: limit.signal }),
+    { signal, ms: LOOK_MS, message: "the picture takes too long to load" }).catch(() => null);
+  throwIfAborted(signal);
+  return size;
+}
+
 /** The characters that a file takes in a request. A link takes next to none. */
 const inlineLength = (url) => (isDataUrl(url) ? url.length : 0);
 /** The bytes that a text takes in a request. */
@@ -115,14 +140,15 @@ const filesTooLarge = (cause) => new NanoodleError("the files of this step are t
   + "use fewer, smaller or shorter ones, or hosted links", { code: "body-too-large", ...(cause ? { cause } : {}) });
 
 /**
- * Send a request with pictures in it. They go out as they are when everything fits. Otherwise the originals are
- * made to fit into the room that the rest of the request leaves, each into the same share of it.
+ * Send a request with pictures in it, as the step's model takes them (modelPictures). When everything fits, they go out like that.
+ * Otherwise they are made to fit into the room that the rest of the request leaves, each into the same share of it.
  * @param {{ url: string|null, what: string }[]} pictures
  * @param {number} other characters of the sound, clips and long texts beside them, which are never made smaller
  * @param {(urls: string[]) => Promise} send posts the request
  * @param {(cause?: Error) => Promise<Error>} [refused] the error when it cannot be made to fit
  */
-async function sendPictures(pictures, other, ctx, send, refused) {
+async function sendPictures(n, given, other, ctx, send, refused) {
+  const pictures = await modelPictures(n, given, ctx);
   const inline = pictures.some((p) => inlineLength(p.url) > 0);
   const share = equalShare(pictures.map((p) => inlineLength(p.url)), INLINE_IMAGE_BUDGET - other);
   const fit = (budget) => Promise.all(pictures.map((p) => fitImage(p.url, ctx, p.what, budget)));
@@ -178,6 +204,11 @@ function promptOf(n, inp) {
   return String(inp.prompt ?? n.fields.prompt ?? "").trim();
 }
 
+/** The instruction for a picture, none for a model that works from the picture alone. */
+function imagePrompt(n, inp, ctx) {
+  return takesNoPrompt(ctx.catalog, mdl(n)) ? "" : promptOf(n, inp);
+}
+
 /** A wired sound or clip as a data: URL that a chat request can carry. */
 async function inlineClip(url, what, ctx) {
   const data = /^(?:https?|blob):/i.test(url) ? await ctx.fetchMedia(url) : url;
@@ -220,13 +251,19 @@ function ownSettings(n, ctx, { send, notSent }) {
   return send;
 }
 
-/** What ctx.image gets for a picture step: its size, and as `extra` the model knobs, LoRA, seed, AIR and the settings the catalog lists. */
-function imageRequest(n, ctx) {
+/**
+ * What ctx.image gets for a picture step: its size, and as `extra` the model knobs, LoRA, seed, AIR and the settings the
+ * catalog lists. `source`: the first picture of an edit, which can decide the shape (matchSource).
+ */
+async function imageRequest(n, ctx, source) {
   const e = { ...imageModelOpts(n.fields.modelOpts), ...loraParams(n) };
   const seed = jsNumber(n.fields.seed);
   if (seed != null) e.seed = seed;
   Object.assign(e, airParams(n));
-  const { size, ...own } = ownSettings(n, ctx, imageSettings(n, catItem(ctx?.catalog, "image", mdl(n)), e));
+  const row = catItem(ctx?.catalog, "image", mdl(n));
+  let settings = imageSettings(n, row, e);
+  if (settings.open) settings = imageSettings(n, row, e, await sourceSize(source, ctx));
+  const { size, ...own } = ownSettings(n, ctx, settings);
   return { size, extra: Object.assign(e, own) };
 }
 
@@ -340,7 +377,7 @@ async function sendVideo(n, inp, ctx, opts, { image, keyframe, wires = extraWire
   const stills = wires.filter((wire) => wire.kind === "image"), others = wires.filter((wire) => wire.kind !== "image");
   const pictures = [image ?? none, keyframe ?? none, ...stills.map(({ port, value }) => ({ url: value, what: portName(port) }))];
   const other = others.reduce((sum, { value }) => sum + inlineLength(value), inlineLength(opts.videoDataUrl));
-  return videoOut(await sendPictures(pictures, other, ctx, ([first, still, ...rest]) => {
+  return videoOut(await sendPictures(n, pictures, other, ctx, ([first, still, ...rest]) => {
     const sent = withVideoWires(opts, [...others, ...stills.map((wire, i) => ({ ...wire, value: rest[i] }))]);
     return ctx.video(mdl(n), prompt, still ? { ...sent, keyframes: [{ time: keyframeTimeOf(n), image_url: still }] } : sent, first);
   }));
@@ -474,14 +511,16 @@ const STEPS = {
     if (opts.response_format && !chatModelCan(ctx.catalog, mdl(n), "structured_output")) delete opts.response_format;
     // A chat model reads whole documents, so here the text needs room of its own.
     const other = clips.reduce((sum, clip) => sum + (clip.input_audio?.data.length ?? inlineLength(clip.video_url.url)), textLength(prompt) + textLength(n.fields.system));
-    const text = await sendPictures(pictures, other, ctx,
+    let thinking;
+    if (opts.showThinking) opts.onThinking = (text) => { thinking = text; };
+    const text = await sendPictures(n, pictures, other, ctx,
       (imgs) => ctx.chat(chatMessages(n, prompt, imgs, clips), mdl(n), opts));
-    return { text };
+    return thinking ? { text, thinking } : { text };
   },
 
   async vision(n, inp, ctx) {
     const q = String(n.fields.q ?? "").trim() || "Describe this image.";
-    const text = await sendPictures([{ url: inp.image, what: "image" }], textLength(q), ctx, ([url]) => ctx.chat([{
+    const text = await sendPictures(n, [{ url: inp.image, what: "image" }], textLength(q), ctx, ([url]) => ctx.chat([{
       role: "user",
       content: [{ type: "text", text: q }, { type: "image_url", image_url: { url } }],
     }], mdl(n), {}));
@@ -505,7 +544,7 @@ const STEPS = {
     // conservative default; absent → unclamped) so we never bill for surplus images
     const catIt = catItem(ctx.catalog, "image", mdl(n));
     if (catIt) want = Math.min(want, (catIt.supported_parameters && catIt.supported_parameters.max_output_images) || 1);
-    const urls = await ctx.image({ prompt, model: mdl(n), ...imageRequest(n, ctx), n: want, multi: true });
+    const urls = await ctx.image({ prompt, model: mdl(n), ...await imageRequest(n, ctx), n: want, multi: true });
     const sel = Math.min(Math.max(0, wholeNumber(n.fields.sel, 0)), urls.length - 1);
     return { image: urls[sel], images: urls };
   },
@@ -523,23 +562,31 @@ const STEPS = {
         imgs = imgs.slice(0, cap);
       }
     }
-    const prompt = promptOf(n, inp);
-    const request = imageRequest(n, ctx);
-    return multiOut(await sendPictures(imgs.map((url) => ({ url, what: "source image" })), 0, ctx, (urls) => {
+    const prompt = imagePrompt(n, inp, ctx), request = await imageRequest(n, ctx, imgs[0]);
+    return multiOut(await sendPictures(n, imgs.map((url) => ({ url, what: "source image" })), 0, ctx, (urls) => {
       const src = urls.length > 1 ? urls : urls[0]; // array → multi-image composite; string → single edit
       return ctx.image({ prompt, model: mdl(n), imageDataUrl: src, ...request, multi: true, items: true });
     }));
   },
 
   async inpaint(n, inp, ctx) {
-    const source = inp.image != null ? inp.image : n.fields.image;
+    const original = inp.image ?? n.fields.image;
+    const [{ url: source }] = await modelPictures(n, [{ url: original, what: "source image" }], ctx);
     const rawMask = inp.mask != null ? inp.mask : n.fields.mask;
-    const prompt = promptOf(n, inp);
+    const prompt = imagePrompt(n, inp, ctx), request = await imageRequest(n, ctx, original);
     // Match play.html maskToSource: composite mask onto black at the source's pixel size.
     // ctx.maskToSource lets a browser host inject its canvas compositor (handles JPEG/WebP
     // sources the pure-PNG path can't, where ffmpeg isn't an option).
-    const mask = await (ctx.maskToSource || maskToSource)(rawMask, source, mediaOpts(ctx));
-    return multiOut(await ctx.image({ prompt, model: mdl(n), imageDataUrl: source, maskDataUrl: mask, ...imageRequest(n, ctx), multi: true, items: true }));
+    const maskFor = (picture) => (ctx.maskToSource || maskToSource)(rawMask, picture, mediaOpts(ctx));
+    const mask = await maskFor(source);
+    const paint = (image, over) => ctx.image({ prompt, model: mdl(n), imageDataUrl: image, maskDataUrl: over, ...request, multi: true, items: true });
+    if (source === original) return multiOut(await paint(source, mask));
+    // A copy that was drawn for the model can take more room than the file it was drawn from: a small AVIF is a large PNG.
+    const drawn = await pictureSize(source);
+    return multiOut(await sendPictures(n, [{ url: source, what: "source image" }], inlineLength(mask), ctx, async ([image]) => {
+      const sent = image === source ? drawn : await pictureSize(image);
+      return paint(image, sent?.w === drawn?.w && sent?.h === drawn?.h ? mask : await maskFor(image));
+    }));
   },
 
   async tvideo(n, inp, ctx) {
@@ -611,7 +658,7 @@ const STEPS = {
     if (wires.length) return sendVideo(n, inp, ctx, own, { image: { url: picture, what: "portrait image" }, wires });
     let portrait; // as it went out last
     const post = (sound) => ctx.video(mdl(n), prompt, { [soundKey(sound)]: sound, ...own }, portrait);
-    const submit = (sound, refused) => sendPictures([{ url: picture, what: "portrait image" }], inlineLength(sound), ctx, ([image]) => {
+    const submit = (sound, refused) => sendPictures(n, [{ url: picture, what: "portrait image" }], inlineLength(sound), ctx, ([image]) => {
       portrait = image;
       return post(sound);
     }, refused);
@@ -717,7 +764,7 @@ const STEPS = {
           : "extra view image(s) ignored — this model takes a single image");
       }
     }
-    const result = await sendPictures(pictures, inlineLength(mesh), ctx, (urls) => ctx.video(model, mods.text ? prompt : "", {
+    const result = await sendPictures(n, pictures, inlineLength(mesh), ctx, (urls) => ctx.video(model, mods.text ? prompt : "", {
       extra: viewKey ? { ...extra, [viewKey]: urls } : extra,
       mediaKind: "model3d",
       wantAssets: true,
@@ -739,7 +786,7 @@ const STEPS = {
  * Every runner checks its requirements first, so callers that drive one directly are covered too.
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
-  checkRequirements(type, n, { ports: deliveredPorts(inp), catalog: ctx?.catalog });
+  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), catalog: ctx?.catalog });
   if (NODE_TYPES[type].network || type === "endpoint") return run(n, inp, ctx);
   try {
     return await run(n, inp, ctx);

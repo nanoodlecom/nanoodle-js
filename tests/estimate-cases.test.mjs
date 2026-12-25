@@ -8,17 +8,18 @@ const DIR = new URL("../conformance/estimates/", import.meta.url);
 const OUTPUT = { upload: "image", vupload: "video", aupload: "audio" };
 
 for (const file of readdirSync(DIR)) {
+  const kind = file.replace(".json", "");
   for (const { name, note, model, steps } of JSON.parse(readFileSync(new URL(file, DIR)))) {
-    test(`${file.replace(".json", "")}#${name}: ${note}`, () => {
-      steps.forEach(({ type, fields, wires = {}, usd, basis }, i) => {
-        const sources = Object.entries(wires).map(([port, source]) => ({ port, source, id: `s-${port}` }));
+    test(`${kind}#${name}: ${note}`, () => {
+      steps.forEach(({ note: which = "", type, fields, wires = {}, usd, basis }, i) => {
+        const sources = Object.entries(wires).map(([port, source]) => ({ port, id: `s-${port}`, ...(typeof source === "string" ? { type: source, fields: { optional: true } } : source) }));
         const graph = {
-          nodes: [...sources.map(({ id, source }) => ({ id, type: source, fields: { optional: true } })), { id: "v", type, fields }],
-          links: sources.map(({ id, port, source }) => ({ id: `l-${port}`, from: { node: id, port: OUTPUT[source] }, to: { node: "v", port } })),
+          nodes: [...sources.map(({ id, type, fields }) => ({ id, type, fields })), { id: "v", type, fields }],
+          links: sources.map((source) => ({ id: `l-${source.port}`, from: { node: source.id, port: OUTPUT[source.type] }, to: { node: "v", port: source.port } })),
         };
-        const [item] = estimateGraphCost(graph, { video: [model] }).items;
-        assert.ok(Math.abs(item.usd - usd) < 1e-9, `step ${i + 1}: ${item.usd}, not ${usd} (${item.guesses})`);
-        assert.equal(item.basis, basis, `step ${i + 1}: ${item.guesses}`);
+        const [item] = estimateGraphCost(graph, { [kind]: [model] }).items, what = `step ${i + 1} ${which}`;
+        assert.ok(Math.abs(item.usd - usd) < 1e-9, `${what}: ${item.usd}, not ${usd} (${item.guesses})`);
+        assert.equal(item.basis, basis, `${what}: ${item.guesses}`);
       });
     });
   }

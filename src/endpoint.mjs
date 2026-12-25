@@ -394,9 +394,11 @@ async function endpointParseResponse(mode, r, base) {
   }
 }
 
-function endpointUrlIsLocal(url) {
+/** Does the link lead to this computer or its own network? Nobody outside can open it. */
+export function isLocalLink(url) {
   try {
     const u = new URL(String(url || "").trim());
+    if (!/^https?:$/.test(u.protocol)) return false;
     const host = u.hostname;
     return endpointIsLoopbackHost(host) || endpointIsPrivateIPv4(host) || /\.local$/i.test(host);
   } catch { return false; }
@@ -412,7 +414,7 @@ function browserHidesReason(e) {
 
 function endpointFetchError(e, url) {
   if (!browserHidesReason(e)) return (e && e.message) || String(e);
-  if (!endpointUrlIsLocal(url)) return "blocked by CORS — your server needs Access-Control-Allow-Origin";
+  if (!isLocalLink(url)) return "blocked by CORS — your server needs Access-Control-Allow-Origin";
   return "blocked — CORS (Access-Control-Allow-Origin + OPTIONS) or Chrome local-network permission";
 }
 

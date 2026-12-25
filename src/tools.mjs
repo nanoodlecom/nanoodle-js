@@ -1,6 +1,6 @@
 /** Which programs a local step needs on this computer, and whether they are there. */
 import { findProgram, h264Args, headless, missingProgram } from "./ffmpeg.mjs";
-import { EDIT_IMG_RE, IMG_PORT_RE } from "./graph.mjs";
+import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES } from "./graph.mjs";
 import { isSvgUrl } from "./media.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { dropsSeam } from "./video-ops.mjs";
@@ -22,19 +22,24 @@ const NEEDS = {
   decide: (f, { ports }) => ([...ports].some(([port, ok]) => ok && IMG_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : []),
 };
 
-/** Step type → the ports whose pictures it draws. For an SVG that takes Chromium. */
+/** Step type → the ports whose pictures it draws, also those behind a link. For an SVG that takes Chromium. */
 const DRAWS = { resize: /^image$/, inpaint: /^(?:image|mask)$/, composite: EDIT_IMG_RE, depthshift: /^(?:image|depth)$/, decide: IMG_PORT_RE };
+/** The picture ports of the other steps at the provider. They draw an SVG that they have as a file, and send a link on. */
+const SENDS = /^(?:image|img|ref)\d*$|^(?:endframe|keyframe|(?:presenter|guest)_image)$/;
+/** Step type → the fields that can hold a picture instead of the port. */
+const PICTURE_FIELDS = { inpaint: ["image", "mask"], model3d: ["image"] };
 
 /**
  * @param {string} type node type
  * @param {object} fields as they will run
- * @param {{ ports: Map<string, boolean>, pending?: Set<string>, svg?: Set<string> }} given as for checkRequirements
- *   svg: the ports that are sure to get an SVG
+ * @param {{ ports: Map<string, boolean>, pending?: Set<string>, svg?: Map<string, "file"|"result"> }} given as for
+ *   checkRequirements. svg: the ports that are sure to get an SVG, and whether the graph holds the file
  */
-export function neededTools(type, fields, { ports, pending = new Set(), svg = new Set() }) {
+export function neededTools(type, fields, { ports, pending = new Set(), svg = new Map() }) {
   const tools = NEEDS[type]?.(fields, { ports, known: (field) => !pending.has(field) }) ?? [];
-  const saved = type === "inpaint" ? ["image", "mask"].filter((port) => !ports.has(port) && isSvgUrl(fields[port])) : [];
-  return [...svg, ...saved].some((port) => DRAWS[type]?.test(port)) ? [...tools, CHROMIUM] : tools;
+  const drawn = ([port, from]) => (DRAWS[type] ? DRAWS[type].test(port) : NODE_TYPES[type].network && from === "file" && SENDS.test(port));
+  const saved = PICTURE_FIELDS[type]?.some((port) => !ports.has(port) && isSvgUrl(fields[port]));
+  return saved || [...svg].some(drawn) ? [...tools, CHROMIUM] : tools;
 }
 
 /** The error a step would end in without this tool, or null when it is there. */

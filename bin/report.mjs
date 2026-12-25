@@ -23,8 +23,10 @@ export const runErrorOf = (error) => ({ code: reportCode(error?.code), message: 
 const errorEntry = ({ nodeId = null, name = null, code, message, ...rest }) =>
   ({ nodeId, name, code: reportCode(code), message, ...rest });
 
-const nodeEntry = ({ status, ms = null, costUsd = null, error = null, runId = null, skipReason, gate, gatedBy }) =>
-  ({ status, ms, costUsd, error, runId, ...(skipReason ? { skipReason } : {}), ...(gate ? { gate } : {}), ...(gatedBy ? { gatedBy } : {}) });
+const nodeEntry = ({ status, ms = null, costUsd = null, error = null, runId = null, skipReason, gate, gatedBy, out }) => ({
+  status, ms, costUsd, error, runId,
+  ...(skipReason ? { skipReason } : {}), ...(gate ? { gate } : {}), ...(gatedBy ? { gatedBy } : {}), ...(out?.thinking ? { thinking: out.thinking } : {}),
+});
 
 const some = (key, value) => (value && Object.keys(value).length ? { [key]: value } : {});
 

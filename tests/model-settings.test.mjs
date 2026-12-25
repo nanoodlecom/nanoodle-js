@@ -137,19 +137,3 @@ test("a host without the warning hook is told through its progress line", async 
   assert.equal(said.length, 1);
   assert.match(said[0], /^steps .*--catalog/);
 });
-
-test("a transcript and a cleaned recording have a known price only when the length of the recording is known", () => {
-  const item = (type, pricing, duration, strict) => estimateGraphCost({
-    nodes: [{ id: "s", type: "aupload", fields: { duration } }, { id: "n", type, fields: { model: "m" } }],
-    links: [{ from: { node: "s", port: "audio" }, to: { node: "n", port: "audio" } }],
-  }, { audio: [{ id: "m", pricing }] }, { strict }).items.find((i) => i.nodeId === "n");
-  for (const type of ["transcribe", "cleanvoice"]) {
-    // Ten minutes cost ten times what one minute costs, so one minute is no price to promise.
-    near(item(type, { per_minute: 0.01 }, undefined, false).usd, 0.01, type);
-    assert.equal(item(type, { per_minute: 0.01 }, undefined, false).basis, "guess", type);
-    assert.equal(item(type, { per_minute: 0.01 }, undefined, true).usd, null, type);
-    near(item(type, { per_minute: 0.01 }, 600, true).usd, 0.1, `${type}, ten minutes`);
-    near(item(type, { per_second: 0.002 }, 45, true).usd, 0.09, `${type}, by the second`);
-    near(item(type, { per_generation: 0.07 }, undefined, true).usd, 0.07, `${type}, one price for any length`);
-  }
-});

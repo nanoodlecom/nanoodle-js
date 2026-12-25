@@ -51,14 +51,15 @@ test("chat parse failure preserves the provider's reported cost and remaining ba
   });
 });
 
-test("llm showThinking: message.reasoning rides in a thinking fence before the answer", async (t) => {
+test("llm showThinking: message.reasoning is kept beside the answer", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
   srv.script("POST /api/v1/chat/completions", {
     json: { choices: [{ message: { content: "42", reasoning: "six times seven" } }], cost: 0.001 },
   });
   const result = await llmWf(srv, { showThinking: "true" }).run({});
-  assert.equal(result.get("LLM"), "```thinking\nsix times seven\n```\n\n42");
+  assert.equal(result.get("LLM"), "42");
+  assert.deepEqual(Object.values(result.nodes)[0].out, { text: "42", thinking: "six times seven" });
 
   // showThinking off → the trace is dropped
   srv.script("POST /api/v1/chat/completions", {
@@ -66,6 +67,7 @@ test("llm showThinking: message.reasoning rides in a thinking fence before the a
   });
   const plain = await llmWf(srv).run({});
   assert.equal(plain.get("LLM"), "42");
+  assert.deepEqual(Object.values(plain.nodes)[0].out, { text: "42" });
 });
 
 test("image parse: empty data list reports failure and retains the bill once", async (t) => {

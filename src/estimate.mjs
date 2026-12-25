@@ -53,6 +53,7 @@ import { isUnset } from "./unset.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, SONG_COUNT_RE } from "./model-rules.mjs";
 import { audioSettings, extraParams } from "./audio-params.mjs";
 import { imageSettings, videoSettings } from "./model-settings.mjs";
+import { blockPrice, blockTariffs, megapixelPrice, sourceSize } from "./area-pricing.mjs";
 import { takesLora } from "./lora.mjs";
 import { _num, guess, pickByRes, pickObjByRes, probed, quietly, tierEntry, videoLoraOn } from "./price-tables.mjs";
 import { guessClipLength, videoJobUsd, videoListedUsd, videoRefFeeUsd } from "./video-price.mjs";
@@ -928,6 +929,7 @@ function imageUsd(pricing, size, count, refs = 0, opts = {}) {
     const extra = extraByRes && typeof extraByRes === "object" ? imagePrice(extraByRes, size) : _num(p.extra_reference_image_per_output);
     if (extra != null) v += extra * Math.max(0, refs - (_num(p.included_reference_images) ?? 0));
   }
+  if (String(opts.enable_web_search) === "true") v += _num(p.web_search_per_call) || 0;   // paid on top
   return v * (count || 1);
 }
 
@@ -1319,6 +1321,30 @@ function imageRefCount(node, model, graph) {
   return Math.min(ports.size, mi > 0 ? mi : 1);
 }
 
+// What one picture step costs with this size.
+function imageStepUsd(node, m, graph, size) {
+  const { pricing } = m, f = { ...node.fields, size };
+  const sp = m.supported_parameters || {}, maxOut = sp.max_output_images || 1, fixed = sp.fixed_image_count || 0;
+  // Only the Image step asks for variations (n). Edit and Inpaint request one image: the runner sends n=1.
+  const asked = node.type === "image" ? Math.max(1, wholeNumber(f.variations, 1)) : 1;
+  const count = fixed > 1 ? fixed : Math.min(maxOut, asked);   // fixed>1 = the model dictates the count; fixed 1 falls through to the variations clamp
+  const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
+  // A size or quality in modelOpts is priced only where it selects a variant
+  // table; an aspect ratio or a scale is no guess where every size bills alike.
+  const all = untracked(pricing) || {}, refs = imageRefCount(node, m, graph), rows = blockTariffs(m);
+  let sizesDiffer;
+  const sizeMatters = () => sizesDiffer ??= new Set([size, "512x512", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "4096x4096", "auto",
+    ...(all.per_image && typeof all.per_image === "object" ? Object.keys(all.per_image) : [])]
+    .map((s) => quietly(() => imageUsd(all, s, count, refs, opts)))).size > 1;
+  freeFormGuesses(imageModelOpts(f.modelOpts), "modelOpts", {
+    sizeRe: IMAGE_SIZE_KEY_RE, media: () => true,
+    consumed: (k, v) => (typeof v === "string" && Object.keys(all).some((t) => t !== "by_rendering_speed" && imageVariantSelected(all[t], { [k]: v }) === true))
+      || (rows && k === "upscale_factor") || (IMAGE_SHAPE_KEY_RE.test(snakeKey(k)) && !sizeMatters()),
+  });
+  const usd = rows ? blockPrice(m, rows, f, sourceSize(node, graph), guess) : null;
+  return usd != null ? usd * count : imageUsd(pricing, size, count, refs, opts);
+}
+
 // One node's USD/run from its chosen model + settings. `catItem` is the raw
 // catalog entry for node.fields.model (null → unpriceable). `graph` is needed
 // only to detect wired reference-image ports (video ref tier).
@@ -1328,25 +1354,14 @@ function nodeUnitUsd(node, catItem, graph) {
   const m = catItem; if (!m) return null;
   const pricing = m.pricing, f = node.fields || {};
   if (kind === "image") {
-    const sp = m.supported_parameters || {}, maxOut = sp.max_output_images || 1, fixed = sp.fixed_image_count || 0;
-    // Only the Image step asks for variations (n). Edit and Inpaint request one image: the runner sends n=1.
-    const asked = node.type === "image" ? Math.max(1, wholeNumber(f.variations, 1)) : 1;
-    const count = fixed > 1 ? fixed : Math.min(maxOut, asked);   // fixed>1 = the model dictates the count; fixed 1 falls through to the variations clamp
-    const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
-    // A size or quality in modelOpts is priced only where it selects a variant
-    // table; an aspect ratio or a scale is no guess where every size bills alike.
-    const all = untracked(pricing) || {};
-    const { size } = imageSettings({ type: node.type, fields: f }, m).send, refs = imageRefCount(node, m, graph);
-    let sizesDiffer;
-    const sizeMatters = () => sizesDiffer ??= new Set([size, "512x512", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "4096x4096", "auto",
-      ...(all.per_image && typeof all.per_image === "object" ? Object.keys(all.per_image) : [])]
-      .map((s) => quietly(() => imageUsd(all, s, count, refs, opts)))).size > 1;
-    freeFormGuesses(imageModelOpts(f.modelOpts), "modelOpts", {
-      sizeRe: IMAGE_SIZE_KEY_RE, media: () => true,
-      consumed: (k, v) => (typeof v === "string" && Object.keys(all).some((t) => t !== "by_rendering_speed" && imageVariantSelected(all[t], { [k]: v }) === true))
-        || (IMAGE_SHAPE_KEY_RE.test(snakeKey(k)) && !sizeMatters()),
-    });
-    return imageUsd(pricing, size, count, refs, opts);
+    const step = { type: node.type, fields: f };
+    let sent = imageSettings(step, m);
+    // An edit can follow the shape of its picture, which only the run may know.
+    if (sent.open) sent = imageSettings(step, m, {}, sourceSize(node, graph));
+    const sizes = sent.open?.key === "size" ? sent.open.values : [sent.send.size];
+    const prices = sizes.map((size) => imageStepUsd(node, m, graph, size)).filter((v) => v != null);
+    if (new Set(prices).size > 1) guess("the shape of the picture decides the size, and the sizes have different prices");
+    return prices.length ? Math.max(...prices) : null;
   }
   if (kind === "video") {
     const sp = m.supported_parameters || {}, pp = sp.parameters || sp;
@@ -1521,6 +1536,8 @@ function nodeUnitUsd(node, catItem, graph) {
     return (u != null && isFinite(u)) ? u : null;
   }
   if (kind === "model3d") {
+    const byArea = megapixelPrice(m, f, () => sourceSize(node, graph), guess);
+    if (byArea != null) return byArea;
     const variant = model3dVariantPrice(m, f) ?? model3dInputPrice(m, node, graph) ?? model3dOptionsPrice(m, f);
     const perRun = model3dRunPrice(pricing, variant == null);   // the price of the default variant
     // modelOpts goes out after the step's own settings (nodes.mjs model3d). Media
