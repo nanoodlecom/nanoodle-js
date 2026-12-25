@@ -8,8 +8,8 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Workflow, RunError } from "../src/index.mjs";
-import { h264Args, runProgram, withTemp } from "../src/ffmpeg.mjs";
-import { extractVideoFrames } from "../src/local-media.mjs";
+import { h264Args, runProgram, withTemp, writeInput } from "../src/ffmpeg.mjs";
+import { extractVideoFrames, resizeCropImage, videoStills } from "../src/local-media.mjs";
 import { graphOf, stubProvider } from "./harness/stub-provider.mjs";
 import { PNG_DATA_URL } from "./harness/mock-server.mjs";
 
@@ -111,6 +111,20 @@ test("a program that fails is quoted, without the name of its temporary folder",
   await assert.rejects(withTemp((dir) => runProgram("ffmpeg", [join(dir, "clip1.mp4")])),
     (e) => e.code === "media-failed" && e.message === "ffmpeg failed (exit 3): clip1.mp4: Invalid data");
 });
+
+test("a playlist in place of a file is refused, before ffmpeg opens what it lists", posix, async (t) => {
+  const { calls } = await programs(t, { ffmpeg: "exit 1", ffprobe: "exit 1" }), home = "http://127.0.0.1:9/a.mp4";
+  const lists = [`#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n${home}`, "ffconcat version 1.0\nfile a.mp4", `<?xml version="1.0"?><!--${" ".repeat(70_000)}--><mpd profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><BaseURL>file:///a.mp4</BaseURL></mpd>`];
+  for (const text of lists) for (const read of [(url) => videoStills(url), (url) => extractVideoFrames(url, { count: 1 }), (url) => resizeCropImage(url, "fit", 8, 8)]) {
+    await assert.rejects(read("data:video/mp4;base64," + Buffer.from(text).toString("base64")), { code: "media-failed", message: /playlist/ });
+  }
+  assert.deepEqual(await calls(), []);
+});
+
+test("an address cannot make ffmpeg take a file for an AviSynth script", () => withTemp(async (dir) => {
+  const named = async (url) => (await writeInput(dir, "video", Buffer.from("Version()"), url)).slice(-3);
+  assert.deepEqual([await named("https://x.invalid/a.AVS?b"), await named("https://x.invalid/a.mkv")], ["bin", "mkv"]);
+}));
 
 test("48 frames start no more programs than 4 do", posix, async (t) => {
   // A clip of 60 pictures, one a second.

@@ -309,7 +309,7 @@ It ends when every check holds, or after `rounds` repairs. The default is 3, the
 - Wired pictures, videos, sound and 3D models are put into the page. It loads nothing from the web.
 - A 3D model comes in through `mesh`, `mesh2` and so on, as a GLB file with its skins and animations. All of them together may have 30 MB. The model learns their size, their parts and the names of their clips, and sees a picture of them when it can. A page with a 3D model gets a small 3D renderer. A wired model that no play shows is an error in the report. So is a camera that loses the hero: in the plays that an autopilot steers, the thing that stands where `state().player` says may be outside the picture for at most a tenth of the time, and behind something else for at most 15%.
 - A video comes in through `vid1`, `vid2` and so on. All of them together may have 60 MB. The model learns their length, their shape and whether they have sound, and sees a few still pictures of each when it can. A page with a video gets a small player for it. In a playtest the still pictures stand in for the video, on the playtest's clock, so the same play always looks the same and Chromium needs no decoder. A wired video that no play shows is an error in the report.
-- The files besides the videos may have 52 MB together, because the page is tried out with them. More is `body-too-large`, before anything is paid for
+- The files besides the videos may have 55 MB together, because the page is tried out with them. More is `body-too-large`, before anything is paid for.
 - A model wrote the page, so the step keeps Chromium's sandbox on and refuses every request the page makes. Where the sandbox cannot start, the step fails with `missing-tool`. `NANOODLE_CHROME_NO_SANDBOX=1` turns the sandbox off, for a container that isolates the run itself.
 - `reasoningEffort: default` sends the effort that the model was tested with, when it has one.
 - `report` starts with `finished` or `not finished`.
@@ -482,6 +482,6 @@ PNG pictures, PCM WAV sound and matching MP4 clips (`combine` with `dedup` off) 
 | `sprite-stack-render` | Draws the strip as a turned stack. An animated strip or `turntable` also gives a video. |
 | `render3d` | A picture or a turntable video of a GLB or a self-contained glTF. |
 
-The rotation that a camera stored in a picture or clip is applied, as in a browser. A file that cannot be read, a video without sound and a start past the end have the code `media-failed`.
+The rotation that a camera stored in a picture or clip is applied, as in a browser. A file that cannot be read, a video without sound and a start past the end have the code `media-failed`. So has a playlist (HLS, DASH or ffconcat) in place of a file, because ffmpeg would open the files and addresses that it lists.
 
 A step's time limit, the run's limit and Ctrl-C stop the programs that a step started.

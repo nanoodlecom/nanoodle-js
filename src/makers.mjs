@@ -26,7 +26,7 @@
  */
 import { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } from "./craft.mjs";
 import { craftPage } from "./craft-kit.mjs";
-import { bytesToBase64, dataUrlBytes } from "./data-url.mjs";
+import { bytesToBase64, dataUrlBytes, isDataUrl } from "./data-url.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } from "./game.mjs";
 import { gamePage, modelNames, unpackGame, videoNames } from "./game-kit.mjs";
@@ -58,6 +58,9 @@ function portsOf({ ports }, family) {
   const number = (port) => +(port.slice(family.length) || 1);
   return ports.filter((port) => port.replace(/\d+$/, "") === family).sort((a, b) => number(a) - number(b));
 }
+
+/** The files that a finished game or drawing brings. Anybody may have made it, so nothing else counts: no address that a step would load, and no name that is no word. */
+const filesIn = (art) => Object.fromEntries(Object.entries(art ?? {}).filter(([name, url]) => /^\w+$/.test(name) && isDataUrl(url)));
 
 /** Characters of the files in a page while it is played. Still pictures stand in for its videos then. */
 const playedSize = (art) => Object.keys(art).reduce((sum, name) => sum + (/^video\d*$/.test(name) ? 0 : art[name].length), 0);
@@ -126,7 +129,7 @@ async function makeGame(job, host) {
   const { model, prompt, sees, ports } = job;
   const start = ports.includes("game") ? [await host.file("game")].flat()[0] : "";
   const page = /^\s*</.test(start) ? start : start && new TextDecoder().decode(dataUrlBytes(start).bytes);
-  const before = page ? unpackGame(page) : null, art = { ...before?.art };
+  const before = page ? unpackGame(page) : null, art = filesIn(before?.art);
   const images = await all(portsOf(job, "image"), host.picture);
   nameFiles(art, "image", images);
   if (ports.includes("audio")) [art.audio] = [await host.file("audio")].flat();
@@ -160,7 +163,7 @@ async function makeCraft(job, host) {
   let start, about = "", base = false;
   if (!three && ports.includes("drawing")) {
     const kept = readNote(dataUrlBytes([await host.file("drawing")].flat()[0]).bytes, "nanoodle");
-    try { ({ code: start } = JSON.parse(kept)); Object.assign(art, JSON.parse(kept).art); } catch { /* said below */ }
+    try { ({ code: start } = JSON.parse(kept)); Object.assign(art, filesIn(JSON.parse(kept).art)); } catch { /* said below */ }
     if (typeof start !== "string") throw new NanoodleError("the wired drawing holds no code to change. Wire the image of a Draw 2D step here, and any other picture into image", { code: "invalid-input" });
   }
   if (three && ports.includes("mesh")) {

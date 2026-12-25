@@ -15,7 +15,10 @@ import { craftPage } from "../src/craft-kit.mjs";
 import { inspectCraft } from "../src/craft.mjs";
 import { NanoodleError } from "../src/errors.mjs";
 import { openGameHost } from "../src/game-host.mjs";
+import { gamePage } from "../src/game-kit.mjs";
 import { chatLimit } from "../src/makers.mjs";
+import { RUNNERS } from "../src/nodes.mjs";
+import { writeNote } from "../src/png-note.mjs";
 import { LOOP_PAGE, openLoop, runInLoop } from "./harness/loop-page.mjs";
 import { PNG_DATA_URL } from "./harness/mock-server.mjs";
 
@@ -58,7 +61,7 @@ async function loop(html, { fields = {}, inp = {}, type = "game", chat = async (
 const asking = (...messages) => `<!doctype html><script>
 const list = ${JSON.stringify(messages).replace(/</g, "\\u003c")}, heard = []; let at = 0, open = 0;
 window.__makers = {
-  start(job) { heard.push(job); }, hear(id, text) {}, take: (n, from) => ["data:text/html;base64,PGI+", "short", "https://example.com/"][n].slice(from),
+  start(job) { heard.push(job); }, hear(id, text) {}, take: (n, from) => ["data:text/html;base64,PGI+", "short", "https://example.com/", 'data:image/png;base64,A"><script>'][n].slice(from),
   answer(id, part) { heard.push(part); open--; }, async next() {
     while (open) await new Promise((r) => setTimeout(r, 5));
     const batch = [list[at++] ?? { type: "end", error: { message: JSON.stringify(heard), code: null, from: null } }].flat();
@@ -71,7 +74,7 @@ const said = (error) => JSON.parse(error.message);
 
 test("a loop page gets an answer to what it may ask, and nothing else about the run", { timeout: 60_000 }, async () => {
   const fail = () => { throw new NanoodleError("could not reach http://10.0.0.7:81/v1 with /home/me/key", { code: "network", url: "http://10.0.0.7:81" }); };
-  const { error, asked } = await loop(asking(OPEN, CHAT, { type: "picture", port: "image", id: 3 }, { type: "live", info: { stage: "write", type: "node-done", nodeId: "other", lines: "x", code: "a" } }),
+  const { error, asked } = await loop(asking(OPEN, CHAT, { type: "picture", port: "image", id: 3 }, { type: "live", info: { stage: "write", type: "node-done", nodeId: "other", lines: "x", code: "a", picture: "https://example.com/a.png" } }),
     { chat: fail, inp: { image: "https://example.com/private.png?sig=1" }, fields: { rounds: "2", modelOpts: { secret: "s" }, reasoningEffort: "high" } });
   const [job, ...answers] = said(error);
   assert.deepEqual(job, { type: "game", model: "some/model", prompt: "walk", rounds: 2, effort: "high", sees: true, ports: ["image"] });
@@ -82,10 +85,12 @@ test("a loop page gets an answer to what it may ask, and nothing else about the 
 test("the mark for an error becomes the executor's own words, and the error stays its own", { timeout: 60_000 }, async () => {
   const chat = async () => { throw new NanoodleError("500: down", { code: "http", status: 500 }); };
   const page = (end) => asking(OPEN, CHAT, end);
-  const failed = await loop(page({ type: "end", error: { message: "the change failed: [[error 2]]", code: "http", from: 2 } }), { chat });
-  assert.deepEqual([failed.error.message, failed.error.code, failed.error.status], ["the change failed: 500: down", "http", 500]);
-  const kept = await loop(page({ type: "end", outputs: { game: { text: 0, length: 26 }, image: null, report: "stopped early: [[error 2]] [[error 9]]" } }), { chat });
-  assert.deepEqual(kept.out, { game: "data:text/html;base64,PGI+", report: "stopped early: 500: down [[error 9]]" });
+  const failed = await loop(page({ type: "end", error: { message: "[[error 2]]", code: "http", from: 2 } }), { chat });
+  assert.deepEqual([failed.error.message, failed.error.code, failed.error.status], ["500: down", "http", 500]);
+  // Only at its place: a model may write such a mark into the name of a play.
+  const report = 'FAIL  play "[[error 2]]"\nstopped early: [[error 2]]';
+  const kept = await loop(page({ type: "end", outputs: { game: { text: 0, length: 26 }, image: null, report } }), { chat });
+  assert.deepEqual(kept.out, { game: "data:text/html;base64,PGI+", report: 'FAIL  play "[[error 2]]"\nstopped early: 500: down' });
 });
 
 test("what a loop page may not ask for ends the step, without another request", { timeout: 240_000 }, async (t) => {
@@ -117,6 +122,7 @@ test("what a loop page may not ask for ends the step, without another request", 
     "another output": [[end({ secrets: "x" })], 0],
     "an address as an output": [[end({ image: { text: 2, length: 20 } })], 0],
     "a page as a picture": [[end({ image: { text: 0, length: 26 } })], 0],
+    "a picture with more than a file in it": [[end({ image: { text: 3, length: 33 } })], 0],
   };
   for (const [name, [messages, chats]] of Object.entries(cases)) await t.test(name, async () => {
     const { error, asked } = await loop(asking(...messages), { inp: { image: PNG_DATA_URL, audio: "data:audio/wav;base64,AAAA" }, fields: { rounds: "3" } });
@@ -125,6 +131,22 @@ test("what a loop page may not ask for ends the step, without another request", 
   });
   assert.deepEqual([null, 0, 99, -4].map((rounds) => chatLimit({ type: "game", rounds })), [7, 3, 17, 3]);
   assert.deepEqual([null, 0, 99].map((rounds) => chatLimit({ type: "draw2d", rounds })), [5, 3, 13]);
+});
+
+test("the effort of the step goes out as it stands, also when it is no word", { timeout: 60_000 }, async () => {
+  const { asked } = await loop(asking(OPEN, { ...CHAT, effort: "as much, as needed" }), { fields: { reasoningEffort: "as much, as needed" } });
+  assert.equal(asked.chats[0][2].reasoning_effort, "as much, as needed");
+});
+
+test("a step that is stopped while the loop page loads ends then", { timeout: 60_000 }, async () => {
+  const slow = "<!doctype html><script>setTimeout(() => { window.__makers = { start() {}, next: () => new Promise(() => {}) }; }, 30_000);</script>";
+  const stop = new AbortController(), before = profiles(), step = loop(slow, { signal: stop.signal });
+  await devtools(before, "nanoodle-loop-");
+  await new Promise((r) => setTimeout(r, 1000));
+  const began = Date.now();
+  stop.abort(new NanoodleError("stop", { code: "cancelled" }));
+  assert.equal((await step).error.code, "cancelled");
+  assert.ok(Date.now() - began < 5000);
 });
 
 test("a loop page that hangs or floods is stopped", { timeout: 120_000 }, async () => {
@@ -148,7 +170,7 @@ test("a stop ends both browsers at once and leaves nothing behind", { skip: proc
     let begun;
     const asked = new Promise((resolve) => { begun = resolve; }), stop = new AbortController();
     const step = loop(LOOP_PAGE, { chat: () => { begun(); return answer(); }, signal: stop.signal });
-    await asked;
+    await Promise.race([asked, step.then(({ error }) => { throw error; })]);
     await new Promise((resolve) => setTimeout(resolve, 2000)); // the game is there and hangs
     assert.equal(readdirSync(dir).length, 2, name + ": a profile for each browser");
     const began = Date.now();
@@ -253,4 +275,34 @@ test("a drawing's page can hand over files, and no address", async () => {
   assert.deepEqual([good.checks.runs, good.image === png, good.sheet === png], [true, true, true]);
   const bad = await inspectCraft(page({ image: "http://10.0.0.1/x.png", sheet: "file:///etc/passwd", look: [png] }), "x", "draw2d");
   assert.deepEqual([bad.checks.runs, bad.image, bad.sheet, bad.look], [false, undefined, undefined, undefined]);
+});
+
+test("the rules of a game's page come before all that a model wrote, however it begins", { timeout: 60_000 }, async (t) => {
+  const { play } = await openGameHost().then((host) => (t.after(() => host.close()), host));
+  const early = "<script>window.early = !window.art</script>", rest = `<!doctype html><title>a</title><script>let free = true; try { eval("1"); } catch { free = false; }
+    window.__kit = { look: () => ({ free, early: !!window.early, mode: document.compatMode }) };</script>`;
+  const held = { free: false, early: false, mode: "CSS1Compat" };
+  for (const start of ["", "\ufeff", "<!-- by me -->\n<!-- twice -->", `<!-->${early}-->`, `<!--->${early}-->`, `<!-- a --!>${early}-->`, "\u00a0", "\u000b", "a"]) {
+    assert.deepEqual(await play(gamePage(start + rest, { art: { image: PNG_DATA_URL } }), "look", []), held, JSON.stringify(start));
+  }
+  assert.ok(gamePage("<!-- by me -->\n" + rest).startsWith("<!-- by me -->\n<!doctype html><meta http-equiv"));
+});
+
+test("a finished game or drawing from somebody else brings files only, and no address or pattern", async () => {
+  const said = [], ask = (what) => async (url) => { said.push(`${what} ${url}`); throw new Error("nobody may ask for this"); };
+  const run = (type, inp, say) => RUNNERS[type]({ type, fields: { model: "some/model", prompt: "make it blue", rounds: "1" } }, inp, {
+    fetch: ask("fetch"), fetchMedia: ask("load"), chat: async () => say,
+    playGame: async (html, method) => { if (method === "drawing") return { image: PNG_DATA_URL, sheet: PNG_DATA_URL, errors: [] }; said.push(...(/window\.art=(.*?);/.exec(html)?.[1].match(/https?:[^"]*/g) ?? [])); return method === "sheet" ? null : { errors: [] }; },
+  });
+  const art = { video: "http://10.0.0.1/a.mp4", image: "http://10.0.0.1/a.png", audio: null, model: 7, image2: PNG_DATA_URL };
+  const page = gamePage("<!doctype html>\n<canvas></canvas><script>let a = 1;</script>").replace("window.art={}", () => "window.art=" + JSON.stringify(art));
+  const { game } = await run("game", { game: "data:text/html;base64," + Buffer.from(page).toString("base64") }, "```diff\n--- a/index.html\n+++ b/index.html\n@@ @@\n-<canvas></canvas><script>let a = 1;</script>\n+<canvas></canvas><script>let a = 2;</script>\n```");
+  assert.match(Buffer.from(game.split(",")[1], "base64").toString(), /window\.art=\{"image2":"data:image\/png;base64,[^"]*"\};[^]*let a = 2/);
+  // A name like this one takes minutes as a pattern.
+  const note = JSON.stringify({ code: `window.drawing = { };\n// ${"a".repeat(40)}!`, art: { "(a+)+$": PNG_DATA_URL, image: PNG_DATA_URL } });
+  const drawing = "data:image/png;base64," + Buffer.from(writeNote(Buffer.from(PNG_DATA_URL.split(",")[1], "base64"), "nanoodle", note)).toString("base64");
+  const since = performance.now(), { image } = await run("draw2d", { drawing }, "```diff\n--- a/art.js\n+++ b/art.js\n@@ @@\n-window.drawing = { };\n+window.drawing = { art: art.image };\n```");
+  assert.match(Buffer.from(image.split(",")[1], "base64").toString("latin1"), /"art":\{"image":/);
+  assert.ok(performance.now() - since < 5000);
+  assert.deepEqual(said, []);
 });

@@ -8,9 +8,13 @@
 
 ### Fixed
 - **A page that a model wrote could send UDP packets through WebRTC when the browser was full Chrome.** The setting that stops this has another name there than in the headless shell. Both are given now.
-- Chromium no longer gets environment variables whose name holds "key", "token", "secret", "password" or "credential" when it runs what a model wrote. Full Chrome no longer leaves a folder `org.chromium.Chromium.*` in the temporary folder.
+- Chromium no longer gets environment variables whose name holds "key", "token", "secret", "password" or "credential" when it runs what a model wrote. Full Chrome no longer leaves a folder `org.chromium.Chromium.*` in the temporary folder, unless the path of that folder is very long.
 - `draw2d` and `build3d` take pictures and models from the page of a script only as files. Before, a script could put an address in their place.
-- A `game` with more than 52 MB of sound and other files besides its videos is refused before anything is paid for. Chromium cannot take such a page, so every playtest failed after the build was paid.
+- A `game` with more than 55 MB of sound and other files besides its videos is refused before anything is paid for. Chromium cannot take such a page, so every playtest failed after the build was paid.
+- **A playlist in place of a video, picture or sound is refused with `media-failed`.** ffmpeg opened every address and file that a DASH or HLS list named, also on the local network. A file from an address that ends in `.avs` no longer runs as a script where ffmpeg supports AviSynth.
+- **The rules of a game's page now come before all that a model wrote.** A page that began with certain comments or characters could run a script first, or turn off the rule that keeps a finished game away from the network.
+- A finished `game` or `draw2d` picture that is wired in brings only files. Before, it could name an address, which the step then loaded, or a name that kept the step busy without end.
+- A model's page or a wired game with many comments or script tags no longer stops nanoodle for minutes, where not even Ctrl-C worked.
 
 ## 0.18.1 (2026-12-25)
 

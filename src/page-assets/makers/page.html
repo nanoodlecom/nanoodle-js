@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- Written by scripts/makers-page.mjs in nanoodle-js. Do not edit. What it is and how to use it: README.md -->
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-TeD5y2zgmO0z1ubhKIAiW7GuxF4wBg6ZvkWWyZ2H1zc='; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-rQzj/Nr0n8wYFRca1P8PZJwtO36eh0qhd18dAarTJmM='; require-trusted-types-for 'script'; trusted-types 'none'">
 <script>
 "use strict";
 const modules = {};
@@ -843,9 +843,24 @@ const GAME_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'uns
 
 /** The names in window.art that hold 3D files. A page that has any also gets the 3D kit. */
 const modelNames = (art) => Object.keys(art).filter((name) => /^model\d*$/.test(name));
-const KIT_3D = /<script id="nanoodle-3d">[\s\S]*?<\/script>/, KIT_VIDEO = /<script id="nanoodle-video">[\s\S]*?<\/script>/;
+const KIT_3D = '<script id="nanoodle-3d">', KIT_VIDEO = '<script id="nanoodle-video">', END = "<\/script>";
 /** The names in window.art that hold videos. */
 const videoNames = (art) => Object.keys(art).filter((name) => /^video\d*$/.test(name));
+
+/**
+ * Where the doctype of a page ends, or 0. Only spaces and comments may stand before it, read as a browser reads them:
+ * "<\!-->" is a whole comment, and after any other character the page has begun and its rules would not count.
+ */
+function afterDoctype(html) {
+  const space = /[\t\n\f\r ]*/y, comment = /--!?>/g, doctype = /<!doctype[^>]*>/iy;
+  for (let at = 0; ;) {
+    space.lastIndex = at; space.exec(html); at = space.lastIndex;
+    if (!html.startsWith("<\!--", at)) { doctype.lastIndex = at; return doctype.test(html) ? doctype.lastIndex : 0; }
+    comment.lastIndex = at + 2;
+    if (!comment.test(html)) return 0;
+    at = comment.lastIndex;
+  }
+}
 
 /**
  * The page with the kit, or only its wired files under window.art, in front of everything else.
@@ -856,18 +871,23 @@ function gamePage(html, { art = {}, videos = {}, playtest = false } = {}) {
   const files = text(playtest ? { ...art, ...Object.fromEntries(clips.map((name) => [name, "data:video/mp4;base64," + name])) } : art);
   const facts = Object.fromEntries(clips.map((name) => { const { stills, ...plain } = videos[name]; return [name, playtest ? { ...plain, stills } : plain]; }));
   const head = `<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true)` : ""}<\/script>${modelNames(art).length ? `<script id="nanoodle-3d">(${stageKit})()<\/script>` : ""}${clips.length ? `<script id="nanoodle-video">(${videoKit})(${text(facts)})<\/script>` : ""}`;
-  const doctype = /^\s*(?:<\!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(html);
-  const cut = doctype ? doctype[0].length : 0;
+  html = html.replace(/^\ufeff/, ""); // the mark of a text file. Inside a page it would be a character
+  const cut = afterDoctype(html);
   return (cut ? html.slice(0, cut) : "<!doctype html>") + head + html.slice(cut);
 }
 
 /** A page from gamePage() taken apart again: what the model wrote, and the files that came with it. */
 function unpackGame(page) {
-  const head = /<meta http-equiv="Content-Security-Policy" content="[^"]*"><script id="nanoodle-files">window\.art=(.*?);<\/script>/s.exec(page);
-  if (!head) return { html: page, art: {} };
+  const head = /<meta http-equiv="Content-Security-Policy" content="[^"]*"><script id="nanoodle-files">window\.art=/.exec(page);
+  const from = head && head.index + head[0].length, to = head ? page.indexOf(";" + END, from) : -1;
+  if (to < 0) return { html: page, art: {} };
   let art = {};
-  try { art = JSON.parse(head[1]); } catch { /* not ours after all */ }
-  return { html: page.replace(head[0], () => "").replace(modelNames(art).length ? KIT_3D : "", "").replace(videoNames(art).length ? KIT_VIDEO : "", ""), art };
+  try { art = JSON.parse(page.slice(from, to)) ?? {}; } catch { /* not ours after all */ }
+  const without = (html, start) => { const at = html.indexOf(start), end = at < 0 ? -1 : html.indexOf(END, at); return end < 0 ? html : html.slice(0, at) + html.slice(end + END.length); };
+  let html = page.slice(0, head.index) + page.slice(to + 1 + END.length);
+  if (modelNames(art).length) html = without(html, KIT_3D);
+  if (videoNames(art).length) html = without(html, KIT_VIDEO);
+  return { html, art };
 }
 return { get playKit() { return playKit; }, get GAME_CSP() { return GAME_CSP; }, get modelNames() { return modelNames; }, get videoNames() { return videoNames; }, get gamePage() { return gamePage; }, get unpackGame() { return unpackGame; } };
 })();
@@ -1830,7 +1850,7 @@ modules["makers.mjs"] = (() => {
  */
 const { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } = modules["craft.mjs"];
 const { craftPage } = modules["craft-kit.mjs"];
-const { bytesToBase64, dataUrlBytes } = modules["data-url.mjs"];
+const { bytesToBase64, dataUrlBytes, isDataUrl } = modules["data-url.mjs"];
 const { NanoodleError } = modules["errors.mjs"];
 const { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } = modules["game.mjs"];
 const { gamePage, modelNames, unpackGame, videoNames } = modules["game-kit.mjs"];
@@ -1862,6 +1882,9 @@ function portsOf({ ports }, family) {
   const number = (port) => +(port.slice(family.length) || 1);
   return ports.filter((port) => port.replace(/\d+$/, "") === family).sort((a, b) => number(a) - number(b));
 }
+
+/** The files that a finished game or drawing brings. Anybody may have made it, so nothing else counts: no address that a step would load, and no name that is no word. */
+const filesIn = (art) => Object.fromEntries(Object.entries(art ?? {}).filter(([name, url]) => /^\w+$/.test(name) && isDataUrl(url)));
 
 /** Characters of the files in a page while it is played. Still pictures stand in for its videos then. */
 const playedSize = (art) => Object.keys(art).reduce((sum, name) => sum + (/^video\d*$/.test(name) ? 0 : art[name].length), 0);
@@ -1930,7 +1953,7 @@ async function makeGame(job, host) {
   const { model, prompt, sees, ports } = job;
   const start = ports.includes("game") ? [await host.file("game")].flat()[0] : "";
   const page = /^\s*</.test(start) ? start : start && new TextDecoder().decode(dataUrlBytes(start).bytes);
-  const before = page ? unpackGame(page) : null, art = { ...before?.art };
+  const before = page ? unpackGame(page) : null, art = filesIn(before?.art);
   const images = await all(portsOf(job, "image"), host.picture);
   nameFiles(art, "image", images);
   if (ports.includes("audio")) [art.audio] = [await host.file("audio")].flat();
@@ -1964,7 +1987,7 @@ async function makeCraft(job, host) {
   let start, about = "", base = false;
   if (!three && ports.includes("drawing")) {
     const kept = readNote(dataUrlBytes([await host.file("drawing")].flat()[0]).bytes, "nanoodle");
-    try { ({ code: start } = JSON.parse(kept)); Object.assign(art, JSON.parse(kept).art); } catch { /* said below */ }
+    try { ({ code: start } = JSON.parse(kept)); Object.assign(art, filesIn(JSON.parse(kept).art)); } catch { /* said below */ }
     if (typeof start !== "string") throw new NanoodleError("the wired drawing holds no code to change. Wire the image of a Draw 2D step here, and any other picture into image", { code: "invalid-input" });
   }
   if (three && ports.includes("mesh")) {
