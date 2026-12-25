@@ -1011,7 +1011,7 @@
   },
   {
     "name": "wire-beside-a-saved-value",
-    "note": "a wire replaces a setting saved under the same name. Only a saved last_image, audioUrl or audioDataUrl goes out instead of the wire, and a wired file goes out beside a saved audioUrl because that is another name",
+    "note": "a wire replaces a setting saved under the same name. A link and a file are two names for one sound, so a wired file also replaces a saved audioUrl",
     "graph": {
       "nodes": [
         {"id": "file", "type": "aupload", "fields": {"audio": "{{data:wav}}"}},
@@ -1092,7 +1092,7 @@
         {
           "method": "POST",
           "path": "/api/generate-video",
-          "bodyExact": {"model": "last", "prompt": "p", "imageDataUrl": "https://cdn.example/image.png", "last_image": "https://cdn.example/saved.png"}
+          "bodyExact": {"model": "last", "prompt": "p", "imageDataUrl": "https://cdn.example/image.png", "last_image": "https://cdn.example/endframe.png"}
         },
         {
           "method": "POST",
@@ -1102,22 +1102,22 @@
         {
           "method": "POST",
           "path": "/api/generate-video",
-          "bodyExact": {"model": "lips", "prompt": "p", "videoUrl": "https://cdn.example/video.mp4", "audioUrl": "https://cdn.example/saved.mp3"}
+          "bodyExact": {"model": "lips", "prompt": "p", "videoUrl": "https://cdn.example/video.mp4", "audioUrl": "https://cdn.example/audio.mp3"}
         },
         {
           "method": "POST",
           "path": "/api/generate-video",
-          "bodyExact": {"model": "lips", "prompt": "p", "videoUrl": "https://cdn.example/video.mp4", "audioDataUrl": "{{data:saved}}"}
+          "bodyExact": {"model": "lips", "prompt": "p", "videoUrl": "https://cdn.example/video.mp4", "audioDataUrl": "{{data:wav}}"}
         },
         {
           "method": "POST",
           "path": "/api/generate-video",
-          "bodyExact": {"model": "lips", "prompt": "p", "videoUrl": "https://cdn.example/video.mp4", "audioUrl": "https://cdn.example/saved.mp3", "audioDataUrl": "{{data:wav}}"}
+          "bodyExact": {"model": "lips", "prompt": "p", "videoUrl": "https://cdn.example/video.mp4", "audioDataUrl": "{{data:wav}}"}
         },
         {
           "method": "POST",
           "path": "/api/generate-video",
-          "bodyExact": {"model": "couple", "prompt": "p", "imageDataUrl": "https://cdn.example/image.png", "audioUrl": "https://cdn.example/saved.mp3"}
+          "bodyExact": {"model": "couple", "prompt": "p", "imageDataUrl": "https://cdn.example/image.png", "audioUrl": "https://cdn.example/audio.mp3"}
         },
         {
           "method": "POST",

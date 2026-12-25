@@ -249,7 +249,7 @@ export function videoJobOpts(type, it, opts, wired) {
   return !job || job.value === String(opts?.[job.key] ?? job.def) ? opts : { ...opts, [job.key]: job.value };
 }
 
-/** The names under which the wired extra inputs replace a saved setting. A saved last_image goes out instead of the wire (client.video). */
+/** The names under which the wired extra inputs replace a saved setting. */
 export function videoSentKeys(type, it, opts, wired) {
   const takes = videoPorts(type, it, opts);
   return [...new Set(wired.map((port) => takes[portWord(port)]?.key).filter((key) => key && key !== "last_image"))];

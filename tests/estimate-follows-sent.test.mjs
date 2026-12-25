@@ -776,8 +776,8 @@ test("strict mode leaves unpriced a video step whose modelOpts empties its own L
   }
 });
 
-test("strict mode leaves unpriced an Avatar step whose modelOpts empties its wired audio", async () => {
-  // An empty audioDataUrl in modelOpts goes out in place of the wired audio.
+test("strict mode leaves unpriced an Avatar step whose modelOpts holds an empty sound", async () => {
+  // The wired sound goes out, not the empty one. A name the catalog does not list still leaves the price open.
   const v2 = { id: "x/v2", pricing: { per_second_by_resolution: { "480p": 0.05, "720p": 0.1, "1080p": 0.2 } },
     supported_parameters: { parameters: { duration: { options: [5, 10], default: 5 }, resolution: { default: "720p", options: ["480p", "720p", "1080p"] }, aspect_ratio: { default: "16:9" } } } };
   const interview = fixture.video.find((m) => m.id === "copycat/interview");
@@ -790,7 +790,7 @@ test("strict mode leaves unpriced an Avatar step whose modelOpts empties its wir
     near(own.strict.usd, usd, entry.id);
     for (const v of ["", null]) {
       const what = `${entry.id} audioDataUrl=${label(v)}`;
-      assert.equal((await sentBody(avatar({ audioDataUrl: v }), { video: [entry] }, { audio: WAV_DATA_URL, image: PNG_DATA_URL })).audioDataUrl, v, what);
+      assert.equal((await sentBody(avatar({ audioDataUrl: v }), { video: [entry] }, { audio: WAV_DATA_URL, image: PNG_DATA_URL })).audioDataUrl, WAV_DATA_URL, what);
       const p = priced(avatar({ audioDataUrl: v }), { video: [entry] }, wires, sources);
       assert.equal(p.strict.usd, null, what);
       assert.ok(p.strict.guesses.some((g) => FREE_FORM.test(g)), what);
