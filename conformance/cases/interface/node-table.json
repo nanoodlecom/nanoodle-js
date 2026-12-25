@@ -204,6 +204,7 @@
               { "name": "normals", "type": "image" },
               { "name": "mask", "type": "image" },
               { "name": "points", "type": "model3d" },
+              { "name": "text", "type": "text" },
               { "name": "assets", "type": "text" }
             ]
           },

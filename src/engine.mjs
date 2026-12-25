@@ -10,7 +10,8 @@ import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
 import { soundFor } from "./local-media.mjs";
-import { checkStillRender } from "./missing-outputs.mjs";
+import { mediaBytes } from "./media.mjs";
+import { checkMissingFiles, checkStillRender } from "./missing-outputs.mjs";
 import { RUNNERS } from "./nodes.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
 import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
@@ -46,13 +47,14 @@ function mediaOutputKeys(node, out) {
  * `runId` names the paid job when its result cannot be collected. `foreign` values are left alone.
  *
  * All of it was paid for, so what can be collected is kept: a companion file or one picture of
- * several that cannot is left out and `leftOut(message, link)` is told. Only without the main result
- * the step fails.
+ * several that cannot is left out and `leftOut(message, link, port)` is told. Only without the main result
+ * the step fails. A 3D job that has no mesh has no main result: it fails when nothing could be collected.
  */
 async function publishNodeMedia(client, node, out, { signal, runId, foreign, leftOut }) {
   if (foreign || !out || typeof out !== "object" || Array.isArray(out)) return out;
   const keys = mediaOutputKeys(node, out).filter((key) => out[key] != null);
-  if (!keys.length) return out;
+  const report = node.type === "model3d" ? out.text?.url : null; // it came as a file
+  if (!keys.length && !report) return out;
   const { network } = NODE_TYPES[node.type];
   const seen = new Map();
   /** { value } or, when the link leads nowhere, { error }. */
@@ -71,6 +73,19 @@ async function publishNodeMedia(client, node, out, { signal, runId, foreign, lef
           { code: "download", url: absoluteLink(link, client.baseUrl) });
       }
       return { value };
+    } catch (error) {
+      throwIfAborted(signal);
+      return { error };
+    }
+  };
+
+  /** The words in a file with a report: { value }, which is undefined when it is no text, or { error }. */
+  const read = async (link) => {
+    const found = await collect(link);
+    if (found.error) return found;
+    try {
+      const bytes = await mediaBytes(found.value, { fetch: client.fetch, signal, what: "report" });
+      return { value: bytes.includes(0) ? undefined : new TextDecoder().decode(bytes) };
     } catch (error) {
       throwIfAborted(signal);
       return { error };
@@ -97,17 +112,20 @@ async function publishNodeMedia(client, node, out, { signal, runId, foreign, lef
     }
     published.images = pictures.map((p) => p.value);
   }
-  const [main] = keys;
-  for (const key of keys) {
-    if (key === "images") continue;
-    const { value, error } = await collect(out[key]);
+  const main = node.type === "model3d" && out.model == null ? null : keys[0];
+  const files = keys.filter((key) => key !== "images"), lost = [];
+  if (report) files.push("text");
+  for (const key of files) {
+    const { value, error } = await (key === "text" ? read(report) : collect(out[key]));
     if (!error) published[key] = value;
     else if (key === main || !network) throw error;
     else {
       delete published[key];
-      leftOut(`the ${key} file could not be collected and is left out (${error.message})`, error.url);
+      lost.push({ key, error });
     }
   }
+  if (main === null && lost.length === files.length) throw lost[0].error;
+  for (const { key, error } of lost) leftOut(`the ${key} file could not be collected and is left out (${error.message})`, error.url, key);
   return published;
 }
 
@@ -193,6 +211,7 @@ class GraphRun {
     this.gated = [];
     this.payments = [];
     this.promptTrims = [];
+    this.lostFiles = new Map(); // "node.port" → the link of a file that could not be collected
     this.warnings = [];
     this.cost = { total: 0, exact: true, balance: null };
     this.over = false;
@@ -295,6 +314,12 @@ class GraphRun {
       this.skip(step, "gated", { gatedBy });
       return null;
     }
+    checkMissingFiles(inbound, {
+      out: (id) => (this.nodes[id].status === "done" ? this.nodes[id].out : null),
+      lost: ({ from }) => this.lostFiles.get(`${from.node}.${from.port}`),
+      is3d: (id) => this.byId.get(id).type === "model3d",
+      nameOf: (id) => this.nameOf(id),
+    });
     checkStillRender(inbound, (id) => this.byId.get(id).type === "render3d" && this.nodes[id].out?.image != null,
       ({ from }) => this.nodes[from.node].out?.[from.port] != null);
     const conflict = competingInputIssues(supplied.map(({ link }) => link))[0];
@@ -381,7 +406,10 @@ class GraphRun {
       const rawOut = await RUNNERS[n.type](nodeForRun, resolved.inp, this.contextFor(step));
       throwIfAborted(step.signal);
       return publishNodeMedia(this.client, nodeForRun, rawOut, { signal: step.signal, runId: rec.runId, foreign: this.foreign.has(n.id),
-        leftOut: (message, url) => this.note(step, "download", message, url) });
+        leftOut: (message, url, port) => {
+          if (port) this.lostFiles.set(`${n.id}.${port}`, url ?? "");
+          this.note(step, "download", message, url);
+        } });
     }, step.signal);
     throwIfAborted(step.signal);
     step.final = true;

@@ -1154,6 +1154,10 @@
      "type": "model3d"
     },
     {
+     "name": "text",
+     "type": "text"
+    },
+    {
      "name": "assets",
      "type": "text"
     }

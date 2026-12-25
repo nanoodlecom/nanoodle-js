@@ -175,4 +175,5 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | `fitImage(url, { budget, onShrink, fetch, signal })` | the canvas of the page | Returns the picture as a data URL of at most `budget` characters. Call `onShrink({ from: { w, h }, to: { w, h } })` so that the sizes can be reported. |
 | `maskToSource(mask, source, { fetch, signal })` | PNG only | The mask at the size of the picture. |
 | `sound` | 16 kHz mono | How good a cut sound must be: a rate in Hz for mono, `"fit"` or `"full"` for the sound of the clip itself. See [the quality of a cut sound](SPEC-engine.md#the-quality-of-a-cut-sound). |
+| `video(…)` of a 3D step | the request and the wait | Returns `{ url, assets, text }`, where `url` is empty without a mesh. An output `text` of the step that is `{ url }` is a report in a file, which the page still has to read. |
 | `trimAudio(url, start, seconds, rate)` | PCM WAV only | The piece as a mono WAV data URL. |

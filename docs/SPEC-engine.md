@@ -193,7 +193,7 @@ Video, 3D and some audio answers name a job. The executor reports its id at once
 - A check that fails, breaks off, is not JSON or is redirected to another origin counts as failed. A good one sets the count back to zero.
 - After 60 failed checks in a row, or 60 in a row with a status word that nobody knows, the step fails with `poll-timeout`. The message names the job. The job may still finish.
 - A check answered with another 4xx status, such as 401 or 404, ends the step at once.
-- A failed job has the code `job-failed` and the provider's reason. A finished job without a usable link has `empty-result`. Price and job id are kept in both cases.
+- A failed job has the code `job-failed` and the provider's reason. A finished job without a usable link has `empty-result`; a 3D job only when it returned [no file and no report](#what-a-3d-job-returns). Price and job id are kept in both cases.
 
 A transcription differs from the others:
 
@@ -204,11 +204,37 @@ A transcription differs from the others:
 - The status is read at the top level and under `data`. It is finished when either says so.
 - The price is the one in the first answer. When that has none, it is the one in the last. It is never both.
 
+### What a 3D job returns
+
+The reply is `data.output` of the last status answer, else `output`. A 3D job succeeds when the reply has a mesh, a picture, another file that is no video or sound, or a report. A print check, for example, returns only a report.
+
+- **The mesh.** When `kind` is `3d` or `format` is `glb`: the first of `model_url`, `model.url`, `video.url` and `videoUrls[0]`. For `speridlabs/idol` it is `model_mesh.url`. A link to a picture, `.json` or `.txt` file there is not a mesh, and neither is any link of a model whose catalog entry lists `output_modalities` without `3d`. It counts as a file with the label `result`.
+- **The files.** `model3d_assets` and `processing_assets`, each with `label` (else `filename`), `url` and `contentType`. When there is no mesh and neither list has a link, every link in the reply is a file, with the name of its field as label and spaces for `_`. A link starts with `https://`, `http://`, `/api/` or `/v1/`.
+- **The kind of a file.** `image`, `video`, `audio`, `model3d`, `text` (JSON, `text/…`, `.json` and `.txt`) or `file`, by `contentType`, else by the ending.
+
+The files go to the outputs in this order, each file to one output:
+
+| Output | File |
+| --- | --- |
+| `model` | the mesh |
+| `depth`, `normals`, `mask` | the first picture with `depth`, `normal` or `mask` in its label |
+| one of those | the first other picture without `thumb` or `preview` in its label, when `output_modalities` has `image` and the entry's `description` names exactly one of depth, normals and mask (or validity) |
+| `points` | the first 3D file with `point` in its label, or a `.ply` |
+| `model2`, `model3` … | the other 3D files. Without a mesh the first of them is `model`. |
+| `text` | the report, or else a `text` file: its content, not its link. Without a mesh a file of the kind `file` will do, unless its content is no text. A model that returns a mesh gives a file as `text` only when `output_modalities` has `json`. |
+| `assets` | the list of all files as JSON |
+
+The report is what else the reply says. It is read when `output_modalities` has `json`, or without a catalog entry when there is no file at all. The fields `kind`, `format`, `model`, `model_url`, `model_mesh`, `video`, `videoUrls` and the two lists are left out, and so are empty ones and those with a link. A single field is given by itself: a text as it is, anything else as JSON. Several fields are one JSON object. JSON is indented by two spaces.
+
+The first of these outputs that is there is the result of the step.
+
+A step that is wired to an output that the job did not fill is not run, because it would be paid for without that input. It fails with `missing-input`, or with `download` and the link when the file was there but could not be downloaded. Another wire to the same port that brings something will do.
+
 ### Results that are lost
 
 A result can be paid for and finished, and its link can still lead nowhere. What could be fetched is kept.
 
-- The main result decides. Without it the step fails with `download`. The message names the job, or the id of the file.
+- The main result decides. Without it the step fails with `download`. The message names the job, or the id of the file. A 3D job without a mesh has no main result: it fails when none of its files could be fetched.
 - A file beside it, or one of several pictures, is left out with a `download` warning for each. The step is done.
 - When the chosen picture is lost, the first that arrived takes its place. `layers` keeps only the notes of the pictures in `images`, in the same order.
 - The whole link is in `url` of the error or warning. It may be signed, so no message has its query, and nothing of it goes to stderr.

@@ -4,7 +4,7 @@ import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { airParams } from "./air.mjs";
 import { audioParams, extraParams, filledText, remixMode, remixParams, speechLanguage } from "./audio-params.mjs";
-import { catItem, chatModelCan, frameRateKey, listsAspectRatio, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
+import { catItem, chatModelCan, frameRateKey, listsAspectRatio, modelId as mdl, pricingAdvertisesRefs, model3dInputMods, model3dReturns, MODEL3D_IMAGE_DEFAULT, vEditTakesImage } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { ASPECT_RATIO_MODELS, ruleFor } from "./model-rules.mjs";
 import { submitRefused } from "./http.mjs";
@@ -723,6 +723,7 @@ const STEPS = {
   async model3d(n, inp, ctx) {
     const model = String((n.fields && n.fields.model) || "").trim() || MODEL3D_IMAGE_DEFAULT;
     const mods = model3dInputMods(ctx && ctx.catalog, model);
+    const { returns, picture } = model3dReturns(ctx?.catalog, model);
     const prompt = promptOf(n, inp);
     const image = mods.image ? (inp.image || n.fields.image || "") : "";
     const mesh = mods.mesh ? (inp.model || "") : "";
@@ -761,9 +762,11 @@ const STEPS = {
       extra: viewKey ? { ...extra, [viewKey]: urls } : extra,
       mediaKind: "model3d",
       wantAssets: true,
+      returns,
     }, viewKey ? null : urls[0]));
     if (typeof result === "string") return { model: result };
-    return { model: result.url, ...assetOutputs(result.assets, result.url, "model3d") };
+    const { url, assets, text } = result;
+    return { ...(url ? { model: url } : {}), ...assetOutputs(assets, url, "model3d", { picture, report: returns?.includes("json") }), ...(text ? { text } : {}) };
   },
 
   // 🔌 Custom endpoint: POST to the graph's own URL. ctx.fetch so tests can point it at a mock.

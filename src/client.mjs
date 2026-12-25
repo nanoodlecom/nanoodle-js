@@ -7,7 +7,8 @@ import {
   submitRefused, SUBMIT_TIMEOUT_MS, Trip, withinLimit,
 } from "./http.mjs";
 import { imageModelOpts } from "./image-options.mjs";
-import { askedPause, failureReason, jobStage, model3dStatusUrl, parseStatusAssets, statusOf } from "./job-status.mjs";
+import { askedPause, failureReason, jobStage, parseStatusAssets, statusOf } from "./job-status.mjs";
+import { model3dResult } from "./model3d-result.mjs";
 import {
   b64ImageMime, bytesToDataUrl, dataUrlBytes, downloadMedia, inlineSizes, isDataUrl, isJsonType, isPageType, mediaTypeOf,
   MEDIA_INLINE_MAX, requestTooLarge, TRANSCRIBE_MAX_BYTES,
@@ -620,9 +621,13 @@ export class NanoClient {
         report: onPoll && ((status, elapsedMs) => onPoll({ status, elapsedMs, runId })),
       });
       const out = s.data?.output || s.output || {};
-      const url = is3d ? model3dStatusUrl(s, model)
-        : out.video?.url || out.url || (Array.isArray(out.video) ? out.video[0]?.url : null);
-      if (!url) throw emptyResult(is3d ? "completed but no model url" : "completed but no video url");
+      if (is3d) {
+        const result = model3dResult(s, model, opts.returns);
+        if (!result) throw emptyResult("completed but no model url, other file or report");
+        return opts.wantAssets ? result : result.url || result.assets[0]?.url || result.text;
+      }
+      const url = out.video?.url || out.url || (Array.isArray(out.video) ? out.video[0]?.url : null);
+      if (!url) throw emptyResult("completed but no video url");
       // S1: callers that ask (opts.wantAssets) get the payload's labeled companion assets alongside
       // the primary URL; everyone else keeps the standing string contract.
       return opts.wantAssets ? { url, assets: parseStatusAssets(s) } : url;

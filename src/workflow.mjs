@@ -455,8 +455,9 @@ export class Workflow {
       if (!rec || !(rec.status === "done" || (rec.status === "gated" && rec.out))) continue;
       let primary = o.ports[0];
       if (o.type === "endpoint") primary = endpointOutPort(byId.get(o.nodeId), rec.out);
-      else if (o.type === "render3d") {
-        // Render 3D emits only one port. Settings and wires can change its mode after inspection.
+      else if (o.type === "render3d" || o.type === "model3d") {
+        // Render 3D emits only one port, and settings and wires can change its mode after inspection.
+        // A 3D job need not return a mesh.
         primary = o.ports.find(p => Object.hasOwn(rec.out, p.name)) ?? primary;
       }
       const value = this._wrapValue(rec.out?.[primary.name], primary.type);

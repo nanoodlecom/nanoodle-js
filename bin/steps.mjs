@@ -23,7 +23,7 @@ export function* stepValues(node, result, fetch) {
   const ports = NODE_TYPES[node.type].outputs;
   let primary = ports[0];
   if (node.type === "endpoint") primary = endpointOutPort(node, out);
-  if (node.type === "render3d") primary = ports.find(p => Object.hasOwn(out, p.name)) ?? primary;
+  if (node.type === "render3d" || node.type === "model3d") primary = ports.find(p => Object.hasOwn(out, p.name)) ?? primary;
   const value = out[primary.name];
   if (value == null) return;
   const media = raw => new MediaRef(raw, { fetch });
