@@ -11,6 +11,7 @@
 import { catItem, pricingAdvertisesRefs, videoInputMods } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { REF_AUDIO_PORT_RE, REF_PORT_RE, REF_VIDEO_PORT_RE, isInputPort, portIdx } from "./graph.mjs";
+import { isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
 
 /** The names under which entries list their references, by the word a port starts with. */
 export const REF_KEYS = {
@@ -248,20 +249,27 @@ export function videoJobOpts(type, it, opts, wired) {
   return !job || job.value === String(opts?.[job.key] ?? job.def) ? opts : { ...opts, [job.key]: job.value };
 }
 
-/** The names under which the wired extra inputs go out, over a setting saved under the same name. */
+/** The names under which the wired extra inputs replace a saved setting. A saved last_image goes out instead of the wire (client.video). */
 export function videoSentKeys(type, it, opts, wired) {
   const takes = videoPorts(type, it, opts);
-  return [...new Set(wired.map((port) => takes[portWord(port)]?.key).filter(Boolean))];
+  return [...new Set(wired.map((port) => takes[portWord(port)]?.key).filter((key) => key && key !== "last_image"))];
 }
 
 /**
- * The wired references a price depends on: { refs: pictures and sounds, refImages, refVideos }.
+ * The references a price depends on: { refs: pictures and sounds, refImages, refVideos }. Those over the limit are not sent.
  * @param {string[]} wired the ports that bring something
  */
 export function videoRefCounts(type, it, opts, wired) {
-  const takes = videoPorts(type, it, opts), used = wired.filter((port) => isListPort(port) && takes[portWord(port)]);
-  const count = (kind) => used.filter((port) => videoPortType(port) === kind).length, refVideos = count("video");
-  return { refs: used.length - refVideos, refImages: count("image"), refVideos };
+  const takes = videoPorts(type, it, opts);
+  const sent = (word) => Math.min(wired.filter((port) => isListPort(port) && portWord(port) === word).length, takes[word]?.cap ?? 0);
+  const refImages = sent("ref");
+  return { refs: refImages + sent("refaudio"), refImages, refVideos: sent("refvideo") };
+}
+
+/** Does a saved setting bring what this port is for? Without its wire it goes out as it is. */
+function isSaved(port, opts) {
+  if (port === "audio2") return isSet(opts?.left_audio) && isSet(opts?.right_audio);
+  return port === "audio" && ["audio", "audioUrl", "audio_url", "audioDataUrl"].some((key) => isSet(opts?.[key]));
 }
 
 /**
@@ -269,7 +277,7 @@ export function videoRefCounts(type, it, opts, wired) {
  * @param {string[]} wired the ports that bring something
  */
 export function videoWireProblem(type, it, opts, wired) {
-  const ports = videoPorts(type, it, opts), missing = Object.keys(ports).find((port) => ports[port].required && !wired.includes(port));
+  const ports = videoPorts(type, it, opts), missing = Object.keys(ports).find((port) => ports[port].required && !wired.includes(port) && !isSaved(port, opts));
   if (missing) return { port: missing, why: "missing" };
   const both = ports.endframe && wired.includes("endframe") && wired.some((port) => isListPort(port) && ports[portWord(port)]);
   return both && !/combined with reference/i.test(says(it, "end_image")) ? { port: "endframe", why: "both" } : null;
@@ -288,12 +296,13 @@ export function checkVideoWires(type, it, opts, wired, values) {
     throw new NanoodleError(`This model needs “${portName(problem.port)}”. Connect it or pick another model.`, { code: "missing-input" });
   }
   if (problem) throw new NanoodleError("This model takes an end frame or references, not both. Remove one of them.", { code: "unsupported-model-input" });
-  const ports = videoRunPorts(type, it, videoJobOpts(type, it, opts, wired));
-  for (const port of wired) {
-    const spec = isVideoExtraPort(type, port) && ports[portWord(port)];
-    if (spec && isSet(values.get(port))) wireValue(type, it, port, spec, values.get(port));
+  // A file that is not known yet takes its place in a list, as a link. A text that is not known yet is read later.
+  const inp = Object.fromEntries(wired.map((port) => [port, isSet(values.get(port)) ? values.get(port) : videoPortType(port) === "text" ? "" : "https:"]));
+  const files = videoWires(type, it, videoJobOpts(type, it, opts, wired), inp, () => {}).filter(({ kind }) => kind !== "image").map(({ value }) => value);
+  if (type === "vedit") files.push(inp.video);
+  if (files.reduce((sum, file) => sum + (isDataUrl(file) ? file.length : 0), 0) > MEDIA_INLINE_MAX) {
+    throw new NanoodleError("the clips and sounds of this step are too large to send in one request (~4 MB limit) — use fewer or shorter ones, or hosted links", { code: "body-too-large" });
   }
-  if (ports.audio2 && wired.includes("audio2") && isSet(values.get("audio"))) wireValue(type, it, "audio", LEFT_VOICE, values.get("audio"));
 }
 
 /** The place of an avatar's own sound when it speaks with two voices. */

@@ -235,7 +235,7 @@ A file in `estimates/` is a list for one kind of model. Each entry has a `name`,
 { "type": "vedit", "fields": { "model": "m1", "prompt": "p", "duration": "6" }, "wires": { "video": "vupload" }, "usd": 1.2, "basis": "catalog" }
 ```
 
-`wires` gives, for each input port, the type of an empty upload step to connect to it (`upload`, `vupload` or `aupload`). `usd` and `basis` are what the estimate says for the step when the catalog has only that row. `tests/estimate-cases.test.mjs` runs them for JavaScript.
+`wires` gives, for each input port, the type of an upload step to connect to it (`upload`, `vupload` or `aupload`). The step is empty and has `optional: true`, and still counts as filled. `usd` and `basis` are what the estimate says for the step when the catalog has only that row. `tests/estimate-cases.test.mjs` runs them for JavaScript.
 
 ## Add a case
 

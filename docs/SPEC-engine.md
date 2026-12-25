@@ -339,7 +339,9 @@ An input counts as wired when it brings something. `null` and an empty text do n
 | `multi_prompt`, `keyframes` | `tvideo`, `ivideo` | The same name, as JSON text |
 | `element_list` | `ivideo` | The same name, as JSON text |
 
-Lists are in port order. What a wire brings replaces a value under the same name in `modelOpts`.
+Lists are in port order.
+
+**A wire and a saved value.** When `modelOpts` has a value under the name in the table, the wire replaces it. Three names are the other way round: `last_image`, `audioUrl` and `audioDataUrl`. There the value in `modelOpts` goes out, and what the wire brings does not. This also holds for the port `audio` of `lipsync`. Two different names never replace each other: with a saved `audioUrl` and a wired file, `audioUrl` and `audioDataUrl` both go out.
 
 **When a model takes them**
 
@@ -391,16 +393,17 @@ Wired references then ask for the first possible job that starts with `reference
 
 | Case | Code |
 | --- | --- |
-| A sound or a second voice is required and not wired. The message calls the second one the right voice. | `missing-input` |
+| A sound or a second voice is required, and neither wired nor saved in `modelOpts`. A saved sound is one under `audio`, `audioUrl`, `audio_url` or `audioDataUrl`. For the second voice both `left_audio` and `right_audio` must be saved. They then go out as saved, beside the sound of the port `audio`. The message calls the second voice the right voice. | `missing-input` |
 | An end frame together with a reference that the model takes on this step, unless the text of `end_image` has `combined with reference` | `unsupported-model-input` |
 | A clip or a sound that is a file, for a key whose `label` or text has `https` or `public` and does not mention data URLs. For two voices the message says left voice or right voice. | `invalid-input` |
-| A list that is not a JSON list with something in it. A code fence around it is removed first. It goes out as compact JSON. | `invalid-input` |
+| A list that is not a JSON list with something in it. A code fence around it is removed first. It goes out as compact JSON: no spaces between the parts, letters of all alphabets as they are, and numbers as JavaScript writes them, so `2.0` becomes `2`. | `invalid-input` |
+| Clips and sounds that are together over the [limit of a request](#size). Only the files that this step would send count, with the clip of `vedit` among them. Pictures do not count, because they can be made smaller. | `body-too-large` |
 
 **Without an entry.** A model that is not in the catalog gets every wire. The names are `last_image`, `reference_images`, `reference_videos`, `reference_audios`, `audioUrl` or `audioDataUrl`, `left_audio` and `right_audio`, and those of the ports themselves. The limits are the ones above, and no job is added.
 
 ### What the inputs of a video step cost
 
-This is for executors with a cost estimate. The cases are in `conformance/estimates/video.json`. *Rate* means the price of one second, taken for the resolution of the run. The estimate prices the job and the references that the rules above send.
+This is for executors with a cost estimate. The cases are in `conformance/estimates/video.json`. *Rate* means the price of one second, taken for the resolution of the run. The estimate prices the job and the references that the rules above send, so references over the limit of the model cost nothing. An optional input that is still empty counts as filled: the estimate is made before a run, and the run can fill it.
 
 Nobody knows the length of a clip that goes in before the run. A source clip and each reference clip count as long as the new video. Reference clips together count up to the seconds that the entry states: `max_reference_video_seconds`, `maximum_reference_video_seconds`, `max_reference_seconds` in `with_video_reference`, or `N s combined`, `N s total` or `capped at N` in its texts. A price that rests on such a length is a guess.
 
@@ -419,12 +422,15 @@ The first of these that the entry has gives the price. Where the table names two
 
 *A clip* is a reference clip, and also the source clip of an entry without an edit rate or of a reference job. Without a match the new video is priced by the other rates of the entry.
 
+When the run has a LoRA and the entry has `lora`, only the first three rows apply. Beside an `output_per_second`, `lora` then also has the rate of the new video: `reference_per_second` with references, else `text_or_image_per_second`, for a length within its own `min_duration` and `max_duration`.
+
 Rates can also carry what they cover in their name: `reference_video`, `with_audio`, `fast`, `turbo`, `image_to_video`, as in `turbo_image_to_video_per_second`. The one that fits the run is used. `source_video_per_second` or `input_video_per_second` is added for a source clip. In `up_to_5s_by_resolution` and `over_5s_up_to_10s_by_resolution` the shortest that fits counts, and `reference_to_video.per_image_count` is a price for up to that many pictures.
 
 These are added to the seconds:
 
 - `fixed_per_request`;
-- for each reference picture `reference_image_price`, else `per_reference_image` in `reference_mode`, else `extra_reference_image` for those beyond `included_reference_images`. A reference clip or sound is no picture.
+- for each reference picture `reference_image_price`, else `per_reference_image` in `reference_mode`, else `extra_reference_image` for those beyond `included_reference_images`. A reference clip or sound is no picture. With a LoRA, `extra_reference_image` is not charged;
+- with a LoRA, `reference_image_or_audio` in `lora` for each reference picture and each reference sound.
 
 `high_fps_multiplier` multiplies the seconds unless the frame rate of the run, or else the entry's `default_fps`, is at or below `high_fps_threshold`, or 30 when that is absent.
 

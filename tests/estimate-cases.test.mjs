@@ -13,7 +13,7 @@ for (const file of readdirSync(DIR)) {
       steps.forEach(({ type, fields, wires = {}, usd, basis }, i) => {
         const sources = Object.entries(wires).map(([port, source]) => ({ port, source, id: `s-${port}` }));
         const graph = {
-          nodes: [...sources.map(({ id, source }) => ({ id, type: source, fields: {} })), { id: "v", type, fields }],
+          nodes: [...sources.map(({ id, source }) => ({ id, type: source, fields: { optional: true } })), { id: "v", type, fields }],
           links: sources.map(({ id, port, source }) => ({ id: `l-${port}`, from: { node: id, port: OUTPUT[source] }, to: { node: "v", port } })),
         };
         const [item] = estimateGraphCost(graph, { video: [model] }).items;

@@ -41,6 +41,8 @@ Get the lists from the provider's public model pages, such as `https://nano-gpt.
 
 The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#empty-lengths-and-sizes). Empty means not set, `0` included.
 
+An upload step that is still empty counts as filled, also when it is optional: the run can fill it. References over the limit of a video model are not sent and cost nothing.
+
 | Topic | What is priced | A guess when |
 | --- | --- | --- |
 | Text steps | 1000 tokens in, 500 or `maxTokens` out | never exact. `maxTokens` below 1 has no price |
