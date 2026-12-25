@@ -1,16 +1,16 @@
 [
   {
     "name": "language",
-    "note": "a step saved with HeyGen kept its first language, Arabic. A model that does not list it is not asked for it",
+    "note": "a language that was saved for another model is not sent to one that does not list it",
     "catalog": {
       "audio": [
         {"id": "heygen", "supported_parameters": {"language": {"values": ["ar", "en", "fr"]}}},
-        {"id": "seed", "supported_parameters": {"language": {"values": ["en", "zh", "es"]}}}
+        {"id": "other", "supported_parameters": {"language": {"values": ["en", "zh", "es"]}}}
       ]
     },
-    "graph": {"nodes": [{"id": "n", "type": "tts", "name": "Out", "fields": {"model": "seed", "prompt": "hi", "language": "ar"}}], "links": []},
+    "graph": {"nodes": [{"id": "n", "type": "tts", "name": "Out", "fields": {"model": "other", "prompt": "hi", "language": "ar"}}], "links": []},
     "routes": [{"path": "^/api/v1/audio/speech$", "base64": "SUQzBAAA", "headers": {"content-type": "audio/mpeg", "x-cost": "0.01"}}],
-    "expect": {"statuses": {"n": "done"}, "warnings": ["setting-dropped"], "requests": [{"body": {"model": "seed", "language": {"$absent": true}}}]}
+    "expect": {"statuses": {"n": "done"}, "warnings": ["setting-dropped"], "requests": [{"body": {"model": "other", "language": {"$absent": true}}}]}
   },
   {
     "name": "language-with-a-wired-model",
@@ -18,18 +18,18 @@
     "catalog": {
       "audio": [
         {"id": "heygen", "supported_parameters": {"language": {"values": ["ar", "en", "fr"]}}},
-        {"id": "seed", "supported_parameters": {"language": {"values": ["en", "zh", "es"]}}}
+        {"id": "other", "supported_parameters": {"language": {"values": ["en", "zh", "es"]}}}
       ]
     },
     "graph": {
       "nodes": [
-        {"id": "w", "type": "text", "fields": {"text": "seed"}},
+        {"id": "w", "type": "text", "fields": {"text": "other"}},
         {"id": "n", "type": "tts", "name": "Out", "fields": {"model": "heygen", "prompt": "hi", "language": "fr"}}
       ],
       "links": [{"id": "1", "from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "model"}}]
     },
     "routes": [{"path": "^/api/v1/audio/speech$", "base64": "SUQzBAAA", "headers": {"content-type": "audio/mpeg", "x-cost": "0.01"}}],
-    "expect": {"statuses": {"n": "done"}, "warnings": ["setting-dropped"], "requests": [{"body": {"model": "seed", "language": {"$absent": true}}}]}
+    "expect": {"statuses": {"n": "done"}, "warnings": ["setting-dropped"], "requests": [{"body": {"model": "other", "language": {"$absent": true}}}]}
   },
   {
     "name": "language-first-of-the-list",
@@ -37,12 +37,12 @@
     "catalog": {
       "audio": [
         {"id": "heygen", "supported_parameters": {"language": {"values": ["ar", "en", "fr"]}}},
-        {"id": "seed", "supported_parameters": {"language": {"values": ["en", "zh", "es"]}}}
+        {"id": "other", "supported_parameters": {"language": {"values": ["en", "zh", "es"]}}}
       ]
     },
-    "graph": {"nodes": [{"id": "n", "type": "tts", "name": "Out", "fields": {"model": "seed", "prompt": "hi", "language": "en"}}], "links": []},
+    "graph": {"nodes": [{"id": "n", "type": "tts", "name": "Out", "fields": {"model": "other", "prompt": "hi", "language": "en"}}], "links": []},
     "routes": [{"path": "^/api/v1/audio/speech$", "base64": "SUQzBAAA", "headers": {"content-type": "audio/mpeg", "x-cost": "0.01"}}],
-    "expect": {"statuses": {"n": "done"}, "warnings": ["setting-dropped"], "requests": [{"body": {"model": "seed", "language": {"$absent": true}}}]}
+    "expect": {"statuses": {"n": "done"}, "warnings": ["setting-dropped"], "requests": [{"body": {"model": "other", "language": {"$absent": true}}}]}
   },
   {
     "name": "language-is-no-setting",
@@ -50,7 +50,7 @@
     "catalog": {
       "audio": [
         {"id": "heygen", "supported_parameters": {"language": {"values": ["ar", "en", "fr"]}}},
-        {"id": "seed", "supported_parameters": {"language": {"values": ["en", "zh", "es"]}}}
+        {"id": "other", "supported_parameters": {"language": {"values": ["en", "zh", "es"]}}}
       ]
     },
     "settings": {"n.language": "fr"},

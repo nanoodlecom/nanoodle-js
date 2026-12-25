@@ -38,7 +38,8 @@ function sizesFor({ w, h }) {
 
 /* ---------- three ways to read and redraw a picture ----------
    Each gives { w, h, opaque, draw(size, quality) }: the upright size, whether no pixel is see-through
-   (nobody looks for that in a vector drawing, which is no less than drawing it, so it says false), and the picture as a data: URL at a size, as JPEG when a quality is given and as PNG otherwise.
+   (false for a vector drawing, because looking means drawing it), and the picture as a data: URL at a size,
+   as JPEG when a quality is given and as PNG otherwise.
    draw gives null for a size it cannot make. */
 
 const hasCanvas = () => typeof createImageBitmap === "function"

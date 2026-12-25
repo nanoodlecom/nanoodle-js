@@ -330,6 +330,7 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 
 - An answer that is not an object, or lacks what the mode reads, is `empty-result`. It was paid for.
 - `pick` asks twice, the second time in reverse order, and averages the answers. That is two prices.
+- A wire from `images` can bring enough pictures for a `pick` by itself. How many is known when they arrive. The run is refused before it starts only when there is sure to be a single one: the wire comes from an `image` step whose model is in the catalog without a `fixed_image_count` above 1, and `variations` or `max_output_images` is 1 or not given.
 - Pictures are made smaller to fit the model's limits.
 - The port `decision` has the details as compact JSON: `mode`, `model`, `cost`, `rows`, and, depending on the mode, `yes`, `pick`, `score`, `levels` and `confidence`. `branch` is there only when the step branches. So is `bare: true`, after `branch`, when there was no text to pass on.
 
@@ -372,7 +373,7 @@ Without a catalog, `resolution` and `fps` are never sent, and neither is the `as
 | The list does not have it. Letter case counts. This is also what happens to a language that was saved for another model. | `setting-dropped` |
 | It is the first one in the list, the entry names no default or says `autodetect_when_omitted: true`, and nobody picked it | `setting-dropped` |
 
-The last case is for saved graphs. For such models the editor used to fill in the first language by itself, which is `ar` for HeyGen. An English text must not be asked for in Arabic, so the model then detects the language. A language counts as picked when the field `languagePicked` has the same value, which is what the editor now saves beside a language that somebody chose, or when it comes from a wire. Speech has no [setting](SPEC-io.md) for it, so `--set` answers `unknown-setting`. In an older graph, put `{"language": "ar"}` into `extraJson` to ask for that language all the same. A `language` there always goes out, and no warning is given.
+The last case is for saved graphs. For such models the editor used to fill in the first language by itself, which is `ar` for HeyGen. An English text must not be asked for in Arabic, so the model then detects the language. A language counts as picked when the field `languagePicked` has the same value, which is what the editor now saves beside a language that somebody chose, or when it comes from a wire. A saved language does not say for which model it was picked. So one that was saved for another model goes out when the new model lists it too and none of the cases in the table applies. Speech has no [setting](SPEC-io.md) for it, so `--set` answers `unknown-setting`. In an older graph, put `{"language": "ar"}` into `extraJson` to ask for that language all the same. A `language` there always goes out, and no warning is given.
 
 ### The shape of the source picture
 

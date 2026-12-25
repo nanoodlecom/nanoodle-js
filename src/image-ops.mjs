@@ -84,14 +84,17 @@ export async function encodePngRgba(w, h, rgba) {
 /** The ffmpeg filters that turn a stored picture upright, by orientation tag. */
 const UPRIGHT = [[], [], ["hflip"], ["hflip", "vflip"], ["vflip"], ["transpose=0"], ["transpose=1"], ["transpose=3"], ["transpose=2"]];
 
-/** Write a picture for ffmpeg. Returns its path, its upright size, and the filters that turn it upright. */
+/** The pixel formats of ffmpeg that can have see-through parts. */
+const WITH_ALPHA = /^(?:rgba|bgra|argb|abgr|gbrap|yuva|ya\d|ayuv|vuya|pal8)/;
+
+/** Write a picture for ffmpeg. Returns its path, its upright size, the filters that turn it upright, and if it may have see-through parts. */
 async function writePicture(dir, name, stored, url, signal) {
   const { tag, bytes } = sniffMime(stored) === JPEG ? takeJpegOrientation(stored) : { tag: 1, bytes: stored };
   const file = await writeInput(dir, name, bytes, url);
-  const { streams } = await ffprobe(["-select_streams", "v:0", "-show_entries", "stream=width,height"], file, { signal });
-  const { width, height } = streams?.[0] ?? {};
+  const { streams } = await ffprobe(["-select_streams", "v:0", "-show_entries", "stream=width,height,pix_fmt"], file, { signal });
+  const { width, height, pix_fmt } = streams?.[0] ?? {};
   if (!(width > 0 && height > 0)) throw unreadable("couldn't read that image");
-  return { file, turn: UPRIGHT[tag], ...(tag >= 5 ? { w: height, h: width } : { w: width, h: height }) };
+  return { file, turn: UPRIGHT[tag], alpha: !pix_fmt || WITH_ALPHA.test(pix_fmt), ...(tag >= 5 ? { w: height, h: width } : { w: width, h: height }) };
 }
 
 /** Upright pixels of a PNG: { w, h, rgba }. */
@@ -248,7 +251,7 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
     bytes = dataUrlBytes(await picture.draw({ w: Math.max(1, Math.round(dw)), h: Math.max(1, Math.round(dh)) })).bytes;
   }
   return withTemp(async (dir) => {
-    const { file, turn, w, h } = await writePicture(dir, "image", bytes, drawing ? "" : String(url?.url ?? url), signal);
+    const { file, turn, alpha, w, h } = await writePicture(dir, "image", bytes, drawing ? "" : String(url?.url ?? url), signal);
     const { cw, ch, dw, dh } = planFor(w, h);
     const scale = dw === cw && dh === ch ? [`scale=${cw}:${ch}`]
       : [`scale=${cw}:${ch}:force_original_aspect_ratio=increase`, `crop=${cw}:${ch}:exact=1`];
@@ -256,7 +259,7 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
       await ffmpeg(["-i", file, "-vf", [...turn, ...scale].join(","), "-frames:v", "1", ...more, out], { signal });
       return readOutput(out);
     };
-    if (sniffMime(bytes) !== JPEG) {
+    if (alpha) {
       const png = await draw(file + ".out.png", "-pix_fmt", "rgba");
       if (seeThrough(await decodePng(png, false, breather(signal)))) return bytesToDataUrl(png, PNG);
     }

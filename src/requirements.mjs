@@ -18,7 +18,7 @@ import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
-import { choiceOptions, jsNumber } from "./values.mjs";
+import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
 
 const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio input";
@@ -138,13 +138,21 @@ export function deliveredLists(inp) {
   return new Map(Object.entries(inp || {}).filter(([, value]) => Array.isArray(value) && value.length > 1).map(([port, value]) => [port, value.length]));
 }
 
+/** How many pictures the `images` port of a step will bring, 0 as long as nobody knows. A list of one is only certain when the catalog knows the model. */
+export function plannedPictures(node, fields, pending, catalog) {
+  const makes = node.type === "image" && !pending.has("model") && !pending.has("variations")
+    && catItem(catalog, "image", modelId({ fields }))?.supported_parameters;
+  if (!makes || makes.fixed_image_count > 1) return 0;
+  return Math.min(Math.max(1, wholeNumber(fields.variations, 1)), makes.max_output_images || 1) === 1 ? 1 : 0;
+}
+
 /**
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
  * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, pending?: Set<string>, catalog?: object }} given
  *   media: what a port will carry, where the graph already holds it.
- *   lists: the ports that bring several pictures, with their number, or 0 as long as nobody knows it.
+ *   lists: the ports that bring a list of pictures, with their number, or 0 as long as nobody knows it.
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
