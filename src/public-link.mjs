@@ -18,7 +18,7 @@ export function isOwnHost(hostname) {
 }
 
 /** The link as a browser spells it. Refuses one that others could not open: it goes into requests as it is. */
-export function publicLink(value) {
+export function checkedLink(value) {
   let link = null;
   try { link = new URL(text(value)); } catch { /* refused below */ }
   if (link?.protocol !== "https:") throw badLink("Use a full link that starts with https://.");
@@ -35,5 +35,5 @@ export function savedLink({ type, fields }) {
 /** What an input step hands on: its file, or its link once that has been checked. */
 export function inputMedia(type, fields) {
   const media = fields[FILE_FIELD[type]] || "", link = text(fields.url);
-  return link && text(media) === link ? publicLink(link) : media;
+  return link && text(media) === link ? checkedLink(link) : media;
 }

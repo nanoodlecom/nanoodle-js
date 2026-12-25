@@ -1,19 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { downloadMedia } from "../src/media.mjs";
-import { publicLink } from "../src/public-link.mjs";
+import { checkedLink } from "../src/public-link.mjs";
 import { Workflow } from "../src/index.mjs";
 
 const FULL = "Use a full link that starts with https://.";
 const OWN = "Only your own computer or network can open this link. Use a public one.";
-const refusal = (link) => { try { publicLink(link); return ""; } catch (e) { return `${e.code}: ${e.message}`; } };
+const refusal = (link) => { try { checkedLink(link); return ""; } catch (e) { return `${e.code}: ${e.message}`; } };
 
 test("a public link is spelled as a browser does", () => {
   for (const [link, sent = link] of [
     ["https://files.example/a.mp4?sig=a%2Fb&exp=1"], ["https://93.184.216.34/a.mp4"], ["https://172.32.0.1/a.mp4"],
     ["https://100.128.0.1/a.mp4"], ["https://[2606:4700::1111]/a.mp4"], ["https://localhost.example/a.mp4"],
     ["https://fc.example/a.mp4"], ["https://127.example/a.mp4"], [" HTTPS://Files.Example:443/a b.mp4\n", "https://files.example/a%20b.mp4"],
-  ]) assert.equal(publicLink(link), sent);
+  ]) assert.equal(checkedLink(link), sent);
 });
 
 test("other links are refused, in any spelling", () => {
