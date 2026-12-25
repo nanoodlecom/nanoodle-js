@@ -388,20 +388,28 @@ class GraphRun {
   /**
    * NanoGPT cannot open a link to the user's own computer or network, so a paid step gets the file.
    * One that runs on this network itself can. What a custom endpoint wrote is read all the same, for
-   * another endpoint too, which gets the link when there is no file.
+   * another endpoint too, which gets the link when there is no file. Only what the user put into an
+   * input step or their own endpoint returned is read: a link that a model wrote must not open
+   * addresses on the machine that runs this.
    */
   async openLink(n, { from, to }, media) {
     const paid = NODE_TYPES[n.type].network, foreign = this.foreign.has(from.node);
     if (!isLocalLink(media) || !(paid || (foreign && n.type === "endpoint"))) return media;
     if (!foreign && isLocalLink(this.client.baseUrl)) return media;
     const kind = /^(?:audio|video|model)$/.exec(to.port)?.[0] ?? "image", key = `${kind} ${media}`;
+    const refuse = (why, instead) => { throw new NanoodleError(`NanoGPT can't open ${redactUrl(media)}, which is on your own computer or network, and ${why}. ${instead}, or use a public link`, { code: "download", url: media }); };
+    if (!foreign && !this.isUsersLink(media)) refuse("only an input step or a custom endpoint may bring such a link", "Put the file into an input step");
     const read = () => withSignal(() => readFileOfKind(media, kind, { fetch: this.client.fetch, signal: this.signal }), this.signal);
     if (!this.localFiles.has(key)) this.localFiles.set(key, read());
     // The server may still be writing it, and without it the step cannot be paid for.
     const file = await this.localFiles.get(key) ?? (paid && foreign ? await read() : null);
     if (file || !paid) return file ?? media;
-    throw new NanoodleError(`NanoGPT can't open ${redactUrl(media)}, which is on your own computer or network, and the ${kind} could not be read there. `
-      + "Have your server return the file itself, or use a public link", { code: "download", url: media });
+    refuse(`the ${kind} could not be read there`, foreign ? "Have your server return the file itself" : "Put the file itself into the input step");
+  }
+
+  /** Did the user put this link into an input step of the graph? */
+  isUsersLink(media) {
+    return [...this.byId.values()].some((n) => /upload$/.test(n.type) && Object.values(this.nodes[n.id].out ?? {}).includes(media));
   }
 
   async work(step, supplied) {

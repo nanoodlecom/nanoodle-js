@@ -7,12 +7,12 @@ const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAA
 const PNG_URL = "data:image/png;base64," + Buffer.from(PNG).toString("base64");
 
 /** Vision looks at a link on the user's network. What the provider was asked, and which links were read. */
-async function look(link, { baseUrl, reply = () => new Response(PNG, { headers: { "content-type": "image/png" } }) } = {}) {
+async function look(link, { baseUrl, from = { type: "upload", port: "image", fields: { image: link } }, reply = () => new Response(PNG, { headers: { "content-type": "image/png" } }) } = {}) {
   const read = [];
   let asked;
   const wf = Workflow.fromJSON({
-    nodes: [{ id: "p", type: "upload", fields: { image: link } }, { id: "v", type: "vision", fields: { model: "m" } }],
-    links: [{ id: "1", from: { node: "p", port: "image" }, to: { node: "v", port: "image" } }],
+    nodes: [{ id: "p", type: from.type, fields: from.fields }, { id: "v", type: "vision", fields: { model: "m" } }],
+    links: [{ id: "1", from: { node: "p", port: from.port }, to: { node: "v", port: "image" } }],
   }, {
     apiKey: "k", baseUrl,
     fetch: async (url, options = {}) => {
@@ -42,6 +42,26 @@ test("a local link that cannot be read stops the step before it is paid for", as
   assert.equal(error.code, "download");
   assert.equal(error.result.errors[0].url, "http://10.0.0.7/pic.png?token=secret");
   assert.ok(!error.message.includes("secret"));
+});
+
+test("a local link that another step wrote is never opened, and stops the step before it is paid for", async () => {
+  for (const link of ["http://127.0.0.1:8080/admin.png", "http://169.254.169.254/x.png", "http://nas.local/pic.png"]) {
+    const { asked, read, error } = await look(link, { from: { type: "text", port: "text", fields: { text: link } } });
+    assert.deepEqual({ asked, read, code: error?.code }, { asked: undefined, read: [], code: "download" }, link);
+  }
+  const both = [];
+  const wf = Workflow.fromJSON({
+    nodes: [{ id: "t", type: "text", fields: { text: "http://127.0.0.1/a.png" } }, { id: "p", type: "upload", fields: { image: "http://127.0.0.1/b.png" } },
+      { id: "v", type: "vision", fields: { model: "m" } }, { id: "w", type: "vision", fields: { model: "m" } }],
+    links: [["t", "text", "v"], ["p", "image", "w"]].map(([node, port, to], i) => ({ id: String(i), from: { node, port }, to: { node: to, port: "image" } })),
+  }, { apiKey: "k", fetch: async (url, { method = "GET" } = {}) => {
+    both.push(`${method} ${String(url).replace(/^https:.*/, "provider")}`);
+    return method === "GET" ? new Response(PNG, { headers: { "content-type": "image/png" } }) : Response.json({ choices: [{ message: { content: "ok" } }], cost: 0 });
+  } });
+  await assert.rejects(wf.run());
+  assert.deepEqual(both, ["GET http://127.0.0.1/b.png", "POST provider"], "only the link in the input step is read");
+  const open = await look("https://pictures.example/pic.png", { from: { type: "text", port: "text", fields: { text: "https://pictures.example/pic.png" } } });
+  assert.deepEqual(open, { asked: "https://pictures.example/pic.png", read: [], error: null });
 });
 
 test("a file is of the wanted kind when its server or its bytes say so", async () => {
