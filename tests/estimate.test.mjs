@@ -245,10 +245,10 @@ test("a sound or a clip wired into an LLM is a guess, because its length is not 
 });
 
 test("a text that names a 3D model is no 3D file", () => {
-  const model3d = [{ id: "m", pricing: { per_run: 0.1 } }], graph = (port) => ({
+  const model3d = [{ id: "m", pricing: { per_run_by_variant: { "text:default": 0.1, "image:default": 0.2 } } }], graph = (port) => ({
     nodes: [{ id: "a", type: port === "text" ? "text" : "mupload", fields: { text: "m" } }, { id: "v", type: "model3d", fields: { model: "m", prompt: "p" } }],
     links: [{ id: "1", from: { node: "a", port }, to: { node: "v", port: "model" } }],
   });
-  const takesMesh = (port) => estimateGraphCost(graph(port), { model3d }).items[0].guesses.some((guess) => /takes the mesh/.test(guess));
+  const takesMesh = (port) => estimateGraphCost(graph(port), { model3d }).items[0].guesses?.some((guess) => /takes the mesh/.test(guess));
   assert.deepEqual([takesMesh("text"), takesMesh("model")], [false, true]);
 });
