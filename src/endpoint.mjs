@@ -8,6 +8,7 @@
 import { NanoodleError } from "./errors.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { fetchAtHome, patientOptions, SUBMIT_TIMEOUT_MS, withinLimit } from "./http.mjs";
+import { isLocalLink, isLoopbackHost, isPrivateIPv4 } from "./local-link.mjs";
 import { b64ImageMime, bytesToDataUrl, downloadMedia, isPageType, mediaTypeOf, sniffMime, soundFormat } from "./media.mjs";
 import { wiredText } from "./values.mjs";
 
@@ -26,23 +27,6 @@ export function endpointOutPort(n, out) {
   return { name, type: name };
 }
 
-function endpointIsLoopbackHost(host) {
-  const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
-  return h === "localhost" || h === "127.0.0.1" || h === "::1";
-}
-
-function endpointIsPrivateIPv4(host) {
-  const p = String(host || "").split(".");
-  if (p.length !== 4) return false;
-  if (!p.every((x) => /^\d+$/.test(x) && +x >= 0 && +x <= 255)) return false;
-  const a = +p[0], b = +p[1];
-  if (a === 10) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 169 && b === 254) return true;
-  return false;
-}
-
 export function endpointUrlOk(url) {
   const s = String(url || "").trim();
   if (!s) return "URL required — set the custom endpoint URL";
@@ -58,7 +42,7 @@ export function endpointUrlOk(url) {
   }
   if (u.protocol === "https:") return true;
   const host = u.hostname;
-  if (endpointIsLoopbackHost(host) || endpointIsPrivateIPv4(host) || /\.local$/i.test(host)) return true;
+  if (isLoopbackHost(host) || isPrivateIPv4(host) || /\.local$/i.test(host)) return true;
   return "that URL isn’t allowed — http is only for localhost, 127.0.0.1, or a LAN host; use https for a public host";
 }
 
@@ -392,16 +376,6 @@ async function endpointParseResponse(mode, r, base) {
     const said = e?.code === "empty-result" && j?.error ? endpointApiMessage(raw) : null;
     throw said ? noResult(`the endpoint answered with an error: ${said}`) : e;
   }
-}
-
-/** Does the link lead to this computer or its own network? Nobody outside can open it. */
-export function isLocalLink(url) {
-  try {
-    const u = new URL(String(url || "").trim());
-    if (!/^https?:$/.test(u.protocol)) return false;
-    const host = u.hostname;
-    return endpointIsLoopbackHost(host) || endpointIsPrivateIPv4(host) || /\.local$/i.test(host);
-  } catch { return false; }
 }
 
 /** A browser reports CORS and network failures alike, without a reason. Node keeps one in `cause`. */

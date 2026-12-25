@@ -4,10 +4,10 @@
  */
 import { absoluteLink } from "./content-url.mjs";
 import { throwIfAborted } from "./deadline.mjs";
-import { isLocalLink } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { isNode } from "./http.mjs";
 import { assetKindOf } from "./job-status.mjs";
+import { isLocalLink } from "./local-link.mjs";
 import { dataUrlBytes, downloadMedia, isDataUrl, mediaBytes, mediaTypeOf, sniffMime } from "./media.mjs";
 import { meshFormat } from "./mesh-file.mjs";
 

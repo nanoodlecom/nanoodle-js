@@ -299,7 +299,7 @@ A result can be paid for and finished, and its link can still lead nowhere. What
 - A link of the provider whose path ends in `/content`, with a `sig` and a time in `expires` (seconds since 1970) that is still ahead, is a finished file that opens by itself. It is the result as it stands, also when a redirect leads to it: it is not fetched to find out, and never with the key. Paths with `/images/` in them are excepted.
 - Other API addresses in an answer are never fetched. The step fails with `download`.
 - Hosted files in your graph are fetched without the key.
-- A download follows up to 20 redirects, to other hosts too. When it starts at a public host and leads to one of [your own computer or network](SPEC-format.md#public-links), it stops there with `download`, and that host is not asked. At the 21st redirect it is `download` too. The same address may come more than once. A link that starts at your own computer or network may lead anywhere. In a browser the browser follows the redirects.
+- A download follows up to 20 redirects, to other hosts too. When it starts at a public host and leads to one of [your own computer or network](#links-to-this-computer-or-its-network), it stops there with `download`, and that host is not asked. At the 21st redirect it is `download` too. The same address may come more than once. A link that starts at your own computer or network may lead anywhere. In a browser the browser follows the redirects.
 
 ### Size
 
@@ -381,19 +381,26 @@ A length, size, shape, frame rate, number of samples or token limit is empty whe
 
 ### Links to this computer or its network
 
-These are `http` and `https` links whose host is `localhost`, `127.0.0.1`, `::1`, a private IPv4 address or a `.local` name, once a URL parser has read it: `http://2130706433/` is `127.0.0.1` too. NanoGPT cannot open one. And whoever writes one chooses what is read on the user's own network, and may get to see it. So it matters where the link comes from:
+These are `http` and `https` links whose host is one of these, once a URL parser has read it, so `http://2130706433/` is `127.0.0.1` too, and without a dot at its end:
+
+- an IPv4 address in 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12 or 192.168.0.0/16, also when it is written as IPv6 (`::ffff:192.168.1.10`);
+- another IPv6 address that starts with `::` in its shortest spelling, such as `::1`, or one in fc00::/7 or fe80::/10;
+- a name without a dot, such as `localhost` or `nas`, or one that ends in `.localhost`, `.local`, `.lan`, `.internal`, `.home`, `.corp` or `.home.arpa`.
+
+Only the text of the host counts. No name is looked up. NanoGPT cannot open such a link. And whoever writes one chooses what is read on the user's own network, and may get to see it. So it matters where the link comes from:
 
 | The link comes from | A step at the provider | Another custom endpoint | A local step |
 | --- | --- | --- | --- |
 | An `upload`, `aupload`, `vupload` or `mupload` step of the graph that holds exactly this link, or the saved `url` of a `transcribe` or `cleanvoice` step | gets the file | gets the link | opens it |
-| A [custom endpoint](#custom-endpoints) that is itself on this computer or its network | gets the file | gets the file | opens it |
+| A [custom endpoint](#custom-endpoints) that is itself on this computer or its network and returned it as its picture, clip or sound | gets the file | gets the file | opens it |
 | Any other custom endpoint | fails with `download` | gets the link as text | fails with `download` |
-| Anything else, such as a text or a model | fails with `download` | gets the link | opens it |
+| Anything else, such as a text, a model or the `text` of an endpoint from the second row | fails with `download` | gets the link | opens it |
 
 - An endpoint is on this computer or its network when the address that the step asks is such a link, also when `url` or `mode` came by wire.
-- A link that other steps passed on, such as a `join` or a `decide`, keeps the rule of the endpoint that it came from. When there are several, it has to be exactly a link that one of those on this network returned.
-- An `https` link in the `url` of `transcribe` or `cleanvoice` counts like one on its port `audio`, saved or by wire. With another kind of link the step is refused as [described there](#sound).
+- A link that other steps passed on, such as a `join` or a `decide`, keeps the rule of the endpoint that it came from. When there are several, it has to be exactly a link that one of those on this network returned as a file.
+- An `https` link in the `url` of `transcribe`, or a web link in that of `cleanvoice`, counts like one on its port `audio`, saved or by wire. With another kind of link the step is refused as [described there](#sound). So is `cleanvoice` with a file that came from a local link.
 - When an answer of the provider names such a link for a file of a 3D job, the file is not opened to see what it is, and a report behind one is left out with the warning `download`.
+- [No download](#redirects-and-keys) follows a redirect from any other address to one of these. A file that a step only looks into, which is the picture for `matchSource` and a file or report of a 3D job, then counts as one that cannot be read.
 - Where the table says that a step fails, nothing is opened, and the step at the provider is not paid for.
 - Saving an output opens its link, whoever returned it. That file stays on this computer.
 - An endpoint in `chat` mode gets the bytes of a sound and not its link. So with a link from the third row it fails with `download` before it is asked.
@@ -464,7 +471,7 @@ A blank `aspect` goes out as the first one in the list, unless `modelOpts` has a
 - The list is what `options` has as `value`, as text, without blank ones, or else the values in `enum`. Without either, a parameter with a `min` below its `max` lists `min`, `min + step` and so on up to `max`, rounded to three decimals. A missing `step` is 1.
 - A value in the list goes out: a saved number as a number, text in the spelling of the list. Spaces around it do not count, and `3.0` is `3`.
 - Any other value is replaced by the default. If the default is `auto`, pixels such as `1536x1024` become the listed ratio of exactly that shape, when there is one.
-- If the default is missing or not in the list, the listed shape closest to the value is taken: for the shapes a and b, each width ÷ height, the one with the smallest |ln(a ÷ b)|. `square`, `landscape` and `portrait`, in any case, are 1, 3 ÷ 2 and 2 ÷ 3. If there is no shape to compare, it is the listed value whose first number is closest to the first number in the value, else the first in the list. The earlier one wins a tie.
+- If the default is missing or not in the list, the listed shape closest to the value is taken: the one with the smallest 4 × |ln(a ÷ b)| + |ln(p ÷ q)|, where a and b are the width ÷ height of the two shapes, and p and q their pixels. The second part is left out when one of them is a bare ratio. The names in the [table of shapes](#the-shape-of-the-source-picture) count, in any case. If there is no shape to compare, it is the listed value whose first number is closest to the first number in the value, else the first in the list. The earlier one wins a tie.
 - The default goes out as text, also when the catalog has a number.
 - A range of more than 120 steps, `(max − min) ÷ step`, is no list. The value then goes out as a number: the one that the text starts with, held to the range, moved to the nearest step from `min`, with as many decimals as `step` has. Text that starts with no number is the default, or `min` without one. The default goes out as a number too.
 - A parameter with neither a list nor a range takes any value as it was saved, and its default as it is in the catalog.
@@ -781,7 +788,7 @@ An `edit` or `inpaint` with `matchSource: true` keeps the shape of its first pic
 | `portrait`, `landscape` | 1024 × 1536, 1536 × 1024 |
 | `portrait_4_3`, `landscape_4_3` | 1024 × 1365, 1365 × 1024 |
 | `portrait_16_9`, `landscape_16_9` | 1080 × 1920, 1920 × 1080 |
-| `1k`, `2k`, `4k`, `8k`, only as the usual value | 1024, 2048, 4096 and 8192 square |
+| `1k`, `2k`, `4k`, `8k`, but not as a choice for the shape of a picture | 1024, 2048, 4096 and 8192 square |
 
 The rotation that a camera stored counts. A linked picture is read for its size, without the key, and goes out as the link. When that takes more than ten seconds or does not work, the usual value goes out. A stop ends the wait.
 
@@ -799,7 +806,7 @@ Different from the saved model:
 
 - An effort of `llm` that is not in `reasoning_efforts`, a list that is not empty, is left to the model, with the warning `setting-dropped`. For the saved model it becomes a listed one.
 - A picture step without an `aspect` counts with the `aspect_ratio` in its saved `modelOpts`. The rules of the table then decide: a listed one stays, any other becomes the first.
-- `edit` and `inpaint` with an automatic shape: when the setting for the shape holds `auto`, `match_input_image` or `adaptive` for the saved model, the wired model gets the shape of the picture as with `matchSource: true`. Not when `matchSource` is `false`.
+- `edit` and `inpaint` with an automatic shape: when the setting for the shape holds `auto`, `match_input_image` or `adaptive` for the saved model, the wired model gets the shape of the picture as with `matchSource: true`. When a wire brings the setting that holds the shape for the wired model, its value counts instead. Not when `matchSource` is `false`.
 
 `format: JSON` is left out for the saved model too when the catalog says that it has no `structured_output`: such an answer is billed and empty.
 

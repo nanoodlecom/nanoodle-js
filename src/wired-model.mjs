@@ -5,7 +5,8 @@
  */
 import { catItem, modelId, modelOpts } from "./catalog.mjs";
 import { declaredOptions, fitOptions } from "./image-options.mjs";
-import { chatSettings, leavesShapeToModel } from "./model-settings.mjs";
+import { chatSettings, shapeField } from "./model-settings.mjs";
+import { isAutomatic } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
 
 /** Step type → the catalog list with its models. */
@@ -37,7 +38,9 @@ function forPictures(type, fields, row, { savedRow, wired }) {
   // An older graph keeps its shape among the settings.
   if (isUnset(fields.aspect) && !isUnset(opts.aspect_ratio)) fitted.aspect = opts.aspect_ratio;
   if (!wired.has("modelOpts")) fitted.modelOpts = fitOptions(opts, declaredOptions(row.supported_parameters), fields.size);
-  // A shape that the saved model takes from the picture is a wish: the next model may name it differently.
-  if (type !== "image" && fields.matchSource !== false && leavesShapeToModel({ fields }, savedRow)) fitted.matchSource = true;
+  // A shape that is left to the saved model is a wish: the next model may name it differently. One that came by wire
+  // was chosen for the next model.
+  const next = shapeField({ fields }, row), chosen = wired.has(next) ? next : savedRow && shapeField({ fields }, savedRow);
+  if (type !== "image" && fields.matchSource !== false && isAutomatic(fields[chosen])) fitted.matchSource = true;
   return fitted;
 }

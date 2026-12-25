@@ -6,10 +6,11 @@
 import { isBranchDecider } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
-import { endpointResolveTarget, isLocalLink } from "./endpoint.mjs";
+import { endpointResolveTarget } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
+import { isLocalLink } from "./local-link.mjs";
 import { soundFor } from "./local-media.mjs";
 import { readFileOfKind, redactUrl } from "./media.mjs";
 import { checkMissingFiles, checkStillRender } from "./missing-outputs.mjs";
@@ -29,8 +30,8 @@ export const DEFAULT_MAX_CONCURRENCY = 32;
 const HANDED_MEDIA_PORT = /^(?:video|audio2?|image|mask|depth|endframe|keyframe|background|material|model|reference|sheet|paletteImage|(?:presenter|guest)_(?:image|audio))$|^(?:img|image|vid|clip|ref|refvideo|refaudio|frame)\d*$/;
 /** The ports that take a whole list of pictures. */
 const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
-/** The steps that take the link to a sound as a setting too. */
-const LINKED_SOUND_STEPS = new Set(["transcribe", "cleanvoice"]);
+/** The steps that take the link to a sound as a setting too, and the links that they take. */
+const LINKED_SOUND_STEPS = { transcribe: /^https:/i, cleanvoice: /^https?:/i };
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d"]);
 
 export function mediaOutputKeys(node, out) {
@@ -110,14 +111,14 @@ async function publishNodeMedia(files, node, out, { foreign, leftOut }) {
 }
 
 /**
- * The steps whose output a custom endpoint wrote, also when a local step only passes it on → the ids of
+ * The steps whose output a custom endpoint wrote, also when a local step or a Decide only passes it on → the ids of
  * those endpoints. Their links are never read with the user's NanoGPT key: the endpoint would choose
  * what the key opens.
  */
 function foreignSteps(order, inbound) {
   const foreign = new Map();
   for (const n of order) {
-    if (NODE_TYPES[n.type].network) continue;
+    if (NODE_TYPES[n.type].network && n.type !== "decide") continue;
     const writers = n.type === "endpoint" ? [n.id] : inbound.get(n.id).flatMap((l) => [...(foreign.get(l.from.node) ?? [])]);
     if (writers.length) foreign.set(n.id, new Set(writers));
   }
@@ -361,8 +362,8 @@ class GraphRun {
     if (fitted) ({ fields } = fitted);
     if (n.type === "model3d" && fields.model !== own.model) inp = moveViews(inp, own.model, fields.model, this.catalog);
     // The link in the step stands in for a wired sound.
-    const link = LINKED_SOUND_STEPS.has(n.type) && isBlank(inp.audio) && isBlank(inp.video) ? String(fields.url ?? "").trim() : "";
-    if (/^https:/i.test(link)) {
+    const link = isBlank(inp.audio) && isBlank(inp.video) ? String(fields.url ?? "").trim() : "";
+    if (LINKED_SOUND_STEPS[n.type]?.test(link)) {
       const from = supplied.find((wire) => wire.link.to.port === "url")?.link.from ?? { node: n.id };
       const sound = await this.openLink(n, { from, to: { port: "audio" } }, link);
       if (sound !== link) inp.audio = sound;
@@ -410,41 +411,49 @@ class GraphRun {
    */
   async openLink(n, { from, to }, media) {
     if (!isLocalLink(media)) return media;
-    const { network: paid } = NODE_TYPES[n.type], foreign = this.foreign.has(from.node), endpoint = n.type === "endpoint";
-    if (foreign && !this.isHomeLink(from.node, media)) {
+    const { network: paid } = NODE_TYPES[n.type], endpoint = n.type === "endpoint", writer = this.linkWriter(from.node, media), home = writer === "home";
+    if (writer === "stranger") {
       if (endpoint) return media;
       throw strangersLink(media);
     }
-    if (!paid && !(foreign && endpoint)) return media;
-    if (!foreign && isLocalLink(this.client.baseUrl)) return media;
+    if (!paid && !(home && endpoint)) return media;
+    if (!home && isLocalLink(this.client.baseUrl)) return media;
     const kind = /audio|video|^model$/.exec(to.port)?.[0] ?? "image", key = `${kind} ${media}`;
     const refuse = (why, instead) => { throw new NanoodleError(`NanoGPT can't open ${redactUrl(media)}, which is on your own computer or network, and ${why}. ${instead}, or use a public link`, { code: "download", url: media }); };
-    if (!foreign && !this.isUsersLink(media)) refuse("only an input step or a custom endpoint may bring such a link", "Put the file into an input step");
+    if (!home && !this.isUsersLink(media)) refuse("only an input step or a custom endpoint may bring such a link", "Put the file into an input step");
     const read = () => withSignal(() => readFileOfKind(media, kind, { fetch: this.client.fetch, signal: this.signal }), this.signal);
     if (!this.localFiles.has(key)) this.localFiles.set(key, read());
     // The server may still be writing it, and without it the step cannot be paid for.
-    const file = await this.localFiles.get(key) ?? (paid && foreign ? await read() : null);
+    const file = await this.localFiles.get(key) ?? (paid && home ? await read() : null);
     if (file || !paid) return file ?? media;
-    refuse(`the ${kind} could not be read there`, foreign ? "Have your server return the file itself" : "Put the file itself into the input step");
+    refuse(`the ${kind} could not be read there`, home ? "Have your server return the file itself" : "Put the file itself into the input step");
   }
 
   /** Did the user put this link into an input step of the graph, or into the setting of a step that takes one? */
   isUsersLink(media) {
-    const held = ({ type }, f) => (/upload$/.test(type) ? Object.values(f) : LINKED_SOUND_STEPS.has(type) ? [f.url] : []);
+    const held = ({ type }, f) => (/upload$/.test(type) ? Object.values(f) : type in LINKED_SOUND_STEPS ? [f.url] : []);
     return [...this.byId.values()].some((n) => held(n, this.fields.get(n.id) ?? {}).some((v) => typeof v === "string" && v.trim() === media.trim()));
   }
 
-  /** Did a custom endpoint on this computer or its network return exactly this link, which `id` gives or passes on? */
-  isHomeLink(id, media) {
-    return [...this.foreign.get(id)].some((writer) => this.atHome.has(writer)
-      && Object.values(this.nodes[writer].out ?? {}).flat().includes(media));
+  /**
+   * Whose rule a local link follows that `id` gives or passes on: "home" when a custom endpoint on this computer or
+   * its network returned exactly this link as a file, "stranger" when another endpoint may have written it, else null.
+   * What the one at home says in words can be anybody's: a chat repeats what it is told.
+   */
+  linkWriter(id, media) {
+    const writers = [...this.foreign.get(id) ?? []], home = writers.filter((writer) => this.atHome.has(writer));
+    const returned = home.some((writer) => {
+      const { text, ...files } = this.nodes[writer].out ?? {};
+      return Object.values(files).flat().includes(media);
+    });
+    return returned ? "home" : home.length < writers.length ? "stranger" : null;
   }
 
   /** Note where a custom endpoint is, before it is asked. In a chat the sound itself goes out, so it must not come from a link that stays closed. */
   checkEndpoint(n, inp, supplied) {
     const { url, mode } = endpointResolveTarget(n, inp), sound = supplied.find(({ link }) => link.to.port === "audio")?.link.from.node;
     if (isLocalLink(url)) this.atHome.add(n.id);
-    if (mode === "chat" && this.foreign.has(sound) && isLocalLink(inp.audio) && !this.isHomeLink(sound, inp.audio)) throw strangersLink(inp.audio);
+    if (mode === "chat" && isLocalLink(inp.audio) && this.linkWriter(sound, inp.audio) === "stranger") throw strangersLink(inp.audio);
   }
 
   async work(step, supplied) {

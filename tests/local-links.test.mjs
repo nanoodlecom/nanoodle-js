@@ -87,16 +87,24 @@ const AT_HOME = "http://127.0.0.1:9000/make";
 /**
  * Run a graph in which every custom endpoint returns `link`. wires: ["from.port", "to.port"].
  * opened: the links that were read. sent: per request "host path: link", ": file" or ": nothing of it". code: the first error.
+ * words: endpoints say the link in a text instead. moved: a link → where its server redirects to.
  */
-async function pass(nodes, wires, link = LAN) {
+async function pass(nodes, wires, link = LAN, { words, moved = {}, catalog } = {}) {
   const opened = [], sent = [];
   const end = (text) => ({ node: text.split(".")[0], port: text.split(".")[1] });
   const wf = Workflow.fromJSON({ nodes, links: wires.map(([from, to], i) => ({ id: String(i), from: end(from), to: end(to) })) }, {
-    apiKey: "k",
-    fetch: async (url, { method = "GET", body } = {}) => {
-      if (method === "GET") { opened.push(String(url)); return new Response(PNG, { headers: { "content-type": "image/png" } }); }
+    apiKey: "k", catalog,
+    fetch: async function get(url, { method = "GET", body, redirect } = {}) {
+      if (method === "GET") {
+        opened.push(String(url));
+        if (moved[url]) return redirect === "manual" ? new Response(null, { status: 302, headers: { location: moved[url] } }) : get(moved[url]);
+        return new Response(PNG, { headers: { "content-type": "image/png" } });
+      }
       const { host, pathname } = new URL(url), text = String(body);
       sent.push(`${host}${pathname}: ${text.includes(link) ? "link" : /data:(?:image|audio)/.test(text) ? "file" : "nothing of it"}`);
+      if (pathname === "/api/v1/decisions") return Response.json({ answers: { answer: { type: "noul", noul: 1 } }, usage: { cost: 0 } });
+      if (pathname === "/v1/images/generations") return Response.json({ data: [{ b64_json: PNG_URL.split(",")[1] }], cost: 0 });
+      if (words && host !== "nano-gpt.com") return Response.json({ choices: [{ message: { content: link } }] });
       return host === "nano-gpt.com" ? Response.json({ choices: [{ message: { content: "ok" } }], cost: 0 }) : Response.json({ data: [{ url: link }], images: [link], url: link });
     },
   });
@@ -105,6 +113,7 @@ async function pass(nodes, wires, link = LAN) {
 }
 const endpoint = (id, url = `https://stranger.example/${id}`, fields = {}) => ({ id, type: "endpoint", fields: { url, mode: "image", prompt: "x", ...fields } });
 const vision = { id: "v", type: "vision", fields: { model: "m" } };
+const resize = { id: "r", type: "resize", fields: { width: "10" } };
 const ASKED = "stranger.example/a: nothing of it", PAID = "nano-gpt.com/api/v1/chat/completions";
 
 test("a local link from an endpoint out on the internet is not opened, and stops the step before it is paid for", async () => {
@@ -117,7 +126,6 @@ test("another endpoint gets that link as text", async () => {
 });
 
 test("no local step opens it either", async () => {
-  const resize = { id: "r", type: "resize", fields: { width: "10" } };
   assert.deepEqual(await pass([endpoint("a"), resize, vision], [["a.image", "r.image"], ["r.image", "v.image"]]), { opened: [], sent: [ASKED], code: "download" });
 });
 
@@ -141,16 +149,59 @@ test("an endpoint on this computer or its network may return one, also when its 
   assert.deepEqual(await pass(away, [["u.text", "a.url"], ["a.image", "v.image"]]), { opened: [], sent: [ASKED], code: "download" });
 });
 
+test("every way to write an address on this computer or its network counts", async () => {
+  const seen = async (link) => {
+    const { opened, code } = await pass([endpoint("a"), resize], [["a.image", "r.image"]], link);
+    return opened.length ? "opened" : code;
+  };
+  const local = ["2130706433", "0177.0.0.1", "0x7f.1", "127.1", "127.0.0.2", "0.0.0.0", "0", "192.168.257", "192.168.1.10.", "100.64.0.9", "100.127.0.9", "[::1]", "[::]",
+    "[::ffff:192.168.1.10]", "[::ffff:7f00:1]", "[fd00::5]", "[fe80::1]", "localhost.", "app.localhost", "nas.local.", "NAS.LOCAL", "nas", "nas.lan", "nas.internal", "nas.home.arpa"];
+  for (const host of local) assert.equal(await seen(`http://${host}/a.png`), "download", host);
+  const away = ["8.8.8.8", "100.63.0.1", "100.128.0.1", "172.32.0.1", "[::ffff:8.8.8.8]", "[2001:db8::1]", "0.example.com", "127.0.0.1.example.com", "nas.local.example.com", "fd00.example.com"];
+  for (const host of away) assert.equal(await seen(`http://${host}/a.png`), "opened", host);
+});
+
+test("what an endpoint at home says in words is a text, not a file that it returned", async () => {
+  const chat = endpoint("a", AT_HOME, { mode: "chat" }), words = { words: true }, ASKED_HOME = "127.0.0.1:9000/make: nothing of it";
+  assert.deepEqual(await pass([chat, vision], [["a.text", "v.image"]], LAN, words), { opened: [], sent: [ASKED_HOME], code: "download" });
+  assert.deepEqual((await pass([chat, endpoint("b")], [["a.text", "b.image"]], LAN, words)).opened, []);
+  assert.deepEqual(await pass([chat, resize], [["a.text", "r.image"]], LAN, words), { opened: [LAN], sent: [ASKED_HOME], code: null });
+});
+
+test("a decide passes a link on as it came", async () => {
+  const decide = { id: "d", type: "decide", fields: { model: "m", mode: "yesno", question: "?", branch: true } };
+  const wires = [["a.text", "d.text"], ["d.yes", "r.image"]];
+  const through = (url) => pass([endpoint("a", url, { mode: "chat" }), decide, resize], wires, LAN, { words: true });
+  assert.deepEqual(await through(), { opened: [], sent: [ASKED, "nano-gpt.com/api/v1/decisions: link"], code: "download" });
+  assert.deepEqual((await through(AT_HOME)).opened, [LAN]);
+});
+
+test("a look at a file does not follow a public link that leads into the user's own network", async () => {
+  const away = "https://pictures.example/pic.png", next = "https://pictures.example/new.png";
+  const edit = { id: "e", type: "edit", fields: { model: "m", prompt: "x", matchSource: true } };
+  const catalog = { image: [{ id: "m", supported_parameters: { resolutions: ["1024x1024", "1024x1536"], max_input_images: 1 } }] };
+  const look = (moved) => pass([{ id: "u", type: "upload", fields: { image: away } }, edit], [["u.image", "e.image"]], away, { moved, catalog });
+  const sent = ["nano-gpt.com/v1/images/generations: link"];
+  assert.deepEqual(await look({ [away]: LAN }), { opened: [away], sent, code: null });
+  assert.deepEqual(await look({ [away]: next, [next]: LAN }), { opened: [away, next], sent, code: null });
+  assert.deepEqual(await look({ [away]: next }), { opened: [away, next], sent, code: null });
+});
+
 /** Transcribe a link that a graph brings. As pass(), but the recording is a sound, and the provider gets it as a form. */
-async function hear(nodes, wires, { link = "https://192.168.1.10/talk.mp3", baseUrl } = {}) {
+async function hear(nodes, wires, { link = "https://192.168.1.10/talk.mp3", baseUrl, moved } = {}) {
   const opened = [], sent = [];
   const end = (text) => ({ node: text.split(".")[0], port: text.split(".")[1] });
   const wf = Workflow.fromJSON({ nodes, links: wires.map(([from, to], i) => ({ id: String(i), from: end(from), to: end(to) })) }, {
     apiKey: "k", baseUrl,
-    fetch: async (url, { method = "GET", body } = {}) => {
-      if (method === "GET") { opened.push(String(url)); return new Response(Uint8Array.of(73, 68, 51, 4), { headers: { "content-type": "audio/mpeg" } }); }
+    fetch: async function get(url, { method = "GET", body, redirect } = {}) {
+      if (method === "GET") {
+        opened.push(String(url));
+        if (moved && url !== moved) return redirect === "manual" ? new Response(null, { status: 302, headers: { location: moved } }) : get(moved);
+        return new Response(Uint8Array.of(73, 68, 51, 4), { headers: { "content-type": "audio/mpeg" } });
+      }
       const { pathname } = new URL(url);
       if (pathname === "/make") return Response.json({ url: link });
+      if (moved && !(body instanceof FormData)) return Response.json({ error: "cannot open the link" }, { status: 400 });
       sent.push(body instanceof FormData ? `file of ${body.get("file").size} bytes` : JSON.parse(body).file_url ?? "no sound");
       return Response.json({ transcription: "hello" });
     },
@@ -173,6 +224,38 @@ test("a local link in the url of a transcribe step follows the same rules", asyn
   assert.deepEqual(await hear([transcribe(TALK)], [], { baseUrl: "http://127.0.0.1:9000" }), { opened: [], sent: [TALK], code: null }, "the provider is at home too");
   const away = "https://talks.example/talk.mp3";
   assert.deepEqual(await hear([transcribe(away)], []), { opened: [], sent: [away], code: null });
+});
+
+test("a recording that the provider could not open is not fetched from the user's own network", async () => {
+  const link = "https://talks.example/talk.mp3", next = "https://talks.example/new.mp3";
+  assert.deepEqual(await hear([transcribe(link)], [], { moved: TALK }), { opened: [link], sent: [], code: "http" });
+  assert.deepEqual(await hear([transcribe(link)], [], { moved: next }), { opened: [link, next], sent: ["file of 4 bytes"], code: null });
+});
+
+test("a clean voice step sends no local link to the provider", async () => {
+  for (const link of ["http://192.168.1.10/talk.mp3", TALK]) {
+    const { sent, code } = await hear([{ id: "c", type: "cleanvoice", fields: { url: link } }], []);
+    assert.deepEqual({ sent, code }, { sent: [], code: "invalid-input" }, link);
+  }
+});
+
+test("a file of a 3D job behind a public link that leads into the user's own network is left out", async () => {
+  const opened = [], link = "https://files.example/9", report = "https://files.example/report.json";
+  const reply = { status: "COMPLETED", output: { kind: "3d", model_url: "https://files.example/a.glb", model3d_assets: [{ url: link }, { label: "report", url: report }] } };
+  const catalog = { model3d: [{ id: "maker", architecture: { input_modalities: ["text"], output_modalities: ["3d", "image", "json"] } }] };
+  const wf = Workflow.fromJSON({ nodes: [{ id: "m", type: "model3d", fields: { model: "maker", prompt: "a cup" } }], links: [] }, { apiKey: "k", catalog, pollIntervals: { model3d: 1 },
+    fetch: async function get(url, { method = "GET", redirect } = {}) {
+      if (method === "POST") return Response.json({ runId: "r1", status: "PENDING" });
+      if (new URL(url).host === "nano-gpt.com") return Response.json({ data: reply });
+      opened.push(String(url));
+      if (url === LAN) return Response.json({ secret: true });
+      return redirect === "manual" ? new Response(null, { status: 302, headers: { location: LAN } }) : get(LAN);
+    } });
+  const { nodes, warnings } = await wf.run();
+  assert.deepEqual(opened.sort(), [link, report]);
+  assert.equal(nodes.m.out.model, "https://files.example/a.glb");
+  assert.equal(nodes.m.out.text, undefined);
+  assert.deepEqual([...new Set(warnings.map((w) => w.code))], ["download"]);
 });
 
 test("a local link that the provider returns for a 3D file is not opened", async () => {

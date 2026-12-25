@@ -88,14 +88,7 @@ The link is read as a browser reads an address (the WHATWG URL standard), after 
 | Problem | Message |
 | --- | --- |
 | It is no complete address, or does not start with `https:` | `Use a full link that starts with https://.` |
-| Only your own computer or network can open it | `Only your own computer or network can open this link. Use a public one.` |
-
-These hosts belong to your own computer or network. One dot at the end of the host does not count.
-
-- IPv4 addresses in 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12 and 192.168.0.0/16
-- IPv6 addresses that, in their shortest spelling, start with `::`, `fc`, `fd`, `fe8`, `fe9`, `fea` or `feb`
-- names without a dot, such as `localhost` and `nas`
-- names that end in `.localhost`, `.local`, `.internal`, `.lan`, `.home`, `.corp` or `.home.arpa`
+| Only [your own computer or network](SPEC-engine.md#links-to-this-computer-or-its-network) can open it | `Only your own computer or network can open this link. Use a public one.` |
 
 The [step hands the link on](SPEC-engine.md#files-from-links) in the browser's spelling. `url` is no input and no setting, and takes no wire. These rules are for `url` only: `image`, `audio` and `video` still take any `http(s)` address.
 
