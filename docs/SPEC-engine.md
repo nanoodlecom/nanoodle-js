@@ -60,7 +60,8 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A [voice sample](#a-voice-sample) that the model of a `tts` step cannot use | `unsupported-model-input` |
 | No voice sample for a `tts` model that has no other voice | `missing-input` |
 | No API key, and a step calls the provider | `no-key` |
-| A program that a step always needs is not installed, or Chromium when an [SVG](#svg) is sure to come | `missing-tool` |
+| A program that a step always needs is not installed, or Chromium when an [SVG](#svg) is sure to come, or Chromium [cannot start its sandbox](#programs-that-local-steps-need) for a step that runs what a model wrote | `missing-tool` |
+| A picture in the graph on `drawing` of `draw2d` that [carries no script](#a-drawing-or-a-3d-model-as-code) | `invalid-input` |
 | `--out` cannot be written | `output-save-failed` |
 
 A wire decides, also when it brings a blank. So an `upload` without a file that is marked `optional` leaves the port it is wired to empty: `image` and `mask` of `inpaint` and `image` of `model3d` are then missing, although the step holds a picture of its own. That is known before the run, and the run is refused before an earlier step is paid. The same goes for a blank `text` that is marked `optional`. A wire that brings nothing is over no limit, fills no place that a model needs, and brings no lyrics.
@@ -663,7 +664,7 @@ It ends when every check holds, or after `rounds` repairs. The default is 3, the
 
 It ends when every check holds and the model has had one look at it, or after `rounds` improvements. The default is 2, the most is 6, and 0 only builds. After a change, a result that passes gets no extra look. A failed request ends the step with the best result so far.
 
-- `image` of `draw2d` and `model` of `build3d` carry their script inside the file. Wire them into `drawing` or `mesh` of the same kind of step, and the prompt is a change to them, with at least one round. A picture without a script on `drawing` is `invalid-input` before anything is paid for.
+- `image` of `draw2d` and `model` of `build3d` carry their script inside the file. Wire them into `drawing` or `mesh` of the same kind of step, and the prompt is a change to them, with at least one round. The picture has the script in a chunk of the type `iTXt` with the keyword `nanoodle`, as JSON with the text `code`. A picture without one on `drawing` is `invalid-input`: before the run when the graph holds it, else before the first request of the step.
 - `mesh` also takes any other GLB file. The step keeps it, with its skins and clips, and adds parts and clips to it.
 - `reasoningEffort` is `low` when it is not set, and `default` sends none.
 - `report` starts with `finished` or `not finished`.
@@ -684,7 +685,7 @@ The prompts, the checks and the repairs are the same code in every executor. nan
 - An executor may ask the step's model for a streamed answer, with `"stream": true` and `"stream_options": { "include_usage": true }`. The answer then comes as server-sent events, or as plain JSON from a provider that does not stream. Its price is in one of the last pieces. An answer that breaks off is `network`, and an error in the middle is that error. A price that came before it counts. Requests that are paid one by one (x402) are not streamed.
 - Pictures are named `image`, `image2`… in the order of the port numbers, without gaps, whatever the numbers are. 3D models are `model`, `model2`… and videos `video`, `video2`… in the same way, and the sound is `audio`. In a game or drawing that is changed, a new file takes the next name that is free. Only `audio` replaces the old one.
 - Each wired picture is made smaller by itself, [as if it were the only one](#size). The page of the game holds the picture that was sent.
-- Before the first request, all of these are checked: the files can be read and are what they should be, they are not too large, Chromium starts with its sandbox, the videos can be read, and the 3D models can be shown. What fails there costs nothing.
+- Before the first request, all of these are checked: the files can be read and are what they should be, they are not too large, Chromium starts with its sandbox, the videos can be read, and the 3D models can be shown. What fails there costs nothing in this step.
 - When Chromium itself ends while the step runs, no repair is asked for any more, because none could be checked. What is there so far is the result. A change that is not made yet fails.
 - What a failed repair said, or that Chromium ended, is in `report`, on the last line, after `stopped early: `. A change that fails has no finished file of its own, so the step fails with the error of that request.
 
@@ -876,13 +877,13 @@ Lists are in port order. Only keyframes are in the order of their times.
 - *Second voice.* The entry lists `left_audio` and `right_audio`, and the settings do not ask for a `single` speaker in `people` or `generation_mode`. It is then required.
 - *Lists as text.* The `type` of the key is `text` or `string`.
 - *Keyframes on `vedit`.* The entry lists `keyframes` with the `type` `array`, and its text does not have the word `middle`. When the key says `required`, one is needed.
-- *Pictures in the middle on `ivideo`.* The same key with the word `middle` in its text.
+- *Pictures in the middle on `ivideo`.* The entry lists `keyframes` with the `type` `array`, and its text has the word `middle`.
 - *Look.* The entry lists `reference_image_url` and the job is [`layout-to-render`](#the-video-of-a-layout). It is then required.
 - *Background music.* The entry lists `background_music`.
 - *Settings.* `showWhen` names other settings and the values they may have. Each must have one of them now: the value in `modelOpts`, else the one in `supported_parameters.defaults`, else the `default` of the key, else the first of its options, else `false` for a switch. A setting without any of these hides nothing. This holds for every port but those of people.
 - *Character on `vedit`* (`image`). The inputs of the model have `image` and `video` and no `text`. It then cannot do without one. Exceptions: its id has `reference-to-video`, `modelOpts` has `swap_type` set to `object`, or `modelOpts` has a value for `image`, `images`, `imageUrl`, `image_url` or `imageDataUrl`.
 - *Background on `vedit`.* The entry lists `background_image`.
-- *Jobs.* A text with `reference mode`, `image or extend mode`, `reference/edit mode` and the like limits an end frame or a list of references to these jobs. It fits a job whose name, without `video-` in front and `-to-video` behind, is in those words. Outside `vedit`, words with `reference` fit any job when the step takes references. Without a job, or with `auto`, everything fits.
+- *Jobs.* A text such as `reference mode`, `image or extend mode` or `reference/edit mode` limits an end frame, the pictures in the middle on `ivideo` or a list of references to these jobs. It is the first place where one or more of the words `text`, `image`, `reference`, `edit` and `extend`, joined by `/`, `or` or `and`, stand before `mode`. It fits a job whose name, without `video-` in front and `-to-video` behind, is in those words. Outside `vedit`, words with `reference` fit any job when the step takes references. Without a job, or with `auto`, everything fits.
 
 **How many.** For a list, the first number found counts: `maxItems`, `max_items` or `max` of the key or of one that has it as an alias (`max` of a text counts characters and is not used), then a number from the text (`up to 3 images`, `2-4 reference photos`, `one, two or three clips`), for pictures with a listed name then `up to N images` or `up to N reference images` in the description of the model. Without any it is 3 for clips and sounds. For pictures it is 9 when the model id has `seedance` or `minimax-h3`, 6 for `gemini-omni-flash/v1.2`, 4 with `luma` or `ray`, else `included_reference_images`, else 4. Some places are taken:
 
@@ -939,7 +940,7 @@ Some models make plain clips and can also make a portrait talk to a sound. `lips
 
 `vedit` with the saved `generation_mode` or `mode` `lipsync` gives the people in the clip new lips for the sound at `audio`. Without a sound the run is refused. The settings are those that `showWhen` allows with this mode, and values that are saved for others are left out. A prompt is not needed.
 
-**Names.** A talking portrait and new lips are jobs on one sound. When the entry lists `video` and another of its keys has `videoUrl` as an alias, the clip goes out as `video` instead of `videoUrl` or `videoDataUrl`. The same holds for `audio` and `audioUrl`. P-Video 2 Pro reads the usual names as references.
+**Names.** A talking portrait and new lips are jobs on one sound. When the entry lists `video` and another of its keys has `videoUrl` as an alias, the clip goes out as `video` instead of `videoUrl` or `videoDataUrl`. The same holds for `audio` and `audioUrl`. A value that is saved in `modelOpts` under one of the usual names goes out under the new one too, unless a wire brings the file. P-Video 2 Pro reads the usual names as references.
 
 #### The video of a layout
 
@@ -947,7 +948,7 @@ Some models make plain clips and can also make a portrait talk to a sound. `lips
 
 #### Pictures at set times
 
-The time of a keyframe is the field `keyframeTime` for `keyframe` and `keyframeTime2` for `keyframe2`, in seconds from the start of the clip. A text counts by the number that it starts with, after any spaces, and `1e1` is 10. The first one is at 0 when it has no time, or one that is no number or below 0. Any other then refuses the run, and so do two keyframes with the same time. The list goes out in the order of the times.
+The time of a keyframe is the field `keyframeTime` for `keyframe` and `keyframeTime2` for `keyframe2`, in seconds from the start of the clip. A text counts by the number that it starts with, after any spaces, and `1e1` is 10. The first one is at 0 when it has no time, or one that is no number, not finite (`1e999`) or below 0. Any other then refuses the run, and so do two keyframes with the same time. The list goes out in the order of the times.
 
 #### A list of shots
 
@@ -1346,6 +1347,7 @@ Left out without a warning:
 - `image`, `edit` and `inpaint`: every key of `modelOpts` that the model does not declare in `supported_parameters`, or [here](#settings-that-the-catalog-leaves-out), with a value that it offers. A list of texts, or one under `values` or `options`, names the values. A range has `min` and `max`, or `minimum` and `maximum`. `"type": "boolean"` and `"type": "string"` take anything. The value goes on in the form of the new model: a number for a range, for the type `integer` only a whole one (2.5 is left out, not rounded), and the text of a list, or its number where [the table](#settings-that-the-catalog-leaves-out) has numbers. In `supported_parameters` these are no such settings: `resolutions`, `aspect_ratio`, `image_size`, `seed`, `loras`, `markup`, `negative_prompt`, `num_inference_steps`, `guidance_scale` and `enable_prompt_expansion`, names that start with `max_`, `min_`, `fixed_`, `target_`, `exact_`, `quote_`, `input_`, `optional_` or `prompt_`, and names that end in `_algorithms`, `_dimensions` or `_constraints`.
 - A setting with `applies_to` or `formats`, or with a `?` in the table, needs one of those values in the choice that offers them, which can be `size`. The settings that a model lists under one value of a choice, such as `gif`, need that value. For all this the saved `size` counts.
 - `tvideo`, `ivideo`, `vedit` and `lipsync`: every key of `modelOpts` that is blank or has no entry in the parameters of the model, a saved `talking-avatar` that this model does not offer in the [setting for that job](#a-portrait-that-talks), and every key whose [`showWhen`](#the-extra-inputs-of-a-video-step) does not hold with the options that are left, in their order. When an entry of the type `select`, `string` or `text` lists values, a job that the step [cannot do](#the-extra-inputs-of-a-video-step) is none of them. A saved [mode of another step](#what-a-video-step-refuses) stays all the same, and refuses the run. Any other value goes too if the list has only one. Else it becomes the default, or the first in the list when the model names none, or the nearest when the default is not in the list.
+- `model3d`: the same, without what is said there of jobs and modes. Of a list for a setting of the type `multiselect`, or of the type `array` with an `items.enum`, the entries that the model offers stay, and the setting is left out when none does.
 
 Different from the saved model:
 
@@ -1438,6 +1440,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 
 - Other formats need `ffmpeg` and `ffprobe` on `PATH`, version 4.4 or later. A step that finds them missing fails with `missing-tool`.
 - Chromium is found on `PATH`, in Playwright's folder, or at the path in `NANOODLE_CHROME` or `CHROME_PATH`. When a `qr` without a side of its own lacks it, the message also names the `look` that does without: `plain`.
+- Only a start tells whether Chromium can have its sandbox on this computer. So for `game`, `draw2d` and `build3d` it is started once before the run and closed again.
 - Chromium that does not start is `missing-tool`. One that ends in the middle of a step is `media-failed`.
 - The H.264 encoder is `libx264` when ffmpeg has it, then OpenH264, then an encoder of the graphics card or system. Each is tried on a test picture first.
 
@@ -1449,7 +1452,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
   2. The ending of the saved name, `modelFile.name`, unless the file was given for this run. It is one of `glb`, `gltf`, `ply`, `fbx`, `obj`, `stl`, `usdz`, `3mf` and `blend`.
   3. The type in the data URL: `model/` or `application/`, with or without `x-`, and then `gltf-binary` for GLB, `gltf`, `ply`, `fbx`, `obj` or `stl`.
   4. The ending of the link, without its query.
-- When every wire into the port brings the same known kind and the step does not read it, the run is refused: `This 3D file is {kind}, and {step} takes {kinds}. Save it as GLB, or convert it with a 3D model step first.` The code is `unsupported-model-input` for `model3d` and `media-failed` for the others. An unknown kind is never refused. A step whose failure would be skipped, or that may not run, looks when it starts, before its request.
+- When a `mupload` that is wired to the port holds a known kind that the step does not read, the run is refused: `This 3D file is {kind}, and {step} takes {kinds}. Save it as GLB, or convert it with a 3D model step first.` The code is `unsupported-model-input` for `model3d` and `media-failed` for the others. An unknown kind is never refused. A step whose failure would be skipped, or that may not run, looks when it starts, before its request.
 
   | Step | Reads |
   | --- | --- |
@@ -1625,6 +1628,7 @@ A range without a picture is `media-failed`: `No video frames in the requested r
 
 - The seam is the first picture of a later clip. Its sound goes with it: as many seconds as pass until the second picture. A clip of one picture keeps it.
 - The result has a fixed rate only when all clips are even and have the same rate, between 1 and 240 pictures a second. Otherwise each picture keeps its own time (`-fps_mode vfr`) and the last one its own length. No picture is repeated to fill a rate, and none is lost.
+- Sound that is encoded is stereo at 48 kHz. A sound with one channel goes to both sides at its full level, without the 3 dB that ffmpeg takes off.
 
 **`soundtrack`.** The picture is copied. When MP4 cannot hold its format, as with VP8, it is encoded with `-fps_mode vfr`. Without that option ffmpeg fills a recording by Chrome up to 1000 pictures a second.
 

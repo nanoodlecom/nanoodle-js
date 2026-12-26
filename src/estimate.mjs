@@ -1345,6 +1345,7 @@ function imageStepUsd(node, m, graph, size) {
   const count = picturesAsked({ type: node.type, fields: f }, m);
   const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {}, cost = optionCost(m.id, opts);
   if (cost.more) guess("a setting in modelOpts costs more than the listed price, and no list says how much");
+  if (/^gif$/i.test(opts.output_format)) guess("an animation is billed as one sheet of all its pictures, and no list says what that costs");
   if (LORA_PRICED_RE.test(m.id) && videoLoraOn(f)) guess("the run sends a LoRA, and the catalog does not say what it adds");
   // A size or quality in modelOpts is priced only where it selects a variant
   // table; an aspect ratio or a scale is no guess where every size bills alike.

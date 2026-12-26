@@ -30,8 +30,12 @@
 - `inspect` and `Workflow.settings` list a time for each wired keyframe.
 
 ### Fixed
+- `combine` keeps the loudness of clips with mono sound. They used to come out 3 dB quieter when the clips were encoded again.
 - When a wire names another video model, the step no longer asks it for a job that the step cannot do. A `vedit` step could ask for a clip from a picture, which was paid for and was not the edit.
 - A list of shots or elements with a long run of blanks in it, as a model sometimes writes, is read at once. It could take minutes.
+- When a wire names another model for a `model3d` step, the settings of the saved one stay behind. They used to go out with a request that is paid for.
+- The estimate of an animated GIF is a guess. It used to be shown as the price of one still picture.
+- `game`, `draw2d` and `build3d` are refused before anything is paid when Chromium cannot start its sandbox, as on a new Ubuntu. The steps in front of them used to be paid for nothing. The same goes for a picture in the graph on `drawing` that no `draw2d` step made.
 
 ## 0.21.0 (unreleased)
 

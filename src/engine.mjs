@@ -14,7 +14,7 @@ import { isLocalLink } from "./local-link.mjs";
 import { soundFor } from "./local-media.mjs";
 import { readFileOfKind, redactUrl } from "./media.mjs";
 import { checkMissingFiles, checkStillRender } from "./missing-outputs.mjs";
-import { isMeshLink, meshReaders, moveViews, wiredMesh } from "./model3d-request.mjs";
+import { isMeshLink, meshReaders, moveViews, wiredMeshes } from "./model3d-request.mjs";
 import { withModelLists } from "./model-lists.mjs";
 import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
@@ -650,7 +650,7 @@ class GraphRun {
       sound: soundFor(this.outbound.get(n.id).filter((link) => !isRunIf(link)).map((link) => this.byId.get(link.to.node)?.type)),
       textWired: this.outbound.get(n.id).some((link) => link.from.port === "text"),
       meshReaders: meshReaders(this.outbound.get(n.id), (id) => this.byId.get(id)),
-      heldMesh: (port) => wiredMesh(this.inbound.get(n.id).filter(({ to }) => to.port === port), (id) => this.byId.get(id), (id) => (this.inbound.get(id).length ? null : this.fields.get(id))),
+      heldMeshes: (port) => wiredMeshes(this.inbound.get(n.id).filter(({ to }) => to.port === port), (id) => this.byId.get(id), (id) => (this.inbound.get(id).length ? null : this.fields.get(id))),
       // The inputs whose sound was cut here. A request gets a smaller copy of it.
       cuts: new Set(this.inbound.get(n.id).filter(({ from }) => /^(?:trim|extractaudio)$/.test(this.byId.get(from.node).type)).map(({ to }) => to.port)),
       progress,

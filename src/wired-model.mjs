@@ -9,7 +9,7 @@ import { TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
 import { chatSettings, choicesOf, fromList, shapeField } from "./model-settings.mjs";
 import { isAutomatic } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
-import { isOtherTalk, showWhenOK } from "./video-jobs.mjs";
+import { isOtherTalk, paramsOf, showWhenOK } from "./video-jobs.mjs";
 import { videoEntry, videoLostMode, videoModeOK } from "./video-reference.mjs";
 
 /**
@@ -22,7 +22,8 @@ export function fitWiredModel({ type }, fields, { catalog, saved, wired }) {
   if (!row || modelId({ fields }) === modelId({ fields: saved })) return { fields, notSent: [] };
   if (type === "llm") return forChat(fields, row);
   if (kind === "image") return { fields: forPictures(type, fields, row, { savedRow: rowOf(saved), wired }), notSent: [] };
-  return { fields: kind === "video" && !wired.has("modelOpts") ? forClips(type, fields, videoEntry(catalog, row.id)) : fields, notSent: [] };
+  const entry = kind === "video" ? videoEntry(catalog, row.id) : kind === "model3d" ? { params: paramsOf(row), defaults: row.supported_parameters?.defaults ?? {} } : null;
+  return { fields: entry && !wired.has("modelOpts") ? { ...fields, modelOpts: forEntry(type, modelOpts({ fields }), entry, kind === "video") } : fields, notSent: [] };
 }
 
 /** An effort that the model does not list is left to the model. */
@@ -48,18 +49,25 @@ function forPictures(type, fields, row, { savedRow, wired }) {
 
 /**
  * The options that the new model describes too, each with one of its values. One that needs another choice goes with that
- * choice. A job that this step cannot do is no value, but one that another step does stays, and stops the run.
+ * choice. A job that this video step cannot do is no value, but one that another step does stays, and stops the run.
  */
-function forClips(type, fields, entry) {
+function forEntry(type, saved, entry, clips) {
   const opts = {};
-  for (const [key, value] of Object.entries(modelOpts({ fields }))) {
+  for (const [key, value] of Object.entries(saved)) {
     const d = Object.hasOwn(entry.params, key) ? entry.params[key] : null;
-    if (!d || typeof d !== "object" || value == null || value === "" || isOtherTalk(entry, key, value)) continue;
-    const listed = /^(?:select|string|text)$/.test(d.type) ? choicesOf(d).map(([v]) => v) : [], values = listed.filter((v) => videoModeOK(type, entry, key, v));
-    if (!listed.length || values.includes(String(value)) || videoLostMode(type, entry, { [key]: value })) opts[key] = value;
+    if (!d || typeof d !== "object" || value == null || value === "" || (clips && isOtherTalk(entry, key, value))) continue;
+    // Several of a list, such as the file types of a 3D model.
+    const several = d.type === "multiselect" ? choicesOf(d).map(([v]) => v) : d.type === "array" ? d.items?.enum : null;
+    if (Array.isArray(several)) {
+      const kept = Array.isArray(value) ? value.filter((v) => several.includes(v)) : [];
+      if (kept.length) opts[key] = kept;
+      continue;
+    }
+    const listed = /^(?:select|string|text)$/.test(d.type) ? choicesOf(d).map(([v]) => v) : [], values = listed.filter((v) => !clips || videoModeOK(type, entry, key, v));
+    if (!listed.length || values.includes(String(value)) || (clips && videoLostMode(type, entry, { [key]: value }))) opts[key] = value;
     // One value alone is no choice, so it is left to the model.
     else if (values.length > 1) opts[key] = fromList(value, values, String(entry.defaults[key] ?? d.default ?? values[0]));
   }
   for (const key of Object.keys(opts)) if (!showWhenOK(entry.params[key].showWhen, opts, entry)) delete opts[key];
-  return { ...fields, modelOpts: opts };
+  return opts;
 }

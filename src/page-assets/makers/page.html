@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- Written by scripts/makers-page.mjs in nanoodle-js. Do not edit. What it is and how to use it: README.md -->
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-TPeJ74XP9qFhbJclQ/E6WNc+shLKtT3kha6QcO0cABM='; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mDqh+JGOq0D3skyxRbN0+tQP+5v6DHb2ANi+Yz43TDY='; require-trusted-types-for 'script'; trusted-types 'none'">
 <script>
 "use strict";
 const modules = {};
@@ -1888,6 +1888,26 @@ function readNote(bytes, key) {
 return { get writeNote() { return writeNote; }, get readNote() { return readNote; } };
 })();
 
+// ---------- saved-drawing.mjs
+modules["saved-drawing.mjs"] = (() => {
+/** The picture of a Draw 2D step carries the script that drew it, so that a later step can change the drawing. */
+const { dataUrlBytes } = modules["data-url.mjs"];
+const { NanoodleError } = modules["errors.mjs"];
+const { readNote, writeNote } = modules["png-note.mjs"];
+
+/** `kept`: { code, art }, the script and the wired pictures it uses, by their names. */
+const withDrawing = (png, kept) => writeNote(png, "nanoodle", JSON.stringify(kept));
+
+/** The same out of a data: URL. Throws for any other picture. */
+function savedDrawing(url) {
+  let kept;
+  try { kept = JSON.parse(readNote(dataUrlBytes(url).bytes, "nanoodle")); } catch { /* said below */ }
+  if (typeof kept?.code === "string") return kept;
+  throw new NanoodleError("the wired drawing holds no code to change. Wire the image of a Draw 2D step here, and any other picture into image", { code: "invalid-input" });
+}
+return { get withDrawing() { return withDrawing; }, get savedDrawing() { return savedDrawing; } };
+})();
+
 // ---------- unset.mjs
 modules["unset.mjs"] = (() => {
 // Whether a node setting counts as left empty. The runner (nodes.mjs,
@@ -1952,7 +1972,7 @@ const { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } = modules["game.m
 const { gamePage, modelNames, unpackGame, videoNames } = modules["game-kit.mjs"];
 const { unpackGlb } = modules["gltf-scene.mjs"];
 const { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS } = modules["model-rules.mjs"];
-const { readNote, writeNote } = modules["png-note.mjs"];
+const { savedDrawing, withDrawing } = modules["saved-drawing.mjs"];
 const { isUnset } = modules["unset.mjs"];
 
 /** Bytes of wired files that one page can carry. */
@@ -2082,9 +2102,9 @@ async function makeCraft(job, host) {
   const { type, prompt, sees, ports } = job, three = type === "build3d", art = {};
   let start, about = "", base = false;
   if (!three && ports.includes("drawing")) {
-    const kept = readNote(dataUrlBytes([await host.file("drawing")].flat()[0]).bytes, "nanoodle");
-    try { ({ code: start } = JSON.parse(kept)); Object.assign(art, filesIn(JSON.parse(kept).art)); } catch { /* said below */ }
-    if (typeof start !== "string") throw new NanoodleError("the wired drawing holds no code to change. Wire the image of a Draw 2D step here, and any other picture into image", { code: "invalid-input" });
+    const kept = savedDrawing([await host.file("drawing")].flat()[0]);
+    start = kept.code;
+    Object.assign(art, filesIn(kept.art));
   }
   if (three && ports.includes("mesh")) {
     const [file] = await meshes(["mesh"], host);
@@ -2112,7 +2132,7 @@ async function makeCraft(job, host) {
     const report = reportOf(craftFinished(result), craftReport(result, type), stopped);
     if (three) return { model: "data:model/gltf-binary;base64," + result.model, image: result.image, sheet: result.sheet, report };
     const used = Object.fromEntries(Object.entries(art).filter(([name]) => new RegExp(`\\b${name}\\b`).test(code)));
-    const image = "data:image/png;base64," + bytesToBase64(writeNote(dataUrlBytes(result.image).bytes, "nanoodle", JSON.stringify({ code, ...(Object.keys(used).length && { art: used }) })));
+    const image = "data:image/png;base64," + bytesToBase64(withDrawing(dataUrlBytes(result.image).bytes, { code, ...(Object.keys(used).length && { art: used }) }));
     return { image, sheet: result.sheet, layout: JSON.stringify(result.layout), report };
   } finally { hush(); await close(); }
 }

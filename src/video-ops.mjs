@@ -39,10 +39,10 @@ export const SQUARE = "scale=round(iw*max(sar\\,1)):round(ih/min(sar\\,1)),setsa
  */
 export async function probeClip(file, signal) {
   const { streams = [], format } = await ffprobe(["-show_entries",
-    "stream=codec_type,codec_name,pix_fmt,width,height,sample_aspect_ratio,color_space,color_primaries,color_transfer,start_time,duration,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:" +
+    "stream=codec_type,codec_name,pix_fmt,width,height,sample_aspect_ratio,color_space,color_primaries,color_transfer,start_time,duration,avg_frame_rate,r_frame_rate,channels:stream_disposition=attached_pic:" +
     "stream_tags:stream_side_data_list:format=start_time,duration", // before 5.1 "stream_side_data=rotation" is an error
   ], file, { signal });
-  const v = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
+  const v = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic), sound = streams.find((s) => s.codec_type === "audio");
   if (!v?.width || !v.height) throw failed("clip has no video track");
   const [across, down] = String(v.sample_aspect_ratio).split(":").map(Number);
   const shape = across > 0 && down > 0 ? across / down : 1;
@@ -60,13 +60,13 @@ export async function probeClip(file, signal) {
     // Matroska can state one rate for uneven pictures. It never states the length of a stream.
     even: v.duration > 0 && v.avg_frame_rate === v.r_frame_rate,
     begins: Number(v.start_time) - Number(format?.start_time) || 0,
-    soundBegins: Number(streams.find((s) => s.codec_type === "audio")?.start_time) - Number(format?.start_time),
+    soundBegins: Number(sound?.start_time) - Number(format?.start_time),
     clear: reader ? ["-c:v", reader] : WITH_ALPHA.test(v.pix_fmt) ? [] : null,
     colors: {
       usual: v.height < 720 || v.codec_name === "vp9" ? "smpte170m" : "bt709",
       matrix: named(v.color_space), primaries: named(v.color_primaries), transfer: named(v.color_transfer),
     },
-    audio: streams.some((s) => s.codec_type === "audio"),
+    audio: !!sound, mono: sound?.channels === 1,
   };
 }
 
@@ -439,7 +439,8 @@ async function encodeJoin(files, dedup, dir, signal) {
         // A silent clip must still occupy its place on the audio timeline.
         const src = c.audio
           ? `[${i}:a:0]${skip ? "atrim=start=" + c.first.toFixed(6) + "," : ""}asetpts=PTS-STARTPTS,` +
-            "aresample=48000,aformat=channel_layouts=stereo,apad"
+            // One channel goes to both sides as loud as it is. By itself ffmpeg takes 3 dB off.
+            `aresample=48000,${c.mono ? "pan=stereo|c0=c0|c1=c0" : "aformat=channel_layouts=stereo"},apad`
           : "anullsrc=r=48000:cl=stereo";
         filters.push(`${src},atrim=duration=${length}[a${i}]`);
         parts.push(`[a${i}]`);

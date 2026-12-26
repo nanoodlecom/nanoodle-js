@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { heldMesh } from "../src/mesh-file.mjs";
-import { wiredMesh } from "../src/model3d-request.mjs";
 
 const data = (bytes, type = "application/octet-stream") => `data:${type};base64,${Buffer.from(bytes).toString("base64")}`;
 
@@ -23,10 +22,4 @@ test("a large file is not decoded to tell its kind", () => {
   const model = data(stl), from = process.memoryUsage().arrayBuffers;
   assert.equal(heldMesh({ model }), "stl");
   assert.ok(process.memoryUsage().arrayBuffers - from < 1e6);
-});
-
-test("two inputs on one port count only when both hold the same", () => {
-  const held = { a: { model: "https://cdn.example/a.stl" }, b: { model: "https://cdn.example/b.glb" } };
-  const kind = (...ids) => wiredMesh(ids.map((node) => ({ from: { node } })), (id) => ({ type: id === "m" ? "model3d" : "mupload" }), (id) => held[id]);
-  assert.deepEqual([kind("a"), kind("a", "a"), kind("a", "b"), kind("a", "m"), kind("m"), kind()], ["stl", "stl", "", "", "", ""]);
 });
