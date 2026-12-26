@@ -34,12 +34,14 @@ test("derive IO: 3D file, endpoint mode port, clean voice settings", () => {
       { id: "e", type: "endpoint", fields: { mode: "image", prompt: "a cat" } },
       { id: "c", type: "cleanvoice", fields: {} },
       { id: "d", type: "model3d", fields: { prompt: "" } },
+      { id: "p", type: "upload", fields: {} },
+      { id: "f", type: "model3d", fields: { prompt: "" } },
     ],
-    links: [],
+    links: [{ id: "l", from: { node: "p", port: "image" }, to: { node: "f", port: "image" } }],
   });
   const inputs = deriveInputs(graph);
   assert.ok(inputs.some((i) => i.nodeId === "u" && i.field === "model" && i.kind === "model3d"));
-  assert.ok(inputs.some((i) => i.nodeId === "d" && i.field === "prompt" && i.optional));
+  assert.deepEqual(["d", "f"].map((id) => inputs.find((i) => i.nodeId === id && i.field === "prompt").optional), [false, true]);
   const ep = deriveOutputs(graph).find((o) => o.nodeId === "e");
   assert.deepEqual(ep.ports, [{ name: "image", type: "image" }]);
   const settings = deriveSettings(graph);
