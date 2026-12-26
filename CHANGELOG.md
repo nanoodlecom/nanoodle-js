@@ -20,7 +20,7 @@
 - **Background music.** `tvideo` and `vedit` have the port `background_music` for models that load music from a link (Copycat).
 - The estimate knows the prices of all these jobs, and those of models with a price for each mode.
 - **A picture or a video for Music.** `music` has the inputs `image` and `video`, for models whose entry in the catalog names a key for one: Lyria 3.5 takes a picture and Mirelo SFX 2.0 a video. Only a public `https` link will do. A file, a picture that an earlier step draws, and a model that takes none are refused before anything is paid.
-- The estimate knows the length of a sound for a video: it ends with the video, and has a default and a shortest length of its own.
+- The estimate knows the length of a sound for a video: it ends with the video, and has a default and a shortest length of its own, also when only `extraJson` names the video.
 
 ### Changed
 - The conversion of `ideogram/vector` counts as 0.625 of the listed price, no longer as $0.17.
@@ -30,7 +30,7 @@
 - VP9 without a named matrix is read as BT.601 at any size, as a browser does. It used to be BT.709 from 720 lines on.
 - **A `lipsync` step with one of those models, new lips and a 3D layout need the entry of the model.** Without `--catalog` the run asks NanoGPT for its public list of video models, which is free. When the list does not come, the run is refused: the model would make a plain clip at full price. A step with a list of shots asks for it too.
 - When a mode belongs to another step, the message names that step.
-- **More files are refused before the run where only a public link will do.** The run now looks through a Decide at the pictures that it can hand on, and at a Trim video whose `start` has a wire from an optional text that was left empty. When several wires can bring the file, the best of them counts.
+- **More files are refused before the run where only a public link will do.** The run now looks through a Decide at the pictures that it can hand on, at the text that a wire brings to an input step or to the `start` of a Trim video, and past one that was left empty. When several wires can bring the file, the best of them counts.
 - The estimate for `ideogram/v4.6` follows the size of the picture on `inpaint`, and on `edit` at size `auto`: more than 2048 × 2048 pixels cost twice as much.
 - For `ideogram/v4.5/edit`, `ideogram/v4.6` and `bria/fibo-2`, `inpaint` sends no size and no shape, and warns when one is saved. The result has the size of the picture.
 - `inspect` and `Workflow.settings` list a time for each wired keyframe.
