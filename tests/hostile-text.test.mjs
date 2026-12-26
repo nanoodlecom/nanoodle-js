@@ -6,11 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveResults } from "../bin/save.mjs";
 import { endpointResolveTarget } from "../src/endpoint.mjs";
+import { estimateGraphCost } from "../src/estimate.mjs";
 import { h264Args } from "../src/ffmpeg.mjs";
 import { gamePage, unpackGame } from "../src/game-kit.mjs";
 import { Workflow, promptCap } from "../src/index.mjs";
 import { fitImageJpeg } from "../src/image-ops.mjs";
 import { b64ImageMime, sniffMime } from "../src/media.mjs";
+import { jsonList } from "../src/shot-list.mjs";
 import { depthShiftVideo, extractVideoFrames } from "../src/video-ops.mjs";
 import { PNG_DATA_URL } from "./harness/mock-server.mjs";
 
@@ -34,6 +36,20 @@ test("a game with many comments, or many open kits, holds nothing up", () => {
   const page = gamePage("", { art: { model: "data:,a", video: "data:,b" } }).split("(function")[0];
   for (const more of [page.slice(page.indexOf("<meta")).split("data:")[0], '<script id="nanoodle-3d">', '<script id="nanoodle-video">']) unpackGame(gamePage(more.repeat(30_000), { art: { model: "data:,a" } }).replaceAll("</script>", ""));
   assert.ok(performance.now() - since < 2000);
+});
+
+test("a list of shots is read at once, however many blanks a model writes", () => {
+  for (const text of ["```json\n[1]\n```", "```[1]```", " \n```\u00a0[1]\u00a0``` "]) assert.deepEqual(jsonList(text), [1], text);
+  const since = performance.now();
+  for (const text of ["[1" + " ".repeat(200_000) + "x", "```" + "\n".repeat(200_000) + "x"]) assert.equal(jsonList(text), null);
+  assert.ok(performance.now() - since < 2000);
+});
+
+test("a mode called like something every object has costs what an unknown mode costs", () => {
+  const catalog = { video: [{ id: "m", supported_parameters: { parameters: { mode: { type: "select", options: [{ value: "a" }, { value: "b" }] } } }, pricing: { per_second: 0.1, modes: { a: { per_second: 0.2 } } } }] };
+  const price = (mode) => estimateGraphCost({ nodes: [{ id: "n", type: "vedit", fields: { model: "m", prompt: "p", duration: "5", modelOpts: { mode } } }], links: [] }, catalog).items[0].usd;
+  assert.equal(price("constructor"), price("b"));
+  assert.ok(price("b") > 0);
 });
 
 test("an endpoint route keeps its meaning, and a long one loads at once", () => {

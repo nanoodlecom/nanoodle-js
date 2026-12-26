@@ -1,12 +1,13 @@
 [
   {
     "name": "talking-portrait",
-    "note": "an avatar step asks a model that also makes plain clips to make the portrait talk, whatever else is saved. It sends no length, no shape and no switch for a sound, and only a size that has a price for this job. An entry with another name for audioUrl gets the sound as audio",
+    "note": "an avatar step asks a model that also makes plain clips to make the portrait talk, whatever else is saved. It sends no length, no shape and no switch for a sound, not even one that a wire sets, and only a size that has a price for this job. An entry with another name for audioUrl gets the sound as audio",
     "graph": {
       "nodes": [
         {"id": "pic", "type": "text", "fields": {"text": "https://cdn.example/pic.png"}},
         {"id": "song", "type": "text", "fields": {"text": "https://cdn.example/song.mp3"}},
         {"id": "voice", "type": "aupload", "fields": {"audio": "{{data:wav}}"}},
+        {"id": "loud", "type": "text", "fields": {"text": "yes"}},
         {"id": "seedance", "type": "lipsync", "fields": {"model": "bytedance/seedance-2.6", "prompt": "p", "resolution": "1080p", "duration": "6", "aspect": "9:16", "modelOpts": {"generate_audio": false}}},
         {"id": "wan", "type": "lipsync", "fields": {"model": "wan", "prompt": "p", "resolution": "720p", "modelOpts": {"mode": "text-to-video"}}},
         {"id": "p-video", "type": "lipsync", "fields": {"model": "p-video", "prompt": "p", "duration": "10", "resolution": "480p"}},
@@ -20,7 +21,8 @@
         {"id": "l5", "from": {"node": "pic", "port": "text"}, "to": {"node": "p-video", "port": "image"}},
         {"id": "l6", "from": {"node": "voice", "port": "audio"}, "to": {"node": "p-video", "port": "audio"}},
         {"id": "l7", "from": {"node": "pic", "port": "text"}, "to": {"node": "cat", "port": "image"}},
-        {"id": "l8", "from": {"node": "song", "port": "text"}, "to": {"node": "cat", "port": "audio"}}
+        {"id": "l8", "from": {"node": "song", "port": "text"}, "to": {"node": "cat", "port": "audio"}},
+        {"id": "l9", "from": {"node": "loud", "port": "text"}, "to": {"node": "seedance", "port": "modelOpts.generate_audio"}}
       ]
     },
     "assets": {"wav": {"wav": {"seconds": 0.05}}, "clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}},
@@ -46,6 +48,40 @@
         {"method": "POST", "path": "/api/generate-video", "bodyExact": {"model": "cat", "prompt": "p", "imageDataUrl": "https://cdn.example/pic.png", "audioUrl": "https://cdn.example/song.mp3"}}
       ],
       "warnings": ["setting-dropped"]
+    }
+  },
+  {
+    "name": "job-for-a-model-that-a-wire-names",
+    "note": "the saved mode belongs to another model. This one has its jobs under that name, and its default is a job that Video edit cannot do. So the first one that it can do is asked for",
+    "graph": {
+      "nodes": [
+        {"id": "clip", "type": "text", "fields": {"text": "https://cdn.example/clip.mp4"}},
+        {"id": "name", "type": "text", "fields": {"text": "kling"}},
+        {"id": "a", "type": "vedit", "fields": {"model": "fast", "prompt": "p", "modelOpts": {"mode": "speed", "task": "generate"}}}
+      ],
+      "links": [
+        {"id": "l1", "from": {"node": "clip", "port": "text"}, "to": {"node": "a", "port": "video"}},
+        {"id": "l2", "from": {"node": "name", "port": "text"}, "to": {"node": "a", "port": "model"}}
+      ]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}},
+    "catalog": {
+      "video": [
+        {"id": "fast", "architecture": {"input_modalities": ["text", "video"]}, "supported_parameters": {"parameters": {"mode": {"type": "select", "default": "speed", "options": [{"value": "speed"}, {"value": "quality"}]}}}},
+        {"id": "kling", "architecture": {"input_modalities": ["text", "image", "video"]}, "supported_parameters": {"parameters": {"mode": {"type": "select", "default": "image-to-video", "options": [{"value": "text-to-video"}, {"value": "image-to-video"}, {"value": "video-edit"}, {"value": "video-extend"}]}, "task": {"type": "select", "options": [{"value": "generate"}, {"value": "edit"}, {"value": "extend"}]}}}}
+      ]
+    },
+    "routes": [
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false}
+    ],
+    "expect": {
+      "statuses": {"a": "done"},
+      "requests": [
+        {"method": "POST", "path": "/api/generate-video", "bodyExact": {"model": "kling", "prompt": "p", "videoUrl": "https://cdn.example/clip.mp4", "mode": "video-edit", "task": "generate"}}
+      ],
+      "warnings": 0
     }
   },
   {

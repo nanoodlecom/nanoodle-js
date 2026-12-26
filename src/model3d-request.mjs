@@ -7,6 +7,7 @@ import { NanoodleError } from "./errors.mjs";
 import { displayName } from "./graph.mjs";
 import { heldMesh, written } from "./mesh-file.mjs";
 import { MESH_KINDS, ONE_MESH_FORMAT, QUAD_FBX_RE, ruleFor } from "./model-rules.mjs";
+import { paramsOf } from "./video-jobs.mjs";
 import { isLinkOnly } from "./video-reference.mjs";
 
 const VIEW_KEYS = ["images", "image_urls", "view_images", "multiview_image_urls"];
@@ -19,8 +20,6 @@ const unsupported = (message) => new NanoodleError(message, { code: "unsupported
 
 /** The wired 3D file as this model takes it. Meshy refuses a data URL that names a 3D type. */
 export const meshFor = (model, url) => (model.startsWith("meshy/") ? url.replace(/^\s*data:[^,]*?(;base64)?,/i, "data:application/octet-stream$1,") : url);
-
-const paramsOf = (row) => row?.supported_parameters?.parameters || row?.supported_parameters || {};
 
 /**
  * How a model takes several pictures, or null when it takes one. `sides` are what the ports show, in order, when the

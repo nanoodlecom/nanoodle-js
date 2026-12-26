@@ -1175,7 +1175,7 @@ function hasAuthoredVideoRefs(options) {
     const value = options?.[key];
     if (Array.isArray(value)) return value.length > 0;
     // Catalog fields can carry a list as text, including an empty JSON array.
-    return typeof value === "string" && !/^\s*(?:\[\s*\])?\s*$/.test(value);
+    return typeof value === "string" && !/^(?:\[\s*\])?$/.test(value.trim());
   });
 }
 

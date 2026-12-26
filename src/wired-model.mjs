@@ -10,7 +10,7 @@ import { chatSettings, choicesOf, fromList, shapeField } from "./model-settings.
 import { isAutomatic } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
 import { showWhenOK } from "./video-jobs.mjs";
-import { videoEntry } from "./video-reference.mjs";
+import { videoEntry, videoLostMode, videoModeOK } from "./video-reference.mjs";
 
 /**
  * The fields for the model that a wire named: { fields, notSent }, where notSent is as in model-settings.mjs.
@@ -22,7 +22,7 @@ export function fitWiredModel({ type }, fields, { catalog, saved, wired }) {
   if (!row || modelId({ fields }) === modelId({ fields: saved })) return { fields, notSent: [] };
   if (type === "llm") return forChat(fields, row);
   if (kind === "image") return { fields: forPictures(type, fields, row, { savedRow: rowOf(saved), wired }), notSent: [] };
-  return { fields: kind === "video" && !wired.has("modelOpts") ? forClips(fields, videoEntry(catalog, row.id)) : fields, notSent: [] };
+  return { fields: kind === "video" && !wired.has("modelOpts") ? forClips(type, fields, videoEntry(catalog, row.id)) : fields, notSent: [] };
 }
 
 /** An effort that the model does not list is left to the model. */
@@ -46,14 +46,17 @@ function forPictures(type, fields, row, { savedRow, wired }) {
   return fitted;
 }
 
-/** The options that the new model describes too, each with one of its values. One that needs another choice goes with that choice. */
-function forClips(fields, entry) {
+/**
+ * The options that the new model describes too, each with one of its values. One that needs another choice goes with that
+ * choice. A job that this step cannot do is no value, but one that another step does stays, and stops the run.
+ */
+function forClips(type, fields, entry) {
   const opts = {};
   for (const [key, value] of Object.entries(modelOpts({ fields }))) {
     const d = Object.hasOwn(entry.params, key) ? entry.params[key] : null;
     if (!d || typeof d !== "object" || value == null || value === "") continue;
-    const values = /^(?:select|string|text)$/.test(d.type) ? choicesOf(d).map(([v]) => v) : [];
-    if (!values.length || values.includes(String(value))) opts[key] = value;
+    const listed = /^(?:select|string|text)$/.test(d.type) ? choicesOf(d).map(([v]) => v) : [], values = listed.filter((v) => videoModeOK(type, entry, key, v));
+    if (!listed.length || values.includes(String(value)) || videoLostMode(type, entry, { [key]: value })) opts[key] = value;
     // One value alone is no choice, so it is left to the model.
     else if (values.length > 1) opts[key] = fromList(value, values, String(entry.defaults[key] ?? d.default ?? values[0]));
   }

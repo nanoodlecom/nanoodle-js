@@ -16,7 +16,7 @@ import { isDataUrl, MEDIA_INLINE_MAX, requestTooLarge } from "./media.mjs";
 import { checkPortCap } from "./model-needs.mjs";
 import { checkShots, insteadOfPrompt, jsonList, makesClip, shotsSecs } from "./shot-list.mjs";
 import { leastSound } from "./sound-files.mjs";
-import { isAlias, isLayoutJob, isSet, isSoundJob, modeOf, optionValues, showWhenOK, soundJobOpts, talkKey } from "./video-jobs.mjs";
+import { isAlias, isLayoutJob, isSet, isSoundJob, modeOf, optionValues, paramsOf, showWhenOK, soundJobOpts, talkKey } from "./video-jobs.mjs";
 
 /** The names under which entries list their references, by the word a port starts with. */
 export const REF_KEYS = {
@@ -64,9 +64,9 @@ export function portName(port) {
 export function videoEntry(catalog, model) {
   const row = catItem(catalog, "video", model);
   if (!row) return { id: model };
-  const listed = row.supported_parameters || {}, can = row.capabilities || {}, mods = inputMods(row);
+  const can = row.capabilities || {}, mods = inputMods(row);
   return {
-    id: row.id, name: row.name || row.id, params: listed.parameters || listed, defaults: listed.defaults || {}, pricing: row.pricing || {}, mods,
+    id: row.id, name: row.name || row.id, params: paramsOf(row), defaults: row.supported_parameters?.defaults || {}, pricing: row.pricing || {}, mods,
     description: row.description || "", startEndFrames: !!can.start_end_frames,
     t2v: !!can.text_to_video && !(mods.includes("video") && !mods.includes("image")),
   };
@@ -113,7 +113,7 @@ const OTHER_START = /^(?:talking-avatar|lipsync|(?:video-)?(?:edit|extend)|motio
  * step that can do it, if there is one. Else null. It stays as it is and stops the run: the model would make a plain clip
  * instead. Other modes give way to the one that the step does.
  */
-function videoLostMode(type, it, opts) {
+export function videoLostMode(type, it, opts) {
   for (const key of ["generation_mode", "mode"]) {
     const saved = String(opts?.[key] ?? ""), menu = Array.isArray(it.params[key]?.options) ? it.params[key].options : [];
     const option = OTHER_START.test(saved) && menu.find((o) => String(o?.value) === saved);

@@ -8,7 +8,7 @@ import { optionValues } from "./video-jobs.mjs";
 /** The list in a JSON text, or null. An LLM may fence its answer. */
 export function jsonList(text) {
   let list = null;
-  try { list = JSON.parse(String(text).trim().replace(/^```\w*\s*|\s*```$/g, "")); } catch { /* not JSON */ }
+  try { list = JSON.parse(String(text).trim().replace(/^```\w*|```$/g, "").trim()); } catch { /* not JSON */ }
   return Array.isArray(list) && list.length ? list : null;
 }
 

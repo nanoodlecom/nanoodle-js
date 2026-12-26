@@ -78,7 +78,7 @@ export const paramsOf = (row) => row?.supported_parameters?.parameters || row?.s
 
 /** What the mode costs where each mode has prices of its own (LTX-2.5 Upscale). The new video is as long as its clip. */
 function modePricing(it, all, opts) {
-  const own = all.modes?.[modeOf(it, opts)];
+  const mode = modeOf(it, opts), own = Object.hasOwn(all.modes ?? {}, mode) ? all.modes[mode] : undefined;
   return own?.unit === "output_video_second" ? { ...own, unit: "input_video_second" } : own;
 }
 
