@@ -233,7 +233,7 @@ export function fillWiredSettings(type, saved, texts, kit) {
       if (other && (!own || !fromSource || other.match != null)) [d, step] = [other, own ? choiceFor(text, own) : null];
     }
     if (!d || d.locked) continue;
-    if (/^data:/i.test(raw)) throw misfit(d, raw); // a file is no text, but its base64 can hold a number or a shape by chance
+    if (/^data:[^\s,]*,/i.test(raw)) throw misfit(d, raw); // a file is no text, but its base64 can hold a number or a shape by chance
     if (d.match != null && fromSource) {
       fields.matchSource = true;
       if (d.match) fields[d.port] = d.match;
