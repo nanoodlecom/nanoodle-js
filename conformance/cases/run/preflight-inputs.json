@@ -969,11 +969,11 @@
   },
   {
     "name": "blank-text-for-a-prompt",
-    "note": "a text of spaces is known before the run and is no prompt, so the first step is not paid for. The saved prompt does not help, because the wire decides",
+    "note": "a text of white space, U+00A0 and U+FEFF included, is known before the run and is no prompt, so the first step is not paid for. The saved prompt does not help, because the wire decides",
     "graph": {
       "nodes": [
         {"id": "a", "type": "llm", "fields": {"model": "m", "prompt": "p"}},
-        {"id": "t", "type": "text", "fields": {"text": "  \n "}},
+        {"id": "t", "type": "text", "fields": {"text": " \u00a0\ufeff\n "}},
         {"id": "n", "type": "image", "fields": {"model": "m1", "prompt": "a fox"}}
       ],
       "links": [{"from": {"node": "t", "port": "text"}, "to": {"node": "n", "port": "prompt"}}]
