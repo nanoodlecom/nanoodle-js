@@ -134,12 +134,13 @@ Source, by task:
 | `decide`, `endpoint`, `cleanvoice`, `audio-params`, `voice-sample`, `music-files`, `own-mask`, `model3d-request`, `air`, `lora`, `image-options`, `more-image-settings` | Request details of single steps |
 | `transcript`, `model3d-result`, `result-files`, `missing-outputs`, `picture-sets` | What comes back: lines, subtitles and speakers of a transcription, the outputs of a 3D job, files that have to be opened to know what they are, and outputs that a next step waits for in vain |
 | `paid-parts`, `parts-folder` | [Paid parts](SPEC-engine.md#paid-parts): sends them one after another, and keeps them in memory or in a folder until the step has its result |
-| `speech-parts`, `long-recording`, `fitted-sound`, `sound-files`, `linked-sound`, `sound-limit` | Where a long text and a long recording are cut and how the answers become one, smaller copies of sounds that share a request, what the bytes of a sound file tell, the steps `splitsong` and `videosound`, and the longest sound that a video model takes |
+| `speech-parts`, `long-recording`, `fitted-sound`, `sound-files`, `sound-length`, `linked-sound`, `sound-limit` | Where a long text and a long recording are cut and how the answers become one, smaller copies of sounds that share a request, what the bytes of a sound file tell, the steps `splitsong` and `videosound`, and the longest sound that a video model takes |
 | `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
 | `estimate`, `parts-forecast`, `video-price`, `area-pricing`, `price-tables` | [Price forecast](ESTIMATE.md). `parts-forecast` says how many requests a long text or recording takes. `video-price` has the rates of edits, longer clips and references, as the website's `scripts/lib/video-reference.js` does. `area-pricing` has prices by the pixels of the source |
 | `media`, `local-media`, `image-ops`, `mask`, `image-fit`, `audio-ops`, `audio-mix`, `video-ops`, `video-trim`, `video-overlay`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*`, `mesh-file` | Local 3D. `mesh-file` tells the kinds of 3D files apart |
 | `chromium` | Opens one of our pages in a local Chromium, for `render3d`, `page-drawing` and `vlettering` |
+| `drawing-turns` | Lets the pictures of `page-drawing` be drawn [one at a time](SPEC-engine.md#local-media) |
 | `public-link`, `local-link` | The `url` of an Image, Audio or Video input, and which links lead to this computer or its network |
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering, QR codes in a material and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
 | `vlettering` | Video lettering: passes pictures between the page and ffmpeg |

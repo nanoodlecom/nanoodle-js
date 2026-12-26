@@ -1551,6 +1551,8 @@ The rotation that a camera stored in a picture or clip is applied, as in a brows
 
 A step's time limit, the run's limit and Ctrl-C stop the programs that a step started. However a step ends, no program of it keeps running and its temporary files are removed, also the folder that Chrome leaves in the temporary folder when it is killed. A step that draws in Chromium also ends after two minutes, with `timeout`. `vlettering` gets two more minutes with each picture.
 
+Without a graphics chip Chromium draws on the processor, and a single picture can keep every core busy for a minute. Several at once would all run out of time. So these are drawn one at a time in a process, for all its runs together: `lettering`, the `qr` that needs Chromium, and the picture of a Texture maker recipe. The first that is ready comes first. The two minutes count from the turn of a step, and what it reads for the drawing counts too. A turn ends when its Chromium is gone. A stop and the time limit of the step or the run end the wait at once, without a start of Chromium, and leave the others in their order. Equal recipes in one run are still drawn once. `vlettering`, `render3d`, an SVG that becomes pixels and the pages of `game`, `draw2d` and `build3d` do not wait.
+
 ### Files from links
 
 - An `upload`, `aupload` or `vupload` hands on a link as it is and fetches nothing. Model steps pass it on where the model opens links, also as the `background` of a `vedit`. A step that has to send the file itself fetches it.

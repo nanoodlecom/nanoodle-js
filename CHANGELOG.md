@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.23.0 (unreleased)
+
+### Added
+- **All pictures of a set can go into a 3D model.** A wire from `images` to a `model3d` step sends all of them as views of one object, when the model takes several and names no sides. It used to send the first.
+- For a page that hosts the runners: `ctx.resume` picks up a 3D job by its `runId`. The step then needs none of its inputs and sends nothing that costs money. `NanoClient.video` takes `resume` in its options too.
+
+### Changed
+- **More than one picture for a 3D model that is not in `--catalog`**: the run asks NanoGPT for its public list of 3D models, which is free, and sends all of them under the names of that model. The same goes for a picture at `reference`. When the list does not come, the run is refused before anything is paid. It used to send the first picture and pay for a result without the others.
+- **A setting of a 3D model that only counts beside another one** goes out with it alone, such as the animations of a model without its rig. When it was set, the warning `setting-dropped` names it, and the estimate leaves it out.
+- `inspect` lists the prompt of a `model3d` step as required until a picture or a 3D file is wired.
+- **Drawings in Chromium take turns.** `lettering`, `qr` in a decorated look and Texture maker pictures are drawn one at a time in a process, and the two minutes count from the turn of a step. Several at once could all run out of time on a computer without a graphics chip.
+- The message for a 3D file that is too large names its size and the limit as the website does.
+
+### Fixed
+- **A sound is as long as its bytes say.** An MP3 with the silence that its encoder added, and an M4A or MP4 with a start or an end that is cut off, had a few hundredths of a second too much. So a recording of exactly 15 minutes went out in two parts, which can cost more, and a cut had silence at its end. A sound that begins later than its clip is cut at the right place.
+- The length of a bare AAC file is right. It used to be a guess from its size.
+- A sound file that is made to be slow to read no longer holds up a run.
+- A part of a recording in which nobody speaks is empty, without the warning that the names of the speakers are missing.
+- The longest sound that a model takes for a portrait that talks counts in every video step that sends it one, not only in `lipsync`.
+
 ## 0.22.0 (2026-12-26)
 
 ### Added

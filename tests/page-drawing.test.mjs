@@ -173,6 +173,33 @@ test("only the page itself is answered when it sends something", async (t) => {
   assert.deepEqual(got, [["2", "page"]]);
 });
 
+test("drawings take turns, also those of different runs", { skip: windows }, async (t) => {
+  // It only notes when it starts and ends. The first one goes on until it is told to stop.
+  const browser = standIn(t, 'cd "${0%/*}"; echo start >> turns; until [ -e go ] || [ ! -e "$PWD" ]; do sleep 0.05; done; echo end >> turns; exit 1');
+  const turns = join(browser.temp, "../turns"), limit = clocks(t), order = [];
+  const drawn = (name, fields, signal) => {
+    const type = name.split(" ")[0], run = Workflow.fromJSON({ nodes: [{ id: "a", type, name, fields }], links: [] }).run({}, { signal });
+    return run.then(() => assert.fail(), (error) => { order.push(name); return error; });
+  };
+  const words = drawn("lettering 1", { text: "I" });
+  while (!existsSync(turns)) await sleep(20);
+  const stop = new AbortController(), reason = new Error("not needed any more");
+  const stopped = drawn("qr 2", { text: "I", look: "hedge" }, stop.signal), late = drawn("lettering 3", { text: "I", timeoutMs: 50 });
+  const code = drawn("qr 4", { text: "I", look: "hedge" });
+  await sleep(100);
+  const texture = drawn("upload 5", { texture: recipe });
+  stop.abort(reason);
+  assert.match((await stopped).message, /not needed any more/);
+  assert.equal((await late).code, "timeout");
+  assert.equal(limit.running.size, 1, "only the one that draws has a clock");
+  assert.equal(readFileSync(turns, "utf8"), "start\n");
+  writeFileSync(join(browser.temp, "../go"), "");
+  for (const error of await Promise.all([words, code, texture])) assert.equal(error.code, "missing-tool");
+  assert.deepEqual(order.slice(-3), ["lettering 1", "qr 4", "upload 5"]);
+  assert.equal(readFileSync(turns, "utf8"), "start\nend\n".repeat(3));
+  assert.equal(limit.running.size, 0);
+});
+
 test("equal recipes in one run are drawn once", { skip: windows }, async (t) => {
   const chromium = await findChromium();
   if (!chromium) return t.skip("no chromium discoverable");
@@ -208,6 +235,20 @@ test("when the step that draws a shared recipe is stopped, a waiting step draws 
   await stopped;
   assert.match((await waiting).slice(0, 30), /^data:image\/jpeg;base64,/);
   assert.equal(browser.pids().length, 2);
+});
+
+test("a stop ends the wait for a drawing of another step, and that step draws on", { skip: windows }, async (t) => {
+  const browser = standIn(t, 'cd "${0%/*}"; until [ -e go ] || [ ! -e "$PWD" ]; do sleep 0.05; done; exit 1');
+  const drawings = new Map(), second = new AbortController(), reason = new Error("second step stopped");
+  const first = assert.rejects(drawTexture(recipe, { signal: new AbortController().signal, drawings }), { code: "missing-tool" });
+  const waiting = assert.rejects(drawTexture(recipe, { signal: second.signal, drawings }), (error) => error === reason);
+  while (!browser.pids().length) await sleep(20);
+  second.abort(reason);
+  await waiting;
+  assert.ok(running(browser.pids()[0]));
+  writeFileSync(join(browser.temp, "../go"), "");
+  await first;
+  assert.equal(browser.pids().length, 1);
 });
 
 test("a browser build has no Chromium to start: what needs it fails with missing-tool", async () => {
