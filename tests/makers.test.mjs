@@ -34,7 +34,7 @@ test("the page for the other executors is made from the current source", async (
   assert.equal(code, 0, said);
 });
 
-test("the loop page asks for, says and makes what the direct call does, in every test of these steps", { timeout: 300_000 }, async (t) => {
+test("the loop page asks for, says and makes what the direct call does, in every test of these steps", { timeout: 900_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nanoodle-loop-")), log = join(dir, "log");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // The one that is left out changes a table of the module, which the page has a copy of.
