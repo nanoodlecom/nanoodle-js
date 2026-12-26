@@ -803,7 +803,7 @@
   },
   {
     "name": "setting-that-the-mask-decides",
-    "note": "this one marks the change with white and needs two settings beside it. A shape does not go out either",
+    "note": "this one marks the change with white and needs two settings beside it. A shape does not go out either. The second step holds the mode that goes out anyway, so nothing of it is left out",
     "assets": {
       "pic": {"png": [8, 6, "#ff0000"]},
       "src": {"png": [60, 40, "#ff0000"]},
@@ -826,11 +826,14 @@
       "nodes": [
         {"id": "i", "type": "upload", "fields": {"image": "{{data:src}}"}},
         {"id": "k", "type": "upload", "fields": {"image": "{{data:mask}}"}},
-        {"id": "n", "type": "inpaint", "name": "Out", "fields": {"prompt": "hat", "model": "bria/fibo-2", "size": "auto", "aspect": "16:9", "modelOpts": {"fibo2_mode": "inspire"}}}
+        {"id": "n", "type": "inpaint", "name": "Out", "fields": {"prompt": "hat", "model": "bria/fibo-2", "size": "auto", "aspect": "16:9", "modelOpts": {"fibo2_mode": "inspire"}}},
+        {"id": "s", "type": "inpaint", "fields": {"prompt": "cap", "model": "bria/fibo-2", "modelOpts": {"fibo2_mode": "edit"}}}
       ],
       "links": [
         {"id": "1", "from": {"node": "i", "port": "image"}, "to": {"node": "n", "port": "image"}},
-        {"id": "2", "from": {"node": "k", "port": "image"}, "to": {"node": "n", "port": "mask"}}
+        {"id": "2", "from": {"node": "k", "port": "image"}, "to": {"node": "n", "port": "mask"}},
+        {"id": "3", "from": {"node": "i", "port": "image"}, "to": {"node": "s", "port": "image"}},
+        {"id": "4", "from": {"node": "k", "port": "image"}, "to": {"node": "s", "port": "mask"}}
       ]
     },
     "routes": [{"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:pic}}"}], "cost": 0.06}}],
@@ -850,7 +853,8 @@
             "fibo2_masked_edit": true,
             "fibo2_mode": "edit"
           }
-        }
+        },
+        {"path": "/v1/images/generations", "body": {"prompt": "cap", "fibo2_mode": "edit", "fibo2_masked_edit": true}}
       ]
     }
   },

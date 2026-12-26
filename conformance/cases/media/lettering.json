@@ -807,7 +807,7 @@
         {"id": "3", "from": {"node": "b", "port": "text"}, "to": {"node": "c", "port": "x"}}
       ]
     },
-    "routes": [{"path": "/chat/completions$", "json": {"choices": [{"message": {"content": "**about 30**"}}], "cost": 0.01}}],
+    "routes": [{"path": "/chat/completions$", "json": {"choices": [{"message": {"content": "**about 30 %**"}}], "cost": 0.01}}],
     "expect": {
       "outputs": {
         "Placed": {"$media": "image/jpeg", "pixels": [[614, 307, "#ffffffff", 50], [512, 700, "#101010ff", 50]]},

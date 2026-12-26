@@ -1026,6 +1026,89 @@
     }
   },
   {
+    "name": "key-that-is-no-setting",
+    "note": "only an object in the entry names a setting. This one says yes to something else",
+    "catalog": {"audio": [{"id": "t/flag", "name": "Flag", "supported_parameters": {"image_url": true}}]},
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "u", "type": "upload", "fields": {"url": "https://files.example/p.png"}},
+        {"id": "m", "type": "music", "name": "Out", "fields": {"model": "t/flag", "prompt": "rain"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "u", "port": "image"}, "to": {"node": "m", "port": "image"}}
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "unsupported-model-input", "message": {"$contains": "nanoodle can’t send “image” to Flag. Remove that wire or pick another model."}},
+      "refused": "m"
+    }
+  },
+  {
+    "name": "both-for-a-model-that-takes-none",
+    "note": "the picture is named first, whatever the order of the wires",
+    "catalog": {"audio": [{"id": "t/song", "supported_parameters": {}}]},
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "u", "type": "upload", "fields": {"url": "https://files.example/p.png"}},
+        {"id": "v", "type": "vupload", "fields": {"video": "https://files.example/v.mp4"}},
+        {"id": "m", "type": "music", "name": "Out", "fields": {"model": "t/song", "prompt": "rain"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "v", "port": "video"}, "to": {"node": "m", "port": "video"}},
+        {"id": "2", "from": {"node": "u", "port": "image"}, "to": {"node": "m", "port": "image"}}
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "unsupported-model-input", "message": {"$contains": "nanoodle can’t send “image” to t/song. Remove that wire or pick another model."}},
+      "refused": "m"
+    }
+  },
+  {
+    "name": "extra-settings-of-a-model-without-a-video",
+    "note": "they go out as they are written",
+    "catalog": {"audio": [{"id": "t/song", "name": "Plain Song", "supported_parameters": {}}]},
+    "graph": {
+      "nodes": [
+        {"id": "m", "type": "music", "name": "Out", "fields": {"model": "t/song", "prompt": "rain", "extraJson": "{\"video_url\": \"https://files.example/v.mp4\", \"duration\": \"0.3\"}"}}
+      ],
+      "links": []
+    },
+    "routes": [
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "json": {"url": "{{other}}/a.mp3", "cost": 0.11}},
+      {"path": "^/a\\.mp3$", "origin": "other", "record": false, "base64": "SUQzBAAAAAAAAAAA", "headers": {"content-type": "audio/mpeg"}}
+    ],
+    "expect": {
+      "warnings": [],
+      "requests": [{"path": "/api/v1/audio/speech", "bodyExact": {"model": "t/song", "input": "rain", "video_url": "https://files.example/v.mp4", "duration": "0.3"}}]
+    }
+  },
+  {
+    "name": "raised-length-names-the-one-that-was-typed",
+    "note": "0.05 is below both shortest lengths, and one warning tells what became of it",
+    "catalog": {"audio": [{"id": "t/sound", "name": "Sound", "supported_parameters": {"video_url": {"type": "string"}, "min_duration": 0.1, "max_duration": 600, "video_min_duration": 1}}]},
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "vupload", "fields": {"video": "https://files.example/v.mp4"}},
+        {"id": "m", "type": "music", "name": "Out", "fields": {"model": "t/sound", "prompt": "rain", "duration": "0.05"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "v", "port": "video"}, "to": {"node": "m", "port": "video"}}
+      ]
+    },
+    "routes": [
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "json": {"url": "{{other}}/a.mp3", "cost": 0.11}},
+      {"path": "^/a\\.mp3$", "origin": "other", "record": false, "base64": "SUQzBAAAAAAAAAAA", "headers": {"content-type": "audio/mpeg"}}
+    ],
+    "expect": {
+      "report": {"warnings": [{"nodeId": "m", "code": "setting-dropped", "message": {"$re": "duration.*0\\.05.*\"1\""}}]},
+      "requests": [{"path": "/api/v1/audio/speech", "bodyExact": {"model": "t/sound", "input": "rain", "video_url": "https://files.example/v.mp4", "duration": 1}}]
+    }
+  },
+  {
     "name": "video-for-a-picture-model",
     "note": "each model takes its own kind",
     "catalog": {

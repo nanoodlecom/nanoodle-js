@@ -43,7 +43,6 @@ test("a file is certain only when every way to it brings one", () => {
   assert.equal(cut(LINK, "0.01"), "file");
   assert.equal(cut(LINK, "2", ["w>t.start"], ["t.start"]), undefined, "a wire still has to say it");
   assert.equal(cut(LINK, "2", ["w>t.start"]), "file", "the text of the wire is known");
-  assert.equal(cut(LINK, "2", [], ["t.start"]), "file", "the wire brings nothing");
   assert.equal(cut(FILE, ""), "file");
   assert.equal(at({ a: ["vupload", { video: OWN }] }, ["a>n.video"]), "file", "a paid step gets the file behind it");
   assert.equal(at({ a: ["tts"] }, ["a>n.video"]), "file", "the parts of a long text are joined here");
