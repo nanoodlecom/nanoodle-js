@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import sharp from "sharp";
 import { headerSize, sizeLimit } from "../src/picture-size.mjs";
 import { modelImage } from "../src/image-fit.mjs";
+import { maskToSource } from "../src/image-ops.mjs";
 import { bytesToDataUrl, dataUrlBytes } from "../src/media.mjs";
 import { RUNNERS } from "../src/nodes.mjs";
 
@@ -55,6 +56,17 @@ test("a redrawn picture that has to lose pixels takes its mask along", async () 
   assert.deepEqual(picture, over);
   assert.ok(picture.w < 1300 && sent[0].imageDataUrl.length + sent[0].maskDataUrl.length < 4.4 * 1024 * 1024, JSON.stringify(picture));
   assert.deepEqual(notes, ["image-resized"]);
+});
+
+test("white in a mask stays white, whatever the version of ffmpeg", async () => {
+  // A GIF is left to ffmpeg. The right half is clear, so it is laid on black.
+  const half = await sharp({ create: { width: 8, height: 8, channels: 4, background: "#fff" } })
+    .extend({ right: 8, background: { r: 0, g: 0, b: 0, alpha: 0 } }).gif().toBuffer();
+  const mask = await maskToSource(bytesToDataUrl(half, "image/gif"), bytesToDataUrl(await made(16, 8, "png")));
+  const { data, info } = await sharp(dataUrlBytes(mask).bytes).raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([info.width, info.height, info.channels], [16, 8, 3]);
+  const at = (x) => [...data.subarray(x * 3, x * 3 + 3)];
+  assert.deepEqual([at(0), at(7), at(8), at(15)], [[255, 255, 255], [255, 255, 255], [0, 0, 0], [0, 0, 0]]);
 });
 
 test("a data: URL without base64 is read as a browser reads it", () => {
