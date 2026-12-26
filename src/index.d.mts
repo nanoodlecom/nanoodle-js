@@ -46,7 +46,7 @@ export interface NodeType {
   framesOut?: true;
 }
 
-/** Raw model lists as the public NanoGPT catalog endpoints return them (`.data`). A run asks for one only when a text wire into a setting, or a voice sample, needs it. */
+/** Raw model lists as the public NanoGPT catalog endpoints return them (`.data`). A run asks for one only when a step cannot do without it, such as a text wire into a setting. */
 export interface Catalog {
   chat?: any[];
   image?: any[];

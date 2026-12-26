@@ -932,7 +932,7 @@ Wired references then ask for the first possible job that starts with `reference
 
 Some models make plain clips and can also make a portrait talk to a sound. `lipsync` always asks them for that: the option `talking-avatar` goes out under the first of `generation_mode` and `mode` that has it, whatever is saved. Without it the model would make a plain clip at full price. A saved mode that no such step does, such as `video-edit`, is not replaced but [refuses the run](#what-a-video-step-refuses). `talking-avatar` that is saved for another model, under a key that does not have it, is left out.
 
-- The settings are those that `showWhen` allows with this mode. Of them `duration`, `seconds`, `aspect_ratio`, `orientation`, `resolution_ratio` and `size` are not used, and neither is a switch that has `audio` in its name or is `sound`, `generate_sound`, `with_sound` or `enable_sound` in any spelling: the portrait talks as long as the sound, in its own shape. Values that are saved for them, or that a wire brings, are left out.
+- The settings are those that `showWhen` allows with this mode. Of them `duration`, `seconds`, `aspect_ratio`, `orientation`, `resolution_ratio` and `size` are not used, and neither is a parameter of the type `switch` or `boolean` that has `audio` in its name or is `sound`, `generate_sound`, `with_sound` or `enable_sound`, in any letter case and also without the `_`: the portrait talks as long as the sound, in its own shape. Values that are saved for them, or that a wire brings, are left out.
 - When the entry has rates for the job, `per_second_by_resolution` in `talking_avatar` or `talking_avatar_per_second_by_resolution`, only the sizes with a rate are offered. Another saved size gives way, [as always](#settings-that-only-some-models-take).
 
 #### New lips for a clip
@@ -1372,7 +1372,7 @@ Some picture, video and sound models limit the length of a prompt. The executors
 
 ## Catalogs
 
-A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors fetch one only for a [text wire into a setting](#text-wires-into-settings), a [voice sample](#a-voice-sample), a [set of pictures](#picture-sets), a [long text to speak](#a-long-text-to-speak) or a [large recording](#a-recording-in-parts) of a model that is not in it. Without it nothing that depends on a model is checked, and [some settings](#settings-that-only-some-models-take) are left out with a warning. A model that is not in it is treated as unknown.
+A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors fetch one only for a [text wire into a setting](#text-wires-into-settings), a [voice sample](#a-voice-sample), a [set of pictures](#picture-sets), a [long text to speak](#a-long-text-to-speak), a [large recording](#a-recording-in-parts) or a [job of a video model](#models-without-an-entry) that only its entry explains, when the model is not in it. Without it nothing that depends on a model is checked, and [some settings](#settings-that-only-some-models-take) are left out with a warning. A model that is not in it is treated as unknown.
 
 The file is one of these:
 
