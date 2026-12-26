@@ -76,6 +76,28 @@ test("a list of models that never comes holds the run for 30 seconds, not longer
   assert.deepEqual([await ended, asked], ["invalid-setting", 1]);
 });
 
+test("an answer that is no list is not asked for again", async () => {
+  for (const body of ["<!doctype html><p>down</p>", '{"data":[{"id":"pix']) {
+    let asked = 0;
+    const graph = { nodes: [{ id: "t", type: "text", fields: { text: "high" } }, { id: "n", type: "image", fields: { model: "pixels", prompt: "p" } }], links: [wire("t", "modelOpts.quality")] };
+    const wf = Workflow.fromJSON(graph, { apiKey: "k", fetch: async () => { asked++; return new Response(body); }, quiet: true });
+    assert.deepEqual([await wf.run().then(() => null, (e) => e.code), asked], ["invalid-setting", 1]);
+  }
+});
+
+test("a list with odd values in it is read, and a text that does not fit gets a readable answer", () => {
+  const odd = (type, rows, model, wires) => {
+    const catalog = { video: rows, audio: rows, image: rows }, fields = { model, prompt: "p" };
+    return fillWiredSettings(type, fields, new Map(Object.entries(wires)), settingKit({ type, fields }, catalog));
+  };
+  const style = [row("odd", { parameters: { style: { type: "select", label: 5, options: ["a", "b"] } } })];
+  assert.throws(() => odd("tvideo", style, "odd", { "modelOpts.style": "nothing" }), { code: "invalid-setting", message: /5 got “nothing” from its wire\. Use one of these: a, b\./ });
+  const speech = [row("odd", { language: { values: ["Auto", "German"], default: 5 } })];
+  assert.equal(odd("tts", speech, "odd", { language: "german" }).language, "German");
+  const mood = [row("odd", { parameters: { mood: { type: "select", options: ["a", "b"], showWhen: { constructor: ["x"] } } } })];
+  assert.equal(odd("tvideo", mood, "odd", { "modelOpts.mood": "b" }).modelOpts.mood, "b");
+});
+
 test("a run that is stopped while it waits for the list sends nothing more", async () => {
   const controller = new AbortController(), asked = [];
   const fetch = (url, { signal }) => {

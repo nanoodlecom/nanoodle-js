@@ -18,7 +18,7 @@ const SOUND_TYPES = ["mp3", "opus", "aac", "flac", "wav", "pcm"];
 /** More samples than this are no list of choices. */
 const MOST_SAMPLES = 16;
 
-const list = (values) => ({ options: values.map((v) => [v, v]) });
+const list = (values) => ({ options: values.map(String).map((v) => [v, v]) });
 const upTo = (min, max) => list(Array.from({ length: max - min + 1 }, (_, i) => String(min + i)));
 
 /** The options that a picture model declares, in the form of a video entry. */
@@ -95,7 +95,7 @@ function soundSettings(node, row, catalog) {
     if (wordList(sp.voices)) add("voice", "Voice", { ...list(sp.voices), own: isOwnVoice(catalog) });
     const languages = wordList(sp.language?.values);
     if (languages) {
-      const def = sp.language.default ?? languages.find((v) => /^auto$/i.test(v)) ?? "";
+      const def = String(sp.language.default ?? languages.find((v) => /^auto$/i.test(v)) ?? "");
       add("language", "Language", { options: (languages.includes(def) ? languages : [def, ...languages]).map((v) => [v, v || "Auto"]) });
     }
     add("speed", "Speed", { min: 0.25, max: 2 });

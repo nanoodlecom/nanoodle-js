@@ -11,7 +11,8 @@ const LIST_TIMEOUT_MS = 30_000;
 const loadList = ({ fetch, baseUrl }, kind, signal) => withinLimit((limit) => retryGet(async () => {
   const response = await fetchAtHome(fetch, baseUrl + PATHS[kind], { signal: limit.signal });
   if (!response.ok) throw await answerError(response);
-  const answer = await response.json(), rows = Array.isArray(answer) ? answer : answer?.data;
+  // What is no JSON will be none the next time.
+  const answer = await response.json().catch((e) => { if (e instanceof SyntaxError) return null; throw e; }), rows = Array.isArray(answer) ? answer : answer?.data;
   return Array.isArray(rows) ? rows : [];
 }, limit.signal), { signal, ms: LIST_TIMEOUT_MS, message: "the list of models did not come in time", code: "network" });
 

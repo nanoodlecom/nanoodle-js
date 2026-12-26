@@ -39,7 +39,7 @@ export function checkVoiceSample(model, { wired, sound, fields, catalog }) {
   const row = rowOf(catalog, model), sample = sampleKey(model, row), name = row?.name || model;
   if (wired && sample === undefined) throw unread();
   if (wired && !sample) throw new NanoodleError(`${name} can’t use a voice sample. Pick another model.`, { code: "unsupported-model-input" });
-  if (wired && sample.link && sound && !/^https:/i.test(sound)) throw linkOnly(name);
+  if (wired && sample.link && sound && !/^\s*https:/i.test(sound)) throw linkOnly(name);
   if (!wired && sample?.only && fields && !extraParams(fields)[sample.key]) {
     throw new NanoodleError(`${name} needs a voice sample. Connect an Audio input with a public link to a recording.`, { code: "missing-input" });
   }
