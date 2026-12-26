@@ -31,6 +31,16 @@
 - A graph is no longer refused because the `text` of a branching Decide at `runIf` was taken for empty.
 - A `qr` with a texture that nobody knows is drawn as if it had none, so with the look `plain` that side is a plain color. It used to be the snow of the default look. A look such as `constructor` no longer fails the step.
 - The estimate of a cut is certain when a known text sets its start or length.
+- **A paid result is no longer lost when its link has no scheme**, such as `//files.example/a.png`.
+- A link in an answer that is a number or an object fails the step with `empty-result` and its price. The step used to be `done`, and then saving failed.
+- `splitsong` fails with `empty-result` when the finished job has no sound that can be used. It used to end as `done` without an output or a warning.
+- A chat answer that is a list of plain texts is read. It used to be empty.
+- An Image input that is wired to `images` gets the first picture, not the whole list, and so does an input that reads text.
+- **A picture, sound or clip that is wired into a setting is refused**, before the run when an input step holds it. Its base64 could name a shape such as `7x3` by chance.
+- The same text wired twice into one setting is checked before anything is paid.
+- A recording that is served without a real type, such as `application/octet-stream`, is sent under the type that its first bytes show, and the estimate counts its parts like the run.
+- The report names the job of an earlier run that a step went on with: `runId` used to be `null`.
+- Chromium no longer keeps running when the command that started it is killed.
 
 ## 0.22.0 (2026-12-26)
 

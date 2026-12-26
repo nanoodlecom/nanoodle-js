@@ -8,6 +8,7 @@ import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { isNode } from "./http.mjs";
 import { bytesToDataUrl, dataUrlBytes, downloadMedia, isDataUrl } from "./media.mjs";
+import { firstLink } from "./reply.mjs";
 
 /** The other model that takes a song apart gives a ZIP. */
 export const SONG_SPLITTER = "demucs";
@@ -48,9 +49,10 @@ export async function splitSong(url, send, io) {
   const { url: first, files } = await send({ audio: url, duration: songSeconds(seconds) }).catch((e) => { throw cleanVoiceError(e); });
   const out = {};
   for (const part of SONG_PARTS) {
-    const link = (Array.isArray(files) ? files : []).find((file) => file?.stem === part)?.url;
-    if (link && typeof link === "string") out[part] = link;
+    const link = firstLink((Array.isArray(files) ? files : []).find((file) => file?.stem === part)?.url);
+    if (link) out[part] = link;
   }
+  if (!Object.keys(out).length && !first) throw new NanoodleError("completed but no audio url", { code: "empty-result" });
   return Object.keys(out).length ? out : { vocals: first }; // the job's own link is the voice
 }
 

@@ -136,6 +136,12 @@ export function waitForDevTools(child, signal, step) {
  */
 export const lockIn = (profile) => (profile.length + "/org.chromium.Chromium.XXXXXX/SingletonSocket".length <= (process.platform === "darwin" ? 103 : 107) ? { TMPDIR: profile } : {});
 
+/**
+ * How a Chromium is started that stops by itself when this process is killed, because then nobody is left to stop it: it
+ * quits when the two pipes of its second way to be driven, file descriptors 3 and 4, are closed. Nothing is sent there.
+ */
+export const ENDS_WITH_US = { flags: ["--remote-debugging-pipe"], pipes: ["pipe", "pipe"] };
+
 async function openPage(step, site, signal) {
   const exe = await findChromium();
   if (!exe) throw noChromiumError();
@@ -158,12 +164,12 @@ async function openPage(step, site, signal) {
     throwIfAborted(signal);
     const url = `http://127.0.0.1:${server.address().port}/${site.page}`;
     child = cp.spawn(exe, [
-      "--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
+      "--headless=new", ...ENDS_WITH_US.flags, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
       `--user-data-dir=${profile}`,
       "--no-sandbox", "--incognito", "--no-first-run", "--no-proxy-server", "--disable-background-networking",
       "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", // full Chrome still calls its maker otherwise
       "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "about:blank",
-    ], { env, stdio: ["ignore", "ignore", "pipe"] });
+    ], { env, stdio: ["ignore", "ignore", "pipe", ...ENDS_WITH_US.pipes] });
     exited = new Promise(resolve => child.once("close", resolve));
     signal.addEventListener("abort", close, { once: true });
     const wsUrl = await waitForDevTools(child, signal, step);

@@ -141,11 +141,15 @@ function failedPart(e, i, count) {
 }
 
 /** The io of a step with the hooks of one part. The part hears first, because the step's own hooks can throw once it has ended. */
-export const withPart = (io, part) => (part ? {
-  ...io, signal: part.signal, resume: part.resume,
-  onSend: (neverLeft) => { part.onSend(neverLeft); return io.onSend?.(neverLeft); },
-  onRunId: (job) => { part.onRunId(job); return io.onRunId?.(job); },
-} : io);
+export function withPart(io, part) {
+  if (!part) return io;
+  if (part.resume) io.onRunId?.(part.resume); // the job of an earlier run is now the one that this step waits for
+  return {
+    ...io, signal: part.signal, resume: part.resume,
+    onSend: (neverLeft) => { part.onSend(neverLeft); return io.onSend?.(neverLeft); },
+    onRunId: (job) => { part.onRunId(job); return io.onRunId?.(job); },
+  };
+}
 
 /** A name for bytes or a text that costs little: the same ones get the same. */
 export function mark(data) {

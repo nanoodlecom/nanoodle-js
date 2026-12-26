@@ -10,6 +10,7 @@ import { throwIfAborted } from "./deadline.mjs";
 import { apiMessage, fetchAtHome, patientOptions, SUBMIT_TIMEOUT_MS, withinLimit } from "./http.mjs";
 import { isLocalLink, isLoopbackHost, isPrivateIPv4 } from "./local-link.mjs";
 import { b64ImageMime, bytesToDataUrl, downloadMedia, isPageType, mediaTypeOf, sniffMime, soundFormat } from "./media.mjs";
+import { firstLink, replyText } from "./reply.mjs";
 import { wiredText } from "./values.mjs";
 
 export const ENDPOINT_DEF_URL = "http://127.0.0.1:8787/v1/chat/completions";
@@ -254,7 +255,7 @@ function endpointParseChat(j) {
   const msg = (j && j.choices && j.choices[0] && j.choices[0].message) || {};
   const txt = msg.content;
   if (txt == null) throw noResult("no text in response — return " + endpointShapeHint("chat"));
-  return { text: Array.isArray(txt) ? txt.map((p) => p?.text || "").join("") : wiredText(txt) };
+  return { text: replyText(txt) ?? wiredText(txt) };
 }
 
 /**
@@ -273,7 +274,7 @@ function endpointParseImage(j, base) {
   const items = Array.isArray(j?.data) ? j.data : [];
   const urls = items.map((d) => {
     if (d?.b64_json) return "data:" + b64ImageMime(d.b64_json) + ";base64," + d.b64_json;
-    return d?.url ? endpointLink(d.url, base) : null;
+    return firstLink(d?.url) ? endpointLink(d.url, base) : null;
   }).filter(Boolean);
   if (!urls.length) throw noResult("no image in response — return " + endpointShapeHint("image"));
   return { image: urls[0], images: urls };
@@ -281,17 +282,13 @@ function endpointParseImage(j, base) {
 
 function endpointParseVideo(j, base) {
   const out = (j && j.data && j.data.output) || (j && j.output) || {};
-  const url = (j && (j.url || j.videoUrl))
-    || (out.video && out.video.url)
-    || out.url
-    || (Array.isArray(out.video) ? (out.video[0] && out.video[0].url) : null)
-    || (j && j.data && j.data.url);
+  const url = firstLink(j?.url, j?.videoUrl, out.video?.url, out.url, Array.isArray(out.video) ? out.video[0]?.url : null, j?.data?.url);
   if (!url) throw noResult('no video url in response — return { "url" } or NanoGPT { output: { video: { url } } }');
   return { video: endpointLink(url, base) };
 }
 
 function endpointParseAudioJson(j, base) {
-  const url = (j && (j.url || j.audioUrl)) || (j && j.data && (j.data.url || j.data.audioUrl));
+  const url = firstLink(j?.url, j?.audioUrl, j?.data?.url, j?.data?.audioUrl);
   if (!url) throw noResult('no audio url in response — return { "url" } or a binary audio body');
   return { audio: endpointLink(url, base) };
 }

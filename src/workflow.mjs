@@ -520,6 +520,12 @@ export class Workflow {
       if (text !== undefined) return text !== null;
       return !["decide", "compare", "endpoint"].includes(source.type) && !optionalNode(source) && fields.get(source.id).onError !== "skip";
     };
+    // A file that an input step holds is no text for a setting, which its base64 or its link tells before the run.
+    const settingText = (wire) => {
+      if (!brings(wire)) return null;
+      const text = textOf(wire), held = text === undefined ? heldMedia(wire, byId, fields, pending) : text;
+      return held == null ? undefined : String(held);
+    };
     const missingLists = [...new Set(graph.nodes.filter(isUnlisted).map((n) => MODEL_KINDS[n.type]))];
     for (const n of graph.nodes) {
       const answers = inbound.get(n.id).filter((l) => isAnswer(l, byId.get(l.from.node))), model = modelOf(n);
@@ -534,7 +540,7 @@ export class Workflow {
       const model = modelOf(n), stored = fields.get(n.id), unlisted = isUnlisted(n), isWaiting = unlisted && !isLast;
       let set = { fields: stored, known: new Set() };
       if (unlisted && isLast) forNode(n.id, () => refuseUnread(n.type, fieldWires(n), bringsText));
-      if (model !== undefined && !isWaiting) set = forNode(n.id, () => plannedSettings(n, stored, model, fieldWires(n), textOf, catalog));
+      if (model !== undefined && !isWaiting) set = forNode(n.id, () => plannedSettings(n, stored, model, fieldWires(n), settingText, catalog));
       const later = new Set([...pending.get(n.id)].filter((port) => !Object.hasOwn(brought, port) && !set.known.has(port) && broughtTo(port, fieldWires(n), textOf) !== null));
       if (isWaiting) later.add("model"); // its list is asked for next, and then all this is checked again
       settled.set(n.id, { node: { ...n, fields: { ...set.fields, ...brought } }, pending: later });

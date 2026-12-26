@@ -31,6 +31,12 @@ function kindOf(type) {
   return KINDS[found] ?? found.toUpperCase();
 }
 
+/** The media type of a sound to send: the one it comes with, or else what its first bytes show. "" when neither tells. */
+export function soundType(bytes, type = "") {
+  const both = [type, sniffMime(bytes)];
+  return both.find(kindOf) ?? both.find((one) => /^(?:audio|video)\/./.test(one)) ?? "";
+}
+
 const longest = (row) => +row?.supported_parameters?.max_duration_seconds || Infinity;
 
 /** How a recording of so many seconds goes out: { count, length of each, give, ogg }. */
@@ -160,7 +166,7 @@ const withFolder = (work) => (isNode() ? withTemp(work) : work(null));
 export async function transcribeInParts({ bytes, type, url = "" }, { model, row, fields, ask, run, progress, signal }) {
   const measured = bytes.length > TRANSCRIBE_MAX_BYTES || (bytes.length > MEASURED_BYTES && longest(row) < Infinity);
   const seconds = measured ? await soundSeconds(bytes, url, signal) : null;
-  if (!goesInParts({ model, row, type: kindOf(type) ? type : sniffMime(bytes), bytes: bytes.length, seconds })) return null;
+  if (!goesInParts({ model, row, type, bytes: bytes.length, seconds })) return null;
   return withFolder(async (dir) => {
     const sound = await openRecording(bytes, url, dir, signal);
     try {

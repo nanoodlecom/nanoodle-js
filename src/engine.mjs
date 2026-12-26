@@ -304,7 +304,7 @@ class GraphRun {
     for (const link of active) {
       const source = this.nodes[link.from.node];
       if (source.status === "done") {
-        const value = isRunIf(link) ? null : this.valueOf(link);
+        const value = isRunIf(link) ? null : this.oneForText(n, link, this.valueOf(link));
         if (value != null) supplied.push({ link, value });
       } else if (source.skipReason === "error") skipped.push(link.from.node);
       else if (source.status === "gated") gatedBy ??= link.from.node;
@@ -369,6 +369,12 @@ class GraphRun {
   unansweredWire(inbound) {
     return inbound.find(({ from, to }) => this.byId.get(from.node).type === "endpoint" && this.nodes[from.node].status === "done"
       && !inbound.some((link) => (link.from.node === from.node || link.to.port === to.port) && this.carries(link)));
+  }
+
+  /** An input that reads a text gets the first picture of a list. A media input takes the list to wiredMedia. */
+  oneForText(n, link, value) {
+    const isText = link.from.port === "images" && Array.isArray(value) && (TEXT_PORT.test(link.to.port) || !isInput(n, link, this.byId.get(link.from.node), value));
+    return isText ? value.find((item) => !isBlank(item)) : value;
   }
 
   /** The fields of a step with what its wires bring for them, and what its model does not take: `notSent`. */

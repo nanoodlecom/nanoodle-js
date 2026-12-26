@@ -66,7 +66,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 
 A wire decides, also when it brings a blank. So an `upload` without a file that is marked `optional` leaves the port it is wired to empty: `image` and `mask` of `inpaint` and `image` of `model3d` are then missing, although the step holds a picture of its own. That is known before the run, and the run is refused before an earlier step is paid. The same goes for a blank `text` that is marked `optional`. A wire that brings nothing is over no limit, fills no place that a model needs, and brings no lyrics.
 
-**What a wire brings** is known when it comes from a `text`, a `choice` or the `text` of a `dupload` without a wire of its own, and is the only wire into its port. The `document` of such a `dupload` is known too. That counts for the `model` of every step, which is then checked as if it was saved there, [fitted](#settings-when-a-wire-names-the-model), for the [settings of a model](#text-wires-into-settings), and for [`vlettering`](#video-lettering), [`dupload`](#documents), [`split`](#split-text) and [`compare`](#compare). A text that leaves the field [alone](#wires-that-leave-a-field-alone) does not count as a wire. A blank one leaves any other field that takes text empty, so a step that needs a prompt is refused.
+**What a wire brings** is known when it comes from a `text`, a `choice` or the `text` of a `dupload` without a wire of its own, and no other wire into its port brings something else. The `document` of such a `dupload` is known too. That counts for the `model` of every step, which is then checked as if it was saved there, [fitted](#settings-when-a-wire-names-the-model), for the [settings of a model](#text-wires-into-settings), and for [`vlettering`](#video-lettering), [`dupload`](#documents), [`split`](#split-text) and [`compare`](#compare). A text that leaves the field [alone](#wires-that-leave-a-field-alone) does not count as a wire. A blank one leaves any other field that takes text empty, so a step that needs a prompt is refused.
 
 Not checked in advance, because the step may never run or the value is not known yet:
 
@@ -240,7 +240,7 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 | `music`, `remix`, `tts`, `cleanvoice`, `splitsong`, `videosound` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
 | `transcribe` | `POST /api/v1/audio/transcriptions`, then `POST /api/transcribe/status` when the answer is a job |
 
-Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.23.0`, `nanoodle-py/0.11.0` or `nanoodle-rs/0.5.0`. The download of a finished result carries `Authorization` without `x-api-key`.
+Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` with the name and the version of the executor: `nanoodle-js/1.2.3`, `nanoodle-py/1.2.3` or `nanoodle-rs/1.2.3`. The download of a finished result carries `Authorization` without `x-api-key`.
 
 Spaces and line breaks around the key and the base URL are removed. A key with a control character or a character outside ASCII is refused with `auth`, and a base URL that is not `http` or `https` with `invalid-setting`. Both happen before the run, and the value is not printed. Half of a surrogate pair in a text goes out as an escape such as `\ud83d`.
 
@@ -259,6 +259,21 @@ These cost nothing and are repeated after status 408, 409, 425, 429 or 5xx or a 
 
 - a finished result and a hosted file to send: up to three tries
 - a status check: until 60 in a row have failed, and for a transcription until its time limit
+
+### Results in an answer
+
+| Answer | Where the link is, in this order |
+| --- | --- |
+| pictures | for each item of `data`: `b64_json`, else `url` |
+| sound | `url`, `audioUrl`, `data.url`, `data.audioUrl` |
+| a finished sound job | `audioUrl`, `url`, `data.audioUrl`, `data.url` |
+| a finished video job | in `output`, or in the status itself: `video.url`, `url`, `video[0].url` |
+
+- A link is a text that is not blank. A number or an object in such a place is no link: the next place is read. When none has one, the step fails with `empty-result` and keeps what it cost.
+- A link that begins with one `/` belongs to the provider. One that begins with `//` names another host, and is opened over the scheme of the base URL.
+- The text of a chat answer is `content`, and what the model thought is `reasoning`. Each is a text, or a list whose texts, and the `text` of its other parts, follow each other without anything between them.
+
+The same holds for the answers of an [`endpoint`](#custom-endpoints), in the places of its table.
 
 ### Jobs
 
@@ -302,7 +317,7 @@ A library keeps takes in memory, with the loaded workflow. The command line keep
 The reply is `data.output` of the last status answer, else `output`. A 3D job succeeds when the reply has a mesh, a picture, another file that is no video or sound, or a report. A print check, for example, returns only a report.
 
 - **The mesh.** When `kind` is `3d` or `format` is `glb`: the first of `model_url`, `model.url`, `video.url` and `videoUrls[0]`. For `speridlabs/idol` it is `model_mesh.url`. A link to a picture, `.json` or `.txt` file there is not a mesh, and neither is any link of a model whose catalog entry lists `output_modalities` without `3d`. It counts as a file with the label `result`.
-- **The files.** `model3d_assets` and `processing_assets`, each with `label` (else `filename`), `url` and `contentType`. When there is no mesh and neither list has a link, every link in the reply is a file, with the name of its field as label and spaces for `_`. A link starts with `https://`, `http://`, `/api/` or `/v1/`.
+- **The files.** `model3d_assets` and `processing_assets`, each with `label` (else `filename`), `url` and `contentType`. When there is no mesh and neither list has a link, every link in the reply is a file, with the name of its field as label and spaces for `_`. A link starts with `https://`, `http://`, `//`, `/api/` or `/v1/`.
 - **The kind of a file.** `image`, `video`, `audio`, `model3d`, `text` (JSON, `text/…`, `.json` and `.txt`) or `file`, by `contentType`, else by the ending of the link.
 - **A file whose link does not tell.** Many links have no ending, the provider's own among them. A file of the kind `file` is opened before the outputs are filled, whatever kind of link it has, and [tells its kind itself](#a-file-that-has-to-be-opened).
 
@@ -478,7 +493,7 @@ A length, size, shape, frame rate, number of samples or token limit is empty whe
 
 ### Media on a wire
 
-- A picture step can pass on all its pictures as a list, on the port `images`. These inputs take all of them, in order, before the picture of the next port. Every other input takes the first picture, also `reference` of `model3d`, a keyframe, and an input that reads text.
+- A picture step can pass on all its pictures as a list, on the port `images`. These inputs take all of them, in order, before the picture of the next port. Every other input takes the first picture, also `reference` of `model3d`, a keyframe, an Image input, and an input that reads text.
 
 | Step | Inputs that take the whole list | More than the model takes |
 | --- | --- | --- |
@@ -1179,7 +1194,7 @@ Both send a public link and tell how many whole seconds it plays, because that i
 | Outputs | `vocals`, `drums`, `bass`, `guitar`, `piano`, `other` | `video`, `audio` |
 
 - The length is that of the file itself, which is opened without the key, and [without what an encoder put around the sound](#how-long-a-file-plays). The first of these that applies refuses the step before it sends anything, before the run when that is known by then: nothing is wired or, for `videosound`, there are no words (`missing-input`); it is a file and no link (`invalid-input`); the length cannot be read, or is over the limit (`invalid-input`). When the file could not be fetched the code is `download`, with the link in `url`.
-- The answer to `splitsong` is a job. When it is done, `audioOutputs` lists its sounds as `{"stem", "url"}`, in any order. Without a list, the link of the job is `vocals`. An output that did not come has no value, and a step that is wired to it fails with `missing-input` before it sends anything, unless another wire fills the same port.
+- The answer to `splitsong` is a job. When it is done, `audioOutputs` lists its sounds as `{"stem", "url"}`, in any order. Without a list that has a link, the link of the job is `vocals`, and without that one too the step fails with `empty-result`. An output that did not come has no value, and a step that is wired to it fails with `missing-input` before it sends anything, unless another wire fills the same port.
 - `videosound` answers with a file at once. An MP4 (`ftyp` from byte 4) is the `video`, and its sound, uncut and in full quality, is the `audio`. That needs `ffmpeg`. When it cannot be cut out, the step still gives the video, with the warning `output-missing`. Any other file is the `audio` alone. A link that cannot be opened here is the `video`.
 - Without any other choice the main output is `vocals`, or the first that came, and `video`, or else `audio`.
 
@@ -1205,7 +1220,7 @@ This length is what counts for a [limit](#a-sound-that-is-too-long-for-an-avatar
 `transcribe` takes the wired sound. When there is none, it takes the link in `url`, which must start with `https://`. Another one is refused with `invalid-input` before the run. `language` is `auto` unless set.
 
 - An `https` link goes out as JSON, with `file_url`. NanoGPT opens it, so a long recording works. It is not downloaded here.
-- Everything else goes out as a form with the field `file`: a sound in the graph, an `http` link, which is downloaded for it, and an `https` link when the catalog entry says `supports_remote_url: false`. The file has the media type of the sound without parameters: `audio/webm`, not `audio/webm;codecs=opus`.
+- Everything else goes out as a form with the field `file`: a sound in the graph, an `http` link, which is downloaded for it, and an `https` link when the catalog entry says `supports_remote_url: false`. The file has the media type of the sound without parameters: `audio/webm`, not `audio/webm;codecs=opus`. A type that names no sound format, such as `application/octet-stream`, gives way to the one that [the first bytes](SPEC-report.md#file-endings) show, for the parts of a recording and in an estimate too. When they show none either, it goes out as `audio/mpeg`.
 - When the provider answers 400 to a link, it could not open it. If the file can be downloaded here, and is not a web page or JSON, it is uploaded instead, once or [in parts](#a-recording-in-parts). Otherwise nothing more is sent, and the provider's answer is the error. An answer that names a job or a price above zero is final, and so is any other status.
 
 `output` says what the text looks like:
@@ -1385,6 +1400,8 @@ An option that no wire can fill, or that no model of the catalog has, is refused
 
 For a setting without a list the number in the text counts, moved into its limits, and rounded to a whole one for a seed and the type `integer` (halves up). It goes into `modelOpts` as a number, a choice as text, except for the choices that are numbers in [the table](#settings-that-the-catalog-leaves-out).
 
+A `data:` address fits nothing: it is a file, and its base64 can name a value by chance.
+
 A switch is on for `yes`, `on`, `true` and `1`, and off for `no`, `off`, `false` and `0`, in any case. It is saved as `true` or `false`. A wire from the `yes` or `no` of a step that [answers](#gates-and-routes) cannot turn one. It brings the text that was judged, and on the other answer the step does not run. So it is refused before anything is paid, also for a step that may not run: `A yes or no only decides whether a step runs, so it can’t turn “{setting}” on or off. Connect it to “run only if” instead.` When an earlier step names the model, the text is read when it comes.
 
 *The number in a text.* There must be exactly one: `1,000` and `1.5` are one, `1,5` is 1.5, and `16:9` or `2 or 3` are two. A `.` or `,` right before it is its decimal point, unless it follows a letter, a digit, `_`, `.` or `,`: `.5` and `,5` are 0.5, `Nr.5` and `...5` are 5. After such a point the digits may have no other separator. A `-`, `−` (U+2212) or `–` (U+2013) right before all this counts when it does not follow a letter, a digit, `_` or `.`: `−5` and `-.5` are negative, `GPT-4` is 4. Letters are ASCII here. A number before `%`, with at most a space between, is none, except for a setting in percent: there `30%` is 30. For a time the word right after it, with at most a space and a `-` between, must be a second (`s`, `sec…`, `sek…`, `seg…`, `秒…`), a minute (`m`, `min…`, `分…`) or a millisecond (`ms`, `milli…`), or there is none. So `3 shots` is no time. `1:30`, `1 min 30` and `1m30s` are 90 when they are the whole text. For anything else the word does not matter: `4 images` is 4.
@@ -1407,7 +1424,7 @@ A switch is on for `yes`, `on`, `true` and `1`, and off for `no`, `off`, `false`
 
 **Without the model in the catalog** nobody can say what a text means, except for `llm`. So the run asks NanoGPT for the list before its first other request: `/api/v1/image-models`, `/api/v1/video-models`, `/api/v1/audio-models` or `/api/v1/3d-models`, without the key, once for each run and only for the kinds that are missing. It is a list that costs nothing. The rows that were given come first. When it has no such model either, or does not come within 30 seconds (an answer that is no JSON is not asked for again), the wire is refused with `invalid-setting`: `This model’s settings are not known, so the value from the wire can’t be used. Check your connection or pick another model.` A graph without such a wire asks for no list, except for a [set of pictures](#picture-sets), for a video step that [cannot do without its entry](#models-without-an-entry) or has a list of shots, and for a 3D model with [more than one picture](#what-a-3d-model-is-given).
 
-**Before the run** every wire into an option is checked, and every text that is [known](#checks-before-a-run) by then. A model that no list has is refused then too, unless all these wires may bring nothing. When its list is asked for, the other checks of the step wait for it, and still come before the first request that costs money.
+**Before the run** every wire into an option is checked, and every text that is [known](#checks-before-a-run) by then. The file or link that an input step holds is known too, and is read like a text. A model that no list has is refused then too, unless all these wires may bring nothing. When its list is asked for, the other checks of the step wait for it, and still come before the first request that costs money.
 
 ### Settings when a wire names the model
 
@@ -1578,7 +1595,7 @@ More than two channels become two. Without ffmpeg, a WAV file that has more beco
 
 The rotation that a camera stored in a picture or clip is applied, as in a browser. The one in a WebP is not, because browsers ignore it. The pixel shape of a clip counts in `vframes` and `combine`: pixels come out square. Of an animation, the first picture is used. A file that cannot be read, a video without sound and a start past the end have the code `media-failed`. So has a playlist (HLS, DASH or ffconcat) in place of a file, because ffmpeg would open the files and addresses that it lists.
 
-A step's time limit, the run's limit and Ctrl-C stop the programs that a step started. However a step ends, no program of it keeps running and its temporary files are removed, also the folder that Chrome leaves in the temporary folder when it is killed. A step that draws in Chromium also ends after two minutes, with `timeout`. `vlettering` gets two more minutes with each picture.
+A step's time limit, the run's limit and Ctrl-C stop the programs that a step started. However a step ends, no program of it keeps running and its temporary files are removed, also the folder that Chrome leaves in the temporary folder when it is killed. A step that draws in Chromium also ends after two minutes, with `timeout`. `vlettering` gets two more minutes with each picture. When the executor itself is killed, its Chromium ends too, and only that folder is left.
 
 Without a graphics chip Chromium draws on the processor, and a single picture can keep every core busy for a minute. Several at once would all run out of time. So these are drawn one at a time in a process, for all its runs together: `lettering`, the `qr` that needs Chromium, and the picture of a Texture maker recipe. The first that is ready comes first. The two minutes count from the turn of a step, and what it reads for the drawing counts too. A turn ends when its Chromium is gone. A stop and the time limit of the step or the run end the wait at once, without a start of Chromium, and leave the others in their order. Equal recipes in one run are still drawn once. `vlettering`, `render3d`, an SVG that becomes pixels and the pages of `game`, `draw2d` and `build3d` do not wait.
 

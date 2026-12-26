@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -135,6 +135,20 @@ test("a stop and the two-minute limit end Chromium and remove its profile", { sk
     assert.equal(running(browser.pids().at(-1)), false);
     assert.equal(limit.running.size, 0);
   }
+});
+
+test("Chromium ends by itself when the command is killed", { skip: windows }, async (t) => {
+  const browser = standIn(t, 'case "$*" in *--remote-debugging-pipe*) cat <&3 >/dev/null ;; *) exec sleep 600 ;; esac'); // Chromium quits when the pipe ends
+  const graph = join(browser.temp, "graph.json");
+  writeFileSync(graph, JSON.stringify({ nodes: [{ id: "n", type: "lettering", fields: { text: "Hi" } }], links: [] }));
+  const command = spawn(process.execPath, ["--", join(ROOT, "bin/nanoodle.mjs"), "run", graph, "--out", join(browser.temp, "out")], { stdio: "ignore" });
+  while (!browser.pids().length) await sleep(20);
+  command.kill("SIGKILL");
+  const [chromium] = browser.pids(), patience = AbortSignal.timeout(20_000);
+  while (running(chromium) && !patience.aborted) await sleep(20);
+  const isLeft = running(chromium);
+  if (isLeft) process.kill(chromium, "SIGKILL");
+  assert.equal(isLeft, false);
 });
 
 test("work that shows it goes on gets two more minutes each time", async (t) => {

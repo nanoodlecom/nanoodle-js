@@ -32,7 +32,7 @@ export function sureText(source, port, fields, isFilled) {
 
 /** What all wires into this port bring, as sureText says it. Which of two texts comes, only the run can tell. */
 export function broughtTo(port, wires, textOf) {
-  const texts = wires.filter(({ to }) => to.port === port).map(textOf).filter((text) => text !== null);
+  const texts = [...new Set(wires.filter(({ to }) => to.port === port).map(textOf).filter((text) => text !== null))]; // two wires can bring the same one
   return texts.length > 1 ? undefined : texts.length ? texts[0] : null;
 }
 

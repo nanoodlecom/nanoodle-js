@@ -4,8 +4,8 @@
  */
 import { modelId } from "./catalog.mjs";
 import { cutLength } from "./audio-ops.mjs";
-import { checkCount, goesInParts, partsOf } from "./long-recording.mjs";
-import { dataUrlBytes, isDataUrl, sniffMime, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
+import { checkCount, goesInParts, partsOf, soundType } from "./long-recording.mjs";
+import { dataUrlBytes, isDataUrl, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { MOST_PARTS } from "./paid-parts.mjs";
 import { broughtTo, sureText } from "./planned-settings.mjs";
 import { statedSeconds } from "./sound-length.mjs";
@@ -60,7 +60,7 @@ export function recordingParts(node, row, graph) {
   if (isCut(source)) return { ...length, count: count("", seconds * 32000) };
   if (isFile) {
     const { bytes, mime } = dataUrlBytes(audio);
-    return { ...length, count: count(mime || sniffMime(bytes), bytes.length) };
+    return { ...length, count: count(soundType(bytes, mime), bytes.length) };
   }
   const goesAsLink = /^https:/i.test(link ?? "") && row?.supported_parameters?.supports_remote_url !== false;
   return { ...length, count: 1, ...(goesAsLink ? { most: count("", Infinity) } : {}) };
