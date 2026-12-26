@@ -27,13 +27,14 @@ const outputUrl = async (file, mime) => bytesToDataUrl(await readOutput(file), m
 export const SLACK = 0.0005;
 
 /** Filter that makes the pixels square, as a browser shows them: the shorter side grows. */
-const SQUARE = "scale=round(iw*max(sar\\,1)):round(ih/min(sar\\,1)),setsar=1";
+export const SQUARE = "scale=round(iw*max(sar\\,1)):round(ih/min(sar\\,1)),setsar=1";
 
 /**
  * What a file says about its picture: the size it is shown at, how many seconds it lasts (NaN when it
  * does not say) and how far apart the pictures are. `even`: they are all that far apart, for sure.
  * `begins`: seconds from the start of the file to the first picture. `colors`: how they are stored, null for
- * what the file does not name. A browser then takes it as `usual`, which goes by the height it is stored with.
+ * what the file does not name. A browser then takes it as `usual`, which goes by the height it is stored with, but not for VP9.
+ * `soundBegins`: the same for its first sound, NaN without one.
  * `clear`: null when no part of a picture can be see-through, else what ffmpeg needs before the file to read those parts.
  */
 export async function probeClip(file, signal) {
@@ -59,9 +60,10 @@ export async function probeClip(file, signal) {
     // Matroska can state one rate for uneven pictures. It never states the length of a stream.
     even: v.duration > 0 && v.avg_frame_rate === v.r_frame_rate,
     begins: Number(v.start_time) - Number(format?.start_time) || 0,
+    soundBegins: Number(streams.find((s) => s.codec_type === "audio")?.start_time) - Number(format?.start_time),
     clear: reader ? ["-c:v", reader] : WITH_ALPHA.test(v.pix_fmt) ? [] : null,
     colors: {
-      usual: v.height < 720 ? "smpte170m" : "bt709",
+      usual: v.height < 720 || v.codec_name === "vp9" ? "smpte170m" : "bt709",
       matrix: named(v.color_space), primaries: named(v.color_primaries), transfer: named(v.color_transfer),
     },
     audio: streams.some((s) => s.codec_type === "audio"),
@@ -158,7 +160,7 @@ function framesInRange(frames, { count, stride, gap, start = 0, end = Infinity, 
   return picked;
 }
 
-const isWebm = (bytes) => bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+export const isWebm = (bytes) => bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
 
 /**
  * Frame numbers for a time range of a WebM: the picture on screen at each time. A browser gets no list of the pictures in
@@ -213,6 +215,12 @@ function frameAt(frames, tick, time) {
 
 const AS_JPEG = ["-pix_fmt", "yuvj420p", "-q:v", "2"];
 
+/** The error to give when ffmpeg failed because it lacks the reader for see-through parts that probeClip names, else null. */
+export function noClearReader(e) {
+  const [, reader] = /unknown decoder '([^']+)'/i.exec(e.message) ?? [];
+  return reader ? new NanoodleError(`this ffmpeg cannot read the see-through parts of the clip. Install an ffmpeg build with ${reader}.`, { code: "missing-tool", cause: e }) : null;
+}
+
 /** Save pictures by their number in one pass over the clip. A number may come up more than once. */
 async function saveFrames({ file, clip, count }, dir, numbers, { onProgress, signal }) {
   const wanted = [...new Set(numbers)].sort((a, b) => a - b), { clear, colors } = clip;
@@ -222,10 +230,8 @@ async function saveFrames({ file, clip, count }, dir, numbers, { onProgress, sig
   let urls;
   if (clear) {
     // A PNG holds red, green and blue, and ffmpeg would count every unnamed matrix as that of a small clip.
-    await save("frame-%d.png", colors.matrix ? SQUARE : SQUARE.replace(",setsar", `:in_color_matrix=${colors.usual},setsar`), ["-pix_fmt", "rgba"]).catch((e) => {
-      if (!/unknown decoder/i.test(e.message)) throw e;
-      throw new NanoodleError(`this ffmpeg cannot read the see-through parts of the clip. Install an ffmpeg build with ${clear[1]}.`, { code: "missing-tool", cause: e });
-    });
+    await save("frame-%d.png", colors.matrix ? SQUARE : SQUARE.replace(",setsar", `:in_color_matrix=${colors.usual},setsar`), ["-pix_fmt", "rgba"])
+      .catch((e) => { throw noClearReader(e) ?? e; });
     urls = await clearStills(wanted.map((_, i) => `${dir}/frame-${i}.png`), MOST_CLEAR / count, signal);
   } else {
     await save("frame-%d.jpg", SQUARE, AS_JPEG);

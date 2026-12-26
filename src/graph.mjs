@@ -141,6 +141,7 @@ export const NODE_TYPES = {
   trim:    { title: "Trim audio",      inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], local: true },
   mixaudio: { title: "Mix audio",      inputs: [], outputs: [{ name: "audio", type: "audio" }], local: true }, // audio, audio2, … (SOUND_PORT_RE)
   trimvideo: { title: "Trim video",    inputs: ["video"], outputs: [{ name: "video", type: "video" }], local: true },
+  overlayvideo: { title: "Overlay video", inputs: ["video", "top"], outputs: [{ name: "video", type: "video" }], local: true },
   extractaudio: { title: "Extract audio", inputs: ["video"], outputs: [{ name: "audio", type: "audio" }], local: true },
   transcribe: { title: "Transcribe",   inputs: ["audio"], outputs: [{ name: "text", type: "text" }], network: true },
   cleanvoice: { title: "Clean voice", inputs: ["audio", "video"], outputs: [{ name: "audio", type: "audio" }], network: true, defaultModel: true },

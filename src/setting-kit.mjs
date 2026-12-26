@@ -122,14 +122,18 @@ function chatControls(model, row) {
 }
 
 const PIECE = [{ port: "start", label: "start (sec)", min: 0, time: true }, { port: "length", label: "length (sec)", min: 0, time: true }];
+const PLACED = [
+  { port: "scale", label: "Size (%)", min: 1, max: 400, percent: true }, { port: "x", label: "Left to right (%)", min: 0, max: 100, percent: true },
+  { port: "y", label: "Top to bottom (%)", min: 0, max: 100, percent: true }, { port: "start", label: "Start (s)", min: 0, time: true },
+];
 const SIDES = [{ port: "width", label: "width (px)", min: 1, int: true }, { port: "height", label: "height (px)", min: 1, int: true }];
 
 /**
  * The settings of a step with its fields (its model among them): null when no list has the model, so that no text can be
  * read. Else
  * - settings(fields): the plain ones that the model has: [{ port, label, options: [[value, label], …] or min and max, time,
- *   int, onoff, saved, match, free, own, locked }]. One can change which choices another has. `time`: a length. `onoff`: a
- *   switch. `saved`: what goes out for the value in the fields. `match`: an edit can take the shape of its picture, "" or the choice that says so.
+ *   int, percent, onoff, saved, match, free, own, locked }]. One can change which choices another has. `time`: a length.
+ *   `percent`: "30%" is the number 30. `onoff`: a switch. `saved`: what goes out for the value in the fields. `match`: an edit can take the shape of its picture, "" or the choice that says so.
  *   `free`: any text will do, `own(text)`: this one will. `locked`: the model leaves no choice.
  * - entry: its options and their defaults, as in videoEntry, or null for a step without ports for them. jobKey: the one that
  *   follows from what is wired in
@@ -138,7 +142,7 @@ const SIDES = [{ port: "width", label: "width (px)", min: 1, int: true }, { port
  */
 export function settingKit({ type, fields }, catalog) {
   const kind = MODEL_KINDS[type];
-  if (!kind) return { settings: () => (type === "resize" ? SIDES : PIECE), entry: null };
+  if (!kind) return { settings: () => (type === "resize" ? SIDES : type === "overlayvideo" ? PLACED : PIECE), entry: null };
   const model = modelId({ fields }), row = catItem(catalog, kind, model);
   if (type === "llm") return { settings: () => chatControls(model, row), entry: null };
   if (!row) return null;

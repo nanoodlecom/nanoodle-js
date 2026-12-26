@@ -222,6 +222,7 @@ These run on your computer and cost nothing. Some need [another program](SPEC-en
 | `soundtrack` | Soundtrack | video, audio | video | loop, keepSound, videoVolume, audioVolume | video, audio |
 | `mixaudio` | Mix audio | audio, audio2… | audio | mode, volume*, start* | one sound |
 | `trimvideo` | Trim video | video | video | start, length, size | video |
+| `overlayvideo` | Overlay video | video, top | video | place, x, y, scale, start, ending, sound | video, top |
 | `trim` | Trim audio | audio | audio | start, length | audio |
 | `extractaudio` | Extract audio | video | audio | start, length | video |
 | `slice-3d` | Slice 3D | model, paletteImage | sheet, layout, image | preset, clip, frames, slices, resolution, palette, outline, upAxis | model |

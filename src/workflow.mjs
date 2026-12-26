@@ -110,7 +110,7 @@ const CHECKED_LATER = {
     audio: ["trim", "mixaudio", "tts", "vlettering", "lipsync", "game", "transcribe", "remix", "vedit"],
     refaudio: ["tvideo", "ivideo", "vedit"], presenter_audio: ["tvideo", "vedit"], guest_audio: ["tvideo", "vedit"],
   },
-  vupload: { video: ["trimvideo", "extractaudio", "vframes", "vlettering"], vid: ["game"] },
+  vupload: { video: ["trimvideo", "overlayvideo", "extractaudio", "vframes", "vlettering"], top: ["overlayvideo"], vid: ["game"] },
   mupload: { mesh: ["game", "build3d"] },
 };
 

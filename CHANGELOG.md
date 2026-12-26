@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.0 (unreleased)
+
+### Added
+- **New step `overlayvideo`**: lays one video over another, such as a cutout or a small picture in a corner. It has the inputs `video` and `top`. `place` or `x` and `y` say where the upper one goes, `scale` how wide it is in percent, `start` when it appears, `ending` whether its last picture stays, it starts again or it goes away, and `sound` which of the two is heard. Clear parts of a WebM or MOV let the lower video through. It is free and runs with ffmpeg. The same videos and settings always give the same file.
+- A text on a wire can set `scale`, `x`, `y` and `start` of that step. `30%` counts as 30 there.
+
+### Changed
+- VP9 without a named matrix is read as BT.601 at any size, as a browser does. It used to be BT.709 from 720 lines on.
+
 ## 0.21.0 (unreleased)
 
 ### Added

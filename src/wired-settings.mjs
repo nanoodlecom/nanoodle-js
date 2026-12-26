@@ -19,9 +19,9 @@ export const unread = () => refusal("This model’s settings are not known, so t
 
 /**
  * The one number in a text: "8", "8 seconds", "about 8s", ".5". With `time`, minutes count too ("1:30", "2 min").
- * null when there is none, more than one, or one of something else: "3 shots" is no length.
+ * null when there is none, more than one, or one of something else: "3 shots" is no length. "30%" counts with `percent` only.
  */
-export function numberIn(text, time) {
+export function numberIn(text, time, percent) {
   const s = text.toLowerCase(), clock = time && /^\s?(\d{1,2})(?::([0-5]\d)|\s?m(?:in[a-z]*)?\.?\s?(\d+)\s?s?(?:ec[a-z]*)?\.?)\s?$/.exec(s);
   if (clock) return clock[1] * 60 + +(clock[2] ?? clock[3]);
   const [found, second] = s.matchAll(/\d+(?:[.,]\d+)*/g);
@@ -31,7 +31,8 @@ export function numberIn(text, time) {
   const before = s.slice(Math.max(0, found.index - 3), found.index), head = before.replace(/(^|[^\w.,])[.,]$/, "$1");
   const size = +(head !== before ? `.${digits}` : /^\d{1,3}(?:,\d{3})+$/.test(digits) ? digits.replaceAll(",", "") : digits.replace(",", "."));
   const x = /(?:^|[^\w.])[-−–]$/.test(head) ? -size : size;
-  if (!Number.isFinite(x) || /^\s?%/.test(rest)) return null;
+  if (!Number.isFinite(x)) return null;
+  if (/^\s?%/.test(rest)) return percent ? x : null;
   const unit = (time && /^\s?-?([a-zà-ÿ秒分]+)/.exec(rest)?.[1]) || "s";
   if (/^(?:s|se[ckg].*|秒.*)$/.test(unit)) return x;
   if (/^(?:m|min.*|分.*)$/.test(unit)) return x * 60;
@@ -244,7 +245,7 @@ export function fillWiredSettings(type, saved, texts, kit) {
       value = d.options.some(([v]) => v === raw) ? raw : choiceFor(text, d);
       if (value == null && (d.free || d.own?.(text))) value = text;
     } else if (text) {
-      value = numberIn(text, d.time);
+      value = numberIn(text, d.time, d.percent);
       if (value != null) value = withinLimits(value, d);
     }
     if (value == null) throw misfit(d, raw);

@@ -38,6 +38,7 @@ import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite
 import { transcriptFields, transcriptSource } from "./transcript.mjs";
 import { choiceOptions, jsNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
+import { checkOverlayStart, NO_LOWER, NO_UPPER } from "./video-overlay.mjs";
 import { checkQuote, checkVideoPorts, checkVideoWires, videoEntry } from "./video-reference.mjs";
 import { checkVoiceSample } from "./voice-sample.mjs";
 
@@ -52,6 +53,7 @@ const REQUIRED_PORTS = {
   vedit: { video: VIDEO },
   vframes: { video: VIDEO },
   trimvideo: { video: VIDEO },
+  overlayvideo: { video: NO_LOWER, top: NO_UPPER },
   extractaudio: { video: VIDEO },
   soundtrack: { video: VIDEO, audio: AUDIO },
   trim: { audio: AUDIO },
@@ -317,6 +319,7 @@ function checkHeldMedia(type, f, { media, ports, known, catalog }) {
     const typed = (field) => (known(field) ? String(f[field] ?? "").trim() : "");
     checkKnownRequest(held("document"), typed("prompt"), [typed("system"), ...["audio", "video"].map((port) => held(port).slice(held(port).indexOf(",") + 1))]);
   }
+  if (type === "overlayvideo" && known("start")) checkOverlayStart(f.start, held("video"));
   if (known("model")) checkHeldLength({ type, fields: f }, media, catalog);
   if (type === "transcribe" && known("model")) checkHeldRecording(held("audio"), { model: modelId({ fields: f }), row: catItem(catalog, "audio", f.model) });
   // Other steps make a picture smaller. This one's has to keep the size of its mask.

@@ -220,7 +220,7 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 | `music`, `remix`, `tts`, `cleanvoice`, `splitsong`, `videosound` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
 | `transcribe` | `POST /api/v1/audio/transcriptions`, then `POST /api/transcribe/status` when the answer is a job |
 
-Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.21.0`, `nanoodle-py/0.11.0` or `nanoodle-rs/0.5.0`. The download of a finished result carries `Authorization` without `x-api-key`.
+Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.22.0`, `nanoodle-py/0.11.0` or `nanoodle-rs/0.5.0`. The download of a finished result carries `Authorization` without `x-api-key`.
 
 Spaces and line breaks around the key and the base URL are removed. A key with a control character or a character outside ASCII is refused with `auth`, and a base URL that is not `http` or `https` with `invalid-setting`. Both happen before the run, and the value is not printed. Half of a surrogate pair in a text goes out as an escape such as `\ud83d`.
 
@@ -769,7 +769,7 @@ The provider opens some files itself, so these inputs take a public link and no 
 Which wires are sure to bring a file is known before the run. Such a run is refused before it starts:
 
 - An `upload`, `aupload` or `vupload` that holds a file, a texture recipe or a link to the user's own network. One that holds another link in the place of the file, or no file and a [`url`](SPEC-format.md#public-links), brings a link.
-- These steps always make a file: `trim`, `extractaudio`, `mixaudio`, `soundtrack`, `combine`, `vlettering`, `vframes`, `resize`, `mask`, `composite`, `lettering`, `qr`, `draw2d`, `build3d`, `game`, `render3d`, `slice-3d`, `sprite-stack-render`, `depthshift` and `videosound`.
+- These steps always make a file: `trim`, `extractaudio`, `mixaudio`, `soundtrack`, `combine`, `overlayvideo`, `vlettering`, `vframes`, `resize`, `mask`, `composite`, `lettering`, `qr`, `draw2d`, `build3d`, `game`, `render3d`, `slice-3d`, `sprite-stack-render`, `depthshift` and `videosound`.
 - `trimvideo` hands on a link as it came when nothing has to be cut. It is sure to make a file when its saved `start` is 0.01 or more and no wire decides it, or when its own clip is sure to be a file.
 - `tts` makes a file when its text is [known](#checks-before-a-run) before the run and goes out [in more than one part](#a-long-text-to-speak), because the sounds are joined here.
 
@@ -1183,6 +1183,7 @@ A text on a wire can set what a control of the editor sets: a length, a shape, a
 | `tts` | `voice`, `language`, `speed`, `response_format` |
 | `transcribe` | `language` |
 | `trim`, `extractaudio`, `trimvideo` | `start`, `length` |
+| `overlayvideo` | `scale`, `x`, `y`, `start` |
 | `llm` | `temperature`, `showThinking` |
 | `resize` | `width`, `height` |
 
@@ -1213,6 +1214,8 @@ A text on a wire can set what a control of the editor sets: a length, a shape, a
 | `language` of `transcribe`, "language" | `auto` and `supported_languages`. Without a list any word without spaces. |
 | `speed`, "Speed" | 0.25 to 2 |
 | `start`, "start (sec)"; `length`, "length (sec)" | A number from 0. Times. |
+| `start` of `overlayvideo`, "Start (s)" | A number from 0. A time. |
+| `scale`, "Size (%)"; `x`, "Left to right (%)"; `y`, "Top to bottom (%)" | 1 to 400; 0 to 100; 0 to 100. In percent. |
 | `width`, "width (px)"; `height`, "height (px)" | A whole number from 1 |
 | `temperature`, "temperature" | 0 to 2. None for a [model with a temperature of its own](#settings-that-only-some-models-take). |
 | `showThinking`, "show thinking" | A switch. None when the row says that the model has no `reasoning`. |
@@ -1234,7 +1237,7 @@ For a setting without a list the number in the text counts, moved into its limit
 
 A switch is on for `yes`, `on`, `true` and `1`, and off for `no`, `off`, `false` and `0`, in any case. It is saved as `true` or `false`. A wire from the `yes` or `no` of a step that [answers](#gates-and-routes) cannot turn one. It brings the text that was judged, and on the other answer the step does not run. So it is refused before anything is paid, also for a step that may not run: `A yes or no only decides whether a step runs, so it can’t turn “{setting}” on or off. Connect it to “run only if” instead.` When an earlier step names the model, the text is read when it comes.
 
-*The number in a text.* There must be exactly one: `1,000` and `1.5` are one, `1,5` is 1.5, and `16:9` or `2 or 3` are two. A `.` or `,` right before it is its decimal point, unless it follows a letter, a digit, `_`, `.` or `,`: `.5` and `,5` are 0.5, `Nr.5` and `...5` are 5. After such a point the digits may have no other separator. A `-`, `−` (U+2212) or `–` (U+2013) right before all this counts when it does not follow a letter, a digit, `_` or `.`: `−5` and `-.5` are negative, `GPT-4` is 4. Letters are ASCII here. A number before `%` is none. For a time the word right after it, with at most a space and a `-` between, must be a second (`s`, `sec…`, `sek…`, `seg…`, `秒…`), a minute (`m`, `min…`, `分…`) or a millisecond (`ms`, `milli…`), or there is none. So `3 shots` is no time. `1:30`, `1 min 30` and `1m30s` are 90 when they are the whole text. For anything else the word does not matter: `4 images` is 4.
+*The number in a text.* There must be exactly one: `1,000` and `1.5` are one, `1,5` is 1.5, and `16:9` or `2 or 3` are two. A `.` or `,` right before it is its decimal point, unless it follows a letter, a digit, `_`, `.` or `,`: `.5` and `,5` are 0.5, `Nr.5` and `...5` are 5. After such a point the digits may have no other separator. A `-`, `−` (U+2212) or `–` (U+2013) right before all this counts when it does not follow a letter, a digit, `_` or `.`: `−5` and `-.5` are negative, `GPT-4` is 4. Letters are ASCII here. A number before `%`, with at most a space between, is none, except for a setting in percent: there `30%` is 30. For a time the word right after it, with at most a space and a `-` between, must be a second (`s`, `sec…`, `sek…`, `seg…`, `秒…`), a minute (`m`, `min…`, `分…`) or a millisecond (`ms`, `milli…`), or there is none. So `3 shots` is no time. `1:30`, `1 min 30` and `1m30s` are 90 when they are the whole text. For anything else the word does not matter: `4 images` is 4.
 
 *The shape in a text.* Two numbers with `:`, `/`, `x`, `×` or `*` between them and at most one space on each side, once in the text, and between 1:4 and 4:1. They are pixels as well when both are at least 64 and there is no `:` or `/` between them. Without such numbers one of the words `landscape`, `horizontal`, `wide`, `widescreen` (16:9), `portrait`, `vertical`, `tall` (9:16) or `square`, in a text of at most three words of `a-z`.
 
@@ -1347,7 +1350,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `tts` with a [voice sample](#a-voice-sample) that goes out as a file and is no WAV | `ffmpeg`. With `ffprobe` a short MP3 stays as it is. |
 | `videosound` with a wire from its `audio` | `ffmpeg` |
 | `transcribe`, `remix` and the video steps with a sound in the graph that is no WAV and [too large](#sounds-that-share-a-request) to go out as it is | `ffmpeg` |
-| `trimvideo`, `combine` with `dedup` on, which is the default | `ffmpeg`, `ffprobe`, an H.264 encoder |
+| `trimvideo`, `overlayvideo`, `combine` with `dedup` on, which is the default | `ffmpeg`, `ffprobe`, an H.264 encoder |
 | `depthshift` | `ffmpeg`, an H.264 encoder |
 | `render3d` | Chromium or Chrome. For a video also `ffmpeg` and an H.264 encoder. |
 | `lettering`, and `qr` unless its `look` is `plain` and it has [no side of its own](#qr-codes) | Chromium or Chrome |
@@ -1378,6 +1381,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `soundtrack` | Replaces the sound. The pictures, their times and their shape stay as they are, and the sound ends where the last one ends. `loop` repeats a short sound. `keepSound` [adds the new sound to the video's own](#adding-sounds-up). |
 | `mixaudio` | One WAV from several sounds, `together` or in `sequence`. See [adding sounds up](#adding-sounds-up). |
 | `trimvideo` | A part of a clip, made small enough for a request or fitted into a size, as an MP4. See [trimming a video](#trimming-a-video). |
+| `overlayvideo` | One video over another, as an MP4. See [one video over another](#one-video-over-another). |
 | `trim`, `extractaudio` | WAV from `start`, [in full quality](#the-quality-of-a-cut-sound). A `trim` without a length takes 30 seconds, an `extractaudio` everything. |
 | `composite` | Two or more pictures as a PNG: stacked (`over`), side by side (`row`), in a grid (`grid`) or [all on the first one](#pictures-on-the-first-one) (`layer`). At most 8192 pixels a side. |
 | `depthshift` | A seamless loop from a picture and its depth map. |
@@ -1501,7 +1505,7 @@ It is a cutout when it is clear, not white, and has hued > seen ÷ 100 or light 
 
 ### Reading a clip
 
-`vframes`, `combine`, `soundtrack` and `trimvideo` go by the pictures in a file, not by the rate and length that it states. Recordings are often uneven, and a file can leave its length out or state a wrong one.
+`vframes`, `combine`, `soundtrack`, `trimvideo` and `overlayvideo` go by the pictures in a file, not by the rate and length that it states. Recordings are often uneven, and a file can leave its length out or state a wrong one.
 
 **Size.** With a pixel shape other than 1:1 the narrow side grows, rounded to the nearest pixel. So 720x480 at 32:27 is 853x480, and 720x480 at 8:9 is 720x540. No stated shape, or one with a 0, is 1:1. A stored quarter turn swaps the sides afterwards. In ffmpeg the filter is `scale=round(iw*max(sar\,1)):round(ih/min(sar\,1)),setsar=1`; without `round` it cuts the fraction off. In `combine` it comes before the scale that fits a clip into the frame.
 
@@ -1610,7 +1614,7 @@ Here `w` and `h` are the fitted sides, `rate = min(cap, fps)`, and `bits = (room
 
 **Video.** H.264 in the baseline profile (no B-frames), 4:2:0, a key frame at least every 60 pictures. For `send` the bit rate is a limit: with `libx264` this library uses `-crf 18` and sets `-maxrate` and `-bufsize` both to `rate × seconds ÷ (seconds + 1)`, so that a simple clip does not take more bytes than it needs. Otherwise it is what the encoder aims at.
 
-**Colours.** They stay what they are, and the result names them: matrix, primaries and transfer. A clip that does not name one of the three is taken as a browser takes it: BT.709 when the stored picture, before it is turned, has 720 lines or more, and otherwise BT.601 (`smpte170m` in ffmpeg). The size of the result does not count, so 1920x1080 without a name that becomes 640x360 is named BT.709. RGB, as in a GIF, is converted by the same rule. The result always has the limited range. In ffmpeg: `scale=W:H:out_range=tv`, with `:in_color_matrix=X:out_color_matrix=X` when the matrix has no name, and `setparams=colorspace=…:color_primaries=…:color_trc=…` after `format=yuv420p`. The matrix has to be set in any case, because the scale filter forgets it when it changes the range. HDR is not converted: a clip in HLG or PQ becomes 8-bit video that still is, and says that it is, HLG or PQ.
+**Colours.** They stay what they are, and the result names them: matrix, primaries and transfer. A clip that does not name one of the three is taken as a browser takes it: BT.709 when the stored picture, before it is turned, has 720 lines or more, and otherwise BT.601 (`smpte170m` in ffmpeg). VP9 without a name is BT.601 at any size. The size of the result does not count, so 1920x1080 without a name that becomes 640x360 is named BT.709. RGB, as in a GIF, is converted by the same rule. The result always has the limited range. In ffmpeg: `scale=W:H:out_range=tv`, with `:in_color_matrix=X:out_color_matrix=X` when the matrix has no name, and `setparams=colorspace=…:color_primaries=…:color_trc=…` after `format=yuv420p`. The matrix has to be set in any case, because the scale filter forgets it when it changes the range. HDR is not converted: a clip in HLG or PQ becomes 8-bit video that still is, and says that it is, HLG or PQ.
 
 **Sound.**
 
@@ -1622,6 +1626,53 @@ Here `w` and `h` are the fitted sides, `rate = min(cap, fps)`, and `bits = (room
 **The same bytes every time.** A paid step finds a job that it already started by exactly what it sent. So the same clip, `start`, `length` and `size` have to give the same bytes in every run of one executor on one computer. A fixed number of encoder threads does it, but not with `libx264` under a limit: there only one thread does. The file holds no date and no name of an encoder: the times in `mvhd`, `tkhd` and `mdhd` are 0, the name in the `avc1` entry is empty, and the messages (SEI) in the stream are removed (`-bsf:v filter_units=remove_types=6`). An encoder that cannot do this needs a cache under the SHA-256 of the clip together with `start`, `length` and `size`.
 
 **How exact.** Executors have to agree on the width and height, the number of pictures, the 3,000,000 bytes, the length of the video to within 0.02 seconds and that of the sound to within 0.05. AAC that is copied is right from the first sample on. A flat colour comes out to within 8 of 255 of what the source shows, and a clip full of noise takes the bytes of its bit rate, give or take a third. Bytes and pixels may differ from one executor, encoder or version of ffmpeg to the next. So may the width and height when the first try was too large: OpenH264 keeps to a bit rate less well than `libx264`.
+
+### One video over another
+
+`overlayvideo` lays the video on `top` over the one on `video`. The result is an MP4, as long and as large as the lower one. Both inputs are required, and a run that is sure to lack one is refused before anything is paid: `Connect the video below.`, `Connect the video on top.`
+
+| Setting | Read as |
+| --- | --- |
+| `scale` | The width of the upper video in percent of the lower one's. Kept between 1 and 400. No number is 30. |
+| `place` | One of nine spots. Empty is `bottom right`. |
+| `x`, `y` | Where it lies between the edges, in percent, kept between 0 and 100: 0 is the left or top edge, 50 the middle, 100 the other edge. No number: what the place says, 0 for a place with `left` or `top` in it, 100 with `right` or `bottom`, otherwise 50. |
+| `start` | When it appears, in seconds. Below 0, or no number, is 0. |
+| `ending` | What shows after its end: with `loop` it starts again, with `leave` it is gone. Any other word is `stay`: its last picture stays. |
+| `sound` | `top` or `both`. Any other word is `below`. |
+
+**Reading.** Each video has a size as it is shown, turned and with square pixels, the times at which its pictures begin, a length, and a rate, which is the number of its pictures ÷ the seconds they last.
+
+- *MP4 and MOV* go by their own table, without rounding: a time is the sum of the lengths in `stts` before a picture, plus its `ctts`, minus the start of a plain edit list, ÷ timescale. The length is all of them together, or up to the end of the edit when that is earlier.
+- *WebM and MKV* count from the first picture. The length is the time of the last picture plus one average step between pictures, unless the file states an end more than a step after that. A sound that runs on for a moment would otherwise make a loop drift.
+- *Other files* follow [reading a clip](#reading-a-clip). When a picture has no time, the pictures lie evenly in the stated length.
+- Pictures that begin before 0, or in the last millisecond, do not count.
+
+These stop the step with `media-failed`: a file without pictures, `Couldn’t read one of the videos. Use an MP4 file.`; more than 600 seconds, `Each video can be 10 minutes long at most. Shorten it with a Trim video step.`; and a `start` later than 0.01 seconds before the end of the lower video, `The video on top starts after the other one has ended. Set an earlier start.` That last one refuses the run when the graph holds the lower video, no wire decides `start`, and it is not before the end that the [file states](#sounds-that-share-a-request) (`moov`).
+
+**Size and place.** The frame is that of [`trimvideo`](#trimming-a-video) with `keep`: at most 4096 on the longest side, both sides even. All numbers are rounded to the nearest whole one, halves up.
+
+- The upper video is `w = max(1, round(W × scale ÷ 100))` wide and `h = max(1, round(w × its height ÷ its width))` high.
+- It begins at `round((W − w) × x ÷ 100)` from the left and `round((H − h) × y ÷ 100)` from the top. What reaches over the frame is cut off.
+
+**Which pictures.** Every picture of the lower video gives one, and more when the upper one has a higher rate, so that neither jerks:
+
+1. The result changes at 0 and wherever a picture of the lower video begins, except in the first and last 0.0001 seconds.
+2. Each of these stretches is cut into `max(1, round(its seconds × rate))` equal parts. `rate` is the higher rate of the two, at most 60.
+3. A part that begins less than 0.97 ÷ 60 − 0.0005 seconds after the last one that was kept is left out, and the one before it lasts longer.
+4. A part shows what the two videos show in its middle. For the lower one that is the last picture that begins until then. For the upper one it is the picture at `middle − start`: none below 0. From its length on `loop` takes the remainder after division by its length, `leave` shows none, and `stay` the last picture.
+
+**Clear parts.** Those of the upper video let the lower one through, and those of the lower one are black. [See-through parts of a clip](#see-through-parts-of-a-clip) says how to read them. Colours must not bleed out of clear parts when a picture is made smaller, so multiply them by the opacity first.
+
+**Pictures.** H.264 as `trimvideo` makes it for `keep`, with the same colours, of which the lower video decides. The higher rate of the two counts for the bit rate. The upper video is converted when its matrix is another one. Each picture lasts until the next begins, the last one until the end of the lower video.
+
+**Sound.** It is as long as the pictures.
+
+- `below` keeps the sound of the lower video as `trimvideo` does: AAC in an MP4 is copied, anything else is encoded at 48 kHz and 128,000 bits a second. A lower video without sound gives a file without sound, whatever the upper one has.
+- `top` has the sound of the upper video only, and `both` adds the two [as `mixaudio` does](#adding-sounds-up), at 48 kHz and each at 100%, with the same rule for the peak. The upper one begins at `start`, is cut after the upper video's length, and comes again with every pass of `loop`. It is not heard while the last picture stays. When the upper video has no sound, `both` is `below`, and `top` gives a file without sound.
+- A sound that begins after its pictures keeps that pause: the empty edits (`media_time` −1) in front in an MP4, and in a WebM its first time minus that of the first picture, never below 0. Such a sound is encoded with silence in front, never copied.
+- A sound that cannot be read is `media-failed`, as for `trimvideo`.
+
+**How exact.** The [same bytes every time](#trimming-a-video) goes for this step too. Executors have to agree on the width and height, on the number of pictures and when each begins, on which pictures of the two videos show in each, on the place to the pixel, and on lengths and flat colours as `trimvideo` does. With ffmpeg alone the `overlay` filter picks pictures by its own clock and gets some of them wrong. This library works out the list of parts itself. It writes a tiny MP4 with one picture for each part, at a time where both videos are sure to show the right one, and takes that as the first input of the filter.
 
 ### Lettering and Texture maker recipes
 

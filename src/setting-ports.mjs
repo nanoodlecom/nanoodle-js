@@ -11,7 +11,7 @@ const SETTING_PORTS = {
   music: ["duration", "num_samples", "seed", "response_format", "instrumental"],
   remix: ["duration", "response_format", "music_mode", "strength", "repainting_start", "repainting_end"],
   tts: ["voice", "language", "speed", "response_format"], transcribe: ["language"],
-  trim: PIECE, extractaudio: PIECE, trimvideo: PIECE,
+  trim: PIECE, extractaudio: PIECE, trimvideo: PIECE, overlayvideo: ["scale", "x", "y", "start"],
   llm: ["temperature", "showThinking"], resize: ["width", "height"],
 };
 

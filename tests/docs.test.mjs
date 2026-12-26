@@ -187,7 +187,8 @@ test("the settings table in SPEC-io.md is conformance/nodes.json", () => {
   const show = (v) => (v == null ? "—" : v === "" ? "blank" : "`" + String(v).replaceAll("\n", "\\n") + "`");
   const allowed = (s) => (s.options ? (s.open ? "suggested: " : "") + s.options.map((o) => o || "blank").join(", ")
     : s.min != null ? (s.max != null ? `${s.min} to ${s.max}` : `${s.min} or more`)
-    : s.kind === "boolean" ? "true, false" : "—") + (s.when ? ` (when ${[s.when].flat().join(" is ")})` : "");
+    : s.kind === "boolean" ? "true, false" : "—") + (s.when ? ` (when ${[s.when].flat().join(" is ")})` : "")
+    + (s.onlySet ? " (when the workflow sets it)" : s.unlessSet ? ` (unless ${s.unlessSet.join(" and ")} are set)` : "");
   const expected = Object.entries(NODES).flatMap(([type, node]) => [...node.settings, ...(node.conditionalSettings ?? [])]
     .filter((s) => s.field !== "model" || s.default)
     .map((s) => `| \`${type}\` | ${s.field} | ${s.kind} | ${show(s.default)} | ${allowed(s)} |`));

@@ -65,7 +65,7 @@ If one input is given twice, the last one counts.
 
 ## Setting names
 
-Settings are listed as `nodeId.field`. You can also use the step's name and field (`Poster.size`), its title and field (`Image.size`) when it has no name, or the field alone when only one step has it. A wired setting is not in the list. A `mixaudio` step has a volume and a start for each port with a sound: `volume` and `start` for `audio`, `volume2` and `start2` for `audio2`. Each `start` is listed with `when: ["mode", "together"]`. A locked step's settings are listed with `locked: true` and cannot be changed.
+Settings are listed as `nodeId.field`. You can also use the step's name and field (`Poster.size`), its title and field (`Image.size`) when it has no name, or the field alone when only one step has it. A wired setting is not in the list. `x` and `y` of `overlayvideo` are listed only when the workflow holds a value for them that is not blank, and its `place` only while one of the two is neither set nor wired, because an exact position takes over from the place. A `mixaudio` step has a volume and a start for each port with a sound: `volume` and `start` for `audio`, `volume2` and `start2` for `audio2`. Each `start` is listed with `when: ["mode", "together"]`. A locked step's settings are listed with `locked: true` and cannot be changed.
 
 The codes are `unknown-setting`, `ambiguous-name`, `wired` and `locked`. An input cannot be set with `--set`.
 
@@ -225,6 +225,13 @@ The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidan
 | `music` | num_samples | number | — | — |
 | `music` | negative_prompt | textarea | — | — |
 | `music` | seed | number | — | — |
+| `overlayvideo` | place | select | `bottom right` | top left, top, top right, left, middle, right, bottom left, bottom, bottom right (unless x and y are set) |
+| `overlayvideo` | x | number | — | — (when the workflow sets it) |
+| `overlayvideo` | y | number | — | — (when the workflow sets it) |
+| `overlayvideo` | scale | number | `30` | — |
+| `overlayvideo` | start | number | `0` | — |
+| `overlayvideo` | ending | select | `stay` | stay, loop, leave |
+| `overlayvideo` | sound | select | `below` | below, top, both |
 | `qr` | look | select | `snow` | snow, lawn, marble, walnut, velvet, cotton, plain |
 | `qr` | codeTexture | select | blank | plain, hedge, grass, moss, snow, ice, sand, slate, blackMarble, whiteMarble, paving, concrete, brick, terracotta, plaster, walnut, oak, paleWood, cork, velvet, linen, cotton, denim, wool, leather, rust |
 | `qr` | codeColor | color | blank | — |

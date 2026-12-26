@@ -16,6 +16,8 @@ export const NO_SOUND = "Connect at least one sound.";
 export const MIX_TOO_LONG = "The result would be longer than 20 minutes. Use shorter sounds.";
 
 const MIX_RATE = 44100, VIDEO_RATE = 48000;
+/** A video's sound may start late or have holes. Silence fills them, so that it stays with the pictures. */
+const WITH_PICTURES = "aresample=async=1:first_pts=0";
 const BLOCK = 65536; // samples of each channel
 
 const failed = (message, cause) => new NanoodleError(message, { code: "media-failed", ...(cause ? { cause } : {}) });
@@ -161,8 +163,7 @@ export async function mixSoundtrack(video, audio, { seconds, loop, volumes }, di
     const silent = (e) => /matches no streams/i.test(e.message);
     const parts = [];
     try {
-      // The own sound may start late or have holes. Silence fills them, so that it stays with the pictures.
-      const own = await decode(video, { rate: VIDEO_RATE, seconds, clock: "aresample=async=1:first_pts=0" }, opened, signal);
+      const own = await decode(video, { rate: VIDEO_RATE, seconds, clock: WITH_PICTURES }, opened, signal);
       if (!own.frames) throw failed("the sound track is empty");
       parts.push({ sound: own, from: 0, volume: volumes.video });
     } catch (e) {
@@ -176,5 +177,24 @@ export async function mixSoundtrack(video, audio, { seconds, loop, volumes }, di
     if (!added.frames) throw noSound();
     parts.push({ sound: loop ? await repeated(added, frames) : added, from: 0, volume: volumes.audio });
     return writeInput(dir, "mix", await mix(parts, { rate: VIDEO_RATE, channels: 2, frames }, signal));
+  });
+}
+
+/**
+ * The sounds of videos added up, `seconds` long: the path of a WAV beside the files.
+ * @param {{ file: string, starts: number[], seconds: number, late: number }[]} videos `starts`: when each one plays. `seconds`:
+ *   how much of it, each time. `late`: how long after its start its sound begins
+ */
+export async function mixVideoSounds(videos, seconds, dir, signal) {
+  return withSounds(async (opened) => {
+    const parts = [];
+    for (const { file, starts, seconds: most, late } of videos) {
+      const sound = await decode(file, { rate: VIDEO_RATE, seconds: most, clock: `asetpts=PTS-STARTPTS+${late}/TB,${WITH_PICTURES}` }, opened, signal).catch((e) => {
+        throw isFinal(e) ? e : failed("Couldn’t read this video’s sound. Save it as an MP4 file and try again.", e);
+      });
+      parts.push(...starts.map((start) => ({ sound, from: Math.round(start * VIDEO_RATE), volume: 1 })));
+    }
+    const channels = Math.max(...parts.map(({ sound }) => sound.channels)), frames = Math.max(1, Math.round(seconds * VIDEO_RATE));
+    return writeInput(dir, "mix", await mix(parts, { rate: VIDEO_RATE, channels, frames }, signal));
   });
 }

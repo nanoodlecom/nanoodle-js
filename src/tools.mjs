@@ -17,6 +17,7 @@ const NEEDS = {
   mixaudio: () => ["ffmpeg"],
   vframes: () => ["ffmpeg", "ffprobe"],
   trimvideo: () => ["ffmpeg", "ffprobe", H264],
+  overlayvideo: () => ["ffmpeg", "ffprobe", H264],
   depthshift: () => ["ffmpeg", H264],
   // Without it there is still the video.
   videosound: (f, { taken }) => (taken?.has("audio") ? ["ffmpeg"] : []),

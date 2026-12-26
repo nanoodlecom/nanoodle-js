@@ -18,7 +18,7 @@ import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, requestTooLarge
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
-  compositeImages, depthShiftVideo, mixSounds, trimVideo, videoStills,
+  compositeImages, depthShiftVideo, mixSounds, overlayVideo, trimVideo, videoStills,
 } from "./local-media.mjs";
 import { modelImage, pictureSize } from "./image-fit.mjs";
 import { throwIfAborted } from "./deadline.mjs";
@@ -590,6 +590,10 @@ const STEPS = {
   async trimvideo(n, inp, ctx) {
     const { start, length, size } = n.fields;
     return { video: await trimVideo(inp.video, { start, length, size }, { ...mediaOpts(ctx), onProgress: ctx && ctx.progress }) };
+  },
+
+  async overlayvideo(n, inp, ctx) {
+    return { video: await overlayVideo(inp.video, inp.top, n.fields, { ...mediaOpts(ctx), onProgress: ctx && ctx.progress }) };
   },
 
   async extractaudio(n, inp, ctx) {

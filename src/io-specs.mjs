@@ -48,6 +48,7 @@ const CRAFT_SETTINGS = [
 /**
  * Per-node knobs that are not part of the IO shape (mirrors play.html SETTING_SPECS).
  * `when: [field, value]`: it counts only while that field has that value. A form can hide it otherwise.
+ * `onlySet`: listed only when the workflow holds a value. `unlessSet`: not listed when each of those fields holds one or is wired.
  */
 export const SETTING_SPECS = {
   llm: [
@@ -316,6 +317,16 @@ export const SETTING_SPECS = {
     { f: "start", label: "Start (s)", kind: "number", def: "0" },
     { f: "length", label: "Length (s)", kind: "number" },
     { f: "size", label: "Size", kind: "select", options: ["send", "keep", "1920", "1280", "854", "640"], def: "send" },
+  ],
+  overlayvideo: [
+    // An exact position takes over from the place. Out of range is moved into it, so there are no limits to refuse by.
+    { f: "place", label: "Place", kind: "select", options: ["top left", "top", "top right", "left", "middle", "right", "bottom left", "bottom", "bottom right"], def: "bottom right", unlessSet: ["x", "y"] },
+    { f: "x", label: "Left to right (%)", kind: "number", onlySet: true },
+    { f: "y", label: "Top to bottom (%)", kind: "number", onlySet: true },
+    { f: "scale", label: "Size (%)", kind: "number", def: "30" },
+    { f: "start", label: "Start (s)", kind: "number", def: "0" },
+    { f: "ending", label: "When it ends", kind: "select", options: ["stay", "loop", "leave"], def: "stay" },
+    { f: "sound", label: "Sound", kind: "select", options: ["below", "top", "both"], def: "below" },
   ],
   trim: [
     { f: "start", label: "Start (s)", kind: "number", def: "0" },

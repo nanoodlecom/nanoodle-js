@@ -13,7 +13,7 @@ import { videoPortWithFile } from "./video-reference.mjs";
 /** Input step → the field that holds its file. */
 const HOLDS = { upload: "image", aupload: "audio", vupload: "video" };
 /** Steps that always make a new file here. What a model makes can be a link or a file, which shows only when it has run. */
-const MAKES_FILE = new Set(["trim", "extractaudio", "mixaudio", "soundtrack", "combine", "vlettering", "vframes", "resize", "mask", "composite", "lettering", "qr",
+const MAKES_FILE = new Set(["trim", "extractaudio", "mixaudio", "soundtrack", "combine", "overlayvideo", "vlettering", "vframes", "resize", "mask", "composite", "lettering", "qr",
   "draw2d", "build3d", "game", "render3d", "slice-3d", "sprite-stack-render", "depthshift", "videosound"]);
 
 /** "https", "http" or "file" for what a wire brings, undefined when it says neither. */
