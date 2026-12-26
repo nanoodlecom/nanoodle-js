@@ -133,10 +133,13 @@ for (const status of [404, 410]) test(`a part whose job is gone (${status}) is s
 });
 
 test("two runs of a recording at the same time buy its parts once", async () => {
-  let sent = 0;
-  const fetch = async () => new Response(JSON.stringify({ text: `part ${++sent}` }), { headers: { "content-type": "application/json", "x-cost": "0.01" } });
+  let sent = 0, runs = 0, allCame;
+  const all = new Promise((done) => { allCame = done; });
+  const parts = new (class extends PaidParts { open(...take) { if (++runs === 2) allCame(); return super.open(...take); } })();
+  // No answer comes before both runs have cut the recording, however long that takes one of them.
+  const fetch = async () => { const text = `part ${++sent}`; await all; return new Response(JSON.stringify({ text }), { headers: { "content-type": "application/json", "x-cost": "0.01" } }); };
   const graph = { nodes: [{ id: "a", type: "aupload", fields: {} }, { id: "t", type: "transcribe", name: "Words", fields: { model: "m1" } }], links: [{ from: { node: "a", port: "audio" }, to: { node: "t", port: "audio" } }] };
-  const wf = Workflow.fromJSON(graph, { apiKey: "test-key", quiet: true, catalog: { audio: [{ id: "m1" }] }, fetch }), audio = encodeWavMono(new Float32Array(150 * 16000), 16000);
+  const wf = Workflow.fromJSON(graph, { apiKey: "test-key", quiet: true, catalog: { audio: [{ id: "m1" }] }, fetch, parts }), audio = encodeWavMono(new Float32Array(150 * 16000), 16000);
   const texts = (await Promise.all([wf.run({ a: audio }), wf.run({ a: audio })])).map((result) => result.get("Words"));
   assert.deepEqual(texts, ["part 1 part 2", "part 1 part 2"]);
   assert.equal(sent, 2);
