@@ -66,13 +66,13 @@ If one input is given twice, the last one counts.
 
 ## Setting names
 
-Settings are listed as `nodeId.field`. You can also use the step's name and field (`Poster.size`), its title and field (`Image.size`) when it has no name, or the field alone when only one step has it. A wired setting is not in the list. `x` and `y` of `overlayvideo` are listed only when the workflow holds a value for them that is not blank, and its `place` only while one of the two is neither set nor wired, because an exact position takes over from the place. A `mixaudio` step has a volume and a start for each port with a sound: `volume` and `start` for `audio`, `volume2` and `start2` for `audio2`. Each `start` is listed with `when: ["mode", "together"]`. A `vedit` step has a time for each wired keyframe: `keyframeTime` for `keyframe`, `keyframeTime2` for `keyframe2`. A locked step's settings are listed with `locked: true` and cannot be changed.
+Settings are listed as `nodeId.field`. You can also use the step's name and field (`Poster.size`), its title and field (`Image.size`) when it has no name, or the field alone when only one step has it. A wired setting is not in the list. `x` and `y` of `overlayvideo` are listed only when the workflow holds a value for them that is not blank, and its `place` only while one of the two is neither set nor wired, because an exact position takes over from the place. For the same reason the `place` of `vlettering` is listed only while its `y` is neither set nor wired. `x` and `y` of `lettering` are listed with `when: ["backing", "color"]`, and without it when `background` is wired. A `mixaudio` step has a volume and a start for each port with a sound: `volume` and `start` for `audio`, `volume2` and `start2` for `audio2`. Each `start` is listed with `when: ["mode", "together"]`. A `vedit` step has a time for each wired keyframe: `keyframeTime` for `keyframe`, `keyframeTime2` for `keyframe2`. A locked step's settings are listed with `locked: true` and cannot be changed.
 
 The codes are `unknown-setting`, `ambiguous-name`, `wired` and `locked`. An input cannot be set with `--set`.
 
 ## How values are read
 
-These rules hold for saved values, for `--input` and `--set`, and for values that arrive by wire. A text on a wire into a [setting that a model offers](SPEC-engine.md#text-wires-into-settings), the `start` or `length` of a cut, the size of a `resize` or the `temperature` of an `llm`, is read in another way.
+These rules hold for saved values, for `--input` and `--set`, and for values that arrive by wire. A text on a wire into a [setting that a model offers](SPEC-engine.md#text-wires-into-settings), the `start` or `length` of a cut, the size of a `resize`, a place in percent or the `temperature` of an `llm`, is read in another way.
 
 | Kind | Rule |
 | --- | --- |
@@ -200,6 +200,8 @@ The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidan
 | `join` | sep | text | ` ` | — |
 | `lettering` | font | select | `rounded` | rounded, varsity, slab, serif, script, western, blackletter, retro |
 | `lettering` | finish | select | `patch` | patch, thread, inlay |
+| `lettering` | x | number | `50` | — (when backing is color or background is wired) |
+| `lettering` | y | number | `50` | — (when backing is color or background is wired) |
 | `lettering` | color | color | `#efe6d2` | — |
 | `lettering` | backing | select | `color` | color, transparent |
 | `lettering` | backgroundColor | color | `#27456b` | — (when backing is color) |
@@ -319,10 +321,12 @@ The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidan
 | `vision` | q | textarea | `Describe this image.` | — |
 | `vlettering` | finish | select | `patch` | suggested: patch, thread, inlay, neon, marquee, lightpen, fireflies, fire, fireworks, stardust, aurora, cloud, snow, koi, petals, train, candycane, swings, tiles, chrome, gold, glitch |
 | `vlettering` | font | select | blank | rounded, varsity, slab, serif, script, western, blackletter, retro |
-| `vlettering` | place | select | `middle` | top, middle, bottom |
+| `vlettering` | place | select | `middle` | top, middle, bottom (unless y is set) |
 | `vlettering` | ending | select | `leave` | leave, stay, loop |
 | `vlettering` | size | select | `medium` | large, medium, small |
 | `vlettering` | start | select | `arrive` | arrive, there |
+| `vlettering` | x | number | `50` | — |
+| `vlettering` | y | number | — | — |
 | `vlettering` | aspect | select | blank | 16:9, 9:16, 1:1, 4:5 |
 | `vlettering` | duration | number | — | — |
 | `vlettering` | color | color | `#efe6d2` | — |

@@ -1292,6 +1292,7 @@ A text on a wire can set what a control of the editor sets: a length, a shape, a
 | `transcribe` | `language` |
 | `trim`, `extractaudio`, `trimvideo` | `start`, `length` |
 | `overlayvideo` | `scale`, `x`, `y`, `start` |
+| `lettering`, `vlettering` | `x`, `y` |
 | `llm` | `temperature`, `showThinking` |
 | `resize` | `width`, `height` |
 
@@ -1818,6 +1819,8 @@ The drawing decides how many letters there are. Before the run, and before Chrom
 
 **Ground and shape.** Without a picture for the background, `backing` decides: `color` lays the words on `backgroundColor`, `transparent` on nothing. That is a PNG, cut to the words and their shadow. With a picture, `shape` decides: `square` is 1024 × 1024 pixels, and `background` a JPEG in the shape of that picture, with its longer side moved into 1024 to 2048 and at most 4 times the shorter one. A setting of the other case has no effect. An unknown value of either counts as the default, `color` and `square`.
 
+**Place.** `x` and `y` say where the middle of the words goes, in percent of the picture: 0 is the left or top edge, 100 the right or bottom one. No number is 50, and a number outside is moved to the nearer end. The words stay whole and keep a margin of a tenth of the shorter side, so beside an edge their middle is as near to the place as that allows. There they also have less room, and get smaller or take more lines: what lies between the margins, less `|2x − 100|` percent of the width and `|2y − 100|` percent of the height, but at least 40 percent of each. At 50 and 50 the picture is to the byte the one without them. A see-through picture is cut to its words, so there they change nothing.
+
 **Fonts and finishes.** `font` and `finish` are read in any case. An unknown one that is saved or wired counts as the default. Letters that the font lacks, such as Greek or Japanese ones and emoji, come from the fonts of the computer and can look different on another one.
 
 **Recipes.** The picture of a [recipe](SPEC-format.md#texture-maker-recipes) is used wherever a saved picture would be: a saved picture, `--input` and a wire win over it, also a wire that brings a blank, unless it [leaves the field alone](#wires-that-leave-a-field-alone). A blank `--input` keeps it unless the step is `optional`. Chromium is looked for before the run only when the recipe is sure to be drawn. Equal recipes in several steps of one run are drawn once.
@@ -1835,6 +1838,8 @@ The editor's own modules draw this film too, in the same Chromium. They need no 
 - Over a clip or a picture the film has its shape, at least 720 pixels on the short side, and at most as many pixels as 1920 × 1080. With `aspect` set, it is cropped to that shape.
 - Otherwise `aspect` decides, blank for 16:9: 1280 × 720, 1080 × 1920, 1080 × 1080 or 1080 × 1350. The finishes that glow or move, which are all but `patch`, `thread` and `inlay`, have 720 pixels on the short side: Chromium draws them here without a graphics chip.
 - 30 pictures a second, or the rate of the clip. One below 20 is multiplied until it is 24 or more, and one above 30 becomes 30.
+
+**Place.** `x` and `y` say where the middle of the words goes, in percent of the film, read as those of [Lettering](#lettering-and-texture-maker-recipes). Without a number `x` is 50 and `y` is what `place` says: 0 for `top`, 100 for `bottom`, else 50. So `y` takes over from `place`, and `x` goes with either. The words of each page stay whole, and their rows, with the space between rows counted in, keep a margin: 8% of the width and 5.5% of the height, or 6% and 9% in a film that is higher than wide. Beside an edge they get smaller or take more rows. They have 84% of the width, 88% in a high film, less `|2x − 100|`, but at least 40%. Of the height they have 70% less `|2y − 100|`, but at least 32%, or 80% and 50% with the `size` `large`.
 
 **What wins.** `video` wins over `background`, and `background` over `backgroundColor`. `material` wins over `color`, and both count for the cloth finishes only. `audio` takes the place of the sound of the clip, and fades out when it is longer than the film.
 

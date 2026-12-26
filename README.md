@@ -386,9 +386,10 @@ or texture of its own, or one behind it (`codeColor`, `backTexture`), or a pictu
 
 `lettering` sews words onto cloth. Wire a picture to `material` or `background` to make the
 letters or the ground from it. `"backing": "transparent"` gives the words alone, as a PNG, and
-`"shape": "background"` a picture in the shape of the wired background. An image input can hold a
-recipe of the editor's Texture maker in place of a file, and draws it when it runs. Both are free and
-need Chromium, like `render3d`.
+`"shape": "background"` a picture in the shape of the wired background. `x` and `y` put the middle of
+the words somewhere else, in percent of the picture: `"x": 30, "y": 80` is left of the middle and low.
+An image input can hold a recipe of the editor's Texture maker in place of a file, and draws it when
+it runs. Both are free and need Chromium, like `render3d`.
 Save this as `sign.json`:
 
 ```json
@@ -411,7 +412,7 @@ npx nanoodle run sign.json --set sign.finish=neon --set sign.duration=3 --out ./
 ```
 
 Glowing letters take their time to draw: this film about a minute. An empty line starts a new page,
-and `[0:12]` before a line shows it at that moment. [All settings](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#video-lettering).
+and `[0:12]` before a line shows it at that moment. `x` and `y` work here too. [All settings](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#video-lettering).
 
 ### Make a sprite animation
 

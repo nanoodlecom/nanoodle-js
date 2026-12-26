@@ -528,8 +528,8 @@ const STEPS = {
 
   async lettering(n, inp, ctx) {
     const { drawLettering } = await headless(() => import("./page-drawing.mjs"));
-    const { text, font, finish, color, backing, backgroundColor, shape } = n.fields, { material, background } = inp;
-    const settings = { text, font: word(font), finish: word(finish), color, backing: word(backing), backgroundColor, shape: word(shape) };
+    const { text, font, finish, x, y, color, backing, backgroundColor, shape } = n.fields, { material, background } = inp;
+    const settings = { text, font: word(font), finish: word(finish), x, y, color, backing: word(backing), backgroundColor, shape: word(shape) };
     return { image: await drawLettering(settings, { material, background }, mediaOpts(ctx)) };
   },
 
