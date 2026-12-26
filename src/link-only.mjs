@@ -38,9 +38,10 @@ export const textKind = (text) => (text ? linkKind(text.trim()) ?? "words" : und
  * of a model, see DRAWS), "http" or "https", and undefined when only the run can tell. Of several wires the best counts.
  * @param {object[]} order the steps, each after those it takes something from
  * @param {{ fieldsOf: (id: string) => object, isPending: (id: string, field: string) => boolean, wiresTo: (id: string) => object[], isOpened: (link: string) => boolean, isJoined: (step: object) => boolean, isSure: (wire: object) => boolean }} graph
- *   isPending: whether a wire decides the field and its value is not known yet. wiresTo: the wires into a step that bring something. isOpened: whether a paid
- *   step gets the file behind this link, because it leads to the user's own network. isJoined: whether a Speech step joins the
- *   sounds of a long text. isSure: whether this wire is not left without a value by a run that goes on
+ *   isPending: whether a wire decides the field and its value is not known yet. wiresTo: the wires into a step that bring
+ *   something. isOpened: whether a paid step gets the file behind this link, because it leads to the user's own network.
+ *   isJoined: whether a Speech step joins the sounds of a long text. isSure: whether this wire is not left without a value
+ *   by a run that goes on
  */
 export function sureLinks(order, { fieldsOf, isPending, wiresTo, isOpened, isJoined, isSure }) {
   const made = new Map(), kindOf = (held) => ((held && typeof held === "object") || isOpened(held) ? "file" : linkKind(held)); // an object is a texture recipe
