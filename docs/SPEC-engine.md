@@ -1091,7 +1091,7 @@ An entry that fits nothing gets a guess from its numbers. Limits and counts, suc
 - The wire wins over the same key in `extraJson`.
 - A sound for a video has a shortest length of its own. With a `video_url`, from the wire or from `extraJson`, a `duration` below `video_min_duration` in the row goes out as that number, with one warning `setting-dropped`. A model that takes no video keeps what `extraJson` says.
 
-**Its price** where the entry has a price for the length: a sound for a wired video is as long as `duration`, else `default_video_duration`, else `default_text_duration` of the row. It ends with the video, and at least `video_min_duration` is billed. While the length of the video is not known, a price above that least one is a guess.
+**Its price** where the entry has a price for the length: a sound for a video is as long as `duration`, else `default_video_duration`, else `default_text_duration` of the row. It ends with the video, and at least `video_min_duration` is billed. While the length of the video is not known, as always when only `extraJson` names it, a price above that least one is a guess.
 
 ### A voice sample
 

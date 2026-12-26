@@ -54,7 +54,7 @@ import { lengthOf, partsNote, recordingParts, spokenTexts, stepBefore } from "./
 import { imageModelOpts, optionCost, rowOptions } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CRAFT_EFFORT, LORA_PRICED_RE, QUALITY_PRICED_RE, SONG_COUNT_RE } from "./model-rules.mjs";
-import { audioSettings, extraParams } from "./audio-params.mjs";
+import { audioSettings, extraParams, filledText } from "./audio-params.mjs";
 import { leastForVideo, musicFileKey } from "./music-files.mjs";
 import { imageSettings, videoSettings } from "./model-settings.mjs";
 import { bandPrice, blockPrice, blockTariffs, megapixelPrice, pricedSize, sourceSize } from "./area-pricing.mjs";
@@ -1679,15 +1679,17 @@ function nodeUnitUsd(node, catItem, graph) {
     // guess wherever the price depends on the length (the twin of
     // assumedClipSeconds for video).
     // A sound for a video ends with it, and has a default and a least length of its own.
-    const clip = scoredClip(node, m, graph), film = clip ? lengthOf(clip, graph) : null;
-    const stated = _num((clip && (sp.default_video_duration ?? sp.default_text_duration)) ?? raw.default_duration) ?? _num((sp || {}).default_duration);
+    const clip = scoredClip(node, m, graph), videoKey = node.type === "music" && musicFileKey(m, "video");
+    // Nobody measures a video that only extraJson names.
+    const film = clip ? lengthOf(clip, graph) : videoKey && filledText(sent?.[videoKey]) ? { seconds: null, known: false } : null;
+    const stated = _num((film && (sp.default_video_duration ?? sp.default_text_duration)) ?? raw.default_duration) ?? _num((sp || {}).default_duration);
     const dflt = stated > 0 ? stated : null;
     // A sent length is billed within the catalog's min/max_duration.
     const ranged = !!sp && sp.min_duration != null && sp.max_duration != null;
     const lo = ranged ? _num(sp.min_duration) : null, hi = ranged ? _num(sp.max_duration) : null;
     const billed = (d) => {
       const s = typeof d === "number" && isFinite(d) ? Math.min(hi ?? d, Math.max(lo ?? d, d)) : NaN, asked = s > 0 ? s : dflt;
-      return clip && asked != null ? Math.max(leastForVideo(m), film.known ? Math.min(asked, film.seconds) : asked) : asked;
+      return film && asked != null ? Math.max(leastForVideo(m), film.known ? Math.min(asked, film.seconds) : asked) : asked;
     };
     // The length matters where any two lengths in play bill differently: a
     // short and a long clip, the catalog's default, the estimate's own (null,
@@ -1730,7 +1732,7 @@ function nodeUnitUsd(node, catItem, graph) {
         ? `the run sends no length and the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`
         : `the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`);
     }
-    if (clip && !film.known && quietly(() => audioUnitUsd(raw, chars, leastForVideo(m), true)) !== u) guess("the sound ends with the video, and its length is not known");
+    if (film && !film.known && quietly(() => audioUnitUsd(raw, chars, leastForVideo(m), true)) !== u) guess("the sound ends with the video, and its length is not known");
     // Music models that take the text as prompt, or as style, never get an
     // input (nor, taking style, a prompt): the client deletes those keys
     // before sending (client.audio), so they cannot change the price.
