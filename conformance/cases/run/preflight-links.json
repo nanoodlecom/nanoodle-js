@@ -654,6 +654,8 @@
   {
     "name": "background-after-a-game",
     "note": "a game can come without its picture",
+    "requires": ["chrome"],
+    "env": {"NANOODLE_CHROME_NO_SANDBOX": "1"},
     "catalog": {
       "video": [
         {"id": "bg", "supported_parameters": {"parameters": {"background_image": {"type": "string"}, "output_format": {"type": "select", "default": "mp4", "options": [{"value": "mp4"}, {"value": "webm"}]}}}}
