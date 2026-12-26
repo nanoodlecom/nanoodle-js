@@ -1493,8 +1493,7 @@
     "assets": {
       "pic": {"png": [8, 6, "#ff0000"]},
       "src": {"png": [60, 40, "#ff0000"]},
-      "mask": {"png": [60, 40, "#ffffff"]},
-      "clear": {"png": [60, 40, "#ffffff00"]}
+      "mask": {"png": [60, 40, "#ffffff"]}
     },
     "catalog": {
       "image": [

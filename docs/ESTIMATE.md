@@ -98,7 +98,7 @@ Otherwise the `duration` of the step is taken as the length of the sound or clip
 - an `aupload`, a `vupload` or a `render3d`
 - a step that sends the length to a model whose entry in the list takes one
 
-It is a guess when a wire sets the `duration`, `model`, `modelOpts`, one of its options, or `extraJson` of that step, or when its `modelOpts` or `extraJson` can change the length. It is always a guess behind an avatar, which can last as long as its voice instead.
+It is a guess when a wire sets the `duration`, `model`, `modelOpts`, one of its options, or `extraJson` of that step, or when its `modelOpts` or `extraJson` can change the length. It is always a guess behind an avatar, which can last as long as its voice instead, and behind music for a wired video, which can end sooner with the video.
 
 ### Lengths of video
 

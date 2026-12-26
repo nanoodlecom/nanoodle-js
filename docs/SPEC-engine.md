@@ -728,8 +728,8 @@ These models read the mask of an `inpaint` step only as `mask_url`, so it goes o
 | `bria/fibo-2` | white, as for all others | `fibo2_mode: "edit"`, `fibo2_masked_edit: true` | `aspect_ratio`, `fibo2_mode` of the step |
 
 - Where black marks the change, the mask is turned round after it was drawn at the size of the picture: every colour value `v` becomes `255 − v`, and the picture stays opaque.
-- The result has the size of the picture that goes in. So `size` is always `auto`, and the only choice of a text wired into it. There is no `aspect` to choose.
-- A saved size, shape or setting that is not used gives the warning `setting-dropped`, as [everywhere](#settings-that-only-some-models-take). A text wire into `modelOpts.background` or `modelOpts.fibo2_mode` is left out as for a model that lacks the setting.
+- The result has the size of the picture that goes in. So `size` is always `auto`, and the only choice of a text wired into it. There is no `aspect` to choose. `matchSource` changes nothing.
+- A saved size, shape or setting that is not used gives the warning `setting-dropped`, as [everywhere](#settings-that-only-some-models-take), one for each. The shape is named `aspect_ratio`, also when it is the `aspect` of the step. A `fibo2_mode` that is `edit` already gives none. A text wire into `modelOpts.background` or `modelOpts.fibo2_mode` is left out as for a model that lacks the setting.
 - The id alone decides, also without a catalog and when a wire names the model. `image` and `edit` with these models send what they always do.
 
 ### How many pictures an edit takes
@@ -1084,7 +1084,7 @@ An entry that fits nothing gets a guess from its numbers. Limits and counts, suc
 `music` has the ports `image` and `video`. The file goes out as `image_url` or `video_url`, and only a model whose row lists that key as an object takes one. What the description of the model says does not count.
 
 - Without a row the run [asks for the list](#text-wires-into-settings) first, when a wire brings a file. When the model is not in it, the wire is refused with the message for unknown settings there.
-- A file for a model that lists no such key is refused with `unsupported-model-input`: `nanoodle can’t send “image” to {model}. Remove that wire or pick another model.`
+- A file for a model that lists no such key is refused with `unsupported-model-input`: `nanoodle can’t send “image” to {model}. Remove that wire or pick another model.` `{model}` is the `name` of the row, else its `id`. When both ports have such a file, the picture is named.
 - NanoGPT opens the file itself, so only an `https` link will do. It goes out as it came, and nothing here opens it. Anything else is refused with `invalid-input`. For a picture: `This model takes a picture by public link only. Paste a link into an Image input. A file from your device or a picture made here has none.` For a video: `This model takes a video by public link only. Paste a link into a Video input, or connect a step that makes a video. A file from your device has none.`
 - [What is known before the run](#inputs-that-take-only-a-link) is refused there: a file, a link without `https`, the picture of an `image`, `edit` or `inpaint` step, and a text that is known and, without the blanks around it, no `https` link. The rest is looked at when it arrives, before the request.
 - When the key is `required` in the row, and neither a wire nor `extraJson` brings it, the step is refused with `missing-input`: `This model needs “image”. Connect it or pick another model.`

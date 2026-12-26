@@ -167,14 +167,14 @@ export function imageSettings(node, row, taken = {}, source) {
   }
 
   const copied = isUnset(f.aspect) && !isUnset(taken.aspect_ratio);
-  const own = sp ? undefined : ruleFor(ASPECT_RATIO_MODELS, modelId(node));
+  const own = sp ? undefined : ruleFor(ASPECT_RATIO_MODELS, modelId(node)), mask = ownMaskOf(node);
   if (shapes && !copied) {
     // Older graphs keep their shape among the settings.
     const def = shapes.includes(taken.aspect_ratio) ? taken.aspect_ratio : shapes[0];
     const used = send.aspect_ratio = isUnset(f.aspect) ? def : fromList(String(f.aspect), shapes, def);
     if (!isUnset(f.aspect) && !isSame(f.aspect, used)) notSent.push({ field: "aspect", value: f.aspect, used });
   } else if (own && !copied) send.aspect_ratio = isUnset(f.aspect) ? own : String(f.aspect);
-  else if (!sp && !own && !isUnset(f.aspect) && isUnset(taken.aspect_ratio)) notSent.push({ field: "aspect", value: f.aspect });
+  else if (!sp && !own && !mask && !isUnset(f.aspect) && isUnset(taken.aspect_ratio)) notSent.push({ field: "aspect", value: f.aspect });
 
   const [field, key, listed] = shapes ? ["aspect", "aspect_ratio", shapes] : ["size", "size", sizes];
   const match = f.matchSource === true && node.type !== "image" ? sourceShape(listed, send[key] ?? taken[key], source) : null;
@@ -183,7 +183,6 @@ export function imageSettings(node, row, taken = {}, source) {
     notSent = notSent.filter((entry) => entry.field !== field);
   }
   notSent.push(...overruled(taken, send));
-  const mask = ownMaskOf(node);
   if (mask) notSent.push(...lostToMask(mask, isUnset(f.aspect) ? taken : { ...taken, aspect_ratio: f.aspect }));
 
   for (const [field, key, read, offer] of IMAGE_KNOBS) {
