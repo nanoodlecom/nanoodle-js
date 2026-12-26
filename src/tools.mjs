@@ -26,6 +26,8 @@ const NEEDS = {
   render3d: (f, { known }) => [CHROMIUM, ...(known("mode") && f.mode === "video" ? ["ffmpeg", H264] : [])],
   lettering: () => [CHROMIUM],
   vlettering: (f, { ports }) => [CHROMIUM, "ffmpeg", H264, ...(ports.get("video") ? ["ffprobe"] : [])],
+  particles: () => [CHROMIUM, "ffmpeg", H264],
+  animate2d: () => [CHROMIUM, "ffmpeg", H264],
   qr: (f, { known, ports }) => ((known("look") && f.look !== "plain") || ownSides(f, (port) => ports.get(port)) ? [CHROMIUM] : []),
   upload: (f, { known }) => (known("image") && textureRecipe(f.image) ? [CHROMIUM] : []),
   // The model and the playtest see still pictures of a video.

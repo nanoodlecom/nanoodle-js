@@ -9,7 +9,7 @@ import { holdsFile } from "./data-url.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { endpointResolveTarget } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
+import { NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, sourcesOf, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
 import { isLocalLink } from "./local-link.mjs";
 import { soundFor } from "./local-media.mjs";
@@ -662,6 +662,7 @@ class GraphRun {
       // How good a cut sound must be for the steps that take it.
       sound: soundFor(this.outbound.get(n.id).filter((link) => !isRunIf(link)).map((link) => this.byId.get(link.to.node)?.type)),
       textWired: this.outbound.get(n.id).some((link) => link.from.port === "text"),
+      sources: (port) => sourcesOf(this.inbound.get(n.id), port, (id) => this.byId.get(id)),
       meshReaders: meshReaders(this.outbound.get(n.id), (id) => this.byId.get(id)),
       heldMeshes: (port) => wiredMeshes(this.inbound.get(n.id).filter(({ to }) => to.port === port), (id) => this.byId.get(id), (id) => (this.inbound.get(id).length ? null : this.fields.get(id))),
       // The inputs whose sound was cut here. A request gets a smaller copy of it.

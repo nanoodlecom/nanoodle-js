@@ -158,6 +158,7 @@ These problems are warnings on load, so that you can inspect and repair the file
 | A wire to or from a step that does not exist | `missing-wire-node` |
 | A wire from a port that the type does not have | `invalid-source-port` |
 | A wire to a port that the type does not have | `invalid-target-port` |
+| A wire of [the wrong kind](SPEC-engine.md#before-the-run) into `particles` or `animate2d`: a text for a picture, or a picture for a setting | `invalid-target-port` |
 | A wire from `document` of a `dupload` to a port that is not called `document`, or one to `document` of an `llm` from anything else | `invalid-target-port` |
 | A wire into `onError` or into `branch` of a Decide | `unsupported-target-port` |
 | Two wires that are sure to compete for one input | `competing-input-wires` |
@@ -233,6 +234,8 @@ These run on your computer and cost nothing. Some need [another program](SPEC-en
 | `qr` | QR code | image, material, background | image | text, look, codeTexture, codeColor, backTexture, backColor, place | text |
 | `lettering` | Lettering | material, background | image | text, font, finish, x, y, color, backing, backgroundColor, shape | text |
 | `vlettering` | Video lettering | video, background, audio, material | video | text, finish, font, color, backgroundColor, size, place, x, y, start, ending, aspect, duration | text |
+| `particles` | Particle backdrop | background | video | effect, density, cycles, seed, aspect, duration | — |
+| `animate2d` | Animate 2D | image, background | video | path, plan, layout, clip, duration, aspect, backdrop, color, effect, density, cycles, seed | — |
 | `depthshift` | Depth Shift | image, depth | video | shiftX, shiftY, frames, fps | image, depth |
 | `comment` | Comment | — | — | — | — |
 

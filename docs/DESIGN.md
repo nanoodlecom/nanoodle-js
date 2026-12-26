@@ -139,11 +139,12 @@ Source, by task:
 | `estimate`, `parts-forecast`, `video-price`, `area-pricing`, `price-tables` | [Price forecast](ESTIMATE.md). `parts-forecast` says how many requests a long text or recording takes. `video-price` has the rates of edits, longer clips and references, as the website's `scripts/lib/video-reference.js` does. `area-pricing` has prices by the pixels of the source |
 | `media`, `local-media`, `image-ops`, `mask`, `image-fit`, `audio-ops`, `audio-mix`, `video-ops`, `video-trim`, `video-overlay`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*`, `mesh-file` | Local 3D. `mesh-file` tells the kinds of 3D files apart |
-| `chromium` | Opens one of our pages in a local Chromium, for `render3d`, `page-drawing` and `vlettering` |
+| `chromium` | Opens one of our pages in a local Chromium, for `render3d`, `page-drawing` and `page-film` |
 | `drawing-turns` | Lets the pictures of `page-drawing` be drawn [one at a time](SPEC-engine.md#local-media) |
 | `public-link`, `local-link` | The `url` of an Image, Audio or Video input, and which links lead to this computer or its network |
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering, QR codes in a material and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
-| `vlettering` | Video lettering: passes pictures between the page and ffmpeg |
+| `page-film`, `vlettering`, `motion-film` | The films that a page draws: passes the pictures between it and ffmpeg |
+| `motion` | What Particle backdrop and Animate 2D refuse, asked of the website's module in `page-assets/motion/` |
 | `qr-code` | What the code of a `qr` step holds, and its black and white look |
 | `documents`, `split-text`, `compare` | Reading and checking the file of a Document input, what a Split text step takes out of a text, and what a Compare answers |
 | `browser-media`, `browser-mp4` | Media in the browser |

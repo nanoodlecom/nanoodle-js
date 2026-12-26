@@ -5,7 +5,7 @@
 import { normalizeTimeoutMs } from "./deadline.mjs";
 import { coerceDocument } from "./documents.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
+import { INPUT_SPECS, MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
 import { coerceMediaInput } from "./media.mjs";
 
 export const MEDIA_INPUT_KINDS = new Set(["image", "audio", "video", "model3d", "document", "inpaint"]);
@@ -36,6 +36,7 @@ function knownWord(words, value) {
 /** type → Map(field → "text" | "number" | "color" | the words it knows). Other kinds keep whatever the graph stores. */
 const FIELD_KINDS = new Map();
 for (const type of new Set([...Object.keys(INPUT_SPECS), ...Object.keys(SETTING_SPECS), ...Object.keys(UNLISTED_TEXT)])) {
+  if (MOTION_FILMS.includes(type)) continue; // motion.mjs reads what was saved, and says what it can't read
   const kinds = new Map((UNLISTED_TEXT[type] || []).map((field) => [field, "text"]));
   for (const spec of [...(INPUT_SPECS[type] || []), ...(SETTING_SPECS[type] || [])]) {
     const { f, kind } = spec, words = wordsOf(spec);
@@ -209,6 +210,7 @@ export function settingValueProblem(entry, value, node) {
 export function coerceSetting(entry, value) {
   if (value == null) return value;
   const s = String(value), words = wordsOf(entry);
+  if (entry.kind === "color") return hexColor(s) ?? s;
   return s.trim() !== "" && words ? knownWord(words, s) : s;
 }
 

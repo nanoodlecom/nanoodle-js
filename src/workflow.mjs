@@ -1,6 +1,6 @@
 import { NanoodleError, RunError, UnsupportedNodeError, fileErrorCode } from "./errors.mjs";
 import { enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline } from "./deadline.mjs";
-import { NODE_TYPES, assertNodeRecord, displayName, isFieldWire, lockedNode, materialize, optionalNode, topoSort, wireIssue } from "./graph.mjs";
+import { NODE_TYPES, assertNodeRecord, displayName, isFieldWire, lockedNode, materialize, optionalNode, sourcesOf, topoSort, wireIssue } from "./graph.mjs";
 import { canOmitOutput, COMPETING_INPUT_WIRES, conditionalNodes, linksBy } from "./input-wires.mjs";
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
 import { MODEL_KINDS, modelOpts } from "./catalog.mjs";
@@ -8,6 +8,7 @@ import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph, isMediaValue, noFile, TEXT_PORT } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { headless } from "./ffmpeg.mjs";
+import { MOTION_FILMS } from "./io-specs.mjs";
 import { hasTimes } from "./lettering.mjs";
 import { isLocalLink } from "./local-link.mjs";
 import { sureLinks } from "./link-only.mjs";
@@ -534,7 +535,7 @@ export class Workflow {
     const settle = (n) => {
       // The editor looks this far ahead for a film, which may stand behind steps that cost money. The others are free,
       // and what they cannot do is certain. A blank text is certain for every step.
-      const looksAhead = ["vlettering", "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
+      const looksAhead = ["vlettering", ...MOTION_FILMS, "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
       const early = fieldWires(n).filter(({ to }) => looksAhead || broughtTo(to.port, fieldWires(n), textOf)?.trim() === "");
       const brought = forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
       const model = modelOf(n), stored = fields.get(n.id), unlisted = isUnlisted(n), isWaiting = unlisted && !isLast;
@@ -571,7 +572,8 @@ export class Workflow {
       const sides = n.type === "model3d" && forNode(n.id, () => moveViews(Object.fromEntries(ports), fields.get(n.id).model, own.model, catalog));
       const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, link: (port) => linkAt(n.id, port),
         meshes: (port) => wiredMeshes(wires.filter((l) => l.to.port === port && brings(l)), (id) => byId.get(id), (id) => (inbound.get(id).length ? null : fields.get(id))), picture: () => knownPicture(n.id, pictures), pending: later, catalog,
-        spoken: spokenBy(n), taken: new Set(outbound.get(n.id).map((l) => l.from.port)), textWired: outbound.get(n.id).some((l) => l.from.port === "text") };
+        spoken: spokenBy(n), taken: new Set(outbound.get(n.id).map((l) => l.from.port)), textWired: outbound.get(n.id).some((l) => l.from.port === "text"),
+        sources: (port) => sourcesOf(inbound.get(n.id), port, (id) => byId.get(id)) };
       try {
         if (NODE_TYPES[n.type].network && !opensAll) {
           for (const port of ports.keys()) if (!TEXT_PORT.test(port)) checkWrittenLink(writtenTo(port, wires), steps);

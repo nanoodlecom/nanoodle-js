@@ -457,6 +457,11 @@ async function model3dFiles(result, ctx, returns, picture) {
   return out;
 }
 
+async function motionFilm(n, inp, ctx) {
+  const { drawMotion } = await headless(() => import("./motion-film.mjs"));
+  return { video: await drawMotion(n.type, n.fields, inp, { ...mediaOpts(ctx), onProgress: ctx?.progress }) };
+}
+
 const STEPS = {
   "slice-3d": slice3d,
   "sprite-stack-render": renderSpriteStack,
@@ -549,6 +554,9 @@ const STEPS = {
     const { drawFilm } = await headless(() => import("./vlettering.mjs"));
     return { video: await drawFilm(n.fields, inp, { ...mediaOpts(ctx), onProgress: ctx?.progress }) };
   },
+
+  particles: motionFilm,
+  animate2d: motionFilm,
 
   async qr(n, inp, ctx) {
     const { text, look, codeTexture, codeColor, backTexture, backColor, place, seed } = n.fields, { image, material, background } = inp;
@@ -896,7 +904,7 @@ const STEPS = {
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
   // A job that is only picked up was checked when it was sent, and a page that was opened again has no more than its id.
   if (type === "model3d" && ctx?.resume) return run(n, inp, ctx);
-  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, textWired: ctx?.textWired });
+  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, textWired: ctx?.textWired, sources: ctx?.sources });
   if (NODE_TYPES[type].network || type === "endpoint") {
     await checkSoundLength(n, inp, ctx?.catalog, mediaOpts(ctx));
     return run(n, await withFittedSounds(n, inp, ctx, (message) => noteChanged(ctx, "sound-reduced", message)), ctx);

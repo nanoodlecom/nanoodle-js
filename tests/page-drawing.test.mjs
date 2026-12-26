@@ -288,6 +288,7 @@ test("a browser build has no Chromium to start: what needs it fails with missing
   };
   await assert.rejects(run({ type: "lettering", fields: { text: "Hi" } }), { code: "missing-tool" });
   await assert.rejects(run({ type: "vlettering", fields: { text: "Hi" } }), { code: "missing-tool" });
+  await assert.rejects(run({ type: "particles", fields: {} }), { code: "missing-tool" });
   await assert.rejects(run({ type: "upload", fields: { texture: recipe } }), { code: "missing-tool" });
   const drawing = { id: "u", type: "upload", fields: { image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" } };
   await assert.rejects(run({ type: "resize", fields: { width: 8 } }, drawing), { code: "missing-tool" });
@@ -302,7 +303,7 @@ test("the browser build does not load the Chromium driver, and the npm package h
   };
   read("browser.mjs");
   assert.ok(reached.has("nodes.mjs") && reached.has("texture-recipe.mjs"));
-  assert.deepEqual(["chromium.mjs", "page-drawing.mjs", "render3d.mjs", "vlettering.mjs"].filter((name) => reached.has(name)), []);
+  assert.deepEqual(["chromium.mjs", "motion-film.mjs", "page-drawing.mjs", "page-film.mjs", "render3d.mjs", "vlettering.mjs"].filter((name) => reached.has(name)), []);
 
   const [{ files }] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8", shell: process.platform === "win32" }));
   const packed = new Set(files.map((file) => file.path));

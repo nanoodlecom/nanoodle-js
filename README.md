@@ -287,8 +287,9 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
 code, also on a picture), **depthshift** (a picture with a depth map into a moving video),
-**lettering** (words cut from cloth or any picture) and **vlettering** (words that move, alone
-or over a clip) are local too. They need no key.
+**lettering** (words cut from cloth or any picture), **vlettering** (words that move, alone
+or over a clip), **particles** (a loop of moving lights) and **animate2d** (a picture or a sprite
+sheet that moves along a path) are local too. They need no key.
 
 **compare** answers yes or no without a model: is the number in a text high enough, or is a
 word in it. Wire its `yes` or `no` into `runIf`, a port of almost every step, and that step
@@ -413,6 +414,29 @@ npx nanoodle run sign.json --set sign.finish=neon --set sign.duration=3 --out ./
 
 Glowing letters take their time to draw: this film about a minute. An empty line starts a new page,
 and `[0:12]` before a line shows it at that moment. `x` and `y` work here too. [All settings](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#video-lettering).
+
+### Move a picture
+
+`animate2d` moves a cutout along a path and gives a silent film without a model. Save this as `swim.json`:
+
+```json
+{
+  "nodes": [
+    { "id": "pic", "type": "upload", "name": "Cutout", "fields": {} },
+    { "id": "film", "type": "animate2d", "fields": { "path": "figure8", "backdrop": "sea" } }
+  ],
+  "links": [{ "id": "1", "from": { "node": "pic", "port": "image" }, "to": { "node": "film", "port": "image" } }]
+}
+```
+
+```sh
+npx nanoodle run swim.json --input Cutout=@fish.png --set film.duration=3 --out ./swim
+```
+
+It needs Chromium and FFmpeg. An `llm` can write the path: wire its text to `plan`. `draw2d` can draw the
+character: wire its `sheet` to `image` and its `layout` to `layout`. `particles` makes the lights alone,
+such as `"effect": "aurora"`, and `animate2d` puts them behind the picture.
+[All settings and the plan](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#particle-backdrops-and-animate-2d).
 
 ### Make a sprite animation
 

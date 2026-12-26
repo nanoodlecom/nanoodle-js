@@ -39,6 +39,17 @@ const DURATIONS = ["5", "10"];
 const QR_TEXTURES = ["plain", "hedge", "grass", "moss", "snow", "ice", "sand", "slate", "blackMarble", "whiteMarble", "paving", "concrete", "brick", "terracotta", "plaster",
   "walnut", "oak", "paleWood", "cork", "velvet", "linen", "cotton", "denim", "wool", "leather", "rust"];
 
+/** The films of vendor/motion. Their module reads the settings as they were saved, and refuses what it can't read (motion.mjs). */
+export const MOTION_FILMS = ["particles", "animate2d"];
+const SCENES = ["fireflies", "current", "stars", "aurora", "petals", "galaxy", "rain"];
+const MOTION_LENGTH = { f: "duration", label: "Length (s)", kind: "number", min: 1, max: 30, def: "5" };
+const MOTION_SHAPE = { f: "aspect", label: "Shape", kind: "select", options: ["16:9", "9:16", "1:1"], def: "16:9" };
+const SCENE_SETTINGS = [
+  { f: "density", label: "Density", kind: "select", options: ["light", "medium", "dense"], def: "medium" },
+  { f: "cycles", label: "Particle loops", kind: "number", min: 1, max: 4, def: "1" },
+  { f: "seed", label: "Pattern seed", kind: "number", min: 0, max: 9999, def: "1" },
+];
+
 const CRAFT_SETTINGS = [
   { f: "model", label: "Model", kind: "model" },
   { f: "rounds", label: "Improvements at most", kind: "number", def: String(CRAFT_ROUNDS) },
@@ -286,6 +297,16 @@ export const SETTING_SPECS = {
     { f: "backing", label: "Background (when none is wired)", kind: "select", options: ["color", "transparent"], def: "color" },
     { f: "backgroundColor", label: "Background color (when no background is wired)", kind: "color", def: "#27456b", when: ["backing", "color"] },
     { f: "shape", label: "Shape (when a background is wired)", kind: "select", options: ["background", "square"], def: "square" },
+  ],
+  // A scene may be written as on the card, such as "Neon rain".
+  particles: [{ f: "effect", label: "Particles", kind: "select", open: true, options: SCENES, def: "fireflies" }, ...SCENE_SETTINGS, MOTION_SHAPE, MOTION_LENGTH],
+  animate2d: [
+    { f: "path", label: "Path", kind: "select", options: ["drift", "orbit", "figure8", "bounce", "still"], def: "drift", unlessSet: ["plan"] },
+    MOTION_LENGTH, MOTION_SHAPE,
+    { f: "backdrop", label: "Background (when none is wired)", kind: "select", options: ["auto", "sea", "solid"], def: "auto" },
+    { f: "color", label: "Background color (when nothing else is behind the picture)", kind: "color", def: "#101522" },
+    { f: "effect", label: "Particles", kind: "select", open: true, options: ["plan", "none", ...SCENES], def: "plan" },
+    ...SCENE_SETTINGS,
   ],
   vlettering: [
     // People may write a finish as they read it, such as "Candy cane". Others are refused before the run (lettering.mjs).

@@ -1,5 +1,5 @@
 import { NanoodleError } from "./errors.mjs";
-import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
+import { INPUT_SPECS, MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
 import { RUN_IF, planBranches, takesRunIf } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
@@ -76,6 +76,7 @@ const EXTRA_WIRED_FIELDS = new Map([
   ["remix", AUDIO_FIELDS],
   ["tts", AUDIO_FIELDS],
   ["endpoint", ["system", "size"]],
+  ["animate2d", ["plan", "layout", "clip"]],
 ]);
 
 /**
@@ -137,6 +138,8 @@ export const NODE_TYPES = {
   mask:    { title: "Mask",            inputs: ["image"], outputs: [{ name: "image", type: "image" }], local: true },
   qr:      { title: "QR code",         inputs: ["image", "material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
   lettering: { title: "Lettering",     inputs: ["material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
+  particles: { title: "Particle backdrop", inputs: ["background"], outputs: [{ name: "video", type: "video" }], local: true },
+  animate2d: { title: "Animate 2D",    inputs: ["image", "background"], outputs: [{ name: "video", type: "video" }], local: true },
   vlettering: { title: "Video lettering", inputs: ["video", "background", "audio", "material"], outputs: [{ name: "video", type: "video" }], local: true },
   soundtrack: { title: "Soundtrack",   inputs: ["video", "audio"], outputs: [{ name: "video", type: "video" }], local: true },
   depthshift: { title: "Depth Shift",   inputs: ["image", "depth"], outputs: [{ name: "video", type: "video" }], local: true },
@@ -217,6 +220,18 @@ function isSourcePort(source, port) {
     (type?.framesOut && FRAME_PORT_RE.test(port) && Number(port.slice(5)) <= MAX_FRAMES);
 }
 
+/** What comes out of an output that isSourcePort knows: "image", "text", … */
+function kindOfOutput(source, port) {
+  const listed = outputPorts(source).find((output) => output.name === port)?.type;
+  if (listed) return listed;
+  if (source.type === "model3d") return "model3d"; // model2, model3, …
+  if (["yes", "no", "decision"].includes(port)) return "text";
+  return source.type === "endpoint" && port !== "images" ? port : "image";
+}
+
+/** The outputs that are wired to a port, as { node, port, type }: the step, its output and the type of the step. */
+export const sourcesOf = (links, port, stepOf) => links.filter(({ to }) => to.port === port).map(({ from }) => ({ ...from, type: stepOf(from.node).type }));
+
 function isTargetPort(target, port) {
   if (target.type === "compare" && port === "op") return false; // a text that names none of the ways would count as "at least"
   return isInputPort(target, port) ||
@@ -242,6 +257,13 @@ export function wireIssue({ from, to }, byId) {
   }
   if (!target.unknown && !isTargetPort(target, to.port)) {
     return { code: "invalid-target-port", message: `${wire} uses undeclared target port "${to.port}" on ${displayName(target)}` };
+  }
+  // A picture is no plan, and no text is taken for the link to a picture here.
+  if (!source.unknown && MOTION_FILMS.includes(target.type) && to.port !== RUN_IF) {
+    const wanted = isInputPort(target, to.port) ? "image" : "text";
+    if (kindOfOutput(source, from.port) !== wanted) {
+      return { code: "invalid-target-port", message: `${wire}: ${wanted === "text" ? "Connect a text output to this motion setting." : "Connect a picture to this animation input."}` };
+    }
   }
   // Anywhere else the file would go out as megabytes of base64 in a paid prompt.
   const brings = source.type === "dupload" && from.port === "document", takes = target.type === "llm" && to.port === "document";

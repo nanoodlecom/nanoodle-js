@@ -44,6 +44,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A wire from a [picture](#picture-sets) that a step is not set to make | `missing-input` |
 | Words for `lettering` that are [too many](#lettering-and-texture-maker-recipes), or a text that is too long for a [`qr`](#qr-codes) | `invalid-input` |
 | Words for `vlettering` that all [start after the film ends](#video-lettering) | `invalid-input` |
+| A setting, plan or sprite layout of `particles` or `animate2d` that [the editor refuses](#particle-backdrops-and-animate-2d) | `invalid-setting`, `missing-input` |
 | A `finish` of `vlettering` that does not exist, or a texture for a [`qr`](#qr-codes) that is no whole recipe | `invalid-setting` |
 | A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
 | A picture, sound, clip or document wired to a model that the [catalog](#catalogs) says cannot take it, or [more of them](#how-many-pictures-an-edit-takes) than it takes | `unsupported-model-input` |
@@ -66,7 +67,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 
 A wire decides, also when it brings a blank. Blank is a text of nothing but white space, and white space is everywhere what JavaScript's `\s` matches, U+00A0 and U+FEFF included. So an `upload` without a file that is marked `optional` leaves the port it is wired to empty: `image` and `mask` of `inpaint` and `image` of `model3d` are then missing, although the step holds a picture of its own. That is known before the run, and the run is refused before an earlier step is paid. The same goes for a blank `text` that is marked `optional`. A wire that brings nothing is over no limit, fills no place that a model needs, and brings no lyrics.
 
-**What a wire brings** is known when it comes from a `text`, a `choice` or the `text` of a `dupload` without a wire of its own, and no other wire into its port brings something else. The `document` of such a `dupload` is known too. That counts for the `model` of every step, which is then checked as if it was saved there, [fitted](#settings-when-a-wire-names-the-model), for the [settings of a model](#text-wires-into-settings), and for [`vlettering`](#video-lettering), [`dupload`](#documents), [`split`](#split-text) and [`compare`](#compare). A text that leaves the field [alone](#wires-that-leave-a-field-alone) does not count as a wire. A blank one leaves any other field that takes text empty, so a step that needs a prompt is refused.
+**What a wire brings** is known when it comes from a `text`, a `choice` or the `text` of a `dupload` without a wire of its own, and no other wire into its port brings something else. The `document` of such a `dupload` is known too. That counts for the `model` of every step, which is then checked as if it was saved there, [fitted](#settings-when-a-wire-names-the-model), for the [settings of a model](#text-wires-into-settings), and for [`vlettering`](#video-lettering), [`particles`, `animate2d`](#particle-backdrops-and-animate-2d), [`dupload`](#documents), [`split`](#split-text) and [`compare`](#compare). A text that leaves the field [alone](#wires-that-leave-a-field-alone) does not count as a wire. A blank one leaves any other field that takes text empty, so a step that needs a prompt is refused.
 
 Not checked in advance, because the step may never run or the value is not known yet:
 
@@ -833,7 +834,7 @@ The provider opens some files itself, so these inputs take a public link and no 
 Which wires are sure to bring a file is known before the run. Such a run is refused before it starts:
 
 - An `upload`, `aupload`, `vupload` or `mupload` that holds a file, a texture recipe or a link to the user's own network. One that holds another link in the place of the file, or no file and a [`url`](SPEC-format.md#public-links), brings a link. A [known](#checks-before-a-run) text on a wire into the step counts like a saved value.
-- These steps always make a file: `trim`, `extractaudio`, `mixaudio`, `soundtrack`, `combine`, `overlayvideo`, `vlettering`, `vframes`, `resize`, `mask`, `composite`, `lettering`, `qr`, `draw2d`, `build3d`, `game`, `render3d`, `slice-3d`, `sprite-stack-render`, `depthshift` and `videosound`.
+- These steps always make a file: `trim`, `extractaudio`, `mixaudio`, `soundtrack`, `combine`, `overlayvideo`, `vlettering`, `particles`, `animate2d`, `vframes`, `resize`, `mask`, `composite`, `lettering`, `qr`, `draw2d`, `build3d`, `game`, `render3d`, `slice-3d`, `sprite-stack-render`, `depthshift` and `videosound`.
 - `trimvideo` hands on a link as it came when nothing has to be cut. It is sure to make a file when its `start` is known and 0.01 or more, or when its own clip is sure to be a file. The `start` is known when it is saved and no wire decides it, or when a [known](#checks-before-a-run) text does. An optional `text` that is blank decides nothing.
 - The port `image` of `decide` hands on one of its pictures: in the mode `pick` any of them, in the other modes the first by number that arrives. A picture is sure to arrive when its step is sure to run and to stop the run when it fails, unless the step can finish without it: `endpoint`, `vframes`, `render3d`, `game`, the pictures beside the model of `model3d`, and the `layers` of `edit` and `inpaint`. So the port is sure to bring a file when all pictures up to the first sure one are files. For a `pick`, and while a wire still has to say the mode, all have to be.
 - `tts` makes a file when its text is [known](#checks-before-a-run) before the run and goes out [in more than one part](#a-long-text-to-speak), because the sounds are joined here.
@@ -1523,6 +1524,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `render3d` | Chromium or Chrome. For a video also `ffmpeg` and an H.264 encoder. |
 | `lettering`, and `qr` unless its `look` is `plain` and it has [no side of its own](#qr-codes) | Chromium or Chrome |
 | `vlettering` | Chromium or Chrome, `ffmpeg`, an H.264 encoder. With a clip also `ffprobe`. |
+| `particles`, `animate2d` | Chromium or Chrome, `ffmpeg`, an H.264 encoder |
 | `upload` whose picture is a Texture maker recipe | Chromium or Chrome |
 | `resize`, `mask`, `qr`, `composite`, `depthshift` and every step that sends pictures to the provider, with an [SVG](#svg) | Chromium or Chrome |
 | `game`, `draw2d`, `build3d` | Chromium or Chrome, with its sandbox. For a `game` with a video also `ffmpeg` and `ffprobe`. |
@@ -1579,6 +1581,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `qr` | A [QR code](#qr-codes) in black and white or made of two materials, alone or on a picture. The other looks are a JPEG. Black and white is a PNG, but a JPEG on a picture that is neither a PNG nor an SVG. Alone it is 1024 × 1024 pixels. |
 | `lettering` | Words cut from one material and sewn on another. A JPEG of 1024 × 1024 pixels, unless it takes [the shape of its background](#lettering-and-texture-maker-recipes), or a PNG of the words alone. |
 | `vlettering` | [Words that move](#video-lettering), alone or over a clip or a picture. An MP4 of at most 3 minutes. |
+| `particles`, `animate2d` | A [loop of moving lights](#particle-backdrops-and-animate-2d), and a picture or a sprite sheet that moves along a path. An MP4 of 1 to 30 seconds without sound. |
 | `upload` | Hands on its picture. A Texture maker recipe is drawn first: a JPEG of 1024 × 1024 pixels for `size` 1024, otherwise of 512 × 512. |
 
 #### The quality of a cut sound
@@ -1596,9 +1599,9 @@ More than two channels become two. Without ffmpeg, a WAV file that has more beco
 
 The rotation that a camera stored in a picture or clip is applied, as in a browser. The one in a WebP is not, because browsers ignore it. The pixel shape of a clip counts in `vframes` and `combine`: pixels come out square. Of an animation, the first picture is used. A file that cannot be read, a video without sound and a start past the end have the code `media-failed`. So has a playlist (HLS, DASH or ffconcat) in place of a file, because ffmpeg would open the files and addresses that it lists.
 
-A step's time limit, the run's limit and Ctrl-C stop the programs that a step started. However a step ends, no program of it keeps running and its temporary files are removed, also the folder that Chrome leaves in the temporary folder when it is killed. A step that draws in Chromium also ends after two minutes, with `timeout`. `vlettering` gets two more minutes with each picture. When the executor itself is killed, its Chromium ends too, and only that folder is left.
+A step's time limit, the run's limit and Ctrl-C stop the programs that a step started. However a step ends, no program of it keeps running and its temporary files are removed, also the folder that Chrome leaves in the temporary folder when it is killed. A step that draws in Chromium also ends after two minutes, with `timeout`. `vlettering`, `particles` and `animate2d` get two more minutes with each picture. When the executor itself is killed, its Chromium ends too, and only that folder is left.
 
-Without a graphics chip Chromium draws on the processor, and a single picture can keep every core busy for a minute. Several at once would all run out of time. So these are drawn one at a time in a process, for all its runs together: `lettering`, the `qr` that needs Chromium, and the picture of a Texture maker recipe. The first that is ready comes first. The two minutes count from the turn of a step, and what it reads for the drawing counts too. A turn ends when its Chromium is gone. A stop and the time limit of the step or the run end the wait at once, without a start of Chromium, and leave the others in their order. Equal recipes in one run are still drawn once. `vlettering`, `render3d`, an SVG that becomes pixels and the pages of `game`, `draw2d` and `build3d` do not wait.
+Without a graphics chip Chromium draws on the processor, and a single picture can keep every core busy for a minute. Several at once would all run out of time. So these are drawn one at a time in a process, for all its runs together: `lettering`, the `qr` that needs Chromium, and the picture of a Texture maker recipe. The first that is ready comes first. The two minutes count from the turn of a step, and what it reads for the drawing counts too. A turn ends when its Chromium is gone. A stop and the time limit of the step or the run end the wait at once, without a start of Chromium, and leave the others in their order. Equal recipes in one run are still drawn once. `vlettering`, `particles`, `animate2d`, `render3d`, an SVG that becomes pixels and the pages of `game`, `draw2d` and `build3d` do not wait.
 
 ### Files from links
 
@@ -1925,6 +1928,99 @@ The editor's own modules draw this film too, in the same Chromium. They need no 
 - The clip's own sound is copied when it is AAC, MP3 or Opus and starts within 0.05 seconds of the picture. Otherwise it is written again as AAC, and starts as long after the picture as in the clip: `asetpts=PTS-START/TB,aresample=async=1:first_pts=0`, where `START` is the `start_time` of the picture less that of the file. One that cannot be read is left out, with a `node-progress`.
 
 **Time.** Two minutes without a new picture end the step with `timeout`. The processor does all the drawing, also in a computer with a graphics chip. On 6 cores of a busy computer a second of film at 1280 × 720 takes 2 to 4 seconds with a cloth finish, and 8 to 25 with one that glows or moves.
+
+### Particle backdrops and Animate 2D
+
+`particles` makes a loop of moving lights, and `animate2d` moves a picture along a path. The editor's own modules draw both in the same Chromium as [Video lettering](#video-lettering), and ffmpeg writes the film in the same way. `motion.mjs` in `page-assets` connects the two, and is the same file in every executor. So the same graph gives the same pictures with the same Chromium, and equal settings give the same file to the byte on the same computer with the same number of cores. They are free and need no network. A browser with a graphics chip rounds the colors of a few points in another way.
+
+**Size.** 24 pictures a second, 1280 × 720 for `16:9`, 720 × 1280 for `9:16` and 960 × 960 for `1:1`. The film has `duration` × 24 pictures, rounded. It ends where it begins, so it can be repeated. It has no sound.
+
+**What is drawn**, from back to front:
+
+- The wired `background`, large enough to fill the film, with its middle in the middle. Its see-through parts show `color`.
+- Without one, an `animate2d` step has the sea when `backdrop` is `sea`, or when it is `auto` and there is neither a wired `image` nor a particle. Otherwise it has `color`, unless `backdrop` is `auto` and there are particles.
+- The particles. Over a `background`, `color` or the sea only the lights are drawn, and otherwise the whole scene of the effect with its own background.
+- For `animate2d` the wired `image`, or a jellyfish without one, on the path of the plan.
+
+**The settings are read by the editor's modules**, and not by the [rules for the other steps](SPEC-io.md#how-values-are-read): a saved or wired value stays as it is, and one that cannot be read is refused with `invalid-setting` and these words. Only the empty text and a missing value are not set. `--set` still takes a choice in any case and a color without its `#`.
+
+| Setting | What it takes | Otherwise |
+| --- | --- | --- |
+| `effect` | `fireflies`, `current`, `stars`, `aurora`, `petals`, `galaxy`, `rain`, or the names on the card: Fireflies, Silk current, Star trails, Aurora lake, Cherry blossoms, Spiral galaxy, Neon rain. In any case, and outer spaces are fine. A text of spaces is not set. `animate2d` also takes `none`, and `plan` for what the plan says, which is its default. | `Choose fireflies, current, stars, aurora, petals, galaxy or rain for the particles.` |
+| `density` | `light`, `medium`, `dense` | `Choose light, medium or dense for the particles.` |
+| `seed` | a whole number from 0 to 9999, also as a text | `Set the pattern seed to a whole number from 0 to 9999.` |
+| `cycles` | a whole number from 1 to 4, also as a text | `Choose 1 to 4 whole particle loops.` |
+| `aspect` | `16:9`, `9:16`, `1:1` | `Choose a landscape, portrait or square frame.` |
+| `duration` | 1 to 30, read as JavaScript's `Number()` does: a text of spaces is 0 and `true` is 1 | `Set the animation length from 1 to 30 seconds.` |
+| `backdrop` | `auto`, `sea`, `solid` | `Choose Auto, Sea or Solid for the background.` |
+| `color` | `#` and six hexadecimal digits | `Choose a six-digit background color.` |
+
+- They are checked in the order of this table, after the plan and before the layout.
+- `density`, `seed` and `cycles` count only when there are particles. With `none`, or with `plan` and a plan without an effect, nothing in them is refused.
+- `false`, `0` and `null` count as not set in `aspect`, `backdrop` and `color`, and `null` does in all of them.
+- `particles` has no `backdrop` and no `color`, but refuses them when the file holds broken ones.
+
+#### Motion plans
+
+`plan` is an object, or a text that holds one as JSON, also between <code>```json</code> and <code>```</code>. A text can also be the name of a path alone, in any case. When it is blank, `path` takes its place and is read in the same way, and with neither the path is `drift`. A plan with keys but without `path` ignores the field `path`.
+
+| Key | Value | Default |
+| --- | --- | --- |
+| `path` | `drift`, `orbit`, `figure8`, `bounce`, `still`, `custom` | `drift` |
+| `x`, `y` | the middle of the path in percent, 0 to 100 | 50 |
+| `size` | the longer side of the picture in percent of the shorter side of the film, 1 to 100 | 42 |
+| `travel` | how far it moves, in percent, 0 to 45 | 18 |
+| `tilt` | degrees, -360 to 360 | 0 |
+| `cycles` | how often it goes along the path, a whole number from 1 to 6 | 1 |
+| `trail` | shadows behind it, a whole number from 0 to 8 | 0 |
+| `effect` | `none` or the id of a scene, spelled exactly | `none` |
+| `points` | only with the path `custom`: 2 to 16 lists of three numbers, `[time, x, y]`, in percent. The first time is 0, each next one is larger, and all are below 100. | none |
+
+These are checked in this order. Numbers must be numbers, not texts.
+
+| Problem | Message |
+| --- | --- |
+| The plan is neither a text nor an object | `Use a motion plan or a path name.` |
+| The text is longer than 16384 characters (UTF-16) | `The motion plan is too long. Keep it under 16 KB.` |
+| It is no JSON | `The motion plan needs valid JSON.` |
+| It holds something else than an object, or an unknown key | `Use a motion plan with path, x, y, size, travel, tilt, cycles, trail, effect or points.` |
+| `path` | `Choose drift, orbit, figure8, bounce, still or custom.` |
+| `effect` | `Set the motion plan effect to none, fireflies, current, stars, aurora, petals, galaxy or rain.` |
+| A number, in the order of the table above | `Set x to a number from 0 to 100.`, `Set trail to a whole number from 0 to 8.` |
+| `points` is no list, or has items without the path `custom` | `Only a custom path takes a list of points.` |
+| The points of a custom path | `Use 2 to 16 [time %, x %, y %] points. Start at 0 and increase time to less than 100. The last part returns to the start.` |
+
+#### Sprite sheets
+
+With a `layout`, the wired `image` is a sheet: one row of pictures for each clip. It is what [Draw 2D](#a-drawing-or-a-3d-model-as-code) gives on its port `layout`, an object or its JSON text: `{ "cell": [width, height], "clips": { "walk": { "row": 0, "frames": 8, "seconds": 0.8, "loop": true } } }`. Other keys are ignored. `clip` is the name of the clip, without outer spaces, or blank for the one in the first row. A clip with `loop: false` stays at its last picture.
+
+| Problem, in this order | Message |
+| --- | --- |
+| A `clip` and no `layout` | `Connect the Draw 2D layout to choose a clip.` |
+| A text that is too long, or no JSON | as for a plan, with `The sprite layout` |
+| `cell` is not two whole numbers from 1 to 8192, or `clips` is not an object with 1 to 16 clips | `Use the layout output from Draw 2D with its sprite sheet.` |
+| `row` is no whole number from 0 to 15, `frames` none from 1 to 32, `seconds` is below 0.05, or `loop` is there and neither true nor false | `Check the row, frames, seconds and loop values in the sprite layout.` |
+| The row of a clip ends beyond 8192 pixels or beyond the picture, across or down | `The layout doesn’t fit the picture. Connect the sprite sheet and layout from the same Draw 2D step.` |
+| There is no clip with this name | `Clip not found. Use a clip name from the layout or leave it blank for the first row.` |
+| A layout, and no `image` | `Connect a sprite sheet with its layout.` |
+| No layout, and the `image` is the `sheet` of a `draw2d` | `Connect the layout output from Draw 2D as well as the sprite sheet.` |
+
+The first and the two last ones are `missing-input`, all others `invalid-setting`. The clips are looked at one after the other. Whether the layout fits the picture shows only when the film is drawn.
+
+#### Before the run
+
+The saved settings and the texts that are [known](#checks-before-a-run) are checked, and then nothing is paid. This needs no Chromium.
+
+- As long as the `plan` or the `effect` is not known, it can bring particles. So `density`, `seed` and `cycles` have to be right.
+- A `layout` that a step brings needs an `image` too.
+- When `image` and `layout` come from the ports `image` and `layout` of the same `draw2d`, the picture is not the sheet: `Connect the sprite sheet output of Draw 2D to the cutout or sheet input.`, with `missing-input`.
+- [The rest](#checks-before-a-run) is checked when the step runs, before its Chromium starts.
+
+A wire of the wrong kind is refused with `invalid-target-port`, on whatever route it lies: `image` and `background` take only an output that gives a picture (`Connect a picture to this animation input.`), also when a text holds a link. All other ports but `runIf` take only an output that gives text (`Connect a text output to this motion setting.`). `yes`, `no` and `decision` of a `decide` or a `compare` give text.
+
+**Pictures.** An SVG is drawn by Chromium itself. One that cannot be read is `media-failed`.
+
+**Time.** As for [Video lettering](#video-lettering), two minutes without a new picture end the step. Chromium paints a canvas as if there was a graphics chip, and without one a picture can take seconds. So `motion.mjs` has the processor paint from the start, also in a computer with a graphics chip. On 4 cores of a very busy computer a second of film takes 4 to 7 seconds with any scene.
 
 ### QR codes
 
