@@ -29,6 +29,8 @@
 - **No old picture goes out beside a new character.** A picture that is wired to `image` of a `vedit` that puts it into the clip now replaces every picture saved in `modelOpts`, whichever of the five names it has.
 - A wire from `picture3` of a step that is sure to make two pictures is refused before anything is paid also when a known text sets the number and a failure of that step skips it.
 - A graph is no longer refused because the `text` of a branching Decide at `runIf` was taken for empty.
+- A `qr` with a texture that nobody knows is drawn as if it had none, so with the look `plain` that side is a plain color. It used to be the snow of the default look. A look such as `constructor` no longer fails the step.
+- The estimate of a cut is certain when a known text sets its start or length.
 
 ## 0.22.0 (2026-12-26)
 

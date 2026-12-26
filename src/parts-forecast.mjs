@@ -7,7 +7,7 @@ import { cutLength } from "./audio-ops.mjs";
 import { checkCount, goesInParts, partsOf } from "./long-recording.mjs";
 import { dataUrlBytes, isDataUrl, sniffMime, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { MOST_PARTS } from "./paid-parts.mjs";
-import { sureText } from "./planned-settings.mjs";
+import { broughtTo, sureText } from "./planned-settings.mjs";
 import { statedSeconds } from "./sound-length.mjs";
 import { checkSpeechTexts, textsToSpeak } from "./speech-parts.mjs";
 import { isUnset } from "./unset.mjs";
@@ -15,11 +15,15 @@ import { isUnset } from "./unset.mjs";
 const isCut = (source) => /^(?:trim|extractaudio)$/.test(source?.type);
 const wiresInto = (graph, id, port) => (graph?.links ?? []).filter((l) => l?.to?.node === id && (port === undefined || l.to.port === port));
 
+/** The text that wires are sure to bring to this port, as broughtTo says it. */
+const knownText = (node, graph, port) => broughtTo(port, wiresInto(graph, node.id, port), ({ from }) => {
+  const source = graph.nodes.find((n) => n.id === from?.node);
+  return sureText(source, from?.port, source?.fields ?? {}, wiresInto(graph, from?.node).length > 0);
+});
+
 /** The texts that a Speech step sends, each of them a request. [] when nobody knows the text yet. */
 export function spokenTexts(node, row, graph) {
-  const [wire] = wiresInto(graph, node.id, "prompt"), source = wire && graph.nodes.find((n) => n.id === wire.from?.node);
-  const held = wire ? sureText(source, wire.from?.port, source?.fields ?? {}, wiresInto(graph, source?.id).length > 0) : null;
-  const text = held === null ? node.fields?.prompt : held; // null: an empty optional input leaves the step's own text
+  const held = knownText(node, graph, "prompt"), text = held === null ? node.fields?.prompt : held; // null: the step's own text
   return textsToSpeak(node, String(text ?? ""), { catalog: { audio: [row] } });
 }
 
@@ -39,7 +43,7 @@ export function lengthOf(source, graph, seen = []) {
   if (isCut(source) && !seen.includes(source)) {
     const whole = lengthOf(stepBefore(source, graph, "audio", "video"), graph, [...seen, source]);
     const seconds = cutLength(source.type, fields, whole.seconds ?? Infinity);
-    return { seconds: seconds > 0 && seconds < Infinity ? seconds : null, known: whole.known && !["start", "length"].some((port) => wiresInto(graph, source.id, port).length) };
+    return { seconds: seconds > 0 && seconds < Infinity ? seconds : null, known: whole.known && ["start", "length"].every((port) => knownText(source, graph, port) !== undefined) };
   }
   const file = fields[{ aupload: "audio", vupload: "video" }[source?.type]], held = isDataUrl(file) && !wiresInto(graph, source.id).length ? statedSeconds(dataUrlBytes(file).bytes) : null;
   if (held) return { seconds: held, known: true };
