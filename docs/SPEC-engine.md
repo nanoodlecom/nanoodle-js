@@ -1531,6 +1531,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 - Chromium is found on `PATH`, in Playwright's folder, or at the path in `NANOODLE_CHROME` or `CHROME_PATH`. When a `qr` without a side of its own lacks it, the message also names the `look` that does without: `plain`.
 - Only a start tells whether Chromium can have its sandbox on this computer. So for `game`, `draw2d` and `build3d` it is started once before the run and closed again.
 - Chromium that does not start is `missing-tool`. One that ends in the middle of a step is `media-failed`.
+- When a network of the computer comes or goes while Chromium opens a page of the package, it answers `net::ERR_NETWORK_CHANGED`. The page is then opened again.
 - The H.264 encoder is `libx264` when ffmpeg has it, then OpenH264, then an encoder of the graphics card or system. Each is tried on a test picture first.
 
 ### Files in 3D

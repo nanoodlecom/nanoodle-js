@@ -194,7 +194,10 @@ async function openPage(step, site, signal) {
       if (!target) await new Promise(resolve => setTimeout(resolve, 50));
     }
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
-    const navigation = await cdp.send("Page.navigate", { url }, sessionId);
+    // Chromium drops what it loads, also from this computer, when a network comes or goes, such as that of a container.
+    let navigation;
+    do navigation = await cdp.send("Page.navigate", { url }, sessionId);
+    while (navigation.errorText === "net::ERR_NETWORK_CHANGED");
     if (navigation.errorText || navigation.isDownload) {
       throw new NanoodleError(`${step}: page navigation failed: ` + (navigation.errorText || "unexpected download"));
     }

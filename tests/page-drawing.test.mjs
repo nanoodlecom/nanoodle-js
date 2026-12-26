@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { Workflow } from "../src/index.mjs";
 import { findChromium, withChromium } from "../src/chromium.mjs";
 import { NO_WORDS, TOO_MANY_LETTERS, checkWords } from "../src/lettering.mjs";
-import { drawLettering, drawTexture } from "../src/page-drawing.mjs";
+import { drawLettering, drawSvg, drawTexture } from "../src/page-drawing.mjs";
 import { linesFor } from "../src/page-assets/lettering/lettering.mjs";
 import { textureRecipe } from "../src/texture-recipe.mjs";
 
@@ -149,6 +149,19 @@ test("Chromium ends by itself when the command is killed", { skip: windows }, as
   const isLeft = running(chromium);
   if (isLeft) process.kill(chromium, "SIGKILL");
   assert.equal(isLeft, false);
+});
+
+test("a page that Chromium drops because a network came or went is opened again", async (t) => {
+  if (!(await findChromium())) return t.skip("no chromium discoverable");
+  const send = WebSocket.prototype.send, opened = [];
+  t.mock.method(WebSocket.prototype, "send", function (data) {
+    const { id, sessionId, method } = JSON.parse(data);
+    if (method !== "Page.navigate" || opened.push(method) > 1) return send.call(this, data);
+    this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ id, sessionId, result: { errorText: "net::ERR_NETWORK_CHANGED" } }) }));
+  });
+  const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>');
+  assert.match(await drawSvg(svg, null, () => ({ cw: 2, ch: 2, dx: 0, dy: 0, dw: 2, dh: 2 })), /^data:image\/png/);
+  assert.equal(opened.length, 2);
 });
 
 test("work that shows it goes on gets two more minutes each time", async (t) => {
