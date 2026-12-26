@@ -44,7 +44,7 @@ for (const [what, answer] of [
   ["a missing file", () => new Response("gone", { status: 404 })],
   ["a web page", () => new Response("<html>", { headers: { "content-type": "text/html; charset=utf-8" } })],
   ["a message", () => json({ error: "sign in" })],
-  ["a file that is too large to upload", () => new Response(new Uint8Array(4 * 1024 * 1024), { headers: { "content-type": "audio/mpeg" } })],
+  ["a file of more than a gigabyte", () => new Response("x", { headers: { "content-type": "audio/mpeg", "content-length": String(2 ** 30 + 1) } })],
 ]) {
   test(`${what} behind a refused link is not uploaded, and the refusal is the error`, async () => {
     const { client, sent } = clientWith({ [SUBMIT]: [refused()], [LINK]: [answer] });
@@ -101,14 +101,10 @@ for (const [where, body, init] of [["in the first answer", { cost: 0.02 }], ["in
   });
 }
 
-test("a file that is too large to upload is not read to its end", async () => {
-  const { client, sent } = clientWith({ [SUBMIT]: [refused()], [LINK]: [() => new Response(new ReadableStream({
-    pull(stream) { read += 1024 * 1024; stream.enqueue(new Uint8Array(1024 * 1024)); },
-  }), { headers: { "content-type": "audio/mpeg" } })] });
-  let read = 0;
-  await assert.rejects(client.transcription("m", LINK), { status: 400 });
+test("a large file behind a refused link that is no sound says so, and is not uploaded", async () => {
+  const { client, sent } = clientWith({ [SUBMIT]: [refused()], [LINK]: [() => new Response(new Uint8Array(4 * 1024 * 1024), { headers: { "content-type": "audio/mpeg" } })] });
+  await assert.rejects(client.transcription("m", LINK), { code: "media-failed", message: /read this sound/ });
   assert.equal(sent().length, 1);
-  assert.ok(read < 10 * 1024 * 1024, `${read} bytes were read`);
 });
 
 test("a failed job is let go, one that takes too long is kept", async () => {

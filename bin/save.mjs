@@ -103,7 +103,7 @@ export async function saveResults(wf, result, steps, { dir, signal, say }) {
   // The main results come first, so that the others cannot take the file name of one.
   for (const { o, results: [main] } of finals) {
     outputs[o.key] = main ? await keep(o, main, "") : null;
-    if (main && !(main.value instanceof MediaRef)) say(`${o.key}: ${main.value}`);
+    if (main && !(main.value instanceof MediaRef)) say(`${o.key}${o.type === "compare" ? " " + main.port : ""}: ${main.value}`);
   }
   for (const { o, results: [, ...others] } of finals) {
     for (const other of others) {

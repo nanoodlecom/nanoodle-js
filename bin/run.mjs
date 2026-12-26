@@ -1,7 +1,8 @@
 /** nanoodle run: load, check, run, save, and always one JSON report on stdout. */
+import { join } from "node:path";
 import process from "node:process";
 import { startDeadline } from "../src/deadline.mjs";
-import { NanoodleError, RunError } from "../src/index.mjs";
+import { NanoodleError, PartsFolder, RunError } from "../src/index.mjs";
 import { loadWorkflow } from "./load.mjs";
 import { cliMessage, print, refusedReport, runErrorOf, runReport } from "./report.mjs";
 import { assertWritable, saveResults } from "./save.mjs";
@@ -20,9 +21,9 @@ const LAST_SAVES_MS = 5000;
  */
 function catchInterrupts() {
   const controller = new AbortController();
-  const state = { signal: controller.signal, error: null };
+  const state = { signal: controller.signal, error: null, isOver: false };
   const onSignal = (name) => {
-    if (state.error) {
+    if (state.error || state.isOver) {
       console.error(`${name} again — quitting without saving`);
       process.exit(130);
     }
@@ -42,9 +43,9 @@ function unlessInterrupted(work, { signal }) {
   })]);
 }
 
-function skipExplanation({ reason, gatedBy, error }) {
+function skipExplanation({ reason, gatedBy, byRunIf, error }) {
   if (reason === "error") return `after failing: ${error}`;
-  if (reason === "branch") return "— its branch was not chosen";
+  if (reason === "branch") return byRunIf ? "— “run only if” said no" : "— its branch was not chosen";
   return `— gate ${gatedBy} said no`;
 }
 
@@ -88,14 +89,15 @@ export async function runCommand(options) {
   const interrupt = catchInterrupts();
 
   let wf, steps, values;
-  const dir = options.out ?? "noodle-out";
+  const dir = options.out ?? "noodle-out", partsDir = join(dir, "unfinished-parts");
+  const parts = new PartsFolder(partsDir, { onFailure: (e) => say(`warning: the paid parts of this step cannot be kept in ${partsDir}: ${e.message}`) });
   const refuse = (error) => {
     console.error("error: " + cliMessage(error));
     print(refusedReport(error, wf));
     process.exitCode = interrupt.error ? 130 : 1;
   };
   try {
-    wf = await unlessInterrupted(loadWorkflow(options), interrupt);
+    wf = await unlessInterrupted(loadWorkflow(options, { parts }), interrupt);
     for (const { message } of wf.loadWarnings) say("warning: " + message);
     values = { inputs: await readInputs(wf, options.inputs), settings: await readSettings(wf, options.settings) };
     steps = selectSteps(wf.graph, options.steps);
@@ -137,7 +139,10 @@ export async function runCommand(options) {
   interrupt.signal.removeEventListener("abort", hurry);
 
   failure ??= interrupt.error ?? saved.errors[0] ?? null;
-  print(runReport(result, saved, { graph: wf.graph, warnings: wf.loadWarnings, runError: failure && runErrorOf(failure) }));
+  const kept = parts.left && !parts.failure
+    ? [{ code: "parts-kept", message: `the parts that are paid for are kept in ${partsDir} — run the same command again, with the same --out, and only the missing parts are sent` }] : [];
+  for (const { message } of kept) say("warning: " + message);
+  print(runReport(result, saved, { graph: wf.graph, warnings: [...wf.loadWarnings, ...kept], runError: failure && runErrorOf(failure) }));
   process.exitCode = interrupt.error ? 130 : failure ? 1 : 0;
 
   say(`cost: ${result.costExact ? "" : "≥ "}$${result.costUsd}${result.remainingBalance != null ? ` · balance: $${result.remainingBalance}` : ""}`);
@@ -147,4 +152,6 @@ export async function runCommand(options) {
     if (rec.runId == null || rec.status === "done" || !(interrupt.error || stopped.has(id))) continue;
     say(`job ${rec.runId} (${id}) was accepted by NanoGPT and may still finish there; it is billed`);
   }
+  interrupt.isOver = true;
+  if (parts.sending) console.error("Waiting up to 2 minutes for the answer to a part that may be paid for. Press Ctrl-C to quit now.");
 }

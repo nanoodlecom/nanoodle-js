@@ -4,6 +4,8 @@
  */
 import { catItem, model3dInputMods } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { displayName } from "./graph.mjs";
+import { ONE_MESH_FORMAT, QUAD_FBX_RE, ruleFor } from "./model-rules.mjs";
 
 const VIEW_KEYS = ["images", "image_urls", "view_images", "multiview_image_urls"];
 const REFERENCE_KEYS = ["texture_image", "texture_image_url", "style_image", "ref_image"];
@@ -42,8 +44,7 @@ const view = (side) => `${side.replaceAll("_", " ")} view`;
  * Which picture goes where. Throws when the model cannot take the pictures as they are wired: it would be paid for a
  * result that lacks one.
  * @param {{ catalog, model: string, wired: number[], mesh: boolean, reference: boolean }} given `wired`: the numbers of
- *   the image ports that bring a picture, in order; `mesh` and `reference`: whether those are wired, also when the
- *   model takes none
+ *   the image ports that bring a picture, in order; `mesh` and `reference`: whether those are wired
  * @returns {{ image: number | null, key: string | null, views: { port: number, side?: string }[], reference: string | null, left: number }}
  *   `image` is the port of the single picture, `views` go into the list `key`, `reference` is the key for the reference
  *   picture, and `left` counts the pictures that stay here because nothing is known about the model
@@ -52,6 +53,7 @@ export function planPictures({ catalog, model, wired, mesh, reference }) {
   const row = catItem(catalog, "model3d", model), params = paramsOf(row), takes = model3dInputMods(catalog, model);
   // The website leaves out the picture at `image` for such a model and says so. It refuses the others, and so do we.
   if (!takes.image && wired.some((port) => port > 1)) throw unsupported("this 3D model takes no pictures — remove the image wires, or pick a model that does");
+  if (mesh && takes.mesh === false) throw unsupported("Choose a model that accepts a 3D file.");
   const ports = takes.image ? wired : [];
   const plan = { image: ports[0] ?? null, key: null, views: [], reference: null, left: 0 };
   const spec = model3dViews(row);
@@ -68,10 +70,7 @@ export function planPictures({ catalog, model, wired, mesh, reference }) {
   }
   if (ports.length < 2) return plan;
   if (!row) return { ...plan, left: ports.length - 1 };
-  if (mesh && spec?.key !== "multiview_image_urls") {
-    throw unsupported(takes.mesh === false ? "this model takes no 3D file — remove the model wire, or pick a model that takes one"
-      : "this model takes a 3D file or several pictures, not both — remove one of them");
-  }
+  if (mesh && spec?.key !== "multiview_image_urls") throw unsupported("this model takes a 3D file or several pictures, not both — remove one of them");
   if (!spec) throw unsupported(`this 3D model takes one picture, and ${ports.length} are wired — remove the others, or pick a model that takes several`);
   const tooMany = () => unsupported(`this 3D model takes at most ${spec.max} pictures — remove the others, or pick a model that takes more`);
   if (plan.reference === "texture_image_url" && params.texture_image_urls) plan.reference = "texture_image_urls";
@@ -127,25 +126,60 @@ export function moveViews(inp, chosen, runs, catalog) {
   return moved;
 }
 
-/** The steps that open a 3D file here, and the port for it. They read GLB. */
-const OPENS_GLB = { "render3d": /^model$/, "slice-3d": /^model$/, game: /^mesh\d*$/, build3d: /^mesh$/ };
-export const feedsGlbStep = (links, typeOf) => links.some(({ from, to }) => from.port === "model" && OPENS_GLB[typeOf(to.node)]?.test(to.port));
+/** Does this wire bring a link to a 3D file as text to the `model` port of a 3D step, and not the name of a model? `read()` gives what it brings. */
+export function isMeshLink(node, { to }, read) {
+  if (node.type !== "model3d" || to.port !== "model") return false;
+  const text = read();
+  return typeof text === "string" && /^https:\/\/\S+$/i.test(text.trim());
+}
+
+/** Meshy N1 paints from a picture. `pictured`: whether one is wired. */
+export function checkPaintModel(settings, pictured, catalog, model) {
+  const paints = paramsOf(catItem(catalog, "model3d", model)).texture_model && settings.texture_model === "meshy-n1" && String(settings.should_texture) !== "false";
+  if (paints && !pictured) throw missing("Meshy N1 paints from a picture. Connect one, or pick another texture model.");
+}
+
+/** The steps that open a 3D file here: the port for it, and the kinds of file they read. */
+const READS_MESH = { render3d: [/^model$/, ["GLB", "GLTF"]], "slice-3d": [/^model$/, ["GLB", "GLTF", "PLY"]], game: [/^mesh\d*$/, ["GLB"]], build3d: [/^mesh$/, ["GLB"]] };
+
+/** Those that take the 3D file of a step on these wires: [{ name, reads }]. */
+export function meshReaders(links, stepOf) {
+  const readers = [];
+  for (const { from, to } of links) {
+    const step = stepOf(to.node), [port, reads] = READS_MESH[step?.type] ?? [];
+    if (from.port === "model" && port?.test(to.port)) readers.push({ name: displayName(step), reads });
+  }
+  return readers;
+}
+
+/** The only kind of file that a model makes, or undefined. Tripo makes its quad meshes as FBX. */
+const onlyFormat = (model, settings) => (settings.quad && settings.quad !== "false" && QUAD_FBX_RE.test(model) ? "FBX" : ruleFor(ONE_MESH_FORMAT, model));
+
+/** What to say when the next step cannot open what this model makes, or "". The file is still good to save, so the run goes on. */
+export function unopenedMesh(settings, model, readers) {
+  const made = onlyFormat(model, settings), reader = made && readers.find(({ reads }) => !reads.includes(made));
+  if (!reader) return "";
+  return made === "FBX" ? `Quads make this an FBX file, which ${reader.name} can’t open. Turn quads off.`
+    : `This model makes a ${made} file, which ${reader.name} can’t open. Pick another model.`;
+}
 
 /**
- * The setting to change so that the model is exported as GLB, or null when it is already, or cannot be.
- * @returns {{ key: string, value: any, was: any } | null}
+ * The setting to change so that the model is exported as GLB, or as glTF where it has no GLB and one of the next steps
+ * reads that. null when it is already, or cannot be.
+ * @returns {{ key: string, value: any, was: any, opens: string } | null}
  */
-export function glbSetting(settings, catalog, model) {
+export function glbSetting(settings, catalog, model, readers) {
+  if (!readers.length || onlyFormat(model, settings)) return null;
   const row = catItem(catalog, "model3d", model), defaults = row?.supported_parameters?.defaults || {};
   for (const [key, param] of Object.entries(paramsOf(row))) {
     if (!/(^|_)format$|^target_formats$/.test(key) || !Array.isArray(param?.options)) continue;
-    const isGlb = (option) => /^glb$/i.test(option?.value ?? option);
-    const glb = param.options.find(isGlb);
-    if (!glb) continue;
-    const value = glb.value ?? glb, was = settings[key] ?? defaults[key] ?? param.default;
+    const isKind = (option, kind) => String(option?.value ?? option).toUpperCase() === kind;
+    const opens = ["GLB", "GLTF"].find((kind) => readers.some(({ reads }) => reads.includes(kind)) && param.options.some((option) => isKind(option, kind)));
+    if (!opens) continue;
+    const found = param.options.find((option) => isKind(option, opens)), value = found.value ?? found, was = settings[key] ?? defaults[key] ?? param.default;
     if (param.type === "multiselect") {
-      if (Array.isArray(was) && was.length && !was.some(isGlb)) return { key, value: [...was, value], was };
-    } else if (was != null && was !== "" && !isGlb(was)) return { key, value, was };
+      if (Array.isArray(was) && was.length && !was.some((option) => isKind(option, opens))) return { key, value: [...was, value], was, opens };
+    } else if (was != null && was !== "" && !isKind(was, opens)) return { key, value, was, opens };
   }
   return null;
 }

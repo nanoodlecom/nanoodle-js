@@ -4,12 +4,14 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Workflow, RunError } from "../src/index.mjs";
 import { h264Args, runProgram, withTemp, writeInput } from "../src/ffmpeg.mjs";
 import { extractVideoFrames, resizeCropImage, videoStills } from "../src/local-media.mjs";
+import { encodePngRgba } from "../src/image-ops.mjs";
 import { graphOf, stubProvider } from "./harness/stub-provider.mjs";
 import { PNG_DATA_URL } from "./harness/mock-server.mjs";
 
@@ -133,6 +135,7 @@ test("48 frames start no more programs than 4 do", posix, async (t) => {
 *show_frames*) echo '{"streams":[{"time_base":"1/1"}],"frames":['; i=0
   while [ $i -lt 59 ]; do echo "{\\"best_effort_timestamp\\":$i},"; i=$((i+1)); done; echo '{"best_effort_timestamp":59}]}';;
 *packet=*) echo '{"packets":[{"pts_time":"0"},{"pts_time":"59"}]}';;
+*) echo '{"streams":[{"codec_type":"video","width":2,"height":2}]}';;
 esac`,
     ffmpeg: `for last; do :; done; dir="\${last%/*}"; i=0; while [ $i -lt 48 ]; do echo $i > "$dir/frame-$i.jpg"; i=$((i+1)); done`,
   });
@@ -144,6 +147,47 @@ esac`,
     started.push((await calls()).length - before);
   }
   assert.equal(started[0], started[1]);
+});
+
+/** A clip with see-through parts, `kinds`: what ffmpeg makes of a picture in it by the ending that is asked for. */
+async function clearClip(t, kinds, count) {
+  const dir = await mkdtemp(join(tmpdir(), "nn-clear-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const [kind, bytes] of Object.entries(kinds)) await writeFile(join(dir, kind), bytes);
+  await programs(t, {
+    ffprobe: `case "$*" in
+*packet=*) echo '{"packets":[{"pts_time":"0"},{"pts_time":"${count}"}]}';;
+*show_frames*) echo '{"streams":[{"time_base":"1/1"}],"frames":[${Array.from({ length: count }, (_, n) => `{"best_effort_timestamp":${n}}`)}]}';;
+*) echo '{"streams":[{"codec_type":"video","codec_name":"vp9","pix_fmt":"yuv420p","width":2,"height":2,"tags":{"ALPHA_MODE":"1"}}]}';;
+esac`,
+    ffmpeg: `case "$*" in *"-c:v libvpx-vp9 -i"*|*libwebp*) ;; *) echo "read without the see-through parts" >&2; exit 1;; esac
+for last; do :; done; kind="${dir}/\${last##*.}"
+[ -e "$kind" ] || { echo "Unknown \${last##*.}" >&2; exit 1; }
+i=0; case "$last" in *%d*) while [ $i -lt ${count} ]; do /bin/cp "$kind" "\${last%%%d*}$i.png"; i=$((i+1)); done;; *) /bin/cp "$kind" "$last";; esac`,
+  });
+  return extractVideoFrames("data:video/webm;base64,AAAA", { count, gap: 1, dir: "start" });
+}
+
+test("a see-through picture that takes more than its share of the room becomes a WebP, and never a JPEG", posix, async (t) => {
+  const noise = await encodePngRgba(600, 600, randomBytes(600 * 600 * 4));
+  assert.ok(noise.length * 4 / 3 > 2 ** 26 / 40);
+  const kinds = (out) => [...new Set(Object.values(out).map((url) => url.slice(0, 15)))];
+  await t.test("few pictures have room", async (t) => assert.deepEqual(kinds(await clearClip(t, { png: noise, webp: "x" }, 2)), ["data:image/png;"]));
+  await t.test("many do not", async (t) => assert.deepEqual(kinds(await clearClip(t, { png: noise, webp: "x" }, 40)), ["data:image/webp"]));
+  await t.test("an ffmpeg that writes no WebP keeps the PNG, up to 64 MB in all", async (t) => {
+    await assert.rejects(clearClip(t, { png: noise }, 40), { code: "media-failed", message: "These frames are larger than 64 MB together. Take fewer frames or use a smaller video." });
+  });
+});
+
+test("an ffmpeg that cannot read the see-through parts says so, and takes no picture without them", posix, async (t) => {
+  await programs(t, {
+    ffprobe: `case "$*" in
+*packet=*) echo '{"packets":[{"pts_time":"0"}]}';;
+*) echo '{"streams":[{"codec_type":"video","codec_name":"vp8","width":2,"height":2,"tags":{"alpha_mode":"1"},"time_base":"1/1"}],"frames":[{"best_effort_timestamp":0}]}';;
+esac`,
+    ffmpeg: `case "$*" in *"-c:v libvpx -i"*) echo "Unknown decoder 'libvpx'" >&2; exit 1;; esac`,
+  });
+  await assert.rejects(extractVideoFrames("data:video/webm;base64,AAAA", { count: 1 }), { code: "missing-tool", message: /see-through parts of the clip.*libvpx/ });
 });
 
 test("ffmpeg is looked for before anything bills, by the steps that always need it", posix, async (t) => {

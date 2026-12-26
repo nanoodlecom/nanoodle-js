@@ -8,15 +8,17 @@ import {
   submitRefused, SUBMIT_TIMEOUT_MS, Trip, withinLimit,
 } from "./http.mjs";
 import { imageModelOpts } from "./image-options.mjs";
+import { limitsMatter, transcribeInParts } from "./long-recording.mjs";
 import { askedPause, failureReason, jobStage, parseStatusAssets, statusOf } from "./job-status.mjs";
 import { model3dResult } from "./model3d-result.mjs";
 import {
   b64ImageMime, bytesToDataUrl, dataUrlBytes, downloadMedia, inlineSizes, isDataUrl, isJsonType, isPageType, mediaTypeOf,
-  MEDIA_INLINE_MAX, requestTooLarge, TRANSCRIBE_MAX_BYTES,
+  MEDIA_INLINE_MAX, requestTooLarge,
 } from "./media.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, FIXED_SAMPLING_MODELS, ruleFor } from "./model-rules.mjs";
 import { stringifyInOrder } from "./ordered-json.mjs";
-import { plainText, transcriptJob } from "./transcript.mjs";
+import { inParts, withPart } from "./paid-parts.mjs";
+import { transcriptJob, transcriptText } from "./transcript.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber } from "./values.mjs";
 import { VERSION } from "./version.mjs";
@@ -33,6 +35,10 @@ const AUDIO_MIME = { mp3: "audio/mpeg", opus: "audio/ogg", aac: "audio/aac", fla
 
 /** Error statuses with which the provider refuses a request before doing any work for it. */
 const REFUSED_BEFORE_WORK = new Set([401, 402, 403, 404]);
+
+const TRANSCRIPTIONS = "/api/v1/audio/transcriptions";
+/** The largest recording that is downloaded to be cut into parts: an hour and a half of WAV as a CD has it. */
+const RECORDING_MAX_BYTES = 2 ** 30;
 
 /** Status checks in a row that may fail, or name a stage nobody knows, before a job is given up. */
 const MAX_POLL_FAILURES = 60;
@@ -101,6 +107,17 @@ function replyText(content) {
 /** What the model thought, as text. Some providers send it as a list. */
 const thinkingText = (reasoning) =>
   replyText(Array.isArray(reasoning) ? reasoning.map((part) => (typeof part === "string" ? { text: part } : part)) : reasoning);
+
+/** The upload of a transcription. The file MUST be the field "file". */
+function soundForm(params, bytes, type) {
+  const form = new FormData(); // no explicit Content-Type: fetch sets the multipart boundary
+  form.append("file", new Blob([bytes], { type: type || "audio/mpeg" }), "audio." + (type.split("/")[1] || "mp3").split(";")[0]);
+  for (const [name, value] of Object.entries(params)) {
+    if (Array.isArray(value)) for (const item of value) form.append(name + "[]", item);
+    else form.append(name, value);
+  }
+  return form;
+}
 
 function notePaymentResponse(payment, response) {
   const requestId = response.headers?.get?.("x-request-id");
@@ -664,10 +681,11 @@ export class NanoClient {
    * io.onRunId(job) fires when an async job enters the poll branch (job = the submit
    * response — runId + refund metadata the status poll needs); io.resume (that same job
    * object) skips the submit + charge and resumes polling a prior run's job.
+   * io.wantAssets gives { url, files } instead: `files` lists the sounds of a job that makes several, as { stem, url }.
    */
   async audio(model, input, extra = {}, io = {}) {
-    const { onPoll, onRunId, resume, signal } = io;
-    if (resume) return this._pollAudio(model, resume, { onPoll, signal });
+    const { onPoll, onRunId, resume, signal, wantAssets } = io;
+    if (resume) return this._pollAudio(model, resume, { onPoll, signal, wantAssets });
     const body = Object.assign({ model, input }, extra);
     if (AUDIO_PROMPT_MODEL_RE.test(String(model || "").trim())) {
       if (body.prompt == null || String(body.prompt).trim() === "") body.prompt = input;
@@ -682,7 +700,8 @@ export class NanoClient {
       if (answer.job && onRunId) onRunId(answer.job); // also when the caller stopped waiting, as for video
       return answer;
     }, { startsJob: true });
-    return url || this._pollAudio(model, job, { onPoll, signal });
+    if (job) return this._pollAudio(model, job, { onPoll, signal, wantAssets });
+    return wantAssets ? { url, files: [] } : url;
   }
 
   /** A speech answer: { url } of the audio, which may be the answer itself, or the { job } that makes it. */
@@ -706,7 +725,7 @@ export class NanoClient {
     return { url: bytesToDataUrl(bytes, mime) };
   }
 
-  async _pollAudio(model, j, { onPoll, signal } = {}) {
+  async _pollAudio(model, j, { onPoll, signal, wantAssets } = {}) {
     const runId = String(j.runId || j.id);
     const qs = new URLSearchParams({ runId, model });
     if (j.cost != null) qs.set("cost", String(j.cost)); // lets the server auto-refund on failure
@@ -719,16 +738,15 @@ export class NanoClient {
         report: onPoll && ((status, elapsedMs, { queuePosition }) => onPoll({ status: status.toLowerCase(), elapsedMs, runId, queuePosition })),
       });
       const url = s.audioUrl || s.url || s.data?.audioUrl || s.data?.url;
-      if (!url) throw emptyResult("completed but no audio url");
-      return url;
+      const files = wantAssets && Array.isArray(s.audioOutputs) ? s.audioOutputs : [];
+      if (!url && !files.length) throw emptyResult("completed but no audio url");
+      return wantAssets ? { url, files } : url;
     });
   }
 
   /** Speech to text. Returns the text alone; `transcription` returns everything the provider said. */
   async transcribe(model, audioUrl, language, io = {}) {
-    const text = plainText(await this.transcription(model, audioUrl, language ? { language } : {}, io));
-    if (text == null) throw emptyResult("no transcription in response");
-    return text;
+    return transcriptText(await this.transcription(model, audioUrl, language ? { language } : {}, io)).text;
   }
 
   /**
@@ -739,61 +757,61 @@ export class NanoClient {
    * other source, the file is uploaded. The provider refuses a link that it cannot open (400), and then
    * the file is uploaded once if it can be read from here.
    *
+   * A file that the model does not take as it is goes in parts (long-recording.mjs), and the result is a list of
+   * { start, reply }. `row` gives the model's catalog row, and `run` is inParts with a place that keeps what is paid for.
+   *
    * Some models answer with a job. As in audio(), io.onRunId(job) fires when there is one, and io.resume
    * (that same object) skips the submit and its charge.
    */
-  async transcription(model, source, fields = {}, { link = true, ...io } = {}) {
+  async transcription(model, source, fields = {}, { link = true, row, run = inParts, onProgress, ...io } = {}) {
     if (io.resume) return this._pollTranscription(io.resume, io);
-    const params = { model, ...fields }, asLink = link && /^https:/i.test(source);
-    let job = null, priced = false;
-    const read = async (r, call) => {
-      const onCost = (cost) => { priced = cost.usd != null; call.onCost(cost); };
-      const answer = await this._billedJson(r, { ...call, onCost }, { pricedLater: (body) => !!transcriptJob(body) });
-      job = transcriptJob(answer, fields);
-      if (job && priced !== (job.cost != null)) job.priced = priced; // a price in a header is not in the job
-      if (job) io.onRunId?.(job); // also when the caller stopped waiting, as for video
-      return answer;
+    const body = { model, ...fields };
+    // An answer that names a job has the transcript later.
+    const whole = async (sent, own) => { const { answer, job } = await sent; return job ? this._pollTranscription(job, own) : answer; };
+    const ask = (bytes, type, own) => whole(this._sendSound((read) => this._submit(TRANSCRIPTIONS, { body: soundForm(body, bytes, type) }, own, read, { startsJob: true }), fields, own), own);
+    const upload = async ({ bytes, type, url }) => {
+      const listed = limitsMatter(model, bytes.length) ? await row?.() : null;
+      const parts = await transcribeInParts({ bytes, type, url }, {
+        model, fields, row: listed, run, signal: io.signal, progress: onProgress,
+        ask: (part, hooks) => (hooks.resume ? this._pollTranscription(hooks.resume, withPart(io, hooks)) : ask(part.bytes, part.type, withPart(io, hooks))),
+      });
+      return parts ?? ask(bytes, type, io);
     };
-    const path = "/api/v1/audio/transcriptions";
-    const upload = (body) => this._submit(path, { body }, io, read, { startsJob: true });
-    let answer;
-    if (!asLink) answer = await upload(await this._soundForm(params, source, io));
-    else {
-      try {
-        answer = await this._postJson(path, { ...params, file_url: source }, io, read, { startsJob: true });
-      } catch (e) {
-        if (e?.status !== 400 || !submitRefused(e)) throw e;
-        const form = await this._soundForm(params, source, io).catch(() => null);
-        throwIfAborted(io.signal);
-        if (!form) throw e; // the refusal of the link says more than a file that cannot be read
-        answer = await upload(form);
-      }
+    if (!link || !/^https:/i.test(source)) return upload(await this._soundFile(source, io));
+    let sent;
+    try { sent = await this._sendSound((read) => this._postJson(TRANSCRIPTIONS, { ...body, file_url: source }, io, read, { startsJob: true }), fields, io); }
+    catch (e) {
+      if (e?.status !== 400 || !submitRefused(e)) throw e;
+      const file = await this._soundFile(source, io).catch(() => null);
+      throwIfAborted(io.signal);
+      if (!file) throw e; // the refusal of the link says more than a file that cannot be read
+      return upload(file);
     }
-    return job ? this._pollTranscription(job, io) : answer;
+    return whole(sent, io);
   }
 
-  /** The upload of a transcription. The file MUST be the field "file". */
-  async _soundForm(params, source, { signal } = {}) {
-    const tooBig = () => new NanoodleError("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; cut it with a Trim audio step, or use a public https link", { code: "body-too-large" });
-    let bytes, mime;
+  /** One request for a transcript, posted by `post(read)`: { answer, job }, `job` null when the answer is the transcript. */
+  async _sendSound(post, fields, io) {
+    let job = null, priced = false;
+    const answer = await post(async (r, call) => {
+      const onCost = (cost) => { priced = cost.usd != null; call.onCost(cost); };
+      const said = await this._billedJson(r, { ...call, onCost }, { pricedLater: (body) => !!transcriptJob(body) });
+      job = transcriptJob(said, fields);
+      if (job && priced !== (job.cost != null)) job.priced = priced; // a price in a header is not in the job
+      if (job) io.onRunId?.(job); // also when the caller stopped waiting, as for video
+      return said;
+    });
+    return { answer, job };
+  }
+
+  /** The sound to upload: { bytes, type, url }. */
+  async _soundFile(source, { signal } = {}) {
     if (isDataUrl(source)) {
-      ({ bytes, mime } = dataUrlBytes(source));
-    } else {
-      const { bytes: loaded, response: r } = await downloadMedia(source, {
-        fetch: this.fetch, signal, what: "the audio to transcribe", noPage: true, maxBytes: TRANSCRIBE_MAX_BYTES,
-      }).catch((e) => { throw e?.tooLarge ? tooBig() : e; });
-      bytes = loaded;
-      mime = ((r.headers && r.headers.get && r.headers.get("content-type")) || "audio/mpeg").split(";")[0];
+      const { bytes, mime } = dataUrlBytes(source);
+      return { bytes, type: mime || "", url: source };
     }
-    if (bytes.length > TRANSCRIBE_MAX_BYTES) throw tooBig();
-    const ext = ((mime || "audio/mp3").split("/")[1] || "mp3").split(";")[0];
-    const form = new FormData(); // no explicit Content-Type: fetch sets the multipart boundary
-    form.append("file", new Blob([bytes], { type: mime || "audio/mpeg" }), "audio." + ext);
-    for (const [name, value] of Object.entries(params)) {
-      if (Array.isArray(value)) for (const item of value) form.append(name + "[]", item);
-      else form.append(name, value);
-    }
-    return form;
+    const { bytes, response } = await downloadMedia(source, { fetch: this.fetch, signal, what: "the audio to transcribe", noPage: true, maxBytes: RECORDING_MAX_BYTES });
+    return { bytes, type: response.headers?.get?.("content-type")?.split(";")[0] || "audio/mpeg", url: source };
   }
 
   /**

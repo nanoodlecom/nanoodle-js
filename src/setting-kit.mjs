@@ -4,7 +4,8 @@
  */
 import { catalogFormat, trackModes, wordList } from "./audio-params.mjs";
 import { catItem, MODEL_KINDS, modelId, modelOpts } from "./catalog.mjs";
-import { declaredOptions } from "./image-options.mjs";
+import { rowOptions } from "./image-options.mjs";
+import { SOUND_EFFECT_RE, TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
 import { choicesOf, imageLists, imageSettings, rangeOf, rangeValues, sampleRule, videoSettings } from "./model-settings.mjs";
 import { videoLoraOn } from "./price-tables.mjs";
 import { sourceShape } from "./source-shape.mjs";
@@ -24,10 +25,10 @@ const upTo = (min, max) => list(Array.from({ length: max - min + 1 }, (_, i) => 
 /** The options that a picture model declares, in the form of a video entry. */
 function pictureEntry(row) {
   const params = {};
-  for (const [key, { values, min, max, int, default: def, only, hidden }] of Object.entries(declaredOptions(row.supported_parameters))) {
+  for (const [key, { values, min, max, int, onoff, default: def, only, hidden }] of Object.entries(rowOptions(row))) {
     params[key] = {
       label: (key[0].toUpperCase() + key.slice(1)).replaceAll("_", " "), default: def, hidden, showWhen: only && { [only[0]]: only[1] },
-      ...(values ? { type: "select", options: values.map((value) => ({ value })) } : min != null ? { type: int ? "integer" : "number", min, max } : {}),
+      ...(values ? { type: "select", options: values.map((value) => ({ value })) } : min != null ? { type: int ? "integer" : "number", min, max } : onoff ? { type: "boolean" } : {}),
     };
   }
   return { params, defaults: {}, pricing: row.pricing || {} };
@@ -40,8 +41,8 @@ function pictureSettings(node, row) {
   if (shapes) out.push({ port: "aspect", label: "aspect", ...list(shapes), saved: send.aspect_ratio });
   const match = node.type !== "image" && sizes.length ? sourceShape(shapes ?? sizes) : null;
   if (match) out.at(-1).match = match.value ?? "";
-  if (node.type === "image" && fixed > 1) out.push({ port: "variations", label: "variations", ...list([String(fixed)]), locked: true });
-  else if (node.type === "image" && most > 1) out.push({ port: "variations", label: "variations", ...upTo(1, most) });
+  if (fixed > 1) out.push({ port: "variations", label: "variations", ...list([String(fixed)]), locked: true });
+  else if (most > 1 && (node.type === "image" || modelOpts(node).vector_operation !== "convert")) out.push({ port: "variations", label: "variations", ...upTo(1, most) });
   out.push({ port: "seed", label: "Seed", int: true });
   return out;
 }
@@ -91,6 +92,7 @@ function soundSettings(node, row, catalog) {
     if (rule?.def != null && most - rule.min <= MOST_SAMPLES) add(rule.key, "Samples", upTo(rule.min, most));
     add("seed", "Seed", { int: true });
     add("response_format", "Format", types);
+    if (!SOUND_EFFECT_RE.test(`${modelId(node)} ${row.name ?? ""}`)) add("instrumental", "Instrumental (no vocals)", { onoff: true });
   } else if (node.type === "tts") {
     if (wordList(sp.voices)) add("voice", "Voice", { ...list(sp.voices), own: isOwnVoice(catalog) });
     const languages = wordList(sp.language?.values);
@@ -112,14 +114,22 @@ function soundSettings(node, row, catalog) {
   return out;
 }
 
+/** A chat model has these with or without a list that knows it. */
+function chatControls(model, row) {
+  const out = TEMPERATURE_LOCKED_RE.test(model) ? [] : [{ port: "temperature", label: "temperature", min: 0, max: 2 }];
+  if (!row?.capabilities || row.capabilities.reasoning) out.push({ port: "showThinking", label: "show thinking", onoff: true });
+  return out;
+}
+
 const PIECE = [{ port: "start", label: "start (sec)", min: 0, time: true }, { port: "length", label: "length (sec)", min: 0, time: true }];
+const SIDES = [{ port: "width", label: "width (px)", min: 1, int: true }, { port: "height", label: "height (px)", min: 1, int: true }];
 
 /**
  * The settings of a step with its fields (its model among them): null when no list has the model, so that no text can be
  * read. Else
  * - settings(fields): the plain ones that the model has: [{ port, label, options: [[value, label], …] or min and max, time,
- *   int, saved, match, free, own, locked }]. One can change which choices another has. `time`: a length. `saved`: what goes
- *   out for the value in the fields. `match`: an edit can take the shape of its picture, "" or the choice that says so.
+ *   int, onoff, saved, match, free, own, locked }]. One can change which choices another has. `time`: a length. `onoff`: a
+ *   switch. `saved`: what goes out for the value in the fields. `match`: an edit can take the shape of its picture, "" or the choice that says so.
  *   `free`: any text will do, `own(text)`: this one will. `locked`: the model leaves no choice.
  * - entry: its options and their defaults, as in videoEntry, or null for a step without ports for them. jobKey: the one that
  *   follows from what is wired in
@@ -128,13 +138,14 @@ const PIECE = [{ port: "start", label: "start (sec)", min: 0, time: true }, { po
  */
 export function settingKit({ type, fields }, catalog) {
   const kind = MODEL_KINDS[type];
-  if (!kind) return { settings: () => PIECE, entry: null };
+  if (!kind) return { settings: () => (type === "resize" ? SIDES : PIECE), entry: null };
   const model = modelId({ fields }), row = catItem(catalog, kind, model);
+  if (type === "llm") return { settings: () => chatControls(model, row), entry: null };
   if (!row) return null;
   if (kind === "audio") return { settings: (own) => soundSettings({ type, fields: own }, row, catalog), entry: null };
   const video = kind === "video", entry = video ? videoEntry(catalog, model) : pictureEntry(row);
   const read = video ? clipSettings : pictureSettings;
-  const optionsOf = ({ supported_parameters: sp }) => (video ? sp?.parameters ?? sp ?? {} : declaredOptions(sp));
+  const optionsOf = (other) => (video ? other.supported_parameters?.parameters ?? other.supported_parameters ?? {} : rowOptions(other));
   return {
     settings: (own) => read({ type, fields: own }, row, entry), entry, jobKey: video ? videoMode(type, entry)?.key : null,
     applies: (showWhen, own) => showWhenOK(showWhen, video ? modelOpts({ fields: own })

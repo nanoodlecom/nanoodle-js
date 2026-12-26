@@ -115,7 +115,7 @@ const UPRIGHT = [[], [], ["hflip"], ["hflip", "vflip"], ["vflip"], ["transpose=0
  */
 const ON_BLACK = ["format=gbrap16le", "premultiply=inplace=1"];
 /** The pixel formats of ffmpeg that can have see-through parts. */
-const WITH_ALPHA = /^(?:rgba|bgra|argb|abgr|gbrap|yuva|ya\d|ayuv|vuya|pal8)/;
+export const WITH_ALPHA = /^(?:rgba|bgra|argb|abgr|gbrap|yuva|ya\d|ayuv|vuya|pal8)/;
 
 /** Upright pixels of a PNG: { w, h, rgba }. */
 async function pngPixels(bytes, breathe) {
@@ -378,7 +378,7 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
   });
 }
 
-function seeThrough({ rgba }) {
+export function seeThrough({ rgba }) {
   for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return true;
   return false;
 }
@@ -418,10 +418,46 @@ export async function fitImageJpeg(url, maxDim, budget, { fetch, signal } = {}) 
 /* ---------- inpaint mask ---------- */
 
 /**
+ * Is this mask a cutout? It has see-through parts, and colors or one flat tone: its shape is the mask. Brush strokes are white
+ * already, and a drawn mask has dark and light parts in shades of grey. Very faint pixels do not tell their color.
+ */
+async function isCutout({ w, h, data }, breathe) {
+  let clear = false, white = true, seen = 0, hued = 0, dark = 255, light = 0;
+  for (let y = 0; y < h; y++) {
+    await breathe();
+    for (let i = y * w * 4, end = i + w * 4; i < end; i += 4) {
+      const a = data[i + 3];
+      if (a < 250) clear = true;
+      if (!a) continue;
+      // A canvas keeps a color multiplied by its opacity, in whole numbers, so a faint one comes back changed.
+      const shown = (c) => Math.round(Math.round(data[i + c] * a / 255) * 255 / a), red = shown(0), green = shown(1), blue = shown(2);
+      const low = Math.min(red, green, blue), high = Math.max(red, green, blue);
+      if (low < 250) white = false;
+      if (a < 32) continue;
+      seen++;
+      if (high - low > 24) hued++;
+      dark = Math.min(dark, high);
+      light = Math.max(light, low);
+    }
+  }
+  return clear && !white && (hued > seen / 100 || light - dark < 96);
+}
+
+/** The mask that goes out for a canvas: on black, and a cutout in white. */
+async function onBlack(canvas, breathe) {
+  const { data } = canvas, cutout = await isCutout(canvas, breathe);
+  for (let i = 0; i < data.length; i += 4) {
+    for (let c = i; c < i + 3; c++) data[c] = (cutout ? 255 : data[c]) * data[i + 3] / 255;
+    data[i + 3] = 255;
+  }
+  return canvasPng(canvas);
+}
+
+/**
  * Inpaint mask prep (play.html `maskToSource` / index.html canvas path):
  * composite the mask onto opaque black at the **source image's** exact pixel size
  * so maskDataUrl dimensions always match imageDataUrl. White (or opaque white-on-
- * transparent brush strokes) = repaint; black = keep. Two PNGs need no other program.
+ * transparent brush strokes) = repaint; black = keep. A cutout becomes white, whatever its colors. Two PNGs need no other program.
  *
  * @param {string} maskUrl data: or http(s)
  * @param {string} sourceUrl data: or http(s) — dimensions only (pixels not sent as mask)
@@ -449,14 +485,18 @@ export async function maskToSource(maskUrl, sourceUrl, { fetch, signal } = {}) {
   if (w * h > MAX_IMAGE_DIM * MAX_IMAGE_DIM) throw oversized(`the source image is too large (${w}×${h})`);
   const img = await reading("the mask", () => ownPixels(mask, { signal, breathe, size }));
   if (img) {
-    const canvas = newCanvas(w, h, [0, 0, 0, 255]); // black = keep
-    await drawImage(canvas, img, { x: 0, y: 0, w, h }, { over: true, breathe });
-    return canvasPng(canvas);
+    const canvas = newCanvas(w, h);
+    await drawImage(canvas, img, { x: 0, y: 0, w, h }, { breathe });
+    return onBlack(canvas, breathe);
   }
   return withTemp((dir) => reading("the mask", async () => {
-    const { file, turn } = await writePicture(dir, "mask", mask, String(maskUrl), signal), out = file + ".out.png";
-    await ffmpeg(["-i", file, "-vf", [...turn, ...ON_BLACK, `scale=${w}:${h}:flags=bilinear`, "format=rgb24"].join(","), "-frames:v", "1", "-pix_fmt", "rgb24", "-pred", "none", out], { signal });
-    return bytesToDataUrl(await readOutput(out), PNG);
+    const { file, turn, alpha } = await writePicture(dir, "mask", mask, String(maskUrl), signal), out = file + ".out.png";
+    const kept = alpha ? ["format=gbrap16le", "unpremultiply=inplace=1", "format=rgba"] : ["format=rgb24"];
+    await ffmpeg(["-i", file, "-vf", [...turn, ...ON_BLACK, `scale=${w}:${h}:flags=bilinear`, ...kept].join(","), "-frames:v", "1", "-pix_fmt", alpha ? "rgba" : "rgb24", "-pred", "none", out], { signal });
+    const png = await readOutput(out);
+    if (!alpha) return bytesToDataUrl(png, PNG);
+    const { rgba } = await decodePng(png, false, breathe);
+    return onBlack({ w, h, data: rgba }, breathe);
   }));
 }
 

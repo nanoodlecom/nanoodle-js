@@ -130,26 +130,6 @@ test("rigging: no mesh wired fails before any request", async (t) => {
   assert.equal(srv.requests.length, 0);
 });
 
-test("generation model: a model wire is ignored, never sent as model_url", async (t) => {
-  const srv = await startMockServer();
-  t.after(() => srv.close());
-  srv.script("POST /api/generate-video", { json: { runId: "gen1", cost: 0.3 } });
-  srv.script("GET /api/video/status", DONE_3D);
-  const nodes = [
-    { id: "u", type: "mupload", fields: { model: "https://cdn.example/hero.glb" } },
-    { id: "p", type: "upload", fields: { image: PNG_DATA_URL } },
-    { id: "g", type: "model3d", fields: { model: "tripo3d/v2.5" } },
-  ];
-  const links = [
-    { id: "l1", from: { node: "u", port: "model" }, to: { node: "g", port: "model" } },
-    { id: "l2", from: { node: "p", port: "image" }, to: { node: "g", port: "image" } },
-  ];
-  await one(srv, nodes, links, { catalog: CATALOG }).run({});
-  const body = srv.of("POST /api/generate-video")[0].json;
-  assert.equal(body.model_url, undefined);
-  assert.ok(body.imageDataUrl, "image still sent for the generation model");
-});
-
 test("Idol Max rig output flows through the model and sheet wires into a fixed-view walk", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());

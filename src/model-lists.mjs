@@ -1,6 +1,7 @@
 /**
- * The provider's lists of models. A run asks for one only when a text wire goes into a setting of a step and no catalog
- * was given that has its model: without the list the text cannot be read (wired-settings.mjs).
+ * The provider's lists of models. A run asks for one only when no catalog was given that has the model of a step, and a text
+ * wire goes into a setting of it, which cannot be read without the list (wired-settings.mjs), or it is to make several pictures
+ * (picture-sets.mjs), or a long text or recording goes out in parts, which the list says how long they may be.
  */
 import { answerError, fetchAtHome, retryGet, withinLimit } from "./http.mjs";
 

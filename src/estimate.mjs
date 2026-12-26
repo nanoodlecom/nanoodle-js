@@ -44,18 +44,21 @@
 // only when every price field that applies to its request was read by the
 // pricing path.
 
-import { fieldValue, wholeNumber } from "./values.mjs";
+import { fieldValue } from "./values.mjs";
 import { EDIT_IMG_RE, isFieldWire } from "./graph.mjs";
 import { catItem, MODEL_KINDS, modelId, model3dInputMods, modelOpts } from "./catalog.mjs";
 import { model3dViews, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
-import { imageModelOpts } from "./image-options.mjs";
+import { songSeconds, SONG_SPLITTER, videoSoundSeconds, VIDEO_SOUND_MODEL } from "./linked-sound.mjs";
+import { lengthOf, partsNote, recordingParts, spokenTexts, stepBefore } from "./parts-forecast.mjs";
+import { imageModelOpts, rowOptions } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
-import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CRAFT_EFFORT, SONG_COUNT_RE } from "./model-rules.mjs";
+import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CONVERSION_PRICES, CRAFT_EFFORT, LORA_PRICED_RE, QUALITY_PRICED_RE, SONG_COUNT_RE, ruleFor } from "./model-rules.mjs";
 import { audioSettings, extraParams } from "./audio-params.mjs";
 import { imageSettings, videoSettings } from "./model-settings.mjs";
 import { blockPrice, blockTariffs, megapixelPrice, sourceSize } from "./area-pricing.mjs";
 import { takesLora } from "./lora.mjs";
+import { picturesAsked } from "./picture-sets.mjs";
 import { withKnownSettings } from "./planned-settings.mjs";
 import { optionKey } from "./setting-ports.mjs";
 import { _num, guess, pickByRes, pickObjByRes, probed, quietly, tierEntry, videoLoraOn } from "./price-tables.mjs";
@@ -70,11 +73,13 @@ function pricedModelId(node) {
   if (id) return id;
   if (node.type === "model3d") return MODEL3D_DEFAULT_MODEL;
   if (node.type === "cleanvoice") return CLEANVOICE_DEFAULT_MODEL;
+  if (node.type === "splitsong") return SONG_SPLITTER;
+  if (node.type === "videosound") return VIDEO_SOUND_MODEL;
   return "";
 }
 
 // Fallback assumptions when a run's real quantity isn't knowable up front.
-const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, videoFps: 30 };
+const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, songSeconds: 180, clipSeconds: 5, videoFps: 30 };
 
 function pickDur(p, raw, fields) {
   const f = parseFloat(fields && fields.duration);
@@ -1113,14 +1118,7 @@ function lipsyncAudioSeconds(node, graph, port = "audio") {
 }
 // The length of the sound or clip that the step before hands on: { seconds, known }, `seconds` being null when
 // that step has none. Of several ports the first one with a wire counts, as in the run.
-function sourceSeconds(node, graph, ...ports) {
-  const wires = ((graph && graph.links) || []).filter((l) => l.to && l.to.node === node.id && l.from);
-  const link = ports.map((port) => wires.find((l) => l.to.port === port)).find(Boolean);
-  const source = link && (graph.nodes || []).find((n) => n.id === link.from.node);
-  const length = source && source.fields && source.fields.duration;
-  return isUnset(length) || !(parseFloat(length) > 0) ? { seconds: null, known: false }
-    : { seconds: parseFloat(length), known: graph.ofKnownLength.has(source.id) };
-}
+const sourceSeconds = (node, graph, ...ports) => lengthOf(stepBefore(node, graph, ...ports), graph);
 // Whether what a step hands on is sure to be as long as its `duration` says: an upload, a render3d, or a step
 // that sends the length (`sent`) to a model whose row takes one. An avatar can last as long as its voice instead.
 function keepsLength(node, row, sent, graph) {
@@ -1310,14 +1308,18 @@ function imageRefCount(node, model, graph) {
   return Math.min(ports.size, mi > 0 ? mi : 1);
 }
 
+// Is the listed price the one for this quality? A model that does not declare a quality says nothing about it.
+function isListedQuality(quality, m) {
+  const { values = [], default: usual = "high" } = rowOptions(m).quality ?? {}, at = values.indexOf(String(quality));
+  return at >= 0 && (!QUALITY_PRICED_RE.test(m.id) || at <= values.indexOf(usual));
+}
+
 // What one picture step costs with this size.
 function imageStepUsd(node, m, graph, size) {
   const { pricing } = m, f = { ...node.fields, size };
-  const sp = m.supported_parameters || {}, maxOut = sp.max_output_images || 1, fixed = sp.fixed_image_count || 0;
-  // Only the Image step asks for variations (n). Edit and Inpaint request one image: the runner sends n=1.
-  const asked = node.type === "image" ? Math.max(1, wholeNumber(f.variations, 1)) : 1;
-  const count = fixed > 1 ? fixed : Math.min(maxOut, asked);   // fixed>1 = the model dictates the count; fixed 1 falls through to the variations clamp
-  const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {};
+  const count = picturesAsked({ type: node.type, fields: f }, m);
+  const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {}, job = opts.vector_operation === "convert" && ruleFor(CONVERSION_PRICES, m.id);
+  if (LORA_PRICED_RE.test(m.id) && videoLoraOn(f)) guess("the run sends a LoRA, and the catalog does not say what it adds");
   // A size or quality in modelOpts is priced only where it selects a variant
   // table; an aspect ratio or a scale is no guess where every size bills alike.
   const all = untracked(pricing) || {}, refs = imageRefCount(node, m, graph), rows = blockTariffs(m);
@@ -1326,10 +1328,14 @@ function imageStepUsd(node, m, graph, size) {
     ...(all.per_image && typeof all.per_image === "object" ? Object.keys(all.per_image) : [])]
     .map((s) => quietly(() => imageUsd(all, s, count, refs, opts)))).size > 1;
   freeFormGuesses(imageModelOpts(f.modelOpts), "modelOpts", {
-    sizeRe: IMAGE_SIZE_KEY_RE, media: () => true,
+    sizeRe: IMAGE_SIZE_KEY_RE, media: () => true, lora: () => LORA_PRICED_RE.test(m.id),
     consumed: (k, v) => (typeof v === "string" && Object.keys(all).some((t) => t !== "by_rendering_speed" && imageVariantSelected(all[t], { [k]: v }) === true))
-      || (rows && k === "upscale_factor") || (IMAGE_SHAPE_KEY_RE.test(snakeKey(k)) && !sizeMatters()),
+      || (rows && k === "upscale_factor") || (k === "quality" && isListedQuality(v, m)) || (IMAGE_SHAPE_KEY_RE.test(snakeKey(k)) && !sizeMatters()),
   });
+  if (job) {
+    if (pricing?.per_image?.auto === job.listed) return job.usd * count;
+    guess("the catalog does not say what a conversion costs");
+  }
   const usd = rows ? blockPrice(m, rows, f, sourceSize(node, graph), guess) : null;
   return usd != null ? usd * count : imageUsd(pricing, size, count, refs, opts);
 }
@@ -1416,9 +1422,10 @@ function nodeUnitUsd(node, catItem, graph) {
     if (voiced) {
       let secs = lipsyncAudioSeconds(node, graph);
       if (mediaGone.has("right_audio")) {
-        // LongCat bills the longer one when they speak together, both when they take turns.
-        guess("the catalog bills two voices by the order they speak in, which the estimate does not read");
-        secs = secs + lipsyncAudioSeconds(node, graph, "audio2") || null;
+        // Two people: the longer voice when they speak together, both when they take turns. The catalog says so in words only.
+        guess("the catalog bills two voices by the order they speak in, which it does not give as a price");
+        const other = lipsyncAudioSeconds(node, graph, "audio2"), inTurn = /^(?:left|right)_/.test(String(jobOpts?.order ?? ""));
+        if (secs != null && other != null) secs = inTurn ? secs + other : Math.max(secs, other);
       }
       if (secs != null) {
         if (!quoteFields.lengthHint) ownLength = quoteFields.duration;
@@ -1595,10 +1602,22 @@ function nodeUnitUsd(node, catItem, graph) {
   if (kind === "audio") {
     if (node.type === "transcribe" || node.type === "cleanvoice") {
       // The provider bills the recording, whose length only the step before may state.
-      const { seconds, known } = sourceSeconds(node, graph, "audio", "video");
-      const u = audioUnitUsd(pricing, undefined, seconds, seconds != null);
+      const { seconds, known, count = 1 } = node.type === "transcribe" ? recordingParts(node, m, graph) : sourceSeconds(node, graph, "audio", "video");
+      const u = audioUnitUsd(pricing, undefined, seconds == null ? null : seconds / count, seconds != null); // of one part
       if (!known && quietly(() => audioUnitUsd(pricing, undefined, FAR_SECONDS, true)) !== u) guess("the price follows the length of the recording, which is not known");
-      return (u != null && isFinite(u)) ? u * sampleCount(pricing, m, null) : null;
+      return (u != null && isFinite(u)) ? count * u * sampleCount(pricing, m, null) : null;
+    }
+    if (node.type === "splitsong" || node.type === "videosound") {
+      const isSong = node.type === "splitsong", { seconds, known } = sourceSeconds(node, graph, isSong ? "audio" : "video");
+      const billed = isSong ? songSeconds(seconds ?? EST.songSeconds) : videoSoundSeconds(seconds ?? EST.clipSeconds);
+      if (!known) guess("the price follows the length of what is wired, which is not known");
+      return audioUnitUsd(pricing, undefined, billed, true);
+    }
+    const texts = spokenTexts(node, m, graph);
+    if (texts.length > 1) {
+      const alone = { ...graph, links: graph.links.filter((l) => l.to?.node !== node.id || l.to.port !== "prompt") };
+      const each = texts.map((prompt) => nodeUnitUsd({ ...node, fields: { ...f, prompt } }, m, alone));
+      return each.includes(null) ? null : each.reduce((sum, usd) => sum + usd, 0);
     }
     const chars = (f.prompt || "").length || EST.ttsChars;
     // extraJson goes out last, over the step's own settings (audioParams), and the
@@ -1865,7 +1884,7 @@ function sendsFreeForm(node) {
  *          billable node counts, unpriced>0 ⇒ usd is a lower bound; guessed = billable
  *          nodes whose price is a guess (in strict mode they are also unpriced);
  *          items = one line per billable node, in graph order:
- *          { nodeId, type, kind, model, usd, exact, basis: "catalog"|"guess"|null, guesses? }
+ *          { nodeId, type, kind, model, usd, exact, basis: "catalog"|"guess"|null, guesses?, requests?, requestsAtMost?, note? }
  *          (usd and basis are null when the node could not be priced).
  */
 export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
@@ -1909,6 +1928,7 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
     if (strict && sendsFreeForm(n)) r.guesses = [...r.guesses, FREE_FORM_GUESS];
     const u = r.usd;
     const item = { nodeId: n.id, type: n.type, kind, model: id || null, usd: null, exact: false, basis: null };
+    if (m) Object.assign(item, partsNote(n, m, made));
     items.push(item);
     // A negative figure (a negative maxTokens, say) is not a price: never subtract it.
     if (u == null || !isFinite(u) || u < 0) { unpriced++; continue; }

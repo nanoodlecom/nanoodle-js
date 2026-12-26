@@ -226,7 +226,7 @@ test("network graph still refuses oversized audio inputs before any spend", asyn
   const wf = Workflow.fromJSON({
     nodes: [
       { id: "u", type: "aupload", fields: {} },
-      { id: "s", type: "transcribe", fields: { model: "m" } },
+      { id: "s", type: "llm", fields: { model: "m", prompt: "What is this?" } },
     ],
     links: [
       { from: { node: "u", port: "audio" }, to: { node: "s", port: "audio" } },
@@ -263,7 +263,7 @@ test("oversized audio is accepted when all uses go through local Trim first", as
   assert.equal(result.get("asr"), "short audio");
   assert.deepEqual(uploads, [32044]);
 
-  graph.nodes.push({ id: "direct", type: "transcribe", fields: { model: "fixture-asr" } });
+  graph.nodes.push({ id: "direct", type: "llm", fields: { model: "fixture-llm", prompt: "What is this?" } });
   graph.links.push(wire("source", "direct"));
   await assert.rejects(Workflow.fromJSON(graph, options).run({ Audio: audio }), /too large to send/);
   assert.deepEqual(uploads, [32044]);

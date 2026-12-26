@@ -62,18 +62,18 @@ test("number settings: JavaScript syntax, blank is the default, a bad stored val
 
 test("a wired number is checked before the step sends anything", async () => {
   const graph = (text) => graphOf(
-    [["n", "text", { text }], ["a", "llm", { model: "m", prompt: "p" }]], ["n.text > a.temperature"]);
+    [["n", "text", { text }], ["a", "llm", { model: "m", prompt: "p" }]], ["n.text > a.maxTokens"]);
   const { opts, calls } = stubProvider();
   await assert.rejects(Workflow.fromJSON(graph("abc"), opts).run(), (e) => {
     assert.ok(e instanceof RunError);
     assert.equal(e.result.errors[0].code, "invalid-setting");
-    assert.match(e.message, /temperature expects a number — got "abc"/);
+    assert.match(e.message, /maxTokens expects a number — got "abc"/);
     assert.equal(e.result.costExact, true);
     return true;
   });
   assert.equal(calls.length, 0);
-  await Workflow.fromJSON(graph(" 0.25 "), opts).run();
-  assert.equal(calls[0].body.temperature, 0.25);
+  await Workflow.fromJSON(graph(" 25 "), opts).run();
+  assert.equal(calls[0].body.max_tokens, 25);
 });
 
 test("a decision wired into text arrives as compact JSON", async () => {

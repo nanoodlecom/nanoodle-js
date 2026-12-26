@@ -19,6 +19,7 @@ export const INPUT_SPECS = {
   music:   [{ f: "prompt", label: "Style / prompt", kind: "textarea" }],
   remix:   [{ f: "prompt", label: "Style / direction", kind: "textarea" }],
   tts:     [{ f: "prompt", label: "Text to speak", kind: "textarea" }],
+  videosound: [{ f: "prompt", label: "What you want to hear", kind: "textarea" }],
   // Optional: image-only 3D models run with a photo and no prompt.
   model3d: [{ f: "prompt", label: "3D prompt", kind: "textarea", optional: true }],
   endpoint:[{ f: "prompt", label: "Prompt", kind: "textarea" }],
@@ -33,6 +34,10 @@ export const INPUT_SPECS = {
 // and endpoint modes that may carry a route. Every other select accepts only its options.
 const SIZES = ["1024x1024", "1024x1536", "1536x1024", "auto"];
 const DURATIONS = ["5", "10"];
+
+/** The materials of vendor/qr. "plain" is a color with no texture. */
+const QR_TEXTURES = ["plain", "hedge", "grass", "moss", "snow", "ice", "sand", "slate", "blackMarble", "whiteMarble", "paving", "concrete", "brick", "terracotta", "plaster",
+  "walnut", "oak", "paleWood", "cork", "velvet", "linen", "cotton", "denim", "wool", "leather", "rust"];
 
 const CRAFT_SETTINGS = [
   { f: "model", label: "Model", kind: "model" },
@@ -88,6 +93,7 @@ export const SETTING_SPECS = {
     { f: "prompt", label: "Edit instruction", kind: "textarea" },
     { f: "size", label: "Image size", kind: "select", options: SIZES, open: true, def: "1024x1024" },
     { f: "aspect", label: "Aspect ratio", kind: "select", def: "" },
+    { f: "variations", label: "Variations", kind: "number", def: "1" },
     { f: "seed", label: "Seed", kind: "number" },
   ],
   tvideo: [
@@ -159,6 +165,12 @@ export const SETTING_SPECS = {
     { f: "model", label: "Model", kind: "model" },
     { f: "url", label: "Public link (when nothing is wired)", kind: "text" },
   ],
+  splitsong: [
+    { f: "model", label: "Model", kind: "model" },
+  ],
+  videosound: [
+    { f: "model", label: "Model", kind: "model" },
+  ],
   model3d: [
     { f: "model", label: "Model", kind: "model" },
   ],
@@ -170,11 +182,16 @@ export const SETTING_SPECS = {
   ],
   // Its names are no setting: they are the outputs that the wires start from.
   split: [{ f: "missing", label: "If one is missing", kind: "select", options: ["stop", "empty"], def: "stop" }],
+  compare: [
+    { f: "op", label: "Yes, if the text", kind: "select", options: ["at least", "at most", "equals", "contains"], def: "at least" },
+    { f: "value", label: "This number or word", kind: "text" },
+  ],
   join: [{ f: "sep", label: "Separator (use \\n for a line break)", kind: "text", def: " " }],
   inpaint: [
     { f: "model", label: "Model", kind: "model" },
     { f: "size", label: "Image size", kind: "select", options: SIZES, open: true, def: "1024x1024" },
     { f: "aspect", label: "Aspect ratio", kind: "select", def: "" },
+    { f: "variations", label: "Variations", kind: "number", def: "1" },
     { f: "seed", label: "Seed", kind: "number" },
   ],
   // local media knobs (play.html SETTING_SPECS) — shape-affecting fields for vframes/combine
@@ -252,13 +269,19 @@ export const SETTING_SPECS = {
   ],
   qr: [
     { f: "look", label: "Look", kind: "select", options: ["snow", "lawn", "marble", "walnut", "velvet", "cotton", "plain"], def: "snow" },
+    { f: "codeTexture", label: "Code texture (instead of the look’s, when no material is wired)", kind: "select", options: QR_TEXTURES, def: "" },
+    { f: "codeColor", label: "Code color (instead of the texture’s, when no material is wired)", kind: "color", def: "" },
+    { f: "backTexture", label: "Background texture (instead of the look’s, when no background is wired)", kind: "select", options: QR_TEXTURES, def: "" },
+    { f: "backColor", label: "Background color (instead of the texture’s, when no background is wired)", kind: "color", def: "" },
     { f: "place", label: "Place on the picture", kind: "select", options: ["bottom right", "bottom left", "top right", "top left", "center"], def: "bottom right" },
   ],
   lettering: [
     { f: "font", label: "Font", kind: "select", options: ["rounded", "varsity", "slab", "serif", "script", "western", "blackletter", "retro"], def: "rounded" },
     { f: "finish", label: "Finish", kind: "select", options: ["patch", "thread", "inlay"], def: "patch" },
     { f: "color", label: "Letter color (when no material is wired)", kind: "color", def: "#efe6d2" },
-    { f: "backgroundColor", label: "Background color (when no background is wired)", kind: "color", def: "#27456b" },
+    { f: "backing", label: "Background (when none is wired)", kind: "select", options: ["color", "transparent"], def: "color" },
+    { f: "backgroundColor", label: "Background color (when no background is wired)", kind: "color", def: "#27456b", when: ["backing", "color"] },
+    { f: "shape", label: "Shape (when a background is wired)", kind: "select", options: ["background", "square"], def: "square" },
   ],
   vlettering: [
     // People may write a finish as they read it, such as "Candy cane". Others are refused before the run (lettering.mjs).

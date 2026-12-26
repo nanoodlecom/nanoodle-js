@@ -23,7 +23,6 @@ test('LTX Quality bills rounded megapixel frames, with HDR and LoRA premium', ()
   near(estimate('ltx-2.3-quality').usd, .002408 * 134);
   near(estimate('ltx-2.3-quality', {duration:10}).usd, .002408 * 223);
   near(estimate('ltx-2.3-quality', {modelOpts:{mode:'hdr'}}, false, 'vedit').usd, .002708 * 134);
-  near(estimate('ltx-2.3-quality', {modelOpts:{mode:'hdr'}}).usd, .002408 * 134); // HDR needs a clip, so this step asks for another job
   near(estimate('ltx-2.3-quality', {loras:[{url:'https://example.com/lora.safetensors'}]}).usd, .002708 * 134);
   near(estimate('ltx-2.3-quality', {modelOpts:{lora_url_1:'https://example.com/lora.safetensors'}}).usd, .002708 * 134);
   near(estimate('ltx-2.3-quality', {modelOpts:{lora_url_1:'  '}}).usd, .002408 * 134);

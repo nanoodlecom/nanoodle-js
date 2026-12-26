@@ -106,6 +106,19 @@ export class ResultFiles {
     }
   }
 
+  /** The file behind a link as a data: URL, or null when it cannot be read here. */
+  async open(link) {
+    const { value, error } = await this.collect(link);
+    if (error || isDataUrl(value)) return error ? null : value;
+    if (this.#staysClosed(value)) return null;
+    const { client, step: { signal } } = this;
+    try { return await client.fetchMediaDataUrl(value, { signal }); }
+    catch {
+      throwIfAborted(signal);
+      return null;
+    }
+  }
+
   /** What could not be collected. */
   errors() { return [...this.#found.values()].flatMap(({ error }) => error ?? []); }
 }

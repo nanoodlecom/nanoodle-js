@@ -1,3 +1,5 @@
+import { UNDECLARED_IMAGE_OPTIONS } from "./model-rules.mjs";
+
 // Model knobs may tune generation, but cannot replace node-owned request fields
 // or smuggle routing/authentication settings into an image request.
 export function imageModelOpts(opts) {
@@ -18,11 +20,11 @@ const NO_OPTION = new RegExp("^(?:resolutions|aspect_ratio|image_size|seed|loras
 
 /**
  * The settings that an image model declares in its supported_parameters: name → { values } (a list of
- * texts), { min, max } or {} (anything goes), with the default. `only` is the other choice that one needs:
+ * texts), { min, max }, { onoff: true } or {} (anything goes), with the default. `only` is the other choice that one needs:
  * its name ("size" is the step's own) and the values that will do. `hidden`: the editor does not offer it. Each of
  * its values comes with inputs and prices of its own.
  */
-export function declaredOptions(parameters) {
+function declaredOptions(parameters) {
   const listed = Object.entries(parameters || {}).filter(([, d]) => d != null && typeof d === "object");
   const texts = (list) => (Array.isArray(list) ? list.filter((v) => typeof v === "string" && v) : []);
   const range = (d) => {
@@ -35,7 +37,7 @@ export function declaredOptions(parameters) {
     const values = [d, d.values, d.options].map(texts).find((list) => list.length);
     // Without a default there is one more choice: a blank leaves it to the model.
     if (values) out[name] = { values: values.length > 1 && d.default == null ? ["", ...values] : values, default: d.default, hidden: !!d.settings };
-    else if (d.type === "boolean" || d.type === "string") out[name] = { default: d.default };
+    else if (d.type === "boolean" || d.type === "string") out[name] = { onoff: d.type === "boolean", default: d.default };
     else if (range(d)) out[name] = range(d);
   }
   const sizes = texts(parameters?.resolutions);
@@ -49,6 +51,11 @@ export function declaredOptions(parameters) {
     if (owner) for (const [key, r] of Object.entries(d)) if (r && typeof r === "object" && range(r)) out[key] = { ...range(r), only: [owner, [name]] };
   }
   return out;
+}
+
+/** The same for a catalog row, with the settings of its model that the catalog leaves out. */
+export function rowOptions({ id, supported_parameters: declared }) {
+  return declaredOptions({ ...UNDECLARED_IMAGE_OPTIONS.find(([ids]) => ids.test(id))?.[1], ...declared });
 }
 
 /** The settings saved for one model, cut to what another declares: its names, its values, and what the other choices allow. */

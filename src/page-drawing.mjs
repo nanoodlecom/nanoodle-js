@@ -45,11 +45,17 @@ function drawWith(job, step, fields, pictures, { fetch, signal } = {}) {
   });
 }
 
-/** A JPEG data URL of the words in `fields`, cut from the picture `material` and sewn on `background` when they are given. */
+/**
+ * A data URL of the words in `fields`, cut from the picture `material` and sewn on `background` when they are given. A PNG
+ * when backing is transparent and there is no background, else a JPEG.
+ */
 export const drawLettering = (fields, pictures, options) => drawWith("lettering", "lettering", fields, pictures, options);
 
-/** A JPEG data URL of the QR code for `fields`, on the picture when there is one. */
-export const drawQr = (fields, picture, options) => drawWith("qr", "QR code", fields, { picture }, options);
+/**
+ * The QR code for `fields`: { picture, note }, a JPEG data URL and a remark on its colors, if there is one. `material` is what the
+ * code is made of, `background` what is behind it, and the code lies on `picture` when they are given.
+ */
+export const drawQr = (fields, pictures, options) => drawWith("qr", "QR code", fields, pictures, options);
 
 /**
  * The JPEG data URL of a valid recipe. Steps that share `drawings` share one drawing of equal recipes.

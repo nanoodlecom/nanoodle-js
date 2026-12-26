@@ -65,11 +65,12 @@ test("model-dependent sizes, numbers, flags and option case still run as given",
   await load(fetch).run({}, {
     settings: { "n3.size": "4k", "n3.variations": "2", "n2.temperature": " 0.2 ", "n2.format": "json", "n2.showThinking": "yes", "n3.seed": "" },
   });
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].body.temperature, 0.2);
-  assert.deepEqual(calls[0].body.response_format, { type: "json_object" }); // "json" means the JSON option
-  assert.equal(calls[1].body.size, "4k");
-  assert.equal(calls[1].body.n, 2);
+  const [list, chat, picture, ...more] = calls;
+  assert.deepEqual([list.body, more], [null, []]); // two pictures: the list says whether the model makes them
+  assert.equal(chat.body.temperature, 0.2);
+  assert.deepEqual(chat.body.response_format, { type: "json_object" }); // "json" means the JSON option
+  assert.equal(picture.body.size, "4k");
+  assert.equal(picture.body.n, 2);
 });
 
 test("a value the graph already stores is accepted even outside the known options", async () => {

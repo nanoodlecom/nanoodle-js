@@ -163,9 +163,14 @@ audio, 3D and decision models [work too](https://github.com/nanoodlecom/nanoodle
 Most settings of pictures and sound, such as `aspect` and the language of speech, need the
 image and the audio list in the same way.
 
+With the list, a model that cannot work with what you wired is also refused before anything
+is paid: one that takes no reference, fewer pictures, or only a public link, or one that
+[needs a sound or a picture](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#what-a-model-needs)
+which the step has no input for.
+
 A wire that brings a text, from a `text`, `split` or `llm` step for example, can set a
 length, a shape, a voice or an option of the model, such as `duration`, `size` or
-`modelOpts.quality`. The text is
+`modelOpts.quality`, and turn a switch such as `instrumental`. The text is
 [read as a person would](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#text-wires-into-settings):
 `about 8 seconds` is 8. A run without the list gets it from NanoGPT first, which is free.
 
@@ -274,10 +279,10 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 
 | runs | node types |
 |---|---|
-| local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, comment |
+| local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, compare, comment |
 | local 3D rendering | slice-3d, sprite-stack-render, render3d |
 | local media† | resize, vframes, combine, soundtrack, trim, trimvideo, extractaudio, mixaudio |
-| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint*, vision, decide‖, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts (also in the voice of a recording), transcribe, cleanvoice§, game¶, draw2d¶, build3d¶ |
+| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶ |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
@@ -285,21 +290,38 @@ code, also on a picture), **depthshift** (a picture with a depth map into a movi
 **lettering** (words cut from cloth or any picture) and **vlettering** (words that move, alone
 or over a clip) are local too. They need no key.
 
+**compare** answers yes or no without a model: is the number in a text high enough, or is a
+word in it. Wire its `yes` or `no` into `runIf`, a port of almost every step, and that step
+[only runs](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#run-only-if)
+for that answer.
+
 [Every step with its ports, fields and needs](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-format.md#node-types-and-ports).
 
 - † **Local media:** PNG resizing, trimming of PCM WAV and joining of matching MP4 files
   with `dedup: false` work without FFmpeg. Everything else needs `ffmpeg` and `ffprobe` on your `PATH`.
   An SVG needs Chromium.
-- \* **inpaint:** white in the mask is painted, black is kept.
+- \* **inpaint:** white in the mask is painted, black is kept. A cutout, a picture without its background, is painted over in its shape.
 - ‖ **decide:** picks a picture, chooses a label, scores, or answers yes or no.
 - ‡ **model3d:** turns pictures or a prompt into a 3D file, or works on a file you have.
   The output port is `model`, and models that also give depth, masks, points or a report
   have [ports for those](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#what-a-3d-job-returns).
-- § **cleanvoice:** needs a public `http(s)` link to the sound or video.
+- § **cleanvoice**, **splitsong** (a song into voice, drums, bass and more) and **videosound** (a clip
+  gets the sounds you describe) need a public `http(s)` link to the sound or video.
 - ¶ **game, draw2d, build3d:** a chat model writes a browser game, a drawing or a 3D model as code.
   The step runs it in Chromium and lets the model improve it. See below.
 
 Try [joining two shots](https://github.com/nanoodlecom/awesome-noodles/blob/main/recipes/join-two-shots.md) without a key.
+
+### Long recordings and texts
+
+`transcribe` takes a recording of an hour and more, and `tts` a text of any length up to 40 times the
+limit of its model. What a model does not take whole goes out in parts, one paid request each, and
+you get one result. A recording that is no WAV needs `ffmpeg` for that.
+
+When a part fails or you stop the run, nothing that you paid for is lost: run the same command again,
+with the same `--out`. It sends only what is missing. The parts wait in `unfinished-parts` in that folder.
+In code, the next `wf.run` of the same workflow does that. To keep parts for another process, pass
+`parts: new PartsFolder("./parts")` to `Workflow.load`.
 
 ### Build a game
 
@@ -358,11 +380,15 @@ video, install FFmpeg too.
 
 `qr` makes a code out of a link or a text. With `"look": "plain"` it is black and white and
 needs no other program, except FFmpeg to lay it on a picture that is not a PNG. The other looks,
-such as `snow` and `marble`, need Chromium and about half a minute.
+such as `snow` and `marble`, need Chromium and about half a minute. So does a code that has a color
+or texture of its own, or one behind it (`codeColor`, `backTexture`), or a picture wired to
+`material` or `background`.
 
 `lettering` sews words onto cloth. Wire a picture to `material` or `background` to make the
-letters or the ground from it. An image input can hold a recipe of the editor's Texture maker
-in place of a file, and draws it when it runs. Both are free and need Chromium, like `render3d`.
+letters or the ground from it. `"backing": "transparent"` gives the words alone, as a PNG, and
+`"shape": "background"` a picture in the shape of the wired background. An image input can hold a
+recipe of the editor's Texture maker in place of a file, and draws it when it runs. Both are free and
+need Chromium, like `render3d`.
 Save this as `sign.json`:
 
 ```json

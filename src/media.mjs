@@ -279,7 +279,8 @@ export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, si
     return await retryGet(() => download(async (get) => {
       const r = await fetchDownload(fetchFn, url, { signal: get.signal, ...get.options });
       if (!r.ok) {
-        throw new NanoodleError(`couldn't download ${what} (${r.status}): ${redactUrl(url)}`, { code: "download", status: r.status });
+        const gone = [401, 403, 404, 410].includes(r.status) ? " — its link may have expired" : "";
+        throw new NanoodleError(`couldn't download ${what} (${r.status}): ${redactUrl(url)}${gone}`, { code: "download", status: r.status });
       }
       if (maxBytes && Number(r.headers?.get?.("content-length")) > maxBytes) {
         await discard(r);

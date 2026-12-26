@@ -144,10 +144,9 @@ test("pricing-6: edit reference-image surcharges are priced", () => {
   assert.equal(one("edit", "gpt-image-2.6-flare", { prompt: "x", size: "1k" }, { links: l1, extraNodes: sources(l1) }).item.basis, "guess");
 });
 
-test("pricing-12: an edit requests one image whatever its variations field says", () => {
+test("pricing-12: an edit asks for its variations, as an image does", () => {
   const l1 = [wire("image")];
-  near(one("edit", "flux-2-flex", { prompt: "x", variations: 3 }, { links: l1, extraNodes: sources(l1) }).usd, 0.12);
-  // The Image step still asks for its variations.
+  near(one("edit", "flux-2-flex", { prompt: "x", variations: 3 }, { links: l1, extraNodes: sources(l1) }).usd, 0.36);
   near(one("image", "flux-realism", { prompt: "x", variations: 2 }).usd, 0.1802);
 });
 

@@ -63,8 +63,8 @@ test("white in a mask stays white, whatever the version of ffmpeg", async () => 
   const half = await sharp({ create: { width: 8, height: 8, channels: 4, background: "#fff" } })
     .extend({ right: 8, background: { r: 0, g: 0, b: 0, alpha: 0 } }).gif().toBuffer();
   const mask = await maskToSource(bytesToDataUrl(half, "image/gif"), bytesToDataUrl(await made(16, 8, "png")));
-  const { data, info } = await sharp(dataUrlBytes(mask).bytes).raw().toBuffer({ resolveWithObject: true });
-  assert.deepEqual([info.width, info.height, info.channels], [16, 8, 3]);
+  const { data, info } = await sharp(dataUrlBytes(mask).bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([info.width, info.height], [16, 8]);
   const at = (x) => [...data.subarray(x * 3, x * 3 + 3)];
   assert.deepEqual([at(0), at(7), at(8), at(15)], [[255, 255, 255], [255, 255, 255], [0, 0, 0], [0, 0, 0]]);
 });

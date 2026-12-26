@@ -10,9 +10,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { estimateGraphCost } from "../src/index.mjs";
 import { RUNNERS } from "../src/nodes.mjs";
-import { avatarRefusesPortrait } from "../src/requirements.mjs";
+import { avatarNeedsPortrait } from "../src/requirements.mjs";
 import { NanoClient } from "../src/client.mjs";
 import { isUnset } from "../src/unset.mjs";
+import { videoEntry, videoPorts } from "../src/video-reference.mjs";
 import { PNG_DATA_URL, WAV_DATA_URL } from "./harness/mock-server.mjs";
 
 // Public catalog snapshot, not a payment receipt.
@@ -95,14 +96,16 @@ const withField = (node, field, v) => {
   return { ...node, fields };
 };
 
-// A run refuses a portrait for a model whose catalog row says it takes none.
 const avatarInputs = (model) => ({
   audio: "https://media.invalid/voice.mp3",
-  ...(avatarRefusesPortrait(cats, model) ? {} : { image: PNG_DATA_URL }),
+  ...(avatarNeedsPortrait(cats, model) ? { image: PNG_DATA_URL } : {}),
 });
 
-// A lip-sync model refuses a clip without the sound for the lips.
-const EDIT_INPUTS = { video: "https://media.invalid/in.mp4", audio: "https://media.invalid/voice.mp3" };
+// A lip-sync model refuses a clip without the sound for the lips, and other models refuse the sound.
+const editInputs = (model) => ({
+  video: "https://media.invalid/in.mp4",
+  ...(videoPorts("vedit", videoEntry(cats, model), {}).audio ? { audio: "https://media.invalid/voice.mp3" } : {}),
+});
 
 // For each empty value: the runner sends the same request as for the field
 // left out, and the estimate prices it the same way (usd, basis, reasons).
@@ -144,7 +147,7 @@ test("pricing-3: an empty duration of a video edit or avatar step is sent and pr
   let checked = 0;
   for (const m of cats.video) {
     checked += await assertEmptyAgrees({ id: "v", type: "vedit", fields: { model: m.id, prompt: "x" } }, "duration",
-      EDIT_INPUTS);
+      editInputs(m.id));
     checked += await assertEmptyAgrees({ id: "v", type: "lipsync", fields: { model: m.id, prompt: "x" } }, "duration",
       avatarInputs(m.id));
   }
@@ -159,7 +162,7 @@ test("pricing-3: a video edit or avatar step's length that is not sent is only a
   for (const m of cats.video) {
     const pp = (m.supported_parameters && m.supported_parameters.parameters) || {};
     if (pp.duration || pp.seconds || (m.pricing && m.pricing.unit === "input_video_second")) continue;
-    for (const [type, inp] of [["vedit", EDIT_INPUTS],
+    for (const [type, inp] of [["vedit", editInputs(m.id)],
       ["lipsync", avatarInputs(m.id)]]) {
       const node = { id: "v", type, fields: { model: m.id, prompt: "x" } };
       for (const d of ["1", "3", "10"]) {
@@ -370,7 +373,7 @@ test("pricing-3: an empty image size or variation count is sent and priced as an
     // stored value that is not a number.
     checked += await assertEmptyAgrees({ id: "i", type: "image", fields: { model: m.id, prompt: "a fox" } }, "variations");
     checked += await assertEmptyAgrees({ id: "i", type: "edit", fields: { model: m.id, prompt: "a fox" } }, "size",
-      { image: PNG_DATA_URL, image2: PNG_DATA_URL, image3: PNG_DATA_URL });
+      { image: PNG_DATA_URL });
   }
   assert.equal(checked, cats.image.length * 3 * UNSET.length);
   // A seed goes out as given (0 is a seed) and never changes the price.

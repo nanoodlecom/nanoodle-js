@@ -8,11 +8,10 @@
  * is permissive: no catalog, or a model absent from it, changes nothing, so
  * authored graphs keep their behavior offline. A KNOWN-incapable model has the
  * gated knob stripped (mirrors play's chatModelCan / rawCatItem). Wired media it
- * cannot take is refused before paying when the step is about it, else left out
- * with a warning.
+ * cannot take is refused before anything is paid.
  */
 
-import { RETIRED_DECIDE_MODELS, ruleFor } from "./model-rules.mjs";
+import { NO_PROMPT_MODELS, RETIRED_DECIDE_MODELS, ruleFor } from "./model-rules.mjs";
 
 export function catItem(catalog, kind, id) {
   const wanted = String(id ?? "").trim();
@@ -29,7 +28,7 @@ export const MODEL_KINDS = {
   llm: "chat", vision: "chat", game: "chat", draw2d: "chat", build3d: "chat", decide: "decision", "decide-branch": "decision",
   image: "image", edit: "image", inpaint: "image",
   tvideo: "video", ivideo: "video", vedit: "video", lipsync: "video",
-  music: "audio", remix: "audio", tts: "audio", transcribe: "audio", cleanvoice: "audio",
+  music: "audio", remix: "audio", tts: "audio", transcribe: "audio", cleanvoice: "audio", splitsong: "audio", videosound: "audio",
   model3d: "model3d",
 };
 
@@ -65,9 +64,10 @@ export function pricingAdvertisesRefs(pricing) {
   return !!(mm && mm.reference_to_video != null);
 }
 
-/** Does the catalog say that this image model works from the picture alone, such as one that removes the background? */
+/** Does this image model work from the picture alone, such as one that removes the background? The catalog says so, and without it our own list. */
 export function takesNoPrompt(catalog, model) {
-  return catItem(catalog, "image", model)?.supported_parameters?.prompt_length?.status === "not_applicable";
+  const says = catItem(catalog, "image", model)?.supported_parameters?.prompt_length?.status;
+  return says ? says === "not_applicable" : NO_PROMPT_MODELS.has(String(model ?? "").trim());
 }
 
 /** Permissive capability probe: false only when the catalog lists the model's capabilities without the flag. */
@@ -112,19 +112,8 @@ export function model3dReturns(catalog, id) {
   return { returns, picture: ports.length === 1 ? ports[0] : undefined };
 }
 
-/** The input kinds the catalog states for a video model, or null when it says nothing about them. */
-export function videoInputMods(catalog, model) {
-  const a = catItem(catalog, "video", model)?.architecture || {};
-  if (Array.isArray(a.input_modalities)) return a.input_modalities;
-  return a.modality ? String(a.modality).split("->")[0].split("+") : null;
-}
-
-// Video-edit models that take a character/reference still AND a driver video but no text prompt
-// (architecture image+video->video: Wan 2.2 Animate replace/animate, Kling / PixVerse motion
-// control, P-Video Animate). Text+image+video "unified" models are excluded: for them an image
-// usually switches the job to image→video and drops the source clip. Catalog miss → true.
-export function vEditTakesImage(catalog, model) {
-  if (!catItem(catalog, "video", model)) return true;
-  const mods = videoInputMods(catalog, model) ?? [];
-  return mods.includes("image") && mods.includes("video") && !mods.includes("text");
+/** The input kinds of a video row, such as text and image. The two lists of a row differ on a few models, and the editor goes by this one. */
+export function inputMods({ architecture }) {
+  const { modality, input_modalities: listed } = architecture || {};
+  return modality ? String(modality).split("->")[0].split("+") : Array.isArray(listed) ? listed : [];
 }

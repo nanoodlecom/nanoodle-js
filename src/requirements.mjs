@@ -5,32 +5,40 @@
 import { airParams } from "./air.mjs";
 import { LONGEST_MIX, MIX_TOO_LONG, NO_SOUND, startOf } from "./audio-mix.mjs";
 import { extraParams, remixTrack } from "./audio-params.mjs";
-import { catItem, chatModelCan, model3dInputMods, modelId, modelOpts, MODEL3D_IMAGE_DEFAULT, takesNoPrompt, videoInputMods } from "./catalog.mjs";
+import { catItem, chatModelCan, model3dInputMods, modelId, modelOpts, MODEL3D_IMAGE_DEFAULT, takesNoPrompt } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
+import { checkCompareValue, compareText } from "./compare.mjs";
 import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { checkDocument, checkKnownRequest } from "./documents.mjs";
 import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, SOUND_PORT_RE, VID_PORT_RE, optionalNode } from "./graph.mjs";
 import { checkFilmWords, checkFinish, checkWords } from "./lettering.mjs";
+import { NO_CLIP, NO_SONG, NO_WISH } from "./linked-sound.mjs";
+import { checkHeldRecording } from "./long-recording.mjs";
 import { loraParams } from "./lora.mjs";
 import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
-import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
-import { checkJsonSettings, placePictures, planPictures } from "./model3d-request.mjs";
-import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, ruleFor } from "./model-rules.mjs";
+import { checkLinks, checkVideoLinks } from "./link-only.mjs";
+import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
+import { checkJsonSettings, checkPaintModel, placePictures, planPictures } from "./model3d-request.mjs";
+import { checkNeeds, checkPortCap } from "./model-needs.mjs";
+import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, PROMPT_OPTIONAL_RE, ruleFor } from "./model-rules.mjs";
 import { checkMaskSource } from "./mask.mjs";
+import { checkEachOption } from "./open-options.mjs";
 import { inputMedia } from "./public-link.mjs";
-import { checkQrPicture, qrContents } from "./qr-code.mjs";
+import { checkQrPicture, checkSides, qrContents } from "./qr-code.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { SETTING_SPECS } from "./io-specs.mjs";
+import { checkHeldLength } from "./sound-limit.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
-import { optionKey } from "./setting-ports.mjs";
+import { leastSound } from "./sound-files.mjs";
+import { checkSpeechTexts, textsToSpeak } from "./speech-parts.mjs";
 import { checkNames, splitText } from "./split-text.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
 import { transcriptFields, transcriptSource } from "./transcript.mjs";
-import { choiceOptions, jsNumber, wholeNumber } from "./values.mjs";
+import { choiceOptions, jsNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
-import { checkQuote, checkVideoWires, decidesInputs, videoEntry } from "./video-reference.mjs";
+import { checkQuote, checkVideoPorts, checkVideoWires, videoEntry } from "./video-reference.mjs";
 import { checkVoiceSample } from "./voice-sample.mjs";
 
 const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio input";
@@ -49,6 +57,8 @@ const REQUIRED_PORTS = {
   trim: { audio: AUDIO },
   lipsync: { audio: AUDIO },
   remix: { audio: "no audio — wire a source track into the audio port" },
+  splitsong: { audio: NO_SONG },
+  videosound: { video: NO_CLIP },
   depthshift: { image: IMAGE, depth: "no depth input — wire a depth map (e.g. model3d's depth port from MoGe)" },
   render3d: { model: "render3d: connect a model first" },
   "slice-3d": { model: "Wire a 3D model into Slice 3D." },
@@ -72,6 +82,7 @@ const NO_PROMPT = {
   music: "no prompt — describe the track",
   tts: "no text — give the Speech node something to say",
   remix: "no prompt — describe the cover / extension first",
+  videosound: NO_WISH,
 };
 const VIDEO_STEPS = new Set(["tvideo", "ivideo", "vedit", "lipsync"]);
 const IMAGE_STEPS = new Set(["image", "edit", "inpaint"]);
@@ -119,12 +130,6 @@ export function avatarNeedsPortrait(catalog, model) {
   return !m || !!((m.capabilities || {}).image_to_video) || !!m.i2v;
 }
 
-/** Does the catalog say that this avatar model takes no portrait? A row that lists nothing about it does not. */
-export function avatarRefusesPortrait(catalog, model) {
-  const m = catItem(catalog, "video", String(model ?? "").trim());
-  return !avatarNeedsPortrait(catalog, model) && (Object.keys(m.capabilities || {}).length > 0 || m.i2v === false);
-}
-
 /** Characters of a request that are kept free for an avatar's picture. Enough for any JPEG at its smallest. */
 const PORTRAIT_SHARE = 512 * 1024;
 /** Characters that a second of sound takes as a Trim step makes it: 16-bit mono WAV at 16 kHz, in base64. */
@@ -165,27 +170,21 @@ export function deliveredLists(inp) {
   return new Map(Object.entries(inp || {}).filter(([, value]) => Array.isArray(value) && value.length > 1).map(([port, value]) => [port, value.length]));
 }
 
-/** How many pictures the `images` port of a step will bring, 0 as long as nobody knows. A list of one is only certain when the catalog knows the model. */
-export function plannedPictures(node, fields, pending, catalog) {
-  const makes = node.type === "image" && !pending.has("model") && !pending.has("variations")
-    && catItem(catalog, "image", modelId({ fields }))?.supported_parameters;
-  if (!makes || makes.fixed_image_count > 1) return 0;
-  return Math.min(Math.max(1, wholeNumber(fields.variations, 1)), makes.max_output_images || 1) === 1 ? 1 : 0;
-}
-
 /**
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, picture?: () => object, pending?: Set<string>, catalog?: object, textWired?: boolean }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, picture?: () => object, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean }} given
  *   media: what a port will carry, where the graph already holds it.
+ *   link: whether a port brings a "file", an "http" or an "https" link, where that is known.
  *   picture: what is known of the picture on the port `image` (known-picture.mjs).
+ *   spoken: the text of a Speech step that is known although a wire brings it.
  *   textWired: whether a wire takes the text of a Document input.
  *   lists: the ports that bring a list of pictures, with their number, or 0 as long as nobody knows it.
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), picture = () => ({}), pending = new Set(), catalog = null, textWired = false }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, picture = () => ({}), spoken, pending = new Set(), catalog = null, textWired = false }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -208,26 +207,31 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   }
 
   if (type === "split") checkSplit(f, { ports, media, known });
+  if (type === "compare") checkCompare(f, { ports, media, known });
   if (type === "game" && known("game") && !has("game") && filled(f.game) && !/^\s*(?:<|data:|https?:)/i.test(f.game)) {
     throw new NanoodleError("the saved game is neither a page nor a link to one — choose the .html file again", { code: "invalid-input" });
   }
 
-  if (type === "lipsync" && known("model") && has("image") && avatarRefusesPortrait(catalog, f.model)) {
-    throw unsupported(`${modelId({ fields: f })} takes no portrait — remove the image wire, or pick a model that animates one`);
-  }
-  if (type === "vedit" && known("model") && has("image") && videoInputMods(catalog, f.model)?.includes("image") === false) {
-    throw unsupported(`${modelId({ fields: f })} takes no character image — remove the image wire, or pick a model that does`);
-  }
   if (type === "lipsync" && known("model") && avatarNeedsPortrait(catalog, f.model) && !has("image")) throw missing(IMAGE);
-  if (type === "edit") checkEditImages(f, { known, has, count, lists, catalog });
+  const row = known("model") && (IMAGE_STEPS.has(type) || VIDEO_STEPS.has(type)) ? catItem(catalog, VIDEO_STEPS.has(type) ? "video" : "image", modelId(node)) : null;
+  if (row && type === "image") checkNeeds(type, row);
+  if (type === "edit") checkEditImages(node, { known, has, ports, lists, pending, catalog, row });
   for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
   if (VIDEO_STEPS.has(type) && known("model", "modelOpts")) {
-    const entry = videoEntry(catalog, modelId(node));
-    checkQuote(entry, modelOpts(node));
-    if (![...pending].some((port) => decidesInputs(entry, optionKey(port) ?? ""))) checkVideoWires(type, entry, modelOpts(node), [...ports.keys()].filter(has), media);
+    const entry = videoEntry(catalog, modelId(node)), wired = [...ports.keys()].filter(has);
+    checkEachOption(node, pending, catalog, (opts) => {
+      checkVideoPorts(type, entry, opts, wired);
+      if (row) checkNeeds(type, row);
+      checkQuote(entry, opts);
+      checkVideoWires(type, entry, opts, wired, media);
+      checkVideoLinks(type, entry, opts, wired, link);
+    });
   }
+  checkLinks(type, node, { has, known, link, catalog });
   if (type === "tts" && known("model")) {
-    checkVoiceSample(modelId(node), { wired: has("audio"), sound: media.get("audio"), fields: known("extraJson") ? f : undefined, catalog });
+    const text = spoken ?? (known("prompt") ? f.prompt : null);
+    checkSpeechTexts(textsToSpeak({ ...node, type }, String(text ?? ""), { catalog }));
+    checkVoiceSample(modelId(node), { wired: has("audio"), link: link("audio"), fields: known("extraJson") ? f : undefined, catalog });
   }
   if (type === "composite" && count(EDIT_IMG_RE) < 2) throw missing("composite: wire at least two images");
   if (type === "combine" && count(CLIP_PORT_RE, VID_PORT_RE) < 2) throw missing("wire at least two clips to combine");
@@ -249,10 +253,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     const ok = endpointUrlOk(endpointResolveTarget({ ...node, fields: f }).url);
     if (ok !== true) throw new NanoodleError(ok, { code: "invalid-setting" });
   }
-  if (type === "cleanvoice") {
-    const source = ["audio", "video"].find(has);
-    if (source ? media.get(source) : known("url")) cleanVoiceSource({ [source]: media.get(source) }, f);
-  }
+  if (type === "cleanvoice" && !has("audio") && !has("video") && known("url")) cleanVoiceSource({}, f);
   if (type === "transcribe") {
     if (!has("audio") && known("url")) transcriptSource(null, f.url);
     if (known("model", "output")) transcriptFields(f.output, catItem(catalog, "audio", f.model));
@@ -283,8 +284,8 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (IMAGE_STEPS.has(type) && known("model", "customCivitaiAir")) airParams(step);
   if (EXTRA_JSON_STEPS.has(type) && known("extraJson")) {
     const { lyrics = f.lyrics } = extraParams(f);
-    if ((type === "music" || type === "remix") && known("model", "lyrics") && !filled(lyrics) && AUDIO_LYRICS_MODEL_RE.test(modelId(step))) {
-      throw missing(`${modelId(step)} needs Lyrics — fill the Lyrics field of this step`);
+    if (known("model", "lyrics") && !filled(lyrics) && AUDIO_LYRICS_MODEL_RE.test(modelId(step))) {
+      throw missing(/\/extend-song$/i.test(modelId(step)) ? "This model needs lyrics. Type them in the Lyrics box or connect a text." : `${modelId(step)} needs Lyrics — fill the Lyrics field of this step`);
     }
   }
 
@@ -295,7 +296,10 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   checkLimits(type, f, known);
   const [fields, check] = SETTINGS_CHECK[type] || [];
   if (check && known(...fields)) check(f);
-  if (type === "qr" && known("text")) checkQrPicture(f.text, picture());
+  if (type === "qr") {
+    checkSides(f, has);
+    if (known("text")) checkQrPicture(f.text, picture());
+  }
 }
 
 /**
@@ -305,15 +309,16 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
 function checkHeldMedia(type, f, { media, ports, known, catalog }) {
   const held = (port) => { const v = media.get(port); return typeof v === "string" && /^data:/i.test(v) ? v : ""; };
   const tooLarge = (message) => new NanoodleError(message, { code: "body-too-large" });
-  if (type === "remix" && held("audio") && known("model", "extraJson")) remixTrack({ type, fields: f }, held("audio"), catItem(catalog, "audio", f.model));
+  // A sound can go out in a smaller copy.
+  const track = type === "remix" && held("audio");
+  if (track && known("model", "extraJson")) remixTrack({ type, fields: f }, leastSound(track) < track.length ? "data:audio/wav," : track, catItem(catalog, "audio", f.model));
   if (type === "llm") for (const port of ["audio", "video"]) if (held(port)) checkInlineClip(held(port), port);
   if (type === "llm" && held("document")) {
     const typed = (field) => (known(field) ? String(f[field] ?? "").trim() : "");
     checkKnownRequest(held("document"), typed("prompt"), [typed("system"), ...["audio", "video"].map((port) => held(port).slice(held(port).indexOf(",") + 1))]);
   }
-  if (type === "transcribe" && /;base64,/i.test(held("audio")) && held("audio").length > TRANSCRIBE_MAX_BYTES / 3 * 4 + 200) {
-    throw tooLarge("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; cut it with a Trim audio step, or use a public https link");
-  }
+  if (known("model")) checkHeldLength({ type, fields: f }, media, catalog);
+  if (type === "transcribe" && known("model")) checkHeldRecording(held("audio"), { model: modelId({ fields: f }), row: catItem(catalog, "audio", f.model) });
   // Other steps make a picture smaller. This one's has to keep the size of its mask.
   const source = ports.has("image") ? held("image") : known("image") && /^data:/i.test(f.image) ? f.image : "";
   if (type === "inpaint" && source.length > MEDIA_INLINE_MAX) throw tooLarge("the image to repaint is too large to inline (~4 MB send limit) — use a smaller image");
@@ -324,6 +329,14 @@ function checkSplit(f, { ports, media, known }) {
   checkNames(f);
   const text = ports.has("text") ? media.get("text") : "";
   if (text !== undefined && known("missing")) splitText(f, text);
+}
+
+/** Compare fails for sure without a text, with a value that fits none, and with a text that is known by now and can't be compared. */
+function checkCompare(f, { ports, media, known }) {
+  if (!ports.has("text")) throw missing("There is no text to compare.");
+  if (!known("value")) return;
+  checkCompareValue(f);
+  if (media.get("text") !== undefined) compareText(f, media.get("text") ?? "");
 }
 
 /** A document needs a model that the catalog says reads one. Others would be paid for an answer about nothing. */
@@ -342,7 +355,11 @@ function checkLimits(type, f, known) {
   }
 }
 
-function checkEditImages(f, { known, has, count, lists, catalog }) {
+function checkEditImages(node, { known, has, ports, lists, pending, catalog, row }) {
+  const f = node.fields, wired = [...ports.keys()].filter((port) => EDIT_IMG_RE.test(port) && has(port));
+  const cap = row?.supported_parameters?.max_input_images > 0 ? row.supported_parameters.max_input_images : 1;
+  if (row) checkPortCap(wired, { cap, model: row.name || row.id, nameOf: (port) => port.replace(/(?=\d)/, " "), kind: "image" });
+  if (row) checkNeeds("edit", row);
   // Read the slots themselves: compacting them would promote a lone `image2` garment into the
   // person slot and buy a silently wrong result.
   const roles = known("model") && ruleFor(IMG_INPUT_ROLES, String(f.model || "").trim());
@@ -359,13 +376,11 @@ function checkEditImages(f, { known, has, count, lists, catalog }) {
       throw new NanoodleError(`${f.model} takes one picture as the ${roles[crowded]} (${port}), but its wire brings ${lists.get(port)} — wire a single picture there`, { code: "invalid-input" });
     }
   }
-  if (!count(EDIT_IMG_RE)) throw missing(IMAGE);
-  // Upscalers, vector conversion and models that work from the picture alone need no instruction.
-  if (known("model", "modelOpts", "prompt") && !has("prompt") && !filled(f.prompt) && !/upscal/i.test(f.model || "")
-      && !takesNoPrompt(catalog, f.model)
-      && !(f.model === "ideogram/vector" && f.modelOpts?.vector_operation === "convert")) {
-    throw missing("no edit instruction");
-  }
+  if (!wired.length) throw missing(IMAGE);
+  const optional = !known("model", "modelOpts", "prompt") || has("prompt") || filled(f.prompt) || takesNoPrompt(catalog, modelId(node)) || PROMPT_OPTIONAL_RE.test(modelId(node));
+  if (!optional) checkEachOption(node, pending, catalog, (opts) => {
+    if (modelId(node) !== "ideogram/vector" || opts.vector_operation !== "convert") throw missing("no edit instruction");
+  });
 }
 
 function checkDecide(f, { known, has, images: ports, lists, limits }) {
@@ -391,8 +406,11 @@ function checkModel3d(f, { known, has, ports, count, hasPortOrField, catalog }) 
   const wired = [...ports.keys()].filter((port) => EDIT_IMG_RE.test(port) && has(port)).map((port) => +port.slice(5) || 1);
   if (!ports.has("image") && filled(f.image)) wired.push(1);
   const plan = planPictures({ catalog, model, wired: wired.sort((a, b) => a - b), mesh: has("model"), reference: has("reference") });
-  if (known("modelOpts")) checkJsonSettings(placePictures(opts, plan, () => null, null), catalog, model);
-  if (takes.mesh !== false && has("model")) return;
+  if (known("modelOpts")) {
+    checkJsonSettings(placePictures(opts, plan, () => null, null), catalog, model);
+    checkPaintModel(opts, wired.length > 0 || has("reference"), catalog, model);
+  }
+  if (has("model")) return;
   const fromScratch = MESH_MODE_MODELS.has(model) && !(known("modelOpts") && opts.input_mode === "mesh");
   if (takes.mesh && !fromScratch) throw missing("Connect a model first.");
   const image = takes.image && wired.length > 0, prompt = takes.text && hasPortOrField("prompt");

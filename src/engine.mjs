@@ -3,8 +3,8 @@
  * `maxConcurrency` at a time. Workflow.run() resolves names, values and preflight checks first
  * (workflow.mjs); what a step does is in nodes.mjs.
  */
-import { isBranchDecider } from "./branches.mjs";
-import { modelId } from "./catalog.mjs";
+import { answersYesNo, isRunIf } from "./branches.mjs";
+import { catItem, modelId, MODEL_KINDS } from "./catalog.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { endpointResolveTarget } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
@@ -14,9 +14,13 @@ import { isLocalLink } from "./local-link.mjs";
 import { soundFor } from "./local-media.mjs";
 import { readFileOfKind, redactUrl } from "./media.mjs";
 import { checkMissingFiles, checkStillRender } from "./missing-outputs.mjs";
-import { feedsGlbStep, moveViews } from "./model3d-request.mjs";
+import { isMeshLink, meshReaders, moveViews } from "./model3d-request.mjs";
+import { withModelLists } from "./model-lists.mjs";
 import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
+import { closedLink, isUsersLink, LINKED_SOUND_STEPS, writtenLink } from "./own-links.mjs";
+import { inParts, withPart } from "./paid-parts.mjs";
+import { outputOf } from "./picture-sets.mjs";
 import { storedSettings } from "./planned-settings.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
 import { withoutQuietWires } from "./quiet-wires.mjs";
@@ -31,13 +35,11 @@ import { fillWiredSettings } from "./wired-settings.mjs";
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
 /** The data inputs that take text, with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
-const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list)$/;
+export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list)$/;
 /** What a file has to be for a port that takes one: the first part of its type. */
 const kindOfPort = (port) => (/audio/.test(port) ? "audio" : /vid/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
 /** The ports that take a whole list of pictures. */
 const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
-/** The steps that take the link to a sound as a setting too, and the links that they take. */
-const LINKED_SOUND_STEPS = { transcribe: /^https:/i, cleanvoice: /^https?:/i };
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d", "game"]);
 
 export function mediaOutputKeys(node, out) {
@@ -87,7 +89,7 @@ async function publishNodeMedia(files, node, out, { foreign, leftOut }) {
       const chosen = await files.collect(out.image);
       published.image = chosen.error ? kept[0].value : chosen.value;
       pictures.forEach(({ error }, i) => {
-        if (error) leftOut(`picture ${i + 1} of ${pictures.length} could not be collected and is left out (${error.message})`, error.url);
+        if (error) leftOut(`picture ${i + 1} of ${pictures.length} could not be collected and is left out (${error.message})`, error.url, `picture${i + 1}`);
       });
       return published;
     }
@@ -142,7 +144,7 @@ const isMediaValue = (value) => /^(?:data|blob):/i.test(value) || (/^https?:/i.t
  * Does this wire bring an input, and not a value for a field? The url and mode of a custom endpoint are inputs too:
  * endpointResolveTarget joins a path like "/post" from a Choice onto the typed host.
  */
-const isInput = (n, link, source) => !isFieldWire(n, link, source) || (n.type === "endpoint" && (link.to.port === "url" || link.to.port === "mode"));
+const isInput = (n, link, source, value) => !isFieldWire(n, link, source) || isMeshLink(n, link, () => value) || (n.type === "endpoint" && (link.to.port === "url" || link.to.port === "mode"));
 const isBlank = (value) => value == null || (typeof value === "string" && value.trim() === "");
 
 function foreignLink(value) {
@@ -196,8 +198,8 @@ function slots(limit) {
 const newRecord = (status) => ({ status, out: null, error: null, costUsd: null, ms: null, runId: null });
 
 class GraphRun {
-  constructor({ client, catalog, promptCaps, warn, plan, controller, maxConcurrency, onProgress }) {
-    Object.assign(this, plan, { client, catalog, promptCaps, warn });
+  constructor({ client, catalog, promptCaps, parts, warn, plan, controller, maxConcurrency, onProgress }) {
+    Object.assign(this, plan, { client, catalog, promptCaps, parts, warn });
     this.controller = controller;
     this.signal = controller.signal;
     this.foreign = foreignSteps(this.order, this.inbound);
@@ -218,6 +220,7 @@ class GraphRun {
     this.promptTrims = [];
     this.lostFiles = new Map(); // "node.port" → the link of a file that could not be collected, "node." when its port is not known
     this.warnings = [];
+    this.lists = new Map(); // kind of model → its list from the provider
     this.drawings = new Map();
     this.cost = { total: 0, exact: true, balance: null };
     this.over = false;
@@ -288,18 +291,19 @@ class GraphRun {
   /** Wait for the step's wires. Returns the values they carry, or null when the step is skipped. */
   async gather(step) {
     const { n, rec } = step;
-    let inbound = this.inbound.get(n.id);
-    for (const l of inbound) await this.settled.get(l.from.node);
+    let active = this.arriving.get(n.id);
+    for (const l of active) await this.settled.get(l.from.node);
     if (this.branches) {
-      inbound = this.branches.activeLinks(n.id, (id) => (this.nodes[id]?.status === "done" ? this.nodes[id].out : null));
-      if (inbound === null) { this.skip(step, "branch"); return null; }
+      // A step that failed and was skipped for it has given nothing, so it opens no "run only if".
+      active = this.branches.activeLinks(n.id, (id) => (this.nodes[id].status === "done" || this.nodes[id].skipReason === "error" ? this.nodes[id].out : null), (link) => this.valueOf(link));
+      if (active === null) { this.skip(step, "branch", this.branches.byRunIf(n.id) ? { byRunIf: true } : {}); return null; }
     }
-    const supplied = [], skipped = [];
+    const inbound = active.filter((link) => !isRunIf(link)), supplied = [], skipped = [];
     let failed = null, gatedBy = null, offRoute = false;
-    for (const link of inbound) {
+    for (const link of active) {
       const source = this.nodes[link.from.node];
       if (source.status === "done") {
-        const value = source.out?.[link.from.port];
+        const value = isRunIf(link) ? null : this.valueOf(link);
         if (value != null) supplied.push({ link, value });
       } else if (source.skipReason === "error") skipped.push(link.from.node);
       else if (source.status === "gated") gatedBy ??= link.from.node;
@@ -322,7 +326,7 @@ class GraphRun {
       this.skip(step, "gated", { gatedBy });
       return null;
     }
-    const unanswered = this.unansweredWire(inbound);
+    const unanswered = this.unansweredWire(active);
     if (unanswered && !this.outbound.get(unanswered.from.node).some((link) => this.carries(link))) {
       throw new NanoodleError(`${this.nameOf(unanswered.from.node)} returned no ${unanswered.from.port}, which this step is wired to — `
         + "wire the output that it did return, or change its mode", { code: "missing-input" });
@@ -334,17 +338,27 @@ class GraphRun {
     }
     checkMissingFiles(inbound, {
       out: (id) => (this.nodes[id].status === "done" ? this.nodes[id].out : null),
+      brings: (link) => this.carries(link),
       lost: ({ from }) => this.lostFiles.get(`${from.node}.${from.port}`) ?? this.lostFiles.get(from.node + "."),
-      is3d: (id) => this.byId.get(id).type === "model3d",
+      typeOf: (id) => this.byId.get(id).type,
+      made: (id) => (this.nodes[id].out.images?.length ?? 1) + this.lostPictures(id),
       nameOf: (id) => this.nameOf(id),
     });
-    checkStillRender(inbound, (id) => this.byId.get(id).type === "render3d" && this.nodes[id].out?.image != null, (link) => this.carries(link));
+    const madePicture = ({ image, video } = {}) => image != null && video == null;
+    checkStillRender(inbound, (id) => (madePicture(this.nodes[id].out ?? undefined) ? this.byId.get(id).type : undefined), (link) => this.carries(link));
     const conflict = competingInputIssues(supplied.map(({ link }) => link))[0];
     if (conflict) throw new NanoodleError(conflict, { code: COMPETING_INPUT_WIRES });
     return withoutQuietWires(n, this.fields.get(n.id), supplied, (id) => ({ node: this.byId.get(id), out: this.nodes[id].out }));
   }
 
-  carries({ from }) { return this.nodes[from.node]?.out?.[from.port] != null; }
+  /** What a wire brings, nothing while its step has no result. */
+  valueOf({ from: { node, port } }) {
+    return outputOf(this.byId.get(node).type, this.nodes[node]?.out, port, (k) => this.lostFiles.has(`${node}.picture${k}`));
+  }
+
+  carries(link) { return this.valueOf(link) != null; }
+
+  lostPictures(id) { return [...this.lostFiles.keys()].filter((key) => key.startsWith(`${id}.picture`)).length; }
 
   /**
    * A wire from a custom endpoint that returned nothing for this step: its mode can be switched to another kind of
@@ -366,7 +380,7 @@ class GraphRun {
       isFieldWire(n, link, this.byId.get(link.from.node)) && (!brought.has(link.to.port) || isSettingPort(n.type, link.to.port))), this);
     for (const { link, value } of supplied) {
       const { port } = link.to;
-      if (isInput(n, link, this.byId.get(link.from.node))) continue;
+      if (isInput(n, link, this.byId.get(link.from.node), value)) continue;
       if (isSettingPort(n.type, port)) texts.set(port, wiredText(value));
       else fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
     }
@@ -390,7 +404,7 @@ class GraphRun {
     let inp = {};
     for (const { link, value } of supplied) {
       const { port } = link.to;
-      if (isInput(n, link, this.byId.get(link.from.node))) inp[port] = TEXT_PORT.test(port) ? wiredText(value) : await this.wiredMedia(n, link, value, signal);
+      if (isInput(n, link, this.byId.get(link.from.node), value)) inp[port] = TEXT_PORT.test(port) ? wiredText(value) : await this.wiredMedia(n, link, isMeshLink(n, link, () => value) ? value.trim() : value, signal);
     }
     const saved = this.fields.get(n.id).model;
     if (n.type === "model3d" && fields.model !== saved) inp = moveViews(inp, saved, fields.model, this.catalog);
@@ -443,20 +457,13 @@ class GraphRun {
     if (!paid && !(home && endpoint)) return media;
     if (!home && isLocalLink(this.client.baseUrl)) return media;
     const kind = kindOfPort(to.port), key = `${kind} ${media}`;
-    const refuse = (why, instead) => { throw new NanoodleError(`NanoGPT can't open ${redactUrl(media)}, which is on your own computer or network, and ${why}. ${instead}, or use a public link`, { code: "download", url: media }); };
-    if (!home && !this.isUsersLink(media)) refuse("only an input step or a custom endpoint may bring such a link", "Put the file into an input step");
+    if (!home && !isUsersLink(media, [...this.byId.values()].map(({ id, type }) => ({ type, fields: this.fields.get(id) })))) throw writtenLink(media);
     const { signal } = this.reading, read = () => withSignal(() => readFileOfKind(media, kind, { fetch: this.client.fetch, signal }), signal);
     if (!this.localFiles.has(key)) this.localFiles.set(key, read());
     // The server may still be writing it, and without it the step cannot be paid for.
     const file = await this.localFiles.get(key) ?? (paid && home ? await read() : null);
     if (file || !paid) return file ?? media;
-    refuse(`the ${kind} could not be read there`, home ? "Have your server return the file itself" : "Put the file itself into the input step");
-  }
-
-  /** Did the user put this link into an input step of the graph, or into the setting of a step that takes one? */
-  isUsersLink(media) {
-    const held = ({ type }, f) => (/upload$/.test(type) ? Object.values(f) : type in LINKED_SOUND_STEPS ? [f.url] : []);
-    return [...this.byId.values()].some((n) => held(n, this.fields.get(n.id) ?? {}).some((v) => typeof v === "string" && v.trim() === media.trim()));
+    throw closedLink(media, `the ${kind} could not be read there`, home ? "Have your server return the file itself" : "Put the file itself into the input step");
   }
 
   /**
@@ -546,6 +553,15 @@ class GraphRun {
     throwIfAborted(signal);
   }
 
+  /** The catalog row of the step's model. When no list has it, the provider's is asked for, once in a run. */
+  async findRow({ node }) {
+    const kind = MODEL_KINDS[node.type], id = modelId(node), known = () => catItem(this.catalog, kind, id);
+    if (known() || this.missingLists.includes(kind)) return known();
+    this.lists.has(kind) || this.lists.set(kind, withModelLists(this.client, {}, [kind], this.signal));
+    const rows = (await this.lists.get(kind))[kind];
+    return catItem({ [kind]: rows }, kind, id);
+  }
+
   /** Count what an answer said its request cost, or that it did not say. */
   count(step, c) {
     const { rec } = step, { cost } = this;
@@ -607,15 +623,24 @@ class GraphRun {
         },
       } : {}),
     };
+    const progress = (message) => report({ type: "node-progress", nodeId: n.id, name, message });
+    // A payment for one request at a time has to end with its step.
+    const sendParts = (job) => inParts({ ...job, name: `${client.baseUrl} ${n.id} ${job.name}`, store: this.parts, lingers: !this.canPay });
     return {
       // onText hears the answer grow. A payment for one request at a time (x402) is not streamed.
       chat: (messages, model, opts, onText) => client.chat(messages, model, opts, onText && !this.canPay ? { ...io, onText } : io),
       decide: (body) => client.decide(body, io),
       image: (args) => client.image(args, io),
       video: (model, prompt, opts, imageDataUrl) => client.video(model, prompt, opts, imageDataUrl, io),
-      audio: (model, input, extra) => client.audio(model, input, extra, io),
-      transcribe: (model, source, language, { fields, link } = {}) => client.transcription(model, source, { language, ...fields }, { ...io, link }),
+      audio: (model, input, extra, part) => client.audio(model, input, extra, withPart(io, part)),
+      audioFiles: (model, input, extra) => client.audio(model, input, extra, { ...io, wantAssets: true }),
+      transcribe: (model, source, language, { fields, link } = {}) =>
+        client.transcription(model, source, { language, ...fields }, { ...io, link, run: sendParts, row: () => this.findRow(step), onProgress: progress }),
+      inParts: sendParts,
+      findRow: () => this.findRow(step),
+      promptCaps: this.promptCaps,
       fetchMedia: (url, more) => client.fetchMediaDataUrl(url, { ...io, ...more }),
+      openFile: (link) => step.files.open(link),
       fileKind: (link, opts) => step.files.kindOf(link, opts),
       // local media (resize/combine/…) and custom endpoints — same fetch + signal as network I/O
       fetch: client.fetch,
@@ -625,10 +650,12 @@ class GraphRun {
       catalog: this.catalog,
       drawings: this.drawings, // Texture maker pictures, see page-drawing.mjs
       // How good a cut sound must be for the steps that take it.
-      sound: soundFor(this.outbound.get(n.id).map((link) => this.byId.get(link.to.node)?.type)),
+      sound: soundFor(this.outbound.get(n.id).filter((link) => !isRunIf(link)).map((link) => this.byId.get(link.to.node)?.type)),
       textWired: this.outbound.get(n.id).some((link) => link.from.port === "text"),
-      wantsGlb: feedsGlbStep(this.outbound.get(n.id), (id) => this.byId.get(id)?.type),
-      progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
+      meshReaders: meshReaders(this.outbound.get(n.id), (id) => this.byId.get(id)),
+      // The inputs whose sound was cut here. A request gets a smaller copy of it.
+      cuts: new Set(this.inbound.get(n.id).filter(({ from }) => /^(?:trim|extractaudio)$/.test(this.byId.get(from.node).type)).map(({ to }) => to.port)),
+      progress,
       // How a long step is coming along: live.mjs. Not a remark, so a log can leave it out.
       live: (info) => report({ type: "node-live", nodeId: n.id, name, ...info }),
       // Something else went out than what was wired or set. It stays in the result.
@@ -675,7 +702,7 @@ class GraphRun {
     this.errors.push({ ...error, message });
     // fields.onError:"skip" — a failed (or timed-out) node is recorded and skipped; its
     // dependents see undefined ports. A run-level abort/timeout is never skipped.
-    if (this.fields.get(n.id).onError === "skip" && !isBranchDecider(n) && !this.signal.aborted) {
+    if (this.fields.get(n.id).onError === "skip" && !answersYesNo(n) && !this.signal.aborted) {
       rec.skippedOnError = true; // older name for skipReason "error"; nanoodle-mcp bills by it
       rec.out = {};
       this.skip(step, "error", { error: message, ...code });
