@@ -5,7 +5,7 @@ import { canOmitOutput, COMPETING_INPUT_WIRES, conditionalNodes, linksBy } from 
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
 import { MODEL_KINDS, modelOpts } from "./catalog.mjs";
 import { NanoClient } from "./client.mjs";
-import { DEFAULT_MAX_CONCURRENCY, executeGraph, TEXT_PORT } from "./engine.mjs";
+import { DEFAULT_MAX_CONCURRENCY, executeGraph, isMediaValue, noFile, TEXT_PORT } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { hasTimes } from "./lettering.mjs";
@@ -527,9 +527,10 @@ export class Workflow {
     }
     const settle = (n) => {
       // The editor looks this far ahead for a film, which may stand behind steps that cost money. The others are free,
-      // and what they cannot do is certain.
+      // and what they cannot do is certain. A blank text is certain for every step.
       const looksAhead = ["vlettering", "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
-      const brought = looksAhead ? forNode(n.id, () => broughtFields(n, fieldWires(n), textOf, fields.get(n.id), defaults)) : {};
+      const early = fieldWires(n).filter(({ to }) => looksAhead || broughtTo(to.port, fieldWires(n), textOf)?.trim() === "");
+      const brought = forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
       const model = modelOf(n), stored = fields.get(n.id), unlisted = isUnlisted(n), isWaiting = unlisted && !isLast;
       let set = { fields: stored, known: new Set() };
       if (unlisted && isLast) forNode(n.id, () => refuseUnread(n.type, fieldWires(n), bringsText));
@@ -550,7 +551,8 @@ export class Workflow {
     for (const n of certain) {
       const { node, pending: later } = settled.get(n.id), own = node.fields;
       const wires = inbound.get(n.id).filter((l) => !isField(n, l));
-      const ports = new Map(wires.map((l) => [l.to.port, brings(l)]));
+      const asFile = (l) => (TEXT_PORT.test(l.to.port) ? undefined : textOf(l)?.trim()); // a text where a file belongs
+      const ports = new Map(wires.map((l) => [l.to.port, brings(l) && asFile(l) !== ""]));
       const heldBy = { split: textOf, compare: textOf, music: (l) => broughtTo(l.to.port, wires, textOf) }[n.type] ?? ((l) => heldMedia(l, byId, fields, pending));
       const media = new Map(wires.map((l) => [l.to.port, heldBy(l)]));
       const svg = new Map(wires.map((l) => [l.to.port, svgFrom(l, byId, fields, pending)]).filter(([, from]) => from));
@@ -570,6 +572,8 @@ export class Workflow {
           const sound = LINKED_SOUND_STEPS[n.type] && ![...ports.values()].includes(true) ? writtenTo("url", fieldWires(n)) : null;
           if (sound && LINKED_SOUND_STEPS[n.type].test(sound)) checkWrittenLink(sound, steps);
         }
+        const words = n.type === "endpoint" ? undefined : wires.find((l) => asFile(l) && !isMediaValue(asFile(l)));
+        if (words) throw noFile(words.to.port, displayName(byId.get(words.from.node)));
         checkRequirements(n.type, node, given);
         checkStillRender(inbound.get(n.id), stillOf, () => true);
       } catch (e) {

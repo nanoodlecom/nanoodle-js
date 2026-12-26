@@ -37,6 +37,8 @@ export const DEFAULT_MAX_CONCURRENCY = 32;
 
 /** The data inputs that take text, with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
 export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list)$/;
+/** The error for a value on such an input that is neither a link nor a file. `from`: the name of the step that brings it. */
+export const noFile = (port, from) => new NanoodleError(`the ${port} port needs a link to a file or the file itself, but ${from} gave something else`, { code: "invalid-input" });
 /** What a file has to be for a port that takes one: the first part of its type. */
 const kindOfPort = (port) => (/audio|music/.test(port) ? "audio" : /vid|^top$/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d", "game"]);
@@ -137,7 +139,7 @@ const strangersLink = (url) => new NanoodleError(`${redactUrl(url)} is on your o
 
 /** Text such as "http://" starts like a link and is none. */
 const isAddress = (value) => { try { return !!new URL(value).host; } catch { return false; } };
-const isMediaValue = (value) => /^(?:data|blob):/i.test(value) || (/^https?:/i.test(value) && isAddress(value));
+export const isMediaValue = (value) => /^(?:data|blob):/i.test(value) || (/^https?:/i.test(value) && isAddress(value));
 
 /**
  * Does this wire bring an input, and not a value for a field? The url and mode of a custom endpoint are inputs too:
@@ -430,7 +432,9 @@ class GraphRun {
         : this.foreign.has(link.from.node) ? foreignLink(item)
         : await withSignal(() => this.client.resolveContentUrl(item, { signal }), signal);
       if (media != null && isMediaValue(media)) return this.openLink(n, link, media);
-      throw new NanoodleError(`the ${link.to.port} port needs a link to a file or the file itself, but ${this.nameOf(link.from.node)} gave something else`, { code: "invalid-input" });
+      // A server of its own can know the file by a name.
+      if (media != null && n.type === "endpoint") return media;
+      throw noFile(link.to.port, this.nameOf(link.from.node));
     };
     if (!Array.isArray(value)) return read(value);
     const list = value.filter((item) => !isBlank(item));

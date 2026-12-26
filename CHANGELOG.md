@@ -3,7 +3,6 @@
 ## 0.23.0 (unreleased)
 
 ### Added
-- **All pictures of a set can go into a 3D model.** A wire from `images` to a `model3d` step sends all of them as views of one object, when the model takes several and names no sides. It used to send the first.
 - For a page that hosts the runners: `ctx.resume` picks up a 3D job by its `runId`. The step then needs none of its inputs and sends nothing that costs money. `NanoClient.video` takes `resume` in its options too.
 
 ### Changed
@@ -13,8 +12,10 @@
 - **Drawings in Chromium take turns.** `lettering`, `qr` in a decorated look and Texture maker pictures are drawn one at a time in a process, and the two minutes count from the turn of a step. Several at once could all run out of time on a computer without a graphics chip.
 - The message for a 3D file that is too large names its size and the limit as the website does.
 - **More graphs that are sure to fail are refused before anything is paid.** Two wires that always bring two values into one input are now found also when a text that nobody knows yet opens both steps at `runIf`, when other parts of the workflow hold more than 8 yes-or-no answers, and when there are more than 8 before the step itself and the two wires always bring something.
+- **A known text that is no use to its step stops the run before anything is paid**: a blank one for a prompt, and words where a picture, sound, clip or 3D file belongs. The step used to fail at its turn, after others were paid for.
+- A custom endpoint takes any text at `image`, `audio` and `video`, because a server of your own can know a file by a name. It used to be refused.
 - **A picture that Image, Edit or Inpaint makes is refused as the `background` of `vedit`** before anything is paid, because it has no public link. Models of Recraft can answer with a link, so they start. The same now goes for `music`, which used to refuse them too, also while a wire still has to name the model that draws.
-- **All pictures of a step go to more steps.** A wire from `images` brings the whole list to `composite`, `game`, `draw2d`, `build3d`, to the references and the middle pictures of a video step, and to a `model3d` model that takes several pictures in any order. So one wire is enough for a `composite`. What is over the limit of the model is left out with a warning. The estimate counts all of them.
+- **All pictures of a step go to more steps.** A wire from `images` brings the whole list to `composite`, `game`, `draw2d`, `build3d`, to the references and the middle pictures of a video step, and to a `model3d` model that takes several pictures and names no sides, as views of one object. So one wire is enough for a `composite`. What is over the limit of the model is left out with a warning. The estimate counts all of them.
 - A model with a place for each picture, such as `google/virtual-try-on`, takes the first picture of such a list in each place. The run used to stop after the pictures were paid for.
 - A custom endpoint gets a wire from `images` as a list also when there is one picture in it. It used to get the picture alone.
 - `composite` with fewer than two pictures says “Connect at least two pictures.”
