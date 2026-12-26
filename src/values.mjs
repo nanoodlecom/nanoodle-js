@@ -3,15 +3,16 @@
  * finite number or nothing. Inspection, overrides, wires and runners all go through here.
  */
 import { normalizeTimeoutMs } from "./deadline.mjs";
+import { coerceDocument } from "./documents.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { coerceMediaInput } from "./media.mjs";
 
-export const MEDIA_INPUT_KINDS = new Set(["image", "audio", "video", "model3d", "inpaint"]);
+export const MEDIA_INPUT_KINDS = new Set(["image", "audio", "video", "model3d", "document", "inpaint"]);
 const TEXT_KINDS = new Set(["textarea", "text", "model", "choice"]);
 
 // Text the runners read that is not listed as an input or a setting.
-const UNLISTED_TEXT = { choice: ["options", "selected"], edit: ["negativePrompt"], inpaint: ["prompt", "negativePrompt"], endpoint: ["system"],
+const UNLISTED_TEXT = { choice: ["options", "selected"], split: ["names"], edit: ["negativePrompt"], inpaint: ["prompt", "negativePrompt"], endpoint: ["system"],
   upload: ["url"], aupload: ["url"], vupload: ["url"] };
 
 const BOOLEAN_WORDS = new Map([
@@ -216,6 +217,7 @@ export function coerceInput(entry, value, mediaOpts) {
   if (MEDIA_INPUT_KINDS.has(entry.kind)) {
     // Blank is no file: an optional input runs without one, a required one keeps the saved file.
     if (value == null || (typeof value === "string" && value.trim() === "")) return "";
+    if (entry.kind === "document") return coerceDocument(value, `input "${entry.key}"`);
     // Images may shrink before sending. A model can stay local in Slice 3D
     // even when another branch uses NanoGPT. The client caps actual POST bodies.
     const localOrResizable = entry.kind === "model3d" || entry.kind === "image";

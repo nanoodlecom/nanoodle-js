@@ -73,7 +73,7 @@ const MIME_EXT = {
   "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "video/x-matroska": "mkv",
   "model/gltf-binary": "glb", "model/gltf+json": "gltf", "model/ply": "ply", "application/ply": "ply", "application/x-ply": "ply",
   "model/fbx": "fbx", "model/obj": "obj", "model/stl": "stl", "model/vnd.usdz+zip": "usdz", "model/3mf": "3mf",
-  "text/plain": "txt", "application/json": "json", "text/html": "html",
+  "text/plain": "txt", "application/pdf": "pdf", "text/markdown": "md", "text/csv": "csv", "application/json": "json", "text/html": "html",
 };
 
 const MEDIA_TYPE = /^(?:image|audio|video|model)\//;
@@ -223,6 +223,7 @@ export function isPageType(type) {
  */
 function fileType(stated, bytes, url) {
   const type = (stated || "").toLowerCase();
+  if (type === "text/plain" && /^data:[^,]*;name=/i.test(url)) return stated; // the text file of a Document input
   if (!type || type === "text/plain" || /^(?:application|binary)\/octet-stream$/.test(type)) {
     const seen = sniffMime(bytes);
     if (seen !== "application/octet-stream") return seen;
@@ -396,17 +397,18 @@ export class MediaRef {
 }
 
 /**
- * Read a local file as a media input value: `{ data, mime }` (Node only).
+ * Read a local file as an input value: `{ data, mime, name }` (Node only). Only documents use the name.
  * MIME comes from the extension, else magic-byte sniffing.
  */
 export async function mediaFromFile(path, mime) {
   const { readFile } = await import("node:fs/promises");
-  const { extname } = await import("node:path");
+  const { basename, extname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
   const data = await readFile(path);
-  const u8 = new Uint8Array(data);
+  const u8 = new Uint8Array(data), name = basename(path instanceof URL ? fileURLToPath(path) : String(path));
   // A name such as photo.txt says nothing about a picture. The caller wants media, so look inside.
-  const named = mimeFromExt(extname(path));
-  return { data: u8, mime: mime || (MEDIA_TYPE.test(named) ? named : sniffMime(u8)) };
+  const named = mimeFromExt(extname(name));
+  return { data: u8, mime: mime || (MEDIA_TYPE.test(named) ? named : sniffMime(u8)), name };
 }
 
 const TOO_LARGE = {

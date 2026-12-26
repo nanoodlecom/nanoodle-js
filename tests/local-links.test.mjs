@@ -151,7 +151,7 @@ test("no local step opens it either", async () => {
 
 test("every port that takes a file checks who wrote the link", async () => {
   const kind = (port) => /audio/.test(port) ? "audio" : /vid|clip/.test(port) ? "video" : "image";
-  const file = { audio: SOUND, video: "data:video/mp4;base64,AAAAGGZ0eXBtcDQy", image: PNG_URL }, TEXT = ["a", "b", "text", "multi_prompt", "keyframes", "element_list"];
+  const file = { audio: SOUND, video: "data:video/mp4;base64,AAAAGGZ0eXBtcDQy", image: PNG_URL }, TEXT = ["a", "b", "text", "document", "multi_prompt", "keyframes", "element_list"];
   const fields = { model: "m", prompt: "p", text: "a.b", width: "10", q: "?", question: "?" };
   const catalog = { model3d: [{ id: "m", supported_parameters: { parameters: { texture_image_url: {} } } }] };
   for (const [type, { inputPorts, inputPortFamilies }] of Object.entries(NODES)) {
@@ -162,7 +162,7 @@ test("every port that takes a file checks who wrote the link", async () => {
       const beside = [...fixed, ...many.map((name) => name + 4)].filter((name) => name !== port), codes = [];
       for (const names of [[], beside]) {
         const files = names.map((name, i) => ({ id: "t" + i, type: "text", fields: { text: file[kind(name)] } }));
-        const { opened, code } = await pass([endpoint("a", undefined, { mode: kind(port) }), { id: "s", type, fields }, ...files],
+        const { opened, code } = await pass([endpoint("a", undefined, { mode: kind(port) }), { id: "s", type, fields: type === "tts" ? { ...fields, model: "f5-tts" } : fields }, ...files],
           [[`a.${kind(port)}`, `s.${port}`], ...names.map((name, i) => [`t${i}.text`, `s.${name}`])], LAN, { catalog });
         assert.deepEqual(opened, [], `${type}.${port}`);
         codes.push(code);

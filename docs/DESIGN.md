@@ -49,7 +49,7 @@ Hello — reader!
 | --- | --- | --- |
 | `apiKey` | the variable `NANOGPT_API_KEY` | Provider key. `null` means no key, and the variable is not read. |
 | `baseUrl` | `https://nano-gpt.com` | Provider address. The library does not read `NANOGPT_BASE_URL`; the command line does. |
-| `catalog` | none | `{ chat, image, video, audio, model3d, decision }`, lists of [models](SPEC-engine.md#catalogs). Never downloaded for you. |
+| `catalog` | none | `{ chat, image, video, audio, model3d, decision }`, lists of [models](SPEC-engine.md#catalogs). Downloaded only for a [text wire into a setting](SPEC-engine.md#text-wires-into-settings) or a [voice sample](SPEC-engine.md#a-voice-sample) of a model that is not in it. |
 | `payment` | none | Function that gets an invoice, for [paying per run](../README.md#no-account-at-all-pay-per-run-in-nano-x402). |
 | `fetch` | the built-in one | Your own `fetch`, for tests or proxies. |
 | `timeouts` | `submit` 1800000, `video` none, `audio` 300000, `model3d` 1500000, `transcribe` 1800000 | Milliseconds. `submit` is for one request that can bill, the others for a whole job. |
@@ -129,7 +129,8 @@ Source, by task:
 | `io`, `io-specs`, `values`, `unset` | Inputs, outputs, settings and how values are read |
 | `nodes`, `requirements`, `known-picture`, `model-settings`, `source-shape`, `wired-model`, `picture-size`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
 | `video-reference` | What a video model takes besides its picture or clip, and which job it does. The website has the same functions in `scripts/lib/video-reference.js` |
-| `decide`, `endpoint`, `cleanvoice`, `audio-params`, `model3d-request`, `air`, `lora`, `image-options` | Request details of single steps |
+| `setting-ports`, `setting-kit`, `wired-settings`, `planned-settings`, `model-lists` | Text wires into settings: which ports take one, what the model offers there, how a text is read, what is known before the run, and the lists of models that it takes. The website has the reading in `scripts/lib/wired-settings.js` |
+| `decide`, `endpoint`, `cleanvoice`, `audio-params`, `voice-sample`, `model3d-request`, `air`, `lora`, `image-options` | Request details of single steps |
 | `transcript`, `model3d-result`, `result-files`, `missing-outputs` | What comes back: lines, subtitles and speakers of a transcription, the outputs of a 3D job, files that have to be opened to know what they are, and outputs that a next step waits for in vain |
 | `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
 | `estimate`, `video-price`, `area-pricing`, `price-tables` | [Price forecast](ESTIMATE.md). `video-price` has the rates of edits, longer clips and references, as the website's `scripts/lib/video-reference.js` does. `area-pricing` has prices by the pixels of the source |
@@ -140,6 +141,7 @@ Source, by task:
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering, QR codes in a material and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
 | `vlettering` | Video lettering: passes pictures between the page and ffmpeg |
 | `qr-code` | What the code of a `qr` step holds, and its black and white look |
+| `documents`, `split-text` | Reading and checking the file of a Document input, and what a Split text step takes out of a text |
 | `browser-media`, `browser-mp4` | Media in the browser |
 | `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
 | `data-url` | Files as text, for Node and for pages |
@@ -173,11 +175,11 @@ Python and Rust do not translate it. [`makers-page.mjs`](../src/makers-page.mjs)
 Do it in this order. An example for each place is the step type closest to yours.
 
 1. Write the behaviour into the specs: a row in [the node tables](SPEC-format.md#node-types-and-ports) (`npm test` checks it), its settings in [SPEC-io](SPEC-io.md#defaults-and-limits), and what it sends or makes in [SPEC-engine](SPEC-engine.md).
-2. `NODE_TYPES` in [`graph.mjs`](../src/graph.mjs): title, input and output ports, `local` or `network`. A numbered port family needs an entry in `DYNAMIC_INPUTS`. A field that is no setting but takes a wire goes into `EXTRA_WIRED_FIELDS`.
+2. `NODE_TYPES` in [`graph.mjs`](../src/graph.mjs): title, input and output ports, `local` or `network`. A numbered port family needs an entry in `DYNAMIC_INPUTS`. A field that is no setting but takes a wire goes into `EXTRA_WIRED_FIELDS`, and one whose text is read as a person would read it into [`setting-ports.mjs`](../src/setting-ports.mjs).
 3. `INPUT_SPECS` and `SETTING_SPECS` in [`io-specs.mjs`](../src/io-specs.mjs), with defaults and limits.
 4. [`requirements.mjs`](../src/requirements.mjs): what must be there. The check runs before anything is paid for.
 5. `STEPS` in [`nodes.mjs`](../src/nodes.mjs): `async type(n, inp, ctx)` returns values by port name. `n.fields` already has inputs, settings and wired fields. Call the provider only through `ctx`.
-6. When it costs money: `PRICE_KIND` in [`estimate.mjs`](../src/estimate.mjs), and the price rules if they are new.
+6. When it costs money: `MODEL_KINDS` in [`catalog.mjs`](../src/catalog.mjs), and the price rules in [`estimate.mjs`](../src/estimate.mjs) if they are new.
 7. `REQUIRED`, `NEEDS` and `NEVER_WIRED` in `conformance/gen-nodes.mjs` where they apply. Then `node conformance/gen-nodes.mjs`.
 8. Conformance cases in `conformance/cases/`: the request it sends, the output, a missing input and a failure. [How to write one](../conformance/README.md#a-case).
 9. `node conformance/sync.mjs`, then the same step in the Python and Rust repos. See [AGENTS.md](../AGENTS.md#change-shared-behaviour).
@@ -200,5 +202,6 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | `sound` | 16 kHz mono | How good a cut sound must be: a rate in Hz for mono, `"fit"` or `"full"` for the sound of the clip itself. See [the quality of a cut sound](SPEC-engine.md#the-quality-of-a-cut-sound). |
 | `video(…)` of a 3D step | the request and the wait | Returns `{ url, assets, text }`, where `url` is empty without a mesh. An output `text` of the step that is `{ url }` is a report in a file, which the page still has to read. |
 | `fileKind(link, { json, open })` | by the label of the file | What is behind a link that does not tell: `"image"`, `"model3d"`, `"text"`, `"video"`, `"audio"`, `"file"` when the file does not tell either, or `""` when it cannot be read. `json` says that a JSON file is a report. With `open: false`, a link that anybody can open is not read. |
+| `textWired` | `false` | Whether a wire takes the `text` of this step. A Document input with a PDF has none. |
 | `wantsGlb` | `false` | Whether a step that takes the 3D model opens it here, so that it is asked for as GLB. |
-| `trimAudio(url, start, seconds, rate)` | PCM WAV only | The piece as a mono WAV data URL. |
+| `trimAudio(url, start, seconds, rate)` | PCM WAV only, for a voice sample whatever the page can decode | The piece as a mono WAV data URL. |

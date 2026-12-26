@@ -80,20 +80,27 @@ const listKey = (it, word) => REF_KEYS[word].find((key) => key in it.params) || 
 /** Is `name` another name for this parameter? */
 const isAlias = (it, key, name) => key === name || !!(it.params[key]?.aliases || []).includes(name);
 
+/** A value under a name that somebody else wrote, such as "constructor". */
+const own = (object, key) => (object && Object.hasOwn(object, key) ? object[key] : undefined);
+
 /**
  * Does this parameter apply with these options? showWhen names other settings and the values they may have:
  * the stored one, else the catalog default, else the first option of a list. A setting the entry does not
  * describe cannot be judged, so it hides nothing.
  */
-function showWhenOK(showWhen, opts, it) {
+export function showWhenOK(showWhen, opts, it) {
   if (!showWhen || typeof showWhen !== "object") return true;
   return Object.entries(showWhen).every(([key, allowed]) => {
-    const d = it.params[key];
+    const d = own(it.params, key);
     const listed = /^(select|string|text)$/.test(d?.type) && Array.isArray(d.options) && d.options[0] ? d.options[0].value : undefined;
-    const value = isSet(opts?.[key]) ? opts[key] : it.defaults[key] ?? d?.default ?? listed ?? (/^(switch|boolean)$/.test(d?.type) ? false : undefined);
+    const value = isSet(own(opts, key)) ? opts[key] : own(it.defaults, key) ?? d?.default ?? listed ?? (/^(switch|boolean)$/.test(d?.type) ? false : undefined);
     return value === undefined || [].concat(allowed).some((a) => String(a) === String(value));
   });
 }
+
+/** Can the inputs of the step depend on this option? It picks the job or the number of people, or a showWhen names it. */
+export const decidesInputs = (it, key) => /^(?:mode|generation_mode|people)$/.test(key)
+  || Object.values(it.params ?? {}).some((d) => d?.showWhen && typeof d.showWhen === "object" && Object.hasOwn(d.showWhen, key));
 
 /** Can this step feed this value of a setting that picks the job (mode, generation_mode, task) or the number of people? */
 export function videoModeOK(type, it, key, value) {
@@ -287,6 +294,13 @@ export function videoWireProblem(type, it, opts, wired) {
   if (missing) return { port: missing, why: "missing" };
   const both = ports.endframe && wired.includes("endframe") && wired.some((port) => isListPort(port) && ports[portWord(port)]);
   return both && !/combined with reference/i.test(says(it, "end_image")) ? { port: "endframe", why: "both" } : null;
+}
+
+/** The provider refuses such a model without the token of a price quote. A saved one that has a token still goes out. */
+export function checkQuote(it, opts) {
+  if (it.params?.quote_token?.required && !String(opts.quote_token || "").trim()) {
+    throw new NanoodleError("This model needs a price quote, which nanoodle can’t ask for yet. Pick another model.", { code: "invalid-setting" });
+  }
 }
 
 /**

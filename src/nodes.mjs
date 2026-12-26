@@ -29,6 +29,8 @@ import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { runEndpoint } from "./endpoint.mjs";
+import { checkDocumentFits, documentText, documentTooMuch, withDocument } from "./documents.mjs";
+import { splitText } from "./split-text.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { maskImage } from "./mask.mjs";
 import { inputMedia } from "./public-link.mjs";
@@ -36,6 +38,7 @@ import { orPlain, plainQr } from "./qr-code.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { transcriptFields, transcriptSource, transcriptText } from "./transcript.mjs";
 import { portName, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withVideoWires } from "./video-reference.mjs";
+import { withVoiceSample } from "./voice-sample.mjs";
 import { framePlayer } from "./game-frame.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
 import { make } from "./makers.mjs";
@@ -141,7 +144,7 @@ function equalShare(lengths, room) {
  * Send a request with pictures in it, as the step's model takes them (modelPictures). When everything fits, they go out like that.
  * Otherwise they are made to fit into the room that the rest of the request leaves, each into the same share of it.
  * @param {{ url: string|null, what: string }[]} pictures
- * @param {{ audio?: number, video?: number, image?: number, model?: number, text?: number }} beside characters of what
+ * @param {{ audio?: number, video?: number, image?: number, model?: number, file?: number, text?: number }} beside characters of what
  *   else is in the request, which is never made smaller
  * @param {(urls: string[]) => Promise} send posts the request
  * @param {(cause?: Error) => Promise<Error>} [refused] the error when it cannot be made to fit
@@ -440,6 +443,10 @@ const STEPS = {
   async aupload(n) { return { audio: articleMedia(inputMedia("aupload", n.fields)) }; },
   async vupload(n) { return { video: articleMedia(inputMedia("vupload", n.fields)) }; },
   async mupload(n) { return { model: meshSource(n.fields) }; },
+  async dupload(n) {
+    const document = String(n.fields.document ?? "").trim(), text = documentText(document);
+    return text === undefined ? { document } : { document, text }; // a PDF has no text
+  },
 
   async choice(n) { return { text: chosenOption(n.fields) }; },
 
@@ -447,6 +454,8 @@ const STEPS = {
     const sep = (n.fields.sep != null ? n.fields.sep : " ").replace(/\\n/g, "\n");
     return { text: [inp.a, inp.b].filter((v) => v != null && v !== "").join(sep) };
   },
+
+  async split(n, inp) { return splitText(n.fields, inp.text); },
 
   // ---- local media (pure-JS first like the browser; ffmpeg soft fallback) ----
 
@@ -569,21 +578,25 @@ const STEPS = {
   },
 
   async llm(n, inp, ctx) {
-    const prompt = promptOf(n, inp);
+    const { prompt, file } = inp.document ? withDocument(promptOf(n, inp), inp.document) : { prompt: promptOf(n, inp) };
     const pictures = collectPorts(inp, IMG_PORT_RE).map((url) => ({ url, what: "wired image" }));
     const clips = [];
     if (inp.audio) clips.push(await audioInputPart(inp.audio, ctx));
     if (inp.video) clips.push(await videoInputPart(inp.video, ctx));
     const opts = { ...chatOpts(n, ctx), ...ownSettings(n, ctx, chatSettings(n, catItem(ctx.catalog, "chat", mdl(n)))) };
-    const beside = { text: textLength(prompt) + textLength(n.fields.system), audio: 0, video: 0 };
+    const beside = { text: textLength(prompt) + textLength(n.fields.system), audio: 0, video: 0, file: file ? file.file.file_data.length : 0 };
     for (const { input_audio: sound, video_url: clip } of clips) {
       if (sound) beside.audio += sound.data.length;
       else beside.video += inlineLength(clip.url);
     }
     let thinking;
     if (opts.showThinking) opts.onThinking = (text) => { thinking = text; };
-    const text = await sendPictures(n, pictures, beside, ctx,
-      (imgs) => ctx.chat(chatMessages(n, prompt, imgs, clips), mdl(n), opts));
+    if (file) clips.push(file);
+    const text = await sendPictures(n, pictures, beside, ctx, (imgs) => {
+      const messages = chatMessages(n, prompt, imgs, clips);
+      if (inp.document) checkDocumentFits(messages);
+      return ctx.chat(messages, mdl(n), opts);
+    }, inp.document ? documentTooMuch : undefined);
     return thinking ? { text, thinking } : { text };
   },
 
@@ -767,7 +780,11 @@ const STEPS = {
 
   async tts(n, inp, ctx) {
     const text = promptOf(n, inp);
-    return { audio: await ctx.audio(mdl(n), text, soundParams(n, ctx)) };
+    const params = await withVoiceSample(n, inp.audio, soundParams(n, ctx), {
+      ...mediaOpts(ctx), catalog: ctx?.catalog, trim: ctx.trimAudio,
+      onCut: () => noteChanged(ctx, "audio-trimmed", "only the first 30 s of the voice sample were used: that is enough to copy a voice"),
+    });
+    return { audio: await ctx.audio(mdl(n), text, params) };
   },
 
   async remix(n, inp, ctx) {
@@ -860,7 +877,7 @@ const STEPS = {
  * Every runner checks its requirements first, so callers that drive one directly are covered too.
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
-  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), catalog: ctx?.catalog });
+  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), catalog: ctx?.catalog, textWired: ctx?.textWired });
   if (NODE_TYPES[type].network || type === "endpoint") return run(n, inp, ctx);
   try {
     return await run(n, inp, ctx);

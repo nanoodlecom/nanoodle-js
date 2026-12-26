@@ -23,7 +23,7 @@ export const clamp = (n, { min, max }) => Math.min(max, Math.max(min, n));
 /* ---- values that a row offers ---- */
 
 /** { min, max } of a catalog entry that gives both, else null. */
-function rangeOf(d) {
+export function rangeOf(d) {
   const min = jsNumber(d?.min), max = jsNumber(d?.max);
   return min != null && max != null && min < max ? { min, max } : null;
 }
@@ -57,7 +57,7 @@ export function isSame(value, other) {
  * What goes out for a chosen value: itself when it is in the list, else the default. When that is
  * "auto", pixels of a listed shape keep their shape (older pictures were saved with pixels).
  */
-function fromList(value, options, def) {
+export function fromList(value, options, def) {
   const text = String(value).trim(), listed = options.find((o) => isSame(text, o));
   if (listed !== undefined) return typeof value === "number" ? value : listed;
   if (def === "auto" && /^\d+\s*[x×*]/.test(text)) {
@@ -70,23 +70,36 @@ function fromList(value, options, def) {
 /** More steps than this in a range are too many for a list of choices: the value is a number then. */
 const LIST_STEPS = 120;
 
-/** The values that a video parameter lists, in options or else in enum. Some are only there for some sizes. */
-const listOf = (param, size) => [param?.options, param?.enum].find((list) => Array.isArray(list) && list.length > 0)
-  ?.filter((o) => !Array.isArray(o?.showWhen?.size) || o.showWhen.size.includes(size))
-  .map((o) => (o && typeof o === "object" ? o.value : o)).filter((v) => v != null && v !== "").map(String) ?? [];
+/** The choices that a video parameter lists, in options or else in enum, as [value, label]. Some are only there for some sizes. */
+export const choicesOf = (param, size) => ([param?.options, param?.enum].find((list) => Array.isArray(list) && list.length > 0) ?? [])
+  .filter((o) => !Array.isArray(o?.showWhen?.size) || o.showWhen.size.includes(size))
+  .map((o) => (o && typeof o === "object" ? [o.value, o.label ?? o.value] : [o, o]))
+  .filter(([value]) => value != null && value !== "").map((pair) => pair.map(String));
+const listOf = (param, size) => choicesOf(param, size).map(([value]) => value);
+
+const stepOf = (param) => (jsNumber(param.step) > 0 ? jsNumber(param.step) : 1);
+/** Every value of a range that is short enough for a list, else []. */
+export function rangeValues(param) {
+  const min = jsNumber(param?.min), max = jsNumber(param?.max), values = [];
+  if (min == null || max == null || max < min) return values;
+  const step = stepOf(param);
+  if ((max - min) / step > LIST_STEPS) return values;
+  for (let i = 0; min + i * step <= max + 1e-9; i++) values.push(String(Math.round((min + i * step) * 1000) / 1000));
+  return values;
+}
 
 /** How a video parameter of the catalog is chosen: { def, fit }, fit(value) being what goes out for a chosen value. */
 function choiceOf(param, size) {
-  const listed = listOf(param, size);
-  const range = rangeOf(param), step = jsNumber(param.step) > 0 ? jsNumber(param.step) : 1;
+  const range = rangeOf(param);
+  let listed = listOf(param, size);
   if (!listed.length && !range) return { def: param.default, fit: (value) => value };
-  if (!listed.length && (range.max - range.min) / step > LIST_STEPS) {
-    const decimals = (String(step).split(".")[1] ?? "").length;
+  if (!listed.length) listed = rangeValues(param);
+  if (!listed.length) {
+    const step = stepOf(param), decimals = (String(step).split(".")[1] ?? "").length;
     const onStep = (n) => +clamp(range.min + Math.round((clamp(n, range) - range.min) / step) * step, range).toFixed(decimals);
     const def = onStep(jsNumber(param.default) ?? range.min);
     return { def: param.default == null ? null : def, fit: (value) => { const n = parseFloat(value); return Number.isFinite(n) ? onStep(n) : def; } };
   }
-  if (!listed.length) for (let i = 0; range.min + i * step <= range.max + 1e-9; i++) listed.push(String(Math.round((range.min + i * step) * 1000) / 1000));
   const def = param.default == null ? null : String(param.default);
   return { def, fit: (value) => fromList(value, listed, def) };
 }
@@ -116,7 +129,7 @@ const texts = (list) => (Array.isArray(list) ? list : []).filter((s) => typeof s
  * What a picture model lists: its sizes, and the shapes it takes as aspect_ratio beside them, or null.
  * A list that only repeats the sizes is none: then the size carries the shape.
  */
-function imageLists(node, row) {
+export function imageLists(node, row) {
   const sizes = texts(row?.supported_parameters?.resolutions), ratios = texts(row?.supported_parameters?.aspect_ratio);
   const shapes = ratios.length > 1 && ratios.some((s) => !sizes.includes(s)) ? ratios : null;
   if (sizes.length) sizes.push(...(ruleFor(EXTRA_IMAGE_SIZES, modelId(node)) ?? []));
@@ -242,7 +255,7 @@ export function videoSettings(node, row, copies = modelOpts(node)) {
 /* ---- video and music ---- */
 
 /** How the number of samples is set: { key, min, max, def }, null when the model has none, undefined when nothing says. */
-function sampleRule(node, row) {
+export function sampleRule(node, row) {
   if (!row?.supported_parameters && !row?.pricing) return SAMPLE_COUNT_MODELS.find(([re]) => re.test(modelId(node)))?.[1];
   const p = row.pricing ?? {}, key = p.multiplier_parameter;
   if (typeof key !== "string" || !key) return null;

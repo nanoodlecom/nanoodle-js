@@ -117,12 +117,13 @@ test("the loader accepts every input port in the node tables", () => {
     const [key, , inputs] = line.slice(2, -2).split(" | ");
     const type = key.slice(1, -1);
     assert.ok(NODE_TYPES[type], type);
-    const byId = new Map([["source", { type: "text" }], ["step", { type }]]);
+    const byId = new Map([["source", { type: "text" }], ["file", { type: "dupload" }], ["step", { type }]]);
     for (const name of inputs === "—" ? [] : inputs.split(", ")) {
       // The first and a later wire of a numbered family such as ref1…
       const ports = name.endsWith("…") ? [name.slice(0, -1), name.slice(0, -2) + "3"] : [name];
       for (const port of ports) {
-        const wire = { from: { node: "source", port: "text" }, to: { node: "step", port } };
+        const from = port === "document" ? { node: "file", port } : { node: "source", port: "text" }; // it takes nothing else
+        const wire = { from, to: { node: "step", port } };
         assert.equal(wireIssue(wire, byId), undefined, type + "." + port);
       }
     }

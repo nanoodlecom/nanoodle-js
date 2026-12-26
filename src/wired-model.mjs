@@ -3,14 +3,12 @@
  * one and means nothing to the new one is left out for the run. The rest is fitted as always
  * (model-settings.mjs). A model that the catalog does not list keeps everything.
  */
-import { catItem, modelId, modelOpts } from "./catalog.mjs";
+import { catItem, MODEL_KINDS, modelId, modelOpts } from "./catalog.mjs";
 import { declaredOptions, fitOptions } from "./image-options.mjs";
-import { chatSettings, shapeField } from "./model-settings.mjs";
+import { chatSettings, choicesOf, fromList, shapeField } from "./model-settings.mjs";
 import { isAutomatic } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
-
-/** Step type → the catalog list with its models. */
-const LISTS = { llm: "chat", image: "image", edit: "image", inpaint: "image" };
+import { showWhenOK, videoEntry } from "./video-reference.mjs";
 
 /**
  * The fields for the model that a wire named: { fields, notSent }, where notSent is as in model-settings.mjs.
@@ -18,10 +16,11 @@ const LISTS = { llm: "chat", image: "image", edit: "image", inpaint: "image" };
  * @param {Set<string>} wired the ports that a wire brought something to
  */
 export function fitWiredModel({ type }, fields, { catalog, saved, wired }) {
-  const rowOf = (own) => LISTS[type] && catItem(catalog, LISTS[type], modelId({ fields: own }));
-  const row = rowOf(fields);
+  const kind = MODEL_KINDS[type], rowOf = (own) => catItem(catalog, kind, modelId({ fields: own })), row = rowOf(fields);
   if (!row || modelId({ fields }) === modelId({ fields: saved })) return { fields, notSent: [] };
-  return type === "llm" ? forChat(fields, row) : { fields: forPictures(type, fields, row, { savedRow: rowOf(saved), wired }), notSent: [] };
+  if (type === "llm") return forChat(fields, row);
+  if (kind === "image") return { fields: forPictures(type, fields, row, { savedRow: rowOf(saved), wired }), notSent: [] };
+  return { fields: kind === "video" && !wired.has("modelOpts") ? forClips(fields, videoEntry(catalog, row.id)) : fields, notSent: [] };
 }
 
 /** An effort that the model does not list is left to the model. */
@@ -38,9 +37,23 @@ function forPictures(type, fields, row, { savedRow, wired }) {
   // An older graph keeps its shape among the settings.
   if (isUnset(fields.aspect) && !isUnset(opts.aspect_ratio)) fitted.aspect = opts.aspect_ratio;
   if (!wired.has("modelOpts")) fitted.modelOpts = fitOptions(opts, declaredOptions(row.supported_parameters), fields.size);
-  // A shape that is left to the saved model is a wish: the next model may name it differently. One that came by wire
-  // was chosen for the next model.
-  const next = shapeField({ fields }, row), chosen = wired.has(next) ? next : savedRow && shapeField({ fields }, savedRow);
+  // A shape that is left to the saved model is a wish: the next model may name it differently.
+  const chosen = savedRow && shapeField({ fields }, savedRow);
   if (type !== "image" && fields.matchSource !== false && isAutomatic(fields[chosen])) fitted.matchSource = true;
   return fitted;
+}
+
+/** The options that the new model describes too, each with one of its values. One that needs another choice goes with that choice. */
+function forClips(fields, entry) {
+  const opts = {};
+  for (const [key, value] of Object.entries(modelOpts({ fields }))) {
+    const d = Object.hasOwn(entry.params, key) ? entry.params[key] : null;
+    if (!d || typeof d !== "object" || value == null || value === "") continue;
+    const values = /^(?:select|string|text)$/.test(d.type) ? choicesOf(d).map(([v]) => v) : [];
+    if (!values.length || values.includes(String(value))) opts[key] = value;
+    // One value alone is no choice, so it is left to the model.
+    else if (values.length > 1) opts[key] = fromList(value, values, String(entry.defaults[key] ?? d.default ?? values[0]));
+  }
+  for (const key of Object.keys(opts)) if (!showWhenOK(entry.params[key].showWhen, opts, entry)) delete opts[key];
+  return { ...fields, modelOpts: opts };
 }

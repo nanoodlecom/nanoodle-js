@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { estimateGraphCost } from "../src/index.mjs";
 
 const DIR = new URL("../conformance/estimates/", import.meta.url);
-const OUTPUT = { upload: "image", vupload: "video", aupload: "audio", mupload: "model" };
+const OUTPUT = { upload: "image", vupload: "video", aupload: "audio", mupload: "model", text: "text", choice: "text" };
 
 for (const file of readdirSync(DIR)) {
   const kind = file.replace(".json", "");

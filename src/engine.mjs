@@ -17,17 +17,21 @@ import { checkMissingFiles, checkStillRender } from "./missing-outputs.mjs";
 import { feedsGlbStep, moveViews } from "./model3d-request.mjs";
 import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
+import { storedSettings } from "./planned-settings.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
 import { withoutQuietWires } from "./quiet-wires.mjs";
 import { ResultFiles } from "./result-files.mjs";
-import { storedFieldValue, wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
+import { settingKit } from "./setting-kit.mjs";
+import { isSettingPort } from "./setting-ports.mjs";
+import { wiredFieldValue, wiredText, wholeNumber } from "./values.mjs";
 import { fitWiredModel } from "./wired-model.mjs";
+import { fillWiredSettings } from "./wired-settings.mjs";
 
 /** Steps in flight at once unless the caller says otherwise. The same in every executor. */
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
-/** The data inputs that take text, with the address and the kind of result of a custom endpoint. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
-const TEXT_PORT = /^(?:a|b|text|url|mode|multi_prompt|keyframes|element_list)$/;
+/** The data inputs that take text, with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
+const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list)$/;
 /** What a file has to be for a port that takes one: the first part of its type. */
 const kindOfPort = (port) => (/audio/.test(port) ? "audio" : /vid/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
 /** The ports that take a whole list of pictures. */
@@ -138,7 +142,7 @@ const isMediaValue = (value) => /^(?:data|blob):/i.test(value) || (/^https?:/i.t
  * Does this wire bring an input, and not a value for a field? The url and mode of a custom endpoint are inputs too:
  * endpointResolveTarget joins a path like "/post" from a Choice onto the typed host.
  */
-const isInput = (n, link) => !isFieldWire(n, link) || (n.type === "endpoint" && (link.to.port === "url" || link.to.port === "mode"));
+const isInput = (n, link, source) => !isFieldWire(n, link, source) || (n.type === "endpoint" && (link.to.port === "url" || link.to.port === "mode"));
 const isBlank = (value) => value == null || (typeof value === "string" && value.trim() === "");
 
 function foreignLink(value) {
@@ -355,20 +359,20 @@ class GraphRun {
   /** The fields of a step with what its wires bring for them, and what its model does not take: `notSent`. */
   wiredFields(n, supplied) {
     let fields = this.fields.get(n.id);
-    // Wires that brought nothing leave the stored value, read as if they were not there.
-    const brought = new Set(supplied.map(({ link }) => link.to.port));
-    for (const link of this.inbound.get(n.id)) {
-      const { port } = link.to;
-      if (isFieldWire(n, link) && !brought.has(port)) fields = { ...fields, [port]: storedFieldValue(n, port, fields[port], this) };
-    }
+    // Wires that brought nothing leave the stored value, read as if they were not there. The text for a setting of the
+    // model is fitted to the model that runs, so it waits, and what is stored can say how large a "portrait" is.
+    const brought = new Set(supplied.map(({ link }) => link.to.port)), texts = new Map();
+    fields = storedSettings(n, fields, this.inbound.get(n.id).filter((link) =>
+      isFieldWire(n, link, this.byId.get(link.from.node)) && (!brought.has(link.to.port) || isSettingPort(n.type, link.to.port))), this);
     for (const { link, value } of supplied) {
-      if (isInput(n, link)) continue;
-      const port = link.to.port;
-      fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
-      if (port === "language") fields.languagePicked = fields.language; // a choice (audio-params.mjs)
+      const { port } = link.to;
+      if (isInput(n, link, this.byId.get(link.from.node))) continue;
+      if (isSettingPort(n.type, port)) texts.set(port, wiredText(value));
+      else fields = { ...fields, [port]: wiredFieldValue(n, port, value) };
     }
     const own = this.fields.get(n.id), fitted = brought.has("model") ? fitWiredModel(n, fields, { catalog: this.catalog, saved: own, wired: brought }) : null;
     if (fitted) ({ fields } = fitted);
+    if (texts.size) fields = fillWiredSettings(n.type, fields, texts, settingKit({ type: n.type, fields }, this.catalog));
     // The floor applies to the resolved frame count, which a wire can override.
     // The extractor still uses the requested stride and range.
     if (n.type === "vframes") {
@@ -386,7 +390,7 @@ class GraphRun {
     let inp = {};
     for (const { link, value } of supplied) {
       const { port } = link.to;
-      if (isInput(n, link)) inp[port] = TEXT_PORT.test(port) ? wiredText(value) : await this.wiredMedia(n, link, value, signal);
+      if (isInput(n, link, this.byId.get(link.from.node))) inp[port] = TEXT_PORT.test(port) ? wiredText(value) : await this.wiredMedia(n, link, value, signal);
     }
     const saved = this.fields.get(n.id).model;
     if (n.type === "model3d" && fields.model !== saved) inp = moveViews(inp, saved, fields.model, this.catalog);
@@ -622,6 +626,7 @@ class GraphRun {
       drawings: this.drawings, // Texture maker pictures, see page-drawing.mjs
       // How good a cut sound must be for the steps that take it.
       sound: soundFor(this.outbound.get(n.id).map((link) => this.byId.get(link.to.node)?.type)),
+      textWired: this.outbound.get(n.id).some((link) => link.from.port === "text"),
       wantsGlb: feedsGlbStep(this.outbound.get(n.id), (id) => this.byId.get(id)?.type),
       progress: (message) => report({ type: "node-progress", nodeId: n.id, name, message }),
       // How a long step is coming along: live.mjs. Not a remark, so a log can leave it out.

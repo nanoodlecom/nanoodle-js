@@ -163,6 +163,12 @@ audio, 3D and decision models [work too](https://github.com/nanoodlecom/nanoodle
 Most settings of pictures and sound, such as `aspect` and the language of speech, need the
 image and the audio list in the same way.
 
+A wire that brings a text, from a `text`, `split` or `llm` step for example, can set a
+length, a shape, a voice or an option of the model, such as `duration`, `size` or
+`modelOpts.quality`. The text is
+[read as a person would](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#text-wires-into-settings):
+`about 8 seconds` is 8. A run without the list gets it from NanoGPT first, which is free.
+
 ### Load an editor link
 
 Choose **Share workflow** in the editor and copy the link. Quote it, because of the `#`.
@@ -203,6 +209,7 @@ workflow with exactly one required input also takes a bare value: `wf.run("hello
 import { mediaFromFile } from "nanoodle";
 
 await wf.run({ Image: await mediaFromFile("photo.jpg") });     // local file
+await wf.run({ Document: await mediaFromFile("report.pdf") }); // also .txt, .md and .csv
 await wf.run({ Image: "https://example.com/photo.jpg" });      // link
 await wf.run({ Image: bytesUint8Array });                      // bytes
 ```
@@ -267,10 +274,10 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 
 | runs | node types |
 |---|---|
-| local | text, upload (image/audio/video), mupload (3D asset), choice, join, comment |
+| local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, comment |
 | local 3D rendering | slice-3d, sprite-stack-render, render3d |
 | local media† | resize, vframes, combine, soundtrack, trim, trimvideo, extractaudio, mixaudio |
-| NanoGPT | llm (incl. picture, sound and video input), image, edit, inpaint*, vision, decide‖, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts, transcribe, cleanvoice§, game¶, draw2d¶, build3d¶ |
+| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint*, vision, decide‖, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts (also in the voice of a recording), transcribe, cleanvoice§, game¶, draw2d¶, build3d¶ |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR

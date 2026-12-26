@@ -46,7 +46,7 @@ An upload step that is still empty counts as filled, also when it is optional: t
 
 | Topic | What is priced | A guess when |
 | --- | --- | --- |
-| Text steps | 1000 tokens in, 500 or `maxTokens` out. Never exact. `maxTokens` below 1 has no price. | a sound or a clip is wired. It is billed by a length that is not known |
+| Text steps | 1000 tokens in, 500 or `maxTokens` out. Never exact. `maxTokens` below 1 has no price. | a sound, a clip or a document is wired. It is billed by a length that is not known |
 | Image size | the size that the run sends: the one on the step when the model offers it, else its first size. With `matchSource` the size that goes with the picture | the list has no price for that size, or the sizes that `matchSource` can choose have different prices and the picture is not known |
 | Image settings | the prices of the chosen `rendering_speed`, and a web search on top | the list does not have that speed |
 | Price per block of megapixels (Topaz) | the rate of the algorithm for every started block, by the size of the picture and the factor, or by the target size | no algorithm is named and their prices differ, or the size of the picture is not known |
@@ -78,7 +78,7 @@ Its `duration` is taken as the length of the sound or clip that it hands on, in 
 - an `aupload`, a `vupload` or a `render3d`
 - a step that sends the length to a model whose entry in the list takes one
 
-It is a guess when a wire sets the `duration`, `model`, `modelOpts` or `extraJson` of that step, or when its `modelOpts` or `extraJson` can change the length. It is always a guess behind an avatar, which can last as long as its voice instead.
+It is a guess when a wire sets the `duration`, `model`, `modelOpts`, one of its options, or `extraJson` of that step, or when its `modelOpts` or `extraJson` can change the length. It is always a guess behind an avatar, which can last as long as its voice instead.
 
 ### Lengths of video
 
@@ -104,6 +104,6 @@ It is a guess when a wire sets the `duration`, `model`, `modelOpts` or `extraJso
 
 ### Always a guess
 
-- A wire sets the model, length, size, frame rate, number or free settings. The saved value is priced.
+- A wire sets the model, length, size, shape, frame rate, number, free settings or an option of the model. A model or a text that is [known before the run](SPEC-engine.md#checks-before-a-run) counts as in the run, and that is priced. It is still a guess, because a run can be given another text. Otherwise the saved value is priced.
 - The list has the same model id twice with different prices. The dearest counts.
 - The list bills in a way that the estimate does not know.

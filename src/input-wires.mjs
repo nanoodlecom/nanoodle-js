@@ -8,13 +8,14 @@ export function competingInputIssues(links) {
   const inputs = new Map();
   for (const { from, to } of links) {
     const inputKey = JSON.stringify([to.node, to.port]);
-    if (!inputs.has(inputKey)) inputs.set(inputKey, { to, sources: new Set() });
-    inputs.get(inputKey).sources.add(`${from.node}.${from.port}`);
+    if (!inputs.has(inputKey)) inputs.set(inputKey, { to, sources: new Map() });
+    // An id and a port can both have dots in them.
+    inputs.get(inputKey).sources.set(JSON.stringify([from.node, from.port]), `${from.node}.${from.port}`);
   }
   const issues = [];
   for (const { to, sources } of inputs.values()) {
     if (sources.size < 2) continue;
-    const suppliers = [...sources].sort().join(", ");
+    const suppliers = [...sources.values()].sort().join(", ");
     issues.push(`input ${to.node}.${to.port} has competing wires from ${suppliers}. Leave one active wire for this input.`);
   }
   return issues.sort();

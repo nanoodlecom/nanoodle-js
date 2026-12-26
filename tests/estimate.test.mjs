@@ -251,4 +251,7 @@ test("a text that names a 3D model is no 3D file", () => {
   });
   const takesMesh = (port) => estimateGraphCost(graph(port), { model3d }).items[0].guesses?.some((guess) => /takes the mesh/.test(guess));
   assert.deepEqual([takesMesh("text"), takesMesh("model")], [false, true]);
+  const split = graph("text"); // its outputs are text, whatever they are called
+  Object.assign(split.nodes[0], { type: "split", fields: { names: "model" } }); split.links[0].from.port = "model";
+  assert.doesNotMatch(String(estimateGraphCost(split, { model3d }).items[0].guesses), /takes the mesh/);
 });

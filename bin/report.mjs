@@ -23,9 +23,9 @@ export const runErrorOf = (error) => ({ code: reportCode(error?.code), message: 
 const errorEntry = ({ nodeId = null, name = null, code, message, ...rest }) =>
   ({ nodeId, name, code: reportCode(code), message, ...rest });
 
-const nodeEntry = ({ status, ms = null, costUsd = null, error = null, runId = null, skipReason, gate, gatedBy, out }) => ({
+const nodeEntry = ({ status, ms = null, costUsd = null, error = null, runId = null, skipReason, gate, gatedBy, out }, type) => ({
   status, ms, costUsd, error, runId,
-  ...(skipReason ? { skipReason } : {}), ...(gate ? { gate } : {}), ...(gatedBy ? { gatedBy } : {}), ...(out?.thinking ? { thinking: out.thinking } : {}),
+  ...(skipReason ? { skipReason } : {}), ...(gate ? { gate } : {}), ...(gatedBy ? { gatedBy } : {}), ...(type === "llm" && out?.thinking ? { thinking: out.thinking } : {}),
 });
 
 const some = (key, value) => (value && Object.keys(value).length ? { [key]: value } : {});
@@ -34,7 +34,8 @@ const some = (key, value) => (value && Object.keys(value).length ? { [key]: valu
  * @param {object} result a RunResult
  * @param {{ outputs, frameFiles?, extraOutputs?, stepFiles?, errors? }} saved what was written, and what could not be
  */
-export function runReport(result, saved, { warnings = [], runError = null } = {}) {
+export function runReport(result, saved, { graph, warnings = [], runError = null } = {}) {
+  const types = new Map(graph?.nodes.map(({ id, type }) => [id, type]));
   return {
     contract: CONTRACT,
     outputs: saved.outputs,
@@ -50,7 +51,7 @@ export function runReport(result, saved, { warnings = [], runError = null } = {}
     payments: result.payments,
     warnings: [...warnings, ...result.warnings],
     runError,
-    nodes: Object.fromEntries(Object.entries(result.nodes).map(([id, rec]) => [id, nodeEntry(rec)])),
+    nodes: Object.fromEntries(Object.entries(result.nodes).map(([id, rec]) => [id, nodeEntry(rec, types.get(id))])),
   };
 }
 
