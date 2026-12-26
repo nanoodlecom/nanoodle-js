@@ -83,12 +83,7 @@ test('a wired node deadline is checked before its consuming provider is called',
     return json({ data: [{ url: 'https://cdn.invalid/image.png' }] });
   } });
   assert.equal((await wf.run()).nodes.n.status, 'done');
-  await assert.rejects(wf.run({ Limit: '2147483648' }), (e) => {
-    assert.ok(e instanceof RunError);
-    assert.equal(e.result.errors[0].code, 'invalid-timeout');
-    assert.match(e.message, /node n timeoutMs expects milliseconds/);
-    return true;
-  });
+  await assert.rejects(wf.run({ Limit: '2147483648' }), { code: 'invalid-timeout', message: /node n timeoutMs expects milliseconds/ });
   assert.equal(requests, 1);
 });
 

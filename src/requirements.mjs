@@ -28,7 +28,7 @@ import { checkMotion } from "./motion.mjs";
 import { checkDirector } from "./motion-director.mjs";
 import { checkMusicFiles } from "./music-files.mjs";
 import { checkMaskSource } from "./mask.mjs";
-import { checkEachOption } from "./open-options.mjs";
+import { checkEachJob, checkEachOption } from "./open-options.mjs";
 import { countPictures } from "./picture-sets.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { checkQrPicture, checkSides, qrContents } from "./qr-code.mjs";
@@ -232,8 +232,9 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (type === "edit") checkEditImages(node, { known, has, ports, pending, catalog, row });
   for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
   let shots = type === "tvideo" && has("multi_prompt"); // some models take them in place of the prompt
-  if (VIDEO_STEPS.has(type) && known("model", "modelOpts")) {
-    const entry = videoEntry(catalog, modelId(node)), wired = [...ports.keys()].filter(has);
+  const entry = VIDEO_STEPS.has(type) && known("model") ? videoEntry(catalog, modelId(node)) : null, wired = entry ? [...ports.keys()].filter(has) : [];
+  if (entry && !known("modelOpts")) checkEachJob(entry, (opts) => checkVideoPorts(type, entry, opts, wired));
+  if (entry && known("modelOpts")) {
     shots &&= shotsForPrompt(type, entry, modelOpts(node), wired);
     checkEachOption(node, pending, catalog, (opts) => {
       if (!row && needsVideoList(type, modelId(node), opts)) throw noEntry("video", catalog?.video, modelId(node));

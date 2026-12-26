@@ -1,5 +1,6 @@
 /** Transcribe: which sound goes out, what is asked for, and how the answer becomes text. The requests are in client.mjs. */
 import { NanoodleError } from "./errors.mjs";
+import { isDeep } from "./json-depth.mjs";
 import { wiredText } from "./values.mjs";
 
 export const TRANSCRIPT_OUTPUTS = ["text", "times", "srt", "speakers"];
@@ -54,10 +55,10 @@ export function transcriptJob(answer, { diarize } = {}) {
   return job;
 }
 
-/** The text of an answer, or null when it has none. */
+/** The text of an answer, or null when it has none that can be written out. */
 function plainText(answer) {
   const text = answer.transcription ?? answer.text ?? answer.data?.transcription ?? answer.data?.text;
-  return text == null ? null : Array.isArray(text) ? text.join(",") : wiredText(text);
+  return text == null || isDeep(text) ? null : Array.isArray(text) ? text.join(",") : wiredText(text);
 }
 
 /** The texts of parts in a row. Japanese and Chinese are written without spaces. */
@@ -94,7 +95,7 @@ export function transcriptText(answer, output, none = null) {
 
 /** Segments or words in one shape, without the spaces and the empty ones among them. */
 function readPieces(list) {
-  return (Array.isArray(list) ? list : []).filter((item) => item && item.type !== "spacing").map((item) => ({
+  return (Array.isArray(list) ? list : []).filter((item) => item && item.type !== "spacing" && !isDeep(item)).map((item) => ({
     start: parseFloat(item.start), end: parseFloat(item.end),
     text: String(item.text ?? item.word ?? "").trim(),
     who: item.speaker ?? item.speaker_id ?? item.speaker_label ?? null,

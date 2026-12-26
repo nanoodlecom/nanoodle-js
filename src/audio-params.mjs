@@ -1,6 +1,7 @@
 /** The settings of a Music, Speech or Remix step as request keys. */
 import { modelId } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { safeJson } from "./json-depth.mjs";
 import { MEDIA_INLINE_MAX } from "./media.mjs";
 import { AUDIO_FORMAT_MODELS, AUDIO_LANGUAGE_RE, AUDIO_URL_MODELS, FILLED_IN_LANGUAGES, SONG_COUNT_RE, SOUND_EFFECT_RE } from "./model-rules.mjs";
 import { clamp, isSame, samplesOf } from "./model-settings.mjs";
@@ -15,7 +16,7 @@ export function extraParams(f) {
   let extra = f.extraJson;
   if (!extra || String(extra).trim() === "") return {};
   if (typeof extra === "string") {
-    try { extra = JSON.parse(extra); }
+    try { extra = safeJson(extra); }
     catch { throw new NanoodleError("advanced params: invalid JSON in extraJson", { code: "invalid-setting" }); }
   }
   if (extra === null || typeof extra !== "object" || Array.isArray(extra)) {

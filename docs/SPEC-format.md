@@ -146,6 +146,7 @@ These end with exit code 1 and one of these [codes](SPEC-report.md#error-codes).
 | No such file | `file-not-found` |
 | A folder, or no permission to read | `file-unreadable` |
 | Not JSON, or not UTF-8 | `invalid-json` |
+| More than 512 lists and objects inside each other (Python: 300) | `invalid-json` |
 | No `nodes` list, `links` that is not a list, two steps with one id, a damaged share link | `invalid-graph` |
 | A step without a usable `id` or `type`, or with `fields` that is not an object | `invalid-node-record` |
 
@@ -162,6 +163,15 @@ These problems are warnings on load, so that you can inspect and repair the file
 | A wire that does not bring a text into a setting of `motiondirector`, `animate2d` or `particles`, or one that does not bring a picture to `image` or `background` of `animate2d` and `particles`. `yes`, `no` and `decision` count as text. A wire to `runIf` may bring anything | `invalid-target-port` |
 | A wire into `onError` or into `branch` of a Decide | `unsupported-target-port` |
 | Two wires that are sure to compete for one input | `competing-input-wires` |
+
+The messages for a wire that leads nowhere have the ids of both steps, `{from}` and `{to}`, and `(missing)` for a name that is not there:
+
+| Problem | Message |
+| --- | --- |
+| No step at the start | `Wire to node "{to}" references missing source node "{from}". Reconnect or remove the wire.` |
+| No step at the end | `Wire from node "{from}" references missing target node "{to}". Reconnect or remove the wire.` |
+| No such output | `Node "{from}" has no output port "{port}". Reconnect its wire to node "{to}".` |
+| No such input | `Node "{to}" has no input port "{port}". Reconnect its wire from node "{from}".` |
 
 ## Older files
 

@@ -6,6 +6,7 @@ import { normalizeTimeoutMs } from "./deadline.mjs";
 import { coerceDocument } from "./documents.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { INPUT_SPECS, MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
+import { safeJson } from "./json-depth.mjs";
 import { coerceMediaInput } from "./media.mjs";
 
 export const MEDIA_INPUT_KINDS = new Set(["image", "audio", "video", "model3d", "document", "inpaint"]);
@@ -131,7 +132,7 @@ export function fieldValue(node, field, value = node.fields?.[field]) {
 
 const jsonText = (fits) => (text) => {
   try {
-    const value = JSON.parse(text);
+    const value = safeJson(text);
     return fits(value) ? value : null;
   } catch { return null; }
 };
@@ -159,6 +160,9 @@ export function wiredFieldValue(node, field, value) {
   }
   return result;
 }
+
+/** Can a text on a wire into this field be one that the step cannot use? The last three are read elsewhere. For an endpoint a url can be the path alone. */
+export const mayMisread = (type, field) => !!(READERS[FIELD_KINDS.get(type)?.get(field)] || WIRED_JSON[field]) || ["extraJson", "timeoutMs"].includes(field) || (field === "url" && type !== "endpoint");
 
 /** Text ports carry strings, so an object such as a Decide's `decision` arrives as compact JSON. */
 export function wiredText(value) {

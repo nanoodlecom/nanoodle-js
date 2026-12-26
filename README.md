@@ -148,10 +148,10 @@ in a row, add `--set frames.stride=1`.
 
 ### Use the selected video settings
 
-Each video model has its own names for length, resolution and frame rate. Save
-[NanoGPT’s list](https://nano-gpt.com/api/v1/video-models) as `video-models.json` and
-pass it along. Without it the resolution and the frame rate are left out, and the provider
-may use a more expensive one. Inspecting is free, running is not.
+Each video model has its own names for length, resolution and frame rate. A run that has
+to know them asks NanoGPT for its public list first, which is free. To see before the run
+what is sent, or to ask for nothing, save [the list](https://nano-gpt.com/api/v1/video-models)
+as `video-models.json` and pass it along. Inspecting is free, running is not.
 
 ```sh
 npx nanoodle inspect film.json --catalog video-models.json

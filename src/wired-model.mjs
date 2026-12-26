@@ -9,7 +9,7 @@ import { TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
 import { chatSettings, choicesOf, fromList, shapeField } from "./model-settings.mjs";
 import { isAutomatic } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
-import { isOtherTalk, paramsOf, showWhenOK } from "./video-jobs.mjs";
+import { isOtherTalk, paramsOf, showWhenOK, withNamedSwitch } from "./video-jobs.mjs";
 import { videoEntry, videoLostMode, videoModeOK } from "./video-reference.mjs";
 
 /**
@@ -53,7 +53,7 @@ function forPictures(type, fields, row, { savedRow, wired }) {
  */
 function forEntry(type, saved, entry, clips) {
   const opts = {};
-  for (const [key, value] of Object.entries(saved)) {
+  for (const [key, value] of Object.entries(clips ? withNamedSwitch(entry, saved) : saved)) {
     const d = Object.hasOwn(entry.params, key) ? entry.params[key] : null;
     if (!d || typeof d !== "object" || value == null || value === "" || (clips && isOtherTalk(entry, key, value))) continue;
     // Several of a list, such as the file types of a 3D model.

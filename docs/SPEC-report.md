@@ -535,7 +535,7 @@ This is the only list. Anything else that differs is a bug.
 | `--json` without `--out` | saves to `./noodle-out` | saves nothing and gives the file in `url` | saves to `./noodle-out` |
 | Stderr with `--json` | no progress | no progress | the id of each job once it is submitted, so that a paid job can be found when the program is killed |
 | A `data:` URL whose base64 text is cut off or has characters that do not belong in it | what can be read of it counts | cut off: refused, other characters: skipped | refused |
-| Lists and objects inside each other in a graph file | any number | at most 300 deep, else `invalid-json` | at most 512 deep, else `invalid-json` |
+| Lists and objects inside each other in a graph file | at most 512 deep, else `invalid-json` | at most 300 deep, else `invalid-json` | as in JavaScript |
 | The wording of a message | that of this specification, where it quotes one | the same where a quote stands here. Elsewhere the words can differ, never the code, the step or the exit code | as in Python |
 | Extra keys in the report | `nodeType` in the error about a step type that it does not know | `node_id` and `payment_id` beside `nodeId` and `paymentId` | — |
 | `outputs` of a refused run | empty | every key with `null` | empty |

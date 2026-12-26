@@ -3,12 +3,13 @@
  * shots that say how long they are make a clip as long as all of them together.
  */
 import { NanoodleError } from "./errors.mjs";
+import { safeJson } from "./json-depth.mjs";
 import { optionValues } from "./video-jobs.mjs";
 
 /** The list in a JSON text, or null. An LLM may fence its answer. */
 export function jsonList(text) {
   let list = null;
-  try { list = JSON.parse(String(text).trim().replace(/^```\w*|```$/g, "").trim()); } catch { /* not JSON */ }
+  try { list = safeJson(String(text).trim().replace(/^```\w*|```$/g, "").trim()); } catch { /* not JSON */ }
   return Array.isArray(list) && list.length ? list : null;
 }
 
