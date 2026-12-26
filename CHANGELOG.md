@@ -29,6 +29,10 @@
 - When a mode belongs to another step, the message names that step.
 - `inspect` and `Workflow.settings` list a time for each wired keyframe.
 
+### Fixed
+- When a wire names another video model, the step no longer asks it for a job that the step cannot do. A `vedit` step could ask for a clip from a picture, which was paid for and was not the edit.
+- A list of shots or elements with a long run of blanks in it, as a model sometimes writes, is read at once. It could take minutes.
+
 ## 0.21.0 (unreleased)
 
 ### Added

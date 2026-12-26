@@ -34,6 +34,9 @@ const TALK = "talking-avatar", LAYOUT = "layout-to-render";
 /** The setting in which a model that makes plain clips offers to make a portrait talk, or undefined. An avatar step always asks for that. */
 export const talkKey = (it) => ["generation_mode", "mode"].find((key) => optionValues(it.params?.[key]).includes(TALK));
 
+/** Is this the job of another model? It never stands for a setting of the same name that means something else here. */
+export const isOtherTalk = (it, key, value) => value === TALK && key !== talkKey(it);
+
 /** Does the job work on one sound? A mode that the model does not list was saved for another one, and asks for nothing. */
 export const isSoundJob = (opts, it) => ["generation_mode", "mode"].some((key) => /^(?:talking-avatar|lipsync)$/.test(opts?.[key]) && (!it?.params || optionValues(it.params[key]).includes(opts[key])));
 export const isLayoutJob = (opts) => opts?.mode === LAYOUT;

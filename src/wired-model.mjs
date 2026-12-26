@@ -9,7 +9,7 @@ import { TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
 import { chatSettings, choicesOf, fromList, shapeField } from "./model-settings.mjs";
 import { isAutomatic } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
-import { showWhenOK } from "./video-jobs.mjs";
+import { isOtherTalk, showWhenOK } from "./video-jobs.mjs";
 import { videoEntry, videoLostMode, videoModeOK } from "./video-reference.mjs";
 
 /**
@@ -54,7 +54,7 @@ function forClips(type, fields, entry) {
   const opts = {};
   for (const [key, value] of Object.entries(modelOpts({ fields }))) {
     const d = Object.hasOwn(entry.params, key) ? entry.params[key] : null;
-    if (!d || typeof d !== "object" || value == null || value === "") continue;
+    if (!d || typeof d !== "object" || value == null || value === "" || isOtherTalk(entry, key, value)) continue;
     const listed = /^(?:select|string|text)$/.test(d.type) ? choicesOf(d).map(([v]) => v) : [], values = listed.filter((v) => videoModeOK(type, entry, key, v));
     if (!listed.length || values.includes(String(value)) || videoLostMode(type, entry, { [key]: value })) opts[key] = value;
     // One value alone is no choice, so it is left to the model.

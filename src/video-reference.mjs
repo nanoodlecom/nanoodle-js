@@ -16,7 +16,7 @@ import { isDataUrl, MEDIA_INLINE_MAX, requestTooLarge } from "./media.mjs";
 import { checkPortCap } from "./model-needs.mjs";
 import { checkShots, insteadOfPrompt, jsonList, makesClip, shotsSecs } from "./shot-list.mjs";
 import { leastSound } from "./sound-files.mjs";
-import { isAlias, isLayoutJob, isSet, isSoundJob, modeOf, optionValues, paramsOf, showWhenOK, soundJobOpts, talkKey } from "./video-jobs.mjs";
+import { isAlias, isLayoutJob, isOtherTalk, isSet, isSoundJob, modeOf, optionValues, paramsOf, showWhenOK, soundJobOpts, talkKey } from "./video-jobs.mjs";
 
 /** The names under which entries list their references, by the word a port starts with. */
 export const REF_KEYS = {
@@ -287,8 +287,8 @@ export function videoJobOpts(type, it, opts, wired) {
     opts = rest;
   }
   for (const key of ["generation_mode", "mode"]) {
-    if (opts?.[key] !== "talking-avatar" || !it.params || key === talkKey(it)) continue;
-    const { [key]: another, ...rest } = opts; // saved for another model
+    if (!it.params || !isOtherTalk(it, key, opts?.[key])) continue;
+    const { [key]: another, ...rest } = opts;
     opts = rest;
   }
   const jobOpts = (refs) => {

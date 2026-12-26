@@ -52,23 +52,32 @@
   },
   {
     "name": "job-for-a-model-that-a-wire-names",
-    "note": "the saved mode belongs to another model. This one has its jobs under that name, and its default is a job that Video edit cannot do. So the first one that it can do is asked for",
+    "note": "the saved mode belongs to another model. This one has its jobs under that name, and its default is a job that Video edit cannot do. So the first one that it can do is asked for. A portrait that talks was a job of the saved model: the other one has its people under that name, and gets nothing there",
     "graph": {
       "nodes": [
         {"id": "clip", "type": "text", "fields": {"text": "https://cdn.example/clip.mp4"}},
         {"id": "name", "type": "text", "fields": {"text": "kling"}},
-        {"id": "a", "type": "vedit", "fields": {"model": "fast", "prompt": "p", "modelOpts": {"mode": "speed", "task": "generate"}}}
+        {"id": "a", "type": "vedit", "fields": {"model": "fast", "prompt": "p", "modelOpts": {"mode": "speed", "task": "generate"}}},
+        {"id": "pic", "type": "text", "fields": {"text": "https://cdn.example/pic.png"}},
+        {"id": "song", "type": "text", "fields": {"text": "https://cdn.example/song.mp3"}},
+        {"id": "other", "type": "text", "fields": {"text": "people"}},
+        {"id": "b", "type": "lipsync", "fields": {"model": "talk", "prompt": "p", "modelOpts": {"generation_mode": "talking-avatar"}}}
       ],
       "links": [
         {"id": "l1", "from": {"node": "clip", "port": "text"}, "to": {"node": "a", "port": "video"}},
-        {"id": "l2", "from": {"node": "name", "port": "text"}, "to": {"node": "a", "port": "model"}}
+        {"id": "l2", "from": {"node": "name", "port": "text"}, "to": {"node": "a", "port": "model"}},
+        {"id": "l3", "from": {"node": "pic", "port": "text"}, "to": {"node": "b", "port": "image"}},
+        {"id": "l4", "from": {"node": "song", "port": "text"}, "to": {"node": "b", "port": "audio"}},
+        {"id": "l5", "from": {"node": "other", "port": "text"}, "to": {"node": "b", "port": "model"}}
       ]
     },
     "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}},
     "catalog": {
       "video": [
         {"id": "fast", "architecture": {"input_modalities": ["text", "video"]}, "supported_parameters": {"parameters": {"mode": {"type": "select", "default": "speed", "options": [{"value": "speed"}, {"value": "quality"}]}}}},
-        {"id": "kling", "architecture": {"input_modalities": ["text", "image", "video"]}, "supported_parameters": {"parameters": {"mode": {"type": "select", "default": "image-to-video", "options": [{"value": "text-to-video"}, {"value": "image-to-video"}, {"value": "video-edit"}, {"value": "video-extend"}]}, "task": {"type": "select", "options": [{"value": "generate"}, {"value": "edit"}, {"value": "extend"}]}}}}
+        {"id": "kling", "architecture": {"input_modalities": ["text", "image", "video"]}, "supported_parameters": {"parameters": {"mode": {"type": "select", "default": "image-to-video", "options": [{"value": "text-to-video"}, {"value": "image-to-video"}, {"value": "video-edit"}, {"value": "video-extend"}]}, "task": {"type": "select", "options": [{"value": "generate"}, {"value": "edit"}, {"value": "extend"}]}}}},
+        {"id": "talk", "architecture": {"input_modalities": ["image", "audio"]}, "capabilities": {"image_to_video": true}, "supported_parameters": {"parameters": {"generation_mode": {"type": "select", "default": "auto", "options": [{"value": "auto"}, {"value": "talking-avatar"}]}}}},
+        {"id": "people", "architecture": {"input_modalities": ["image", "audio"]}, "capabilities": {"image_to_video": true}, "supported_parameters": {"parameters": {"generation_mode": {"type": "select", "default": "single", "options": [{"value": "single"}, {"value": "multi"}]}}}}
       ]
     },
     "routes": [
@@ -77,9 +86,10 @@
       {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false}
     ],
     "expect": {
-      "statuses": {"a": "done"},
+      "statuses": {"a": "done", "b": "done"},
       "requests": [
-        {"method": "POST", "path": "/api/generate-video", "bodyExact": {"model": "kling", "prompt": "p", "videoUrl": "https://cdn.example/clip.mp4", "mode": "video-edit", "task": "generate"}}
+        {"method": "POST", "path": "/api/generate-video", "bodyExact": {"model": "kling", "prompt": "p", "videoUrl": "https://cdn.example/clip.mp4", "mode": "video-edit", "task": "generate"}},
+        {"method": "POST", "path": "/api/generate-video", "bodyExact": {"model": "people", "prompt": "p", "imageDataUrl": "https://cdn.example/pic.png", "audioUrl": "https://cdn.example/song.mp3"}}
       ],
       "warnings": 0
     }
