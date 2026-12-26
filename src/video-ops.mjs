@@ -35,6 +35,7 @@ export const SQUARE = "scale=round(iw*max(sar\\,1)):round(ih/min(sar\\,1)),setsa
  * `begins`: seconds from the start of the file to the first picture. `colors`: how they are stored, null for
  * what the file does not name. A browser then takes it as `usual`, which goes by the height it is stored with, but not for VP9.
  * `soundBegins`: the same for its first sound, NaN without one.
+ * `mono`: whether its first sound has one channel.
  * `clear`: null when no part of a picture can be see-through, else what ffmpeg needs before the file to read those parts.
  */
 export async function probeClip(file, signal) {

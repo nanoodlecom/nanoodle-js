@@ -182,7 +182,7 @@ export async function transcribeInParts({ bytes, type, url = "" }, { model, row,
         return { bytes: new Uint8Array(await readOutput(out)), type: "audio/ogg" };
       };
       return await run({
-        name: `transcribe ${mark(bytes)} ${JSON.stringify([model, fields])}`, shared: true, count: plan.count, signal,
+        name: `transcribe ${mark(bytes)} ${JSON.stringify([model, fields, plan])}`, shared: true, count: plan.count, signal,
         step: (i) => plan.count > 1 && progress?.(`transcribing part ${i + 1}/${plan.count}…`),
         async send(i, part) {
           const start = await cut(i), made = part.resume ? null : await make(i, start, await cut(i + 1));

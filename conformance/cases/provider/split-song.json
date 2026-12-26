@@ -270,5 +270,26 @@
     "assets": { "song": { "base64": "ZkxhQ4AAACIQABAAAAAAAAAACsRC8Ame3DAAAAAAAAAAAAAAAAAAAAAA", "mime": "audio/flac", "ext": "flac" } },
     "routes": [{ "origin": "other", "path": "^/song.flac$", "asset": "song" }],
     "expect": { "exit": 1, "errors": [{ "nodeId": "n", "code": "invalid-input", "message": { "$re": "60 minutes" } }], "costUsd": 0, "requestCount": 1 }
+  },
+  {
+    "name": "a-little-longer",
+    "note": "any part of a second is billed as a whole one",
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "aupload", "name": "Source", "fields": {"audio": "{{other}}/song.wav"}},
+        {"id": "n", "type": "splitsong", "name": "Out", "fields": {}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "n", "port": "audio"}}
+      ]
+    },
+    "assets": {"song": {"wav": {"seconds": 2.2}}, "vocals": {"wav": {"seconds": 0.2, "level": [1000]}}},
+    "routes": [
+      {"origin": "other", "path": "^/song.wav$", "asset": "song", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "json": {"runId": "r1", "status": "pending", "cost": 0.00154}, "status": 202},
+      {"method": "GET", "path": "^/api/tts/status\\?", "json": {"status": "completed", "audioUrl": "{{other}}/vocals.wav"}, "record": false},
+      {"origin": "other", "path": "^/vocals.wav$", "asset": "vocals", "record": false}
+    ],
+    "expect": {"statuses": {"n": "done"}, "requests": [{"body": {"duration": 3}}]}
   }
 ]

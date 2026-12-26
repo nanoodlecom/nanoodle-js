@@ -1446,5 +1446,46 @@
       "costUsd": 0.01,
       "requests": [{"path": "/api/v1/chat/completions"}]
     }
+  },
+  {
+    "name": "bare-answer-where-nothing-is-saved",
+    "note": "it is none either where the step has nothing of its own, so the model decides",
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}},
+    "catalog": {
+      "video": [
+        {
+          "id": "film",
+          "supported_parameters": {
+            "parameters": {
+              "aspect_ratio": {
+                "type": "select",
+                "label": "Aspect",
+                "default": "16:9",
+                "options": [{"value": "16:9", "label": "16:9"}, {"value": "9:16", "label": "9:16"}]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "graph": {
+      "nodes": [
+        {"id": "d", "type": "decide", "fields": {"model": "judge", "question": "tall?", "branch": true}},
+        {"id": "s", "type": "tvideo", "fields": {"model": "film", "prompt": "p1"}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "d", "port": "yes"}, "to": {"node": "s", "port": "aspect"}}
+      ]
+    },
+    "routes": [
+      {"path": "decision", "json": {"answers": {"answer": {"type": "noul", "noul": 0.9}}, "usage": {"cost": 0.001}}},
+      {"path": "^/api/generate-video$", "json": {"runId": "r1", "cost": 0.4}},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false}
+    ],
+    "expect": {
+      "statuses": {"s": "done"},
+      "requests": [{"path": {"$contains": "decision"}}, {"path": "/api/generate-video", "body": {"aspect_ratio": {"$any": true}}}]
+    }
   }
 ]

@@ -52,6 +52,10 @@ export function dataUrlBytes(url) {
   const head = url.slice(5, comma);
   const mime = (head.split(";")[0] || "application/octet-stream") || "application/octet-stream";
   const body = url.slice(comma + 1);
-  if (/;base64$/i.test(head) || /;base64;/i.test(head + ";")) return { bytes: base64ToBytes(body), mime };
+  if (/;base64$/i.test(head) || /;base64;/i.test(head + ";")) {
+    const bytes = base64ToBytes(body);
+    if (!bytes.length && body.trim()) throw new NanoodleError("this file is damaged: its base64 text cannot be read", { code: "invalid-input" });
+    return { bytes, mime };
+  }
   return { bytes: percentBytes(body), mime };
 }

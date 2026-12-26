@@ -101,7 +101,7 @@ A file holds one case, or a list of cases that each have a `name`. The id is the
 | `timeoutMs`, `submitTimeoutMs`, `maxConcurrency`, `pollIntervalMs` | The matching flags. Polling defaults to 20 ms. `null` leaves the flag out. |
 | `saveSteps` | List of ids for `--save-step`. |
 | `apiKey` | Default `"test-key"`. `null` leaves the flag out. |
-| `baseUrl` | Default `"{{base}}"`. `null` leaves the flag out. |
+| `baseUrl` | Default `"{{base}}"`. `null` leaves the flag out. `"http://provider.example"` plays a provider that is not on this computer: its routes and requests have the `origin` `"provider.example"`. |
 | `env` | Extra environment variables. |
 | `args` | Extra arguments at the end. |
 | `argv` | All arguments after the command, replacing everything above. `{{graph}}` is the graph file. |

@@ -12,6 +12,9 @@ export const isSet = (value) => value != null && value !== "";
 export const isAlias = (it, key, name) => key === name || !!(it.params[key]?.aliases || []).includes(name);
 export const optionValues = (descriptor) => (Array.isArray(descriptor?.options) ? descriptor.options : []).map((o) => o?.value).filter(isSet).map(String);
 
+/** A value under a name that somebody else wrote, such as "constructor". */
+const own = (object, key) => (object && Object.hasOwn(object, key) ? object[key] : undefined);
+
 /**
  * Does this parameter apply with these options? showWhen names other settings and the values they may have:
  * the stored one, else the catalog default, else the first option of a list. A setting the entry does not
@@ -20,9 +23,9 @@ export const optionValues = (descriptor) => (Array.isArray(descriptor?.options) 
 export function showWhenOK(showWhen, opts, it) {
   if (!showWhen || typeof showWhen !== "object") return true;
   return Object.entries(showWhen).every(([key, allowed]) => {
-    const d = it.params[key];
+    const d = own(it.params, key);
     const listed = /^(select|string|text)$/.test(d?.type) && Array.isArray(d.options) && d.options[0] ? d.options[0].value : undefined;
-    const value = isSet(opts?.[key]) ? opts[key] : it.defaults[key] ?? d?.default ?? listed ?? (/^(switch|boolean)$/.test(d?.type) ? false : undefined);
+    const value = isSet(own(opts, key)) ? opts[key] : own(it.defaults, key) ?? d?.default ?? listed ?? (/^(switch|boolean)$/.test(d?.type) ? false : undefined);
     return value === undefined || [].concat(allowed).some((a) => String(a) === String(value));
   });
 }

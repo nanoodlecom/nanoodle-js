@@ -855,5 +855,56 @@
       ]
     },
     "expect": {"exit": 1, "runError": {"code": "invalid-setting", "message": {"$contains": "Width (px) got “wide” from its wire. Use one number."}}, "refused": "r"}
+  },
+  {
+    "name": "option-of-a-picture-model",
+    "note": "a picture model has switches too. What is on may cost more, such as a web search",
+    "catalog": {"image": [{"id": "m1", "supported_parameters": {"resolutions": ["1k"], "enable_web_search": {"type": "boolean", "default": false}}}]},
+    "graph": {
+      "nodes": [
+        {"id": "t1", "type": "text", "fields": {"text": "Yes."}},
+        {"id": "a", "type": "image", "fields": {"model": "m1", "prompt": "a"}},
+        {"id": "t2", "type": "text", "fields": {"text": "off"}},
+        {"id": "b", "type": "image", "fields": {"model": "m1", "prompt": "b", "modelOpts": {"enable_web_search": true}}},
+        {"id": "c", "type": "edit", "fields": {"model": "m1", "prompt": "c"}},
+        {
+          "id": "u",
+          "type": "upload",
+          "fields": {"image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}
+        }
+      ],
+      "links": [
+        {"from": {"node": "t1", "port": "text"}, "to": {"node": "a", "port": "modelOpts.enable_web_search"}},
+        {"from": {"node": "t2", "port": "text"}, "to": {"node": "b", "port": "modelOpts.enable_web_search"}},
+        {"from": {"node": "t1", "port": "text"}, "to": {"node": "c", "port": "modelOpts.enable_web_search"}},
+        {"from": {"node": "u", "port": "image"}, "to": {"node": "c", "port": "image"}}
+      ]
+    },
+    "routes": [{"path": "/images/generations$", "status": 404, "json": {"error": {"message": "no"}}}],
+    "expect": {
+      "exit": 1,
+      "requests": [
+        {"body": {"prompt": "a", "enable_web_search": true}},
+        {"body": {"prompt": "b", "enable_web_search": false}},
+        {"body": {"prompt": "c", "enable_web_search": true}}
+      ]
+    }
+  },
+  {
+    "name": "answer-at-a-picture-model",
+    "note": "the yes or no of a step cannot turn that one either",
+    "catalog": {"image": [{"id": "m1", "supported_parameters": {"resolutions": ["1k"], "enable_web_search": {"type": "boolean", "default": false}}}]},
+    "graph": {
+      "nodes": [
+        {"id": "t", "type": "text", "fields": {"text": "x"}},
+        {"id": "c", "type": "compare", "fields": {"op": "contains", "value": "x"}},
+        {"id": "a", "type": "image", "fields": {"model": "m1", "prompt": "a"}}
+      ],
+      "links": [
+        {"from": {"node": "t", "port": "text"}, "to": {"node": "c", "port": "text"}},
+        {"from": {"node": "c", "port": "yes"}, "to": {"node": "a", "port": "modelOpts.enable_web_search"}}
+      ]
+    },
+    "expect": {"exit": 1, "runError": {"code": "invalid-setting", "message": {"$contains": "so it can’t turn “Enable web search” on or off."}}, "refused": "a"}
   }
 ]

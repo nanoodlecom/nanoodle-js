@@ -655,8 +655,8 @@ async function judge({ c, command, run, mock, requests, expect: e, cwd, outDir, 
 
   // These hold for every case. The key goes to the base URL only and is never printed.
   if (key && key.trim().length > 5) {
-    const secret = key.trim();
-    for (const r of state.requests) if (r.origin !== "base" && [r.path, r.text, JSON.stringify(r.headers)].some((s) => s.includes(secret))) {
+    const secret = key.trim(), home = /^http:\/\/([^/]+)/.exec(c.baseUrl ?? "")?.[1]; // a host that the case plays
+    for (const r of state.requests) if (r.origin !== "base" && r.origin !== home && [r.path, r.text, JSON.stringify(r.headers)].some((s) => s.includes(secret))) {
       add("credentials", "the API key never reaches {{other}}", `${r.method} ${r.path}`, "the provider key was sent to another origin");
     }
     if (run.stdout.includes(secret) || run.stderr.includes(secret)) add("credentials", "the API key is not printed", run.stdout.includes(secret) ? "found on stdout" : "found on stderr");

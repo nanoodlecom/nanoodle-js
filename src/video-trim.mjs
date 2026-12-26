@@ -8,7 +8,7 @@
 import { soundTrack } from "./audio-mix.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { ffmpeg, h264Args, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
+import { ffmpeg, h264Args, isFinal, readOutput, seekTo, withTemp, writeInput } from "./ffmpeg.mjs";
 import { bytesToDataUrl, mediaBytes } from "./media.mjs";
 import { MP4CAT } from "./mp4cat.mjs";
 import { jsNumber } from "./values.mjs";
@@ -99,7 +99,7 @@ export function keptSound(bytes, from, to) {
 /** The sound between two times as AAC, or null when there is none left. A sound that begins late has silence in front. */
 export async function encodedSound(file, from, seconds, bitrate, dir, signal) {
   const out = `${dir}/sound.m4a`;
-  await ffmpeg(["-ss", from.toFixed(6), "-t", seconds.toFixed(6), "-i", file, "-map", "0:a:0",
+  await ffmpeg([...seekTo(from), "-t", seconds.toFixed(6), "-i", file, "-map", "0:a:0",
     "-af", `aresample=48000:async=1:first_pts=0,aformat=channel_layouts=${bitrate < 48000 ? "mono" : "mono|stereo"}`,
     "-c:a", "aac", "-b:a", String(bitrate), "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", out], { signal, timeoutMs: ENCODE_MS });
   const bytes = await readOutput(out), track = soundTrack(bytes);
@@ -147,6 +147,7 @@ export async function encodeFilm(given, rate, threads, dir, { signal, timeoutMs 
   let track;
   try { [track] = MP4CAT.parseMp4(bytes).tracks; }
   catch (e) { throw failed("Couldn’t read this video.", e); }
+  if (!track?.samples.length) throw failed("Couldn’t read this video.");
   track.stsdRaw.fill(0, 66, 98); // the name of the encoder
   return { ...track, start: track.edit?.start || 0, bytes };
 }

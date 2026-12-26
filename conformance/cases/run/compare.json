@@ -860,5 +860,35 @@
     },
     "routes": [{"path": "/generate-video$", "status": 404, "json": {"error": {"message": "no"}}}],
     "expect": {"exit": 1, "errors": [{"nodeId": "m", "code": "http"}], "requests": [{"body": {"model": "m1"}}]}
+  },
+  {
+    "name": "signs-around-words",
+    "note": "equals takes signs and spaces off both ends, in any mix, and compares the words when the numbers differ. contains takes the value as it was typed",
+    "apiKey": null,
+    "graph": {
+      "nodes": [
+        {"id": "t1", "type": "text", "fields": {"text": "** Yes ! **"}},
+        {"id": "c1", "type": "compare", "fields": {"op": "equals", "value": "yes"}},
+        {"id": "t2", "type": "text", "fields": {"text": "_-5_"}},
+        {"id": "c2", "type": "compare", "fields": {"op": "equals", "value": "-5"}},
+        {"id": "t3", "type": "text", "fields": {"text": "Say \"fox\""}},
+        {"id": "c3", "type": "compare", "fields": {"op": "contains", "value": "\"fox.\""}}
+      ],
+      "links": [
+        {"from": {"node": "t1", "port": "text"}, "to": {"node": "c1", "port": "text"}},
+        {"from": {"node": "t2", "port": "text"}, "to": {"node": "c2", "port": "text"}},
+        {"from": {"node": "t3", "port": "text"}, "to": {"node": "c3", "port": "text"}}
+      ]
+    },
+    "expect": {
+      "requests": [],
+      "report": {
+        "extraOutputs": {
+          "c1": {"decision": {"$json": {"$exact": {"branch": "yes", "bare": false, "saw": "** Yes ! **"}}}},
+          "c2": {"decision": {"$json": {"$exact": {"branch": "yes", "bare": false, "saw": "5"}}}},
+          "c3": {"decision": {"$json": {"$exact": {"branch": "no", "bare": false, "saw": "Say \"fox\""}}}}
+        }
+      }
+    }
   }
 ]

@@ -42,6 +42,10 @@ const script = `\n"use strict";\nconst modules = {};\n${[...done.values()].join(
 const hash = createHash("sha256").update(script).digest("base64");
 const page = `<!doctype html>
 <!-- Written by scripts/makers-page.mjs in nanoodle-js. Do not edit. What it is and how to use it: README.md -->
+<!-- It contains Patchling:
+
+${readFileSync(new URL("patchling/LICENSE", SRC), "utf8").trim()}
+-->
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; require-trusted-types-for 'script'; trusted-types 'none'">
 <script>${script}</script>
