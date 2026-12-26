@@ -11,7 +11,7 @@ const ENDS = [/[.!?…]["'”’»)\]]*(?=\s)|[。！？]["'”’」』）]*|\n
 const LEAST = 0.4;
 
 /** The texts to speak one after another, each with at most `cap` characters. Without a cap it is one. */
-export function speechTexts(text, cap) {
+function speechTexts(text, cap) {
   const parts = [];
   let rest = text.trim();
   while (cap > 0 && rest.length > cap) {

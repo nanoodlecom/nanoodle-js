@@ -380,14 +380,15 @@ video, install FFmpeg too.
 
 `qr` makes a code out of a link or a text. With `"look": "plain"` it is black and white and
 needs no other program, except FFmpeg to lay it on a picture that is not a PNG. The other looks,
-such as `snow` and `marble`, need Chromium and about half a minute. The code and what is behind it
-can also have a color or texture of their own (`codeColor`, `backTexture`), or a picture wired to
+such as `snow` and `marble`, need Chromium and about half a minute. So does a code that has a color
+or texture of its own, or one behind it (`codeColor`, `backTexture`), or a picture wired to
 `material` or `background`.
 
 `lettering` sews words onto cloth. Wire a picture to `material` or `background` to make the
 letters or the ground from it. `"backing": "transparent"` gives the words alone, as a PNG, and
-`"shape": "background"` a picture in the shape of the wired background. An image input can hold a recipe of the editor's Texture maker
-in place of a file, and draws it when it runs. Both are free and need Chromium, like `render3d`.
+`"shape": "background"` a picture in the shape of the wired background. An image input can hold a
+recipe of the editor's Texture maker in place of a file, and draws it when it runs. Both are free and
+need Chromium, like `render3d`.
 Save this as `sign.json`:
 
 ```json

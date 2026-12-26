@@ -35,7 +35,7 @@ const DECIDES = ["vector_operation", "nano_banana_3_mode"];
  * a picture into layers or makes a set of its own size, and while a wire still has to bring what decides it.
  * @param {{ node: object, pending: Set<string> }} settled pending: the fields that a wire will decide later
  */
-export function picturesPlanned({ node, pending }, catalog) {
+function picturesPlanned({ node, pending }, catalog) {
   const model = modelId(node), row = pending.has("model") ? null : catItem(catalog, "image", model);
   if (!row || pending.has("modelOpts") || [...pending].some((port) => DECIDES.includes(optionKey(port)))) return 0;
   if (/layer/i.test(model) || modelOpts(node).nano_banana_3_mode === "layer-decomposition") return 0;

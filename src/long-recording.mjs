@@ -67,7 +67,7 @@ export function checkHeldRecording(url, { model, row, seconds }) {
 }
 
 /** The middle of the quietest third of a second. Of several that are as quiet, the one nearest to the middle of the samples. */
-export function quietPlace(samples, rate) {
+function quietPlace(samples, rate) {
   const step = Math.round(rate / 20), loud = [];
   for (let at = 0; at + step <= samples.length; at += step) {
     let sum = 0;

@@ -16,7 +16,7 @@ const lengthsIn = (text) => [...String(text || "").matchAll(/(?:up to|at most|\d
   .map(([, count, unit]) => count * (/^m/i.test(unit) ? 60 : 1));
 
 /** The limit in seconds that a catalog row states, or null. maximum_billable_duration is none: a longer sound runs and costs no more. */
-export function longestSound(row) {
+function longestSound(row) {
   if (!row?.capabilities?.audio_input) return null;
   const listed = row.supported_parameters || {}, params = listed.parameters || listed;
   for (const [key, value] of [row.pricing, listed].flatMap((list) => Object.entries(list || {}))) {

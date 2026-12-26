@@ -40,7 +40,7 @@ export function qrContents(text) {
 }
 
 /** The settings that change a side of the look: the code, or what is behind it. */
-export const SIDE_FIELDS = ["codeTexture", "codeColor", "backTexture", "backColor"];
+const SIDE_FIELDS = ["codeTexture", "codeColor", "backTexture", "backColor"];
 
 /** Does this code have more of its own than a look? Its pictures count too: `has` says whether a port brings one. */
 export const ownSides = (fields, has) => has("material") || has("background") || SIDE_FIELDS.some((field) => fields[field]);

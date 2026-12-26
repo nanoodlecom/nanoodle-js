@@ -55,7 +55,7 @@ export function transcriptJob(answer, { diarize } = {}) {
 }
 
 /** The text of an answer, or null when it has none. */
-export function plainText(answer) {
+function plainText(answer) {
   const text = answer.transcription ?? answer.text ?? answer.data?.transcription ?? answer.data?.text;
   return text == null ? null : Array.isArray(text) ? text.join(",") : wiredText(text);
 }
