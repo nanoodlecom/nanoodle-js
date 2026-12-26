@@ -134,7 +134,9 @@ function foreignSteps(order, inbound) {
 const strangersLink = (url) => new NanoodleError(`${redactUrl(url)} is on your own computer or network, but the custom endpoint that returned it is not, `
   + "so it was not opened. Have the endpoint return the file itself, or a public link", { code: "download", url });
 
-const isMediaValue = (value) => /^(?:https?|data|blob):/i.test(value);
+/** Text such as "http://" starts like a link and is none. */
+const isAddress = (value) => { try { return !!new URL(value).host; } catch { return false; } };
+const isMediaValue = (value) => /^(?:data|blob):/i.test(value) || (/^https?:/i.test(value) && isAddress(value));
 
 /**
  * Does this wire bring an input, and not a value for a field? The url and mode of a custom endpoint are inputs too:

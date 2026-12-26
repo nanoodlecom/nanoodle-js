@@ -277,7 +277,7 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, comment |
 | local 3D rendering | slice-3d, sprite-stack-render, render3d |
 | local media† | resize, vframes, combine, soundtrack, trim, trimvideo, extractaudio, mixaudio |
-| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint*, vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts (also in the voice of a recording), transcribe, cleanvoice§, game¶, draw2d¶, build3d¶ |
+| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint*, vision, decide‖, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts (also in the voice of a recording), transcribe, cleanvoice§, game¶, draw2d¶, build3d¶ |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
@@ -291,7 +291,7 @@ or over a clip) are local too. They need no key.
   with `dedup: false` work without FFmpeg. Everything else needs `ffmpeg` and `ffprobe` on your `PATH`.
   An SVG needs Chromium.
 - \* **inpaint:** white in the mask is painted, black is kept.
-- † **decide:** picks a picture, chooses a label, scores, or answers yes or no.
+- ‖ **decide:** picks a picture, chooses a label, scores, or answers yes or no.
 - ‡ **model3d:** turns pictures or a prompt into a 3D file, or works on a file you have.
   The output port is `model`, and models that also give depth, masks, points or a report
   have [ports for those](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#what-a-3d-job-returns).
