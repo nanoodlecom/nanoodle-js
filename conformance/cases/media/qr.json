@@ -1414,7 +1414,7 @@
       "nodes": [
         {"id": "w", "type": "text", "fields": {"text": "PALEWOOD"}},
         {"id": "x", "type": "text", "fields": {"text": "marshmallow"}},
-        {"id": "a", "type": "qr", "name": "Code", "fields": {"text": "nanoodle.com", "codeTexture": "walnut"}},
+        {"id": "a", "type": "qr", "name": "Code", "fields": {"text": "nanoodle.com", "codeTexture": "Terracotta"}},
         {"id": "b", "type": "qr", "name": "Look", "fields": {"text": "nanoodle.com", "look": "plain", "codeColor": "#102080"}}
       ],
       "links": [
@@ -1429,7 +1429,7 @@
           "width": 1024,
           "height": 1024,
           "qr": {"text": "https://nanoodle.com", "at": [120, 120], "cell": 27, "size": 29, "level": "H", "flaws": {"max": 12}},
-          "pixels": [[60, 60, "#d3ae84ff", 60], [133, 133, "#412919ff", 60]]
+          "pixels": [[60, 60, "#d3ae84ff", 60], [133, 133, "#624936ff", 30]]
         },
         "Look": {
           "$media": "image/jpeg",
@@ -1677,5 +1677,46 @@
       ]
     },
     "expect": {"outputs": {"Code": {"$media": "image/jpeg", "width": 2000, "height": 2000}}, "costUsd": 0, "requests": []}
+  },
+  {
+    "name": "own-pictures",
+    "note": "a wired picture is the code, and another one what is behind it, also with the plain look and without a color.. It takes the place of a texture too, so nobody minds that this one is not whole",
+    "requires": ["chrome"],
+    "killAfterMs": 180000,
+    "apiKey": null,
+    "graph": {
+      "nodes": [
+        {"id": "m", "type": "upload", "fields": {"image": "{{data:m}}"}},
+        {"id": "b", "type": "upload", "fields": {"image": "{{data:b}}"}},
+        {"id": "q", "type": "qr", "name": "Code", "fields": {"text": "nanoodle.com", "look": "plain"}},
+        {"id": "r", "type": "qr", "name": "Over", "fields": {"text": "nanoodle.com", "look": "plain", "codeTexture": {"mode": "mix"}}}
+      ],
+      "links": [
+        {"from": {"node": "m", "port": "image"}, "to": {"node": "q", "port": "material"}},
+        {"from": {"node": "b", "port": "image"}, "to": {"node": "q", "port": "background"}},
+        {"from": {"node": "m", "port": "image"}, "to": {"node": "r", "port": "material"}}
+      ]
+    },
+    "expect": {
+      "outputs": {
+        "Code": {
+          "$media": "image/jpeg",
+          "width": 1024,
+          "height": 1024,
+          "qr": {"text": "https://nanoodle.com", "at": [120, 120], "cell": 27, "size": 29, "level": "H", "flaws": {"max": 12}},
+          "pixels": [[133, 133, "#102080ff", 40], [60, 60, "#f0e0a0ff", 40]]
+        },
+        "Over": {
+          "$media": "image/jpeg",
+          "width": 1024,
+          "height": 1024,
+          "qr": {"text": "https://nanoodle.com", "at": [120, 120], "cell": 27, "size": 29, "level": "H", "flaws": {"max": 12}},
+          "pixels": [[133, 133, "#102080ff", 40], [60, 60, "#ffffffff", 6]]
+        }
+      },
+      "costUsd": 0,
+      "requests": []
+    },
+    "assets": {"m": {"png": [64, 64, "#102080"]}, "b": {"png": [64, 64, "#f0e0a0"]}}
   }
 ]

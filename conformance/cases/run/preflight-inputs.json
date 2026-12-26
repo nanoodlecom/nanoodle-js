@@ -508,5 +508,463 @@
         {"method": "POST", "path": "/api/generate-video", "bodyExact": {"model": "m1", "prompt": "p", "reference_images": ["https://cdn.example/i.png", "https://cdn.example/i.png?2"]}}
       ]
     }
+  },
+  {
+    "name": "editor-by-its-tag",
+    "note": "an editor shows by its flag and its tag",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "n", "type": "image", "fields": {"model": "m1"}}
+      ],
+      "links": [
+        {"from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "prompt"}}
+      ]
+    },
+    "catalog": {"image": [{"id": "m1", "tags": ["image-edit"], "capabilities": {"image_to_image": true}, "supported_parameters": {"parameters": {}}}]},
+    "expect": {"exit": 1, "runError": {"code": "unsupported-model-input", "message": {"$contains": "This model needs a picture. Use it on the Edit step."}}, "refused": "n"}
+  },
+  {
+    "name": "editor-by-its-name",
+    "note": "or by its flag and its id",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "n", "type": "image", "fields": {"model": "acme/m1/edit"}}
+      ],
+      "links": [
+        {"from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "prompt"}}
+      ]
+    },
+    "catalog": {"image": [{"id": "acme/m1/edit", "capabilities": {"image_to_image": true}, "supported_parameters": {"parameters": {}}}]},
+    "expect": {"exit": 1, "runError": {"code": "unsupported-model-input", "message": {"$contains": "This model needs a picture. Use it on the Edit step."}}, "refused": "n"}
+  },
+  {
+    "name": "editor-that-is-listed-here",
+    "note": "for a few models only a live run showed it",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "n", "type": "image", "fields": {"model": "hidream-e1-1"}}
+      ],
+      "links": [
+        {"from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "prompt"}}
+      ]
+    },
+    "catalog": {"image": [{"id": "hidream-e1-1", "capabilities": {}, "supported_parameters": {"parameters": {}}}]},
+    "expect": {"exit": 1, "runError": {"code": "unsupported-model-input", "message": {"$contains": "This model needs a picture. Use it on the Edit step."}}, "refused": "n"}
+  },
+  {
+    "name": "clip-that-the-entry-requires",
+    "note": "the entry can say that a clip is required",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "n", "type": "tvideo", "fields": {"model": "m1"}}
+      ],
+      "links": [
+        {"from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "prompt"}}
+      ]
+    },
+    "catalog": {
+      "video": [
+        {
+          "id": "m1",
+          "architecture": {"modality": "text+image->video"},
+          "capabilities": {"text_to_video": true, "video_to_video": true},
+          "supported_parameters": {"parameters": {"videoUrl": {"required": true}}}
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "unsupported-model-input", "message": {"$contains": "This model needs a video. Use it on the Video edit step."}},
+      "refused": "n"
+    }
+  },
+  {
+    "name": "sound-for-video-edit",
+    "note": "Video edit has a port for a sound only beside a clip",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "s0", "type": "text", "fields": {"text": "https://cdn.example/v.mp4"}},
+        {"id": "n", "type": "vedit", "fields": {"model": "m1"}}
+      ],
+      "links": [
+        {"from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "prompt"}},
+        {"from": {"node": "s0", "port": "text"}, "to": {"node": "n", "port": "video"}}
+      ]
+    },
+    "catalog": {
+      "video": [
+        {
+          "id": "m1",
+          "tags": ["audio-driven"],
+          "architecture": {"modality": "text+image->video"},
+          "capabilities": {"image_to_video": true, "audio_input": true},
+          "supported_parameters": {"parameters": {}}
+        }
+      ]
+    },
+    "expect": {"exit": 1, "runError": {"code": "unsupported-model-input", "message": {"$contains": "This model needs a sound. Use it on the Avatar / lipsync step."}}, "refused": "n"}
+  },
+  {
+    "name": "first-step-that-can",
+    "note": "two steps can run it, and the first one is named",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "n", "type": "tvideo", "fields": {"model": "m1"}}
+      ],
+      "links": [
+        {"from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "prompt"}}
+      ]
+    },
+    "catalog": {
+      "video": [
+        {
+          "id": "m1",
+          "architecture": {"modality": "image->video"},
+          "capabilities": {"text_to_video": false, "image_to_video": true, "audio_input": true},
+          "supported_parameters": {"parameters": {}}
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "unsupported-model-input", "message": {"$contains": "This model needs a picture. Use it on the Image→Video step."}},
+      "refused": "n"
+    }
+  },
+  {
+    "name": "sound-beside-a-clip-of-its-own",
+    "note": "Avatar offers no model that takes a clip",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "n", "type": "tvideo", "fields": {"model": "m1"}}
+      ],
+      "links": [
+        {"from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "prompt"}}
+      ]
+    },
+    "catalog": {
+      "video": [
+        {
+          "id": "m1",
+          "tags": ["audio-driven"],
+          "architecture": {"modality": "text+image+video->video"},
+          "capabilities": {"image_to_video": true, "audio_input": true},
+          "supported_parameters": {"parameters": {}}
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "unsupported-model-input", "message": {"$contains": "This model needs a sound, which this step can’t take. Pick another model."}},
+      "refused": "n"
+    }
+  },
+  {
+    "name": "one-voice-of-two",
+    "note": "a model for two people needs a place for each voice",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "n", "type": "tvideo", "fields": {"model": "m1"}}
+      ],
+      "links": [
+        {"from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "prompt"}}
+      ]
+    },
+    "catalog": {
+      "video": [
+        {
+          "id": "m1",
+          "tags": ["audio-driven"],
+          "architecture": {"modality": "text+image->video"},
+          "capabilities": {"image_to_video": true, "audio_input": true},
+          "supported_parameters": {"parameters": {"left_audio": {}}}
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {"code": "unsupported-model-input", "message": {"$contains": "This model needs a sound, which this step can’t take. Pick another model."}},
+      "refused": "n"
+    }
+  },
+  {
+    "name": "models-that-have-what-they-need",
+    "note": "near the rules for models that lack an input, and on the other side of them: every step sends its request",
+    "graph": {
+      "nodes": [
+        {"id": "v0", "type": "tvideo", "fields": {"model": "words-too", "prompt": "p"}},
+        {"id": "v1", "type": "tvideo", "fields": {"model": "acme/reference-to-video", "prompt": "p"}},
+        {"id": "v2", "type": "tvideo", "fields": {"model": "words-and-picture", "prompt": "p"}},
+        {"id": "v3", "type": "tvideo", "fields": {"model": "says-optional", "prompt": "p"}},
+        {"id": "v4", "type": "tvideo", "fields": {"model": "photo-optional", "prompt": "p"}},
+        {"id": "v5", "type": "tvideo", "fields": {"model": "words-first", "prompt": "p"}},
+        {"id": "p0", "type": "image", "fields": {"model": "from-words", "prompt": "p"}},
+        {"id": "p1", "type": "image", "fields": {"model": "acme/editor", "prompt": "p"}},
+        {"id": "i", "type": "text", "fields": {"text": "https://cdn.example/i.png"}},
+        {"id": "e", "type": "edit", "fields": {"model": "hidream-e1-1", "prompt": "p"}},
+        {"id": "c", "type": "text", "fields": {"text": "https://cdn.example/v.mp4"}},
+        {"id": "a", "type": "text", "fields": {"text": "https://cdn.example/a.mp3"}},
+        {"id": "x", "type": "vedit", "fields": {"model": "both", "prompt": "p"}}
+      ],
+      "links": [
+        {"from": {"node": "i", "port": "text"}, "to": {"node": "e", "port": "image"}},
+        {"from": {"node": "c", "port": "text"}, "to": {"node": "x", "port": "video"}},
+        {"from": {"node": "a", "port": "text"}, "to": {"node": "x", "port": "audio"}}
+      ]
+    },
+    "catalog": {
+      "image": [
+        {
+          "id": "from-words",
+          "tags": ["image-edit", "text-to-image"],
+          "capabilities": {"image_to_image": true},
+          "supported_parameters": {"parameters": {}}
+        },
+        {"id": "acme/editor", "capabilities": {"image_to_image": true}, "supported_parameters": {"parameters": {}}},
+        {"id": "hidream-e1-1", "capabilities": {}, "supported_parameters": {"parameters": {}}}
+      ],
+      "video": [
+        {"id": "words-too", "architecture": {"modality": "text+audio->video"}, "capabilities": {}, "supported_parameters": {"parameters": {}}},
+        {
+          "id": "acme/reference-to-video",
+          "architecture": {"modality": "video->video"},
+          "capabilities": {},
+          "supported_parameters": {"parameters": {}}
+        },
+        {
+          "id": "words-and-picture",
+          "architecture": {"modality": "text+image+video->video"},
+          "capabilities": {"text_to_video": true},
+          "supported_parameters": {"parameters": {}}
+        },
+        {
+          "id": "says-optional",
+          "description": "Moves the lips. Optional audio.",
+          "architecture": {"modality": "audio->video"},
+          "capabilities": {},
+          "supported_parameters": {"parameters": {}}
+        },
+        {
+          "id": "photo-optional",
+          "description": "Made with an optional face image or a reference photo",
+          "architecture": {"modality": "text->video"},
+          "capabilities": {},
+          "supported_parameters": {"parameters": {}}
+        },
+        {
+          "id": "words-first",
+          "architecture": {"modality": "image->video"},
+          "capabilities": {"text_to_video": true, "image_to_video": true},
+          "supported_parameters": {"parameters": {}}
+        },
+        {
+          "id": "both",
+          "architecture": {"modality": "video+audio->video"},
+          "capabilities": {"video_to_video": true},
+          "supported_parameters": {"parameters": {}}
+        }
+      ]
+    },
+    "routes": [{"method": "POST", "path": "^/", "status": 404, "json": {"error": "no"}}],
+    "expect": {
+      "exit": 1,
+      "nodes": {
+        "v0": {"status": "error"},
+        "v1": {"status": "error"},
+        "v2": {"status": "error"},
+        "v3": {"status": "error"},
+        "v4": {"status": "error"},
+        "v5": {"status": "error"},
+        "p0": {"status": "error"},
+        "p1": {"status": "error"},
+        "e": {"status": "error"},
+        "x": {"status": "error"}
+      },
+      "errors": [
+        {"nodeId": "v0", "code": "http"},
+        {"nodeId": "v1", "code": "http"},
+        {"nodeId": "v2", "code": "http"},
+        {"nodeId": "v3", "code": "http"},
+        {"nodeId": "v4", "code": "http"},
+        {"nodeId": "v5", "code": "http"},
+        {"nodeId": "p0", "code": "http"},
+        {"nodeId": "p1", "code": "http"},
+        {"nodeId": "e", "code": "http"},
+        {"nodeId": "x", "code": "http"}
+      ],
+      "requestCount": 10
+    }
+  },
+  {
+    "name": "saved-option-can-help",
+    "note": "the saved value counts too, also one that is not on the menu: a text that brings nothing would leave it",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "i", "type": "text", "fields": {"text": "https://cdn.example/i.png"}},
+        {"id": "n", "type": "tvideo", "fields": {"model": "m1", "prompt": "p", "modelOpts": {"mode": "c"}}}
+      ],
+      "links": [
+        {"from": {"node": "i", "port": "text"}, "to": {"node": "n", "port": "ref1"}},
+        {"from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "modelOpts.mode"}}
+      ]
+    },
+    "catalog": {
+      "video": [
+        {
+          "id": "m1",
+          "supported_parameters": {
+            "parameters": {
+              "mode": {"type": "select", "options": [{"value": "a"}, {"value": "b"}]},
+              "reference_images": {"showWhen": {"mode": "c"}},
+              "reference_videos": {"showWhen": {"mode": "a"}}
+            }
+          }
+        }
+      ]
+    },
+    "routes": [{"path": "/chat/completions$", "say": "a"}],
+    "expect": {"exit": 1, "statuses": {"w": "done", "n": "error"}, "requests": [{"body": {"model": "c1"}}]}
+  },
+  {
+    "name": "more-combinations-than-are-tried",
+    "note": "no choice takes the input, but there are more than 500 combinations, so the step is judged when its texts have come",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "i", "type": "text", "fields": {"text": "https://cdn.example/i.png"}},
+        {"id": "n", "type": "tvideo", "fields": {"model": "m1", "prompt": "p"}}
+      ],
+      "links": [
+        {"from": {"node": "i", "port": "text"}, "to": {"node": "n", "port": "ref1"}},
+        {"from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "modelOpts.one"}},
+        {"from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "modelOpts.two"}}
+      ]
+    },
+    "catalog": {
+      "video": [
+        {
+          "id": "m1",
+          "supported_parameters": {
+            "parameters": {
+              "one": {
+                "type": "select",
+                "options": [
+                  {"value": "o0"},
+                  {"value": "o1"},
+                  {"value": "o2"},
+                  {"value": "o3"},
+                  {"value": "o4"},
+                  {"value": "o5"},
+                  {"value": "o6"},
+                  {"value": "o7"},
+                  {"value": "o8"},
+                  {"value": "o9"},
+                  {"value": "o10"},
+                  {"value": "o11"},
+                  {"value": "o12"},
+                  {"value": "o13"},
+                  {"value": "o14"},
+                  {"value": "o15"},
+                  {"value": "o16"},
+                  {"value": "o17"},
+                  {"value": "o18"},
+                  {"value": "o19"},
+                  {"value": "o20"},
+                  {"value": "o21"}
+                ]
+              },
+              "two": {
+                "type": "select",
+                "options": [
+                  {"value": "o0"},
+                  {"value": "o1"},
+                  {"value": "o2"},
+                  {"value": "o3"},
+                  {"value": "o4"},
+                  {"value": "o5"},
+                  {"value": "o6"},
+                  {"value": "o7"},
+                  {"value": "o8"},
+                  {"value": "o9"},
+                  {"value": "o10"},
+                  {"value": "o11"},
+                  {"value": "o12"},
+                  {"value": "o13"},
+                  {"value": "o14"},
+                  {"value": "o15"},
+                  {"value": "o16"},
+                  {"value": "o17"},
+                  {"value": "o18"},
+                  {"value": "o19"},
+                  {"value": "o20"},
+                  {"value": "o21"}
+                ]
+              },
+              "reference_images": {"showWhen": {"one": "never"}}
+            }
+          }
+        }
+      ]
+    },
+    "routes": [{"path": "/chat/completions$", "say": "o1"}],
+    "expect": {
+      "exit": 1,
+      "statuses": {"w": "done", "n": "error"},
+      "errors": [{"nodeId": "n", "code": "unsupported-model-input"}],
+      "requests": [{"body": {"model": "c1"}}]
+    }
+  },
+  {
+    "name": "first-problem-is-named",
+    "note": "no choice helps, but each has another problem. The message has the one of the saved choice",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "i", "type": "text", "fields": {"text": "https://cdn.example/i.png"}},
+        {"id": "n", "type": "tvideo", "fields": {"model": "m1", "prompt": "p", "modelOpts": {"mode": "a"}}}
+      ],
+      "links": [
+        {"from": {"node": "i", "port": "text"}, "to": {"node": "n", "port": "ref1"}},
+        {"from": {"node": "i", "port": "text"}, "to": {"node": "n", "port": "ref2"}},
+        {"from": {"node": "w", "port": "text"}, "to": {"node": "n", "port": "modelOpts.mode"}}
+      ]
+    },
+    "catalog": {
+      "video": [
+        {
+          "id": "m1",
+          "supported_parameters": {
+            "parameters": {"mode": {"type": "select", "options": [{"value": "a"}, {"value": "b"}]}, "reference_images": {"maxItems": 1, "showWhen": {"mode": "b"}}}
+          }
+        }
+      ]
+    },
+    "expect": {"exit": 1, "runError": {"code": "unsupported-model-input", "message": {"$contains": "nanoodle can’t send “"}}, "refused": "n"}
+  },
+  {
+    "name": "wires-in-another-order",
+    "note": "the ports count in their own order, not in that of the wires: the third picture is the one too many",
+    "graph": {
+      "nodes": [
+        {"id": "i", "type": "text", "fields": {"text": "https://cdn.example/i.png"}},
+        {"id": "n", "type": "edit", "fields": {"model": "m1", "prompt": "p"}}
+      ],
+      "links": [
+        {"from": {"node": "i", "port": "text"}, "to": {"node": "n", "port": "image3"}},
+        {"from": {"node": "i", "port": "text"}, "to": {"node": "n", "port": "image"}},
+        {"from": {"node": "i", "port": "text"}, "to": {"node": "n", "port": "image2"}}
+      ]
+    },
+    "catalog": {"image": [{"id": "m1", "supported_parameters": {"max_input_images": 2}}]},
+    "expect": {"exit": 1, "runError": {"code": "unsupported-model-input", "message": {"$contains": "Remove the wire to “image 3”"}}, "refused": "n"}
   }
 ]

@@ -375,5 +375,228 @@
       "outputs": { "Words": "la la", "Short": "la" },
       "requests": [{ "method": "GET", "path": "/api/v1/audio-models", "auth": false }, { "path": "/api/v1/audio/transcriptions", "times": 3 }]
     }
+  },
+  {
+    "name": "over-forty-as-wav",
+    "note": "a model that is not known to read Opus gets parts of under two minutes, so a little over an hour is too long for it. That is known before the run",
+    "requires": ["ffmpeg"],
+    "assets": {"a": {"ffmpeg": ["-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono", "-t", "4000", "-b:a", "8k"], "ext": "mp3"}},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:a}}"}},
+        {"id": "t", "type": "transcribe", "name": "Words", "fields": {"model": "m1"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "t", "port": "audio"}}
+      ]
+    },
+    "catalog": {"audio": [{"id": "m1"}]},
+    "routes": [],
+    "expect": {"exit": 1, "runError": "unsupported-model-input", "refused": "t"}
+  },
+  {
+    "name": "fourteen-and-a-half-minutes",
+    "note": "a part of Opus may last 15 minutes",
+    "requires": ["ffmpeg"],
+    "assets": {"a": {"ffmpeg": ["-f", "lavfi", "-i", "sine=440:d=880:r=16000", "-b:a", "40k"], "ext": "mp3"}},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:a}}"}},
+        {"id": "t", "type": "transcribe", "name": "Words", "fields": {"model": "whisper-1"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "t", "port": "audio"}}
+      ]
+    },
+    "catalog": {"audio": [{"id": "whisper-1"}]},
+    "routes": [{"method": "POST", "path": "^/api/v1/audio/transcriptions$", "turns": [{"json": {"text": "Hello."}}], "headers": {"x-cost": "0.01"}}],
+    "expect": {"outputs": {"Words": "Hello."}, "requests": [{"form": {"file": {"$media": "audio/ogg", "seconds": 880, "tol": 0.2}}}]}
+  },
+  {
+    "name": "two-parts-of-a-wav",
+    "note": "a part of a WAV may last 110 seconds, of which 11 are kept for the cut",
+    "assets": {"a": {"wav": {"seconds": 190, "rate": 16000}}},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:a}}"}},
+        {"id": "t", "type": "transcribe", "name": "Words", "fields": {"model": "m1"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "t", "port": "audio"}}
+      ]
+    },
+    "catalog": {"audio": [{"id": "m1"}]},
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/api/v1/audio/transcriptions$",
+        "turns": [{"json": {"text": "One."}}, {"json": {"text": "Two."}}],
+        "headers": {"x-cost": "0.01"}
+      }
+    ],
+    "expect": {"outputs": {"Words": "One. Two."}, "requestCount": 2}
+  },
+  {
+    "name": "cut-moves-ten-seconds",
+    "note": "in a long recording a cut moves at most 10 seconds to either side, so the quiet at 7:50 is too far from 8:20",
+    "requires": ["ffmpeg"],
+    "assets": {"a": {"ffmpeg": ["-f", "lavfi", "-i", "sine=440:d=1000:r=16000", "-af", "volume=0:enable='between(t,470,471)'", "-b:a", "32k"], "ext": "mp3"}},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:a}}"}},
+        {"id": "t", "type": "transcribe", "name": "Words", "fields": {"model": "whisper-1"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "t", "port": "audio"}}
+      ]
+    },
+    "catalog": {"audio": [{"id": "whisper-1"}]},
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/api/v1/audio/transcriptions$",
+        "turns": [{"json": {"text": "One."}}, {"json": {"text": "Two."}}],
+        "headers": {"x-cost": "0.01"}
+      }
+    ],
+    "expect": {
+      "outputs": {"Words": "One. Two."},
+      "requests": [{"form": {"file": {"$media": "audio/ogg", "seconds": {"min": 489.9, "max": 510.1}}}, "times": 2}]
+    }
+  },
+  {
+    "name": "a-hiss-counts-as-quiet",
+    "note": "sound that nobody can hear counts as silence. Of two quiet places the one nearer to the middle is taken",
+    "requires": ["ffmpeg"],
+    "assets": {
+      "a": {
+        "ffmpeg": [
+          "-f",
+          "lavfi",
+          "-i",
+          "aevalsrc=if(between(t\\,70\\,71)\\,0\\,if(between(t\\,76\\,77)\\,0.00005\\,0.4*sin(2*PI*220*t))):d=150:s=16000",
+          "-c:a",
+          "pcm_s16le"
+        ],
+        "ext": "wav"
+      }
+    },
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:a}}"}},
+        {"id": "t", "type": "transcribe", "name": "Words", "fields": {"model": "m1", "output": "times"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "t", "port": "audio"}}
+      ]
+    },
+    "catalog": {"audio": [{"id": "m1", "supported_parameters": {"response_formats": ["json", "verbose_json"]}}]},
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/api/v1/audio/transcriptions$",
+        "turns": [{"json": {"text": "One."}}, {"json": {"text": "Two.", "segments": [{"start": 0, "end": 2, "text": "Two."}]}}],
+        "headers": {"x-cost": "0.01"}
+      }
+    ],
+    "expect": {"outputs": {"Words": "[0:00] One.\n[1:16] Two."}, "requestCount": 2}
+  },
+  {
+    "name": "that-cannot-be-read",
+    "note": "a long file that is no sound costs nothing",
+    "requires": ["ffmpeg"],
+    "assets": {"a": {"bytes": 3800000, "mime": "audio/mpeg"}},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:a}}"}},
+        {"id": "t", "type": "transcribe", "name": "Words", "fields": {"model": "m1"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "t", "port": "audio"}}
+      ]
+    },
+    "catalog": {"audio": [{"id": "m1"}]},
+    "routes": [],
+    "expect": {
+      "exit": 1,
+      "errors": [{"nodeId": "t", "code": "media-failed", "message": {"$contains": "Couldn’t read this sound. Use an MP3 or WAV file."}}],
+      "costUsd": 0,
+      "requestCount": 0
+    }
+  },
+  {
+    "name": "in-japanese",
+    "note": "no space goes between two texts of which the first ends in a Japanese or Chinese character or mark",
+    "assets": {"a": {"wav": {"seconds": 150, "rate": 16000}}},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:a}}"}},
+        {"id": "t", "type": "transcribe", "name": "Words", "fields": {"model": "m1"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "t", "port": "audio"}}
+      ]
+    },
+    "catalog": {"audio": [{"id": "m1", "supported_parameters": {"max_duration_seconds": 50}}]},
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/api/v1/audio/transcriptions$",
+        "turns": [{"json": {"text": "今日は晴れです。"}}, {"json": {"text": "明日は"}}, {"json": {"text": "雨です"}}, {"json": {"text": " Bye."}}],
+        "headers": {"x-cost": "0.01"}
+      }
+    ],
+    "expect": {"outputs": {"Words": "今日は晴れです。明日は雨ですBye."}, "requestCount": 4}
+  },
+  {
+    "name": "speakers-in-one-part-only",
+    "note": "a part in which nobody is named hands on its plain text, and the step says so",
+    "assets": {"a": {"wav": {"seconds": 150, "rate": 16000}}},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:a}}"}},
+        {"id": "t", "type": "transcribe", "name": "Words", "fields": {"model": "m1", "output": "speakers"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "t", "port": "audio"}}
+      ]
+    },
+    "catalog": {"audio": [{"id": "m1", "capabilities": {"diarization": true}}]},
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/api/v1/audio/transcriptions$",
+        "turns": [{"json": {"text": "Hi.", "diarization": {"segments": [{"speaker": "A", "text": "Hi.", "start": 0, "end": 1}]}}}, {"json": {"text": "Bye."}}],
+        "headers": {"x-cost": "0.01"}
+      }
+    ],
+    "expect": {
+      "outputs": {"Words": "[Part 1, from 0:00]\nSpeaker 1: Hi.\n\n[Part 2, from 1:15]\nBye."},
+      "warnings": [{"code": "output-missing", "nodeId": "t"}]
+    }
+  },
+  {
+    "name": "nobody-speaks-at-all",
+    "note": "answers of which none has a text are an error. They were paid for",
+    "assets": {"a": {"wav": {"seconds": 150, "rate": 16000}}},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:a}}"}},
+        {"id": "t", "type": "transcribe", "name": "Words", "fields": {"model": "m1"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "t", "port": "audio"}}
+      ]
+    },
+    "catalog": {"audio": [{"id": "m1"}]},
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/api/v1/audio/transcriptions$",
+        "turns": [{"json": {"duration": 75}}, {"json": {"duration": 75}}],
+        "headers": {"x-cost": "0.01"}
+      }
+    ],
+    "expect": {"exit": 1, "errors": [{"nodeId": "t", "code": "empty-result"}], "costUsd": 0.02, "requestCount": 2}
   }
 ]

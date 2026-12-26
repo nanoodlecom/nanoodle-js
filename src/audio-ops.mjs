@@ -5,7 +5,7 @@
 import { cleanVoiceMediaSeconds } from "./cleanvoice.mjs";
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { ffmpeg, ffprobe, fileSize, isFinal, openOutput, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
+import { ffmpeg, ffprobe, fileSize, isFinal, openOutput, readOutput, seekTo, withTemp, writeInput } from "./ffmpeg.mjs";
 import { isNode } from "./http.mjs";
 import { INLINE_IMAGE_BUDGET } from "./image-fit.mjs";
 import { bytesToDataUrl, dataUrlBytes, mediaBytes, sniffMime } from "./media.mjs";
@@ -185,7 +185,7 @@ async function cutWithFfmpeg(bytes, url, start, length, sound, fallback, { signa
     const duration = await secondsOf(file, signal); // unknown: ffmpeg still cuts what there is
     const { start: at, seconds } = slice(start, length, duration, fallback);
     const out = file + ".out.wav", early = Math.min(at, RUN_UP);
-    const write = (quality, most = Infinity) => ffmpeg(["-ss", (at - early).toFixed(6), "-i", file, "-ss", early.toFixed(6), ...(seconds == null ? [] : ["-t", String(seconds)]),
+    const write = (quality, most = Infinity) => ffmpeg([...seekTo(at - early), "-i", file, "-ss", early.toFixed(6), ...(seconds == null ? [] : ["-t", String(seconds)]),
       "-vn", ...quality, ...(most < Infinity ? ["-fs", String(most + WAV_HEADER_ROOM)] : []), "-c:a", "pcm_s16le", "-f", "wav", out], { signal, timeoutMs: CUT_MS });
     const mono = (rate, most) => write(["-ac", "1", "-ar", String(rate)], most);
     try {

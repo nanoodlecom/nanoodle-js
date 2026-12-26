@@ -99,8 +99,8 @@ export function httpError(status, bodyText, headers) {
   if (status === 401 || status === 403) {
     return new NanoodleError(`API key rejected (HTTP ${status}) — check your NanoGPT key / NANOGPT_API_KEY`, { code: "auth", status });
   }
-  // Words count only in a refusal: a 502 from a "load balancer" says nothing about credit.
-  if (status === 402 || (status >= 400 && status < 500 && /insufficient|balance|funds|not enough|payment required/i.test(String(bodyText || "")))) {
+  // Words count only in a refusal: a 502 from a "load balancer" says nothing about credit. Nor does the field that states the balance.
+  if (status === 402 || (status >= 400 && status < 500 && /insufficient|balance|funds|not enough|payment required/i.test(String(bodyText || "").replaceAll('"remainingBalance"', "")))) {
     return new NanoodleError("out of balance — this run needs more credit. Top up at nano-gpt.com, then run again.", { code: "funds", status });
   }
   // The reason in full: how to go on can stand at its end. Anything else may be a whole page.

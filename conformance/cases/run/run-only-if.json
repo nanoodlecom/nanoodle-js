@@ -700,5 +700,133 @@
       {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "sound"}
     ],
     "expect": {"statuses": {"s": "done", "c": "skipped"}}
+  },
+  {
+    "name": "two-open-wires",
+    "note": "it brings no value, so two wires that are sure to bring something do not compete",
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "text", "fields": {"text": "one"}},
+        {"id": "b", "type": "text", "fields": {"text": "two"}},
+        {"id": "x", "type": "llm", "fields": {"model": "m", "prompt": "go"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "text"}, "to": {"node": "x", "port": "runIf"}},
+        {"from": {"node": "b", "port": "text"}, "to": {"node": "x", "port": "runIf"}}
+      ]
+    },
+    "routes": [{"path": "/chat/completions$", "json": {"choices": [{"message": {"content": "done"}}], "usage": {"cost": 0.01}}}],
+    "expect": {"requests": [{"body": {"messages": {"$contains": [{"role": "user", "content": "go"}]}}}], "outputs": {"LLM": "done"}, "warnings": []}
+  },
+  {
+    "name": "it-replaces-no-lost-input",
+    "note": "when the step before failed and was skipped, an open runIf is no input in its place",
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "llm", "fields": {"model": "m", "prompt": "FIRST", "onError": "skip"}},
+        {"id": "b", "type": "text", "fields": {"text": "go"}},
+        {"id": "x", "type": "image", "fields": {"model": "p"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "text"}, "to": {"node": "x", "port": "prompt"}},
+        {"from": {"node": "b", "port": "text"}, "to": {"node": "x", "port": "runIf"}}
+      ]
+    },
+    "routes": [{"path": "/chat/completions$", "status": 404, "json": {"error": {"message": "no"}}}],
+    "expect": {"exit": 1, "requestCount": 1, "errors": [{"nodeId": "a"}, {"nodeId": "x", "code": "inputs-skipped"}]}
+  },
+  {
+    "name": "a-link-of-the-own-network-opens-it",
+    "note": "nothing is opened or sent, so any link will do",
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "text", "fields": {"text": "http://192.168.0.2/a.png"}},
+        {"id": "x", "type": "llm", "fields": {"model": "m", "prompt": "go"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "text"}, "to": {"node": "x", "port": "runIf"}}
+      ]
+    },
+    "routes": [{"path": "/chat/completions$", "json": {"choices": [{"message": {"content": "done"}}], "usage": {"cost": 0.01}}}],
+    "expect": {"requestCount": 1, "outputs": {"LLM": "done"}}
+  },
+  {
+    "name": "a-large-file-opens-it",
+    "note": "nor does the size of a file matter that only a local step reads",
+    "assets": {"a": {"wav": {"seconds": 60, "rate": 44100}}},
+    "inputs": {"Sound": "@{{file:a}}"},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "aupload", "name": "Sound", "fields": {}},
+        {"id": "t", "type": "trim", "name": "Cut", "fields": {"length": "1"}},
+        {"id": "x", "type": "llm", "fields": {"model": "m", "prompt": "go"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "t", "port": "audio"}},
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "x", "port": "runIf"}}
+      ]
+    },
+    "routes": [{"path": "/chat/completions$", "json": {"choices": [{"message": {"content": "done"}}], "usage": {"cost": 0.01}}}],
+    "expect": {"requestCount": 1, "outputs": {"LLM": "done", "Cut": {"$media": "audio/wav", "seconds": 1}}}
+  },
+  {
+    "name": "a-step-that-may-be-skipped-is-not-sure",
+    "note": "a step whose failure is skipped may bring no picture, so what is wrong with the step behind it does not stop the run",
+    "graph": {
+      "nodes": [
+        {"id": "i", "type": "image", "fields": {"model": "m", "prompt": "a", "onError": "skip"}},
+        {
+          "id": "p",
+          "type": "upload",
+          "fields": {"image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}
+        },
+        {"id": "x", "type": "decide", "fields": {"model": "d", "mode": "pick"}}
+      ],
+      "links": [
+        {"from": {"node": "i", "port": "image"}, "to": {"node": "x", "port": "runIf"}},
+        {"from": {"node": "p", "port": "image"}, "to": {"node": "x", "port": "img1"}}
+      ]
+    },
+    "routes": [{"path": "/images/generations$", "status": 404, "json": {"error": {"message": "no"}}}],
+    "expect": {"requestCount": 1, "nodes": {"x": {"skipReason": "branch"}}}
+  },
+  {
+    "name": "a-text-that-is-written-late",
+    "note": "the text that is saved in a step says nothing when a wire writes another one",
+    "graph": {
+      "nodes": [
+        {"id": "l", "type": "llm", "fields": {"model": "m", "prompt": "q"}},
+        {"id": "t", "type": "text", "fields": {"text": "saved"}},
+        {
+          "id": "p",
+          "type": "upload",
+          "fields": {"image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}
+        },
+        {"id": "x", "type": "decide", "fields": {"model": "d", "mode": "pick"}}
+      ],
+      "links": [
+        {"from": {"node": "l", "port": "text"}, "to": {"node": "t", "port": "text"}},
+        {"from": {"node": "t", "port": "text"}, "to": {"node": "x", "port": "runIf"}},
+        {"from": {"node": "p", "port": "image"}, "to": {"node": "x", "port": "img1"}}
+      ]
+    },
+    "routes": [{"path": "/chat/completions$", "json": {"choices": [{"message": {"content": " "}}], "usage": {"cost": 0.01}}}],
+    "expect": {"requestCount": 1, "nodes": {"x": {"skipReason": "branch"}}}
+  },
+  {
+    "name": "no-input-of-a-video-model",
+    "note": "a video step asks its model about every input. This is none",
+    "catalog": {"video": [{"id": "film", "supported_parameters": {"parameters": {"duration": {"type": "select", "options": [{"value": "5"}]}}}}]},
+    "graph": {
+      "nodes": [
+        {"id": "a", "type": "text", "fields": {"text": "go"}},
+        {"id": "v", "type": "tvideo", "fields": {"model": "film", "prompt": "p"}}
+      ],
+      "links": [
+        {"from": {"node": "a", "port": "text"}, "to": {"node": "v", "port": "runIf"}}
+      ]
+    },
+    "routes": [{"path": "/generate-video$", "status": 404, "json": {"error": {"message": "no"}}}],
+    "expect": {"exit": 1, "requestCount": 1, "errors": [{"nodeId": "v", "code": "http"}]}
   }
 ]

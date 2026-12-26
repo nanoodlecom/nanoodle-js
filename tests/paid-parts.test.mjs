@@ -123,13 +123,23 @@ test("a job is asked for again after a stop, and sent again only when it failed"
   }
 });
 
-test("a part whose job is gone is sent again", async () => {
-  const take = [], send = async (i, io) => { take.push(io.resume?.runId ?? "sent"); if (io.resume) throw Object.assign(new Error("404"), { status: 404 }); if (take.length === 1) { io.onRunId("r1"); throw new Error("lost"); } return "ok"; };
+for (const status of [404, 410]) test(`a part whose job is gone (${status}) is sent again`, async () => {
+  const take = [], send = async (i, io) => { take.push(io.resume?.runId ?? "sent"); if (io.resume) throw Object.assign(new Error("gone"), { status }); if (take.length === 1) { io.onRunId("r1"); throw new Error("lost"); } return "ok"; };
   const store = new PaidParts(), go = () => inParts({ store, name: "a", count: 1, send, finish: async ([answer]) => answer });
   await assert.rejects(go(), /lost/);
-  await assert.rejects(go(), /404/);
+  await assert.rejects(go(), /gone/);
   assert.equal(await go(), "ok");
   assert.deepEqual(take, ["sent", "r1", "sent"]);
+});
+
+test("two runs of a recording at the same time buy its parts once", async () => {
+  let sent = 0;
+  const fetch = async () => new Response(JSON.stringify({ text: `part ${++sent}` }), { headers: { "content-type": "application/json", "x-cost": "0.01" } });
+  const graph = { nodes: [{ id: "a", type: "aupload", fields: {} }, { id: "t", type: "transcribe", name: "Words", fields: { model: "m1" } }], links: [{ from: { node: "a", port: "audio" }, to: { node: "t", port: "audio" } }] };
+  const wf = Workflow.fromJSON(graph, { apiKey: "test-key", quiet: true, catalog: { audio: [{ id: "m1" }] }, fetch }), audio = encodeWavMono(new Float32Array(150 * 16000), 16000);
+  const texts = (await Promise.all([wf.run({ a: audio }), wf.run({ a: audio })])).map((result) => result.get("Words"));
+  assert.deepEqual(texts, ["part 1 part 2", "part 1 part 2"]);
+  assert.equal(sent, 2);
 });
 
 test("shared parts are bought once by runs at the same time", async () => {
@@ -157,6 +167,8 @@ test("a folder keeps the parts for the next process, and is gone when they are u
   assert.deepEqual(await levels(await workflow(second.fetch, { parts: new PartsFolder(dir) }).run()), [0.01, 0.01, 0.02]);
   assert.equal(second.sent.length, 2);
   await assert.rejects(readdir(dir), { code: "ENOENT" });
+  await assert.rejects(workflow(async () => broken(), { parts: new PartsFolder(dir) }).run());
+  await assert.rejects(readdir(dir), { code: "ENOENT" }, "nothing was paid for, so nothing is kept");
 });
 
 test("a take of a process that is at work is left alone, and one of a process that is gone is used", async (t) => {

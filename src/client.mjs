@@ -860,7 +860,7 @@ export class NanoClient {
    * `page`: a web page is what is wanted, and no sign of a missing file.
    */
   async fetchMediaDataUrl(url, { signal, page = false } = {}) {
-    const { bytes, response: r } = await downloadMedia(url, { fetch: this.fetch, signal, what: "media to inline", noPage: !page });
+    const { bytes, response: r } = await downloadMedia(url, { fetch: this.fetch, signal, what: "media to inline", noPage: true, page });
     return bytesToDataUrl(bytes, mediaTypeOf(r) || undefined); // sniffs magic bytes when the CDN's content-type is generic
   }
 
