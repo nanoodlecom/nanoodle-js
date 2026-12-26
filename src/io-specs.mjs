@@ -21,6 +21,9 @@ export const INPUT_SPECS = {
   // Optional: image-only 3D models run with a photo and no prompt.
   model3d: [{ f: "prompt", label: "3D prompt", kind: "textarea", optional: true }],
   endpoint:[{ f: "prompt", label: "Prompt", kind: "textarea" }],
+  lettering: [{ f: "text", label: "Words", kind: "textarea" }],
+  vlettering: [{ f: "text", label: "Words", kind: "textarea" }],
+  qr: [{ f: "text", label: "Link or text", kind: "textarea" }],
 };
 
 // Option lists verbatim from play.html (SIZES line 897, DURATIONS line 3232).
@@ -36,7 +39,10 @@ const CRAFT_SETTINGS = [
   { f: "reasoningEffort", label: "Reasoning effort", kind: "select", options: ["default", "low", "medium", "high"], open: true, def: CRAFT_EFFORT },
 ];
 
-/** Per-node knobs that are not part of the IO shape (mirrors play.html SETTING_SPECS). */
+/**
+ * Per-node knobs that are not part of the IO shape (mirrors play.html SETTING_SPECS).
+ * `when: [field, value]`: it counts only while that field has that value. A form can hide it otherwise.
+ */
 export const SETTING_SPECS = {
   llm: [
     { f: "model", label: "Model", kind: "model" },
@@ -68,43 +74,60 @@ export const SETTING_SPECS = {
   image: [
     { f: "model", label: "Model", kind: "model" },
     { f: "size", label: "Image size", kind: "select", options: SIZES, open: true, def: "1024x1024" },
+    { f: "aspect", label: "Aspect ratio", kind: "select", def: "" },
     { f: "variations", label: "Variations", kind: "number", def: "1" },
     { f: "seed", label: "Seed", kind: "number" },
+    { f: "negativePrompt", label: "Negative prompt", kind: "textarea" },
+    { f: "steps", label: "Steps", kind: "number" },
+    { f: "guidance", label: "Guidance", kind: "number" },
+    { f: "promptExpansion", label: "Prompt expansion", kind: "boolean" },
   ],
   edit: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Edit instruction", kind: "textarea" },
     { f: "size", label: "Image size", kind: "select", options: SIZES, open: true, def: "1024x1024" },
+    { f: "aspect", label: "Aspect ratio", kind: "select", def: "" },
     { f: "seed", label: "Seed", kind: "number" },
   ],
   tvideo: [
     { f: "model", label: "Model", kind: "model" },
+    { f: "size", label: "Size", kind: "select", def: "" },
     { f: "resolution", label: "Resolution", kind: "select", def: "" },
     { f: "aspect", label: "Aspect ratio", kind: "select", options: ["16:9", "9:16", "1:1", "4:3", "3:4"], open: true, def: "16:9" },
     { f: "duration", label: "Duration", kind: "select", options: DURATIONS, open: true, def: "5" },
+    { f: "fps", label: "Frames per second", kind: "select", def: "" },
+    { f: "num_samples", label: "Samples", kind: "number" },
   ],
   ivideo: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Motion prompt", kind: "textarea" },
+    { f: "size", label: "Size", kind: "select", def: "" },
     { f: "resolution", label: "Resolution", kind: "select", def: "" },
     { f: "aspect", label: "Aspect ratio", kind: "select", options: ["16:9", "9:16", "1:1", "4:3", "3:4"], open: true, def: "16:9" },
     { f: "duration", label: "Duration", kind: "select", options: DURATIONS, open: true, def: "5" },
+    { f: "fps", label: "Frames per second", kind: "select", def: "" },
+    { f: "num_samples", label: "Samples", kind: "number" },
   ],
   vedit: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Edit instruction", kind: "textarea" },
     { f: "resolution", label: "Resolution", kind: "select", def: "" },
+    { f: "fps", label: "Frames per second", kind: "select", def: "" },
+    { f: "num_samples", label: "Samples", kind: "number" },
   ],
   lipsync: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Guidance prompt", kind: "textarea" },
     { f: "resolution", label: "Resolution", kind: "select", def: "" },
+    { f: "fps", label: "Frames per second", kind: "select", def: "" },
+    { f: "num_samples", label: "Samples", kind: "number" },
   ],
   music: [
     { f: "model", label: "Model", kind: "model" },
     { f: "lyrics", label: "Lyrics", kind: "textarea" },
     { f: "instrumental", label: "Instrumental", kind: "boolean" },
     { f: "duration", label: "Duration (s)", kind: "number" },
+    { f: "num_samples", label: "Samples", kind: "number" },
     { f: "negative_prompt", label: "Negative prompt", kind: "textarea" },
     { f: "seed", label: "Seed", kind: "number" },
   ],
@@ -112,16 +135,24 @@ export const SETTING_SPECS = {
     { f: "model", label: "Model", kind: "model" },
     { f: "lyrics", label: "Lyrics", kind: "textarea" },
     { f: "duration", label: "Duration (s)", kind: "number" },
+    // Only for models that list them, and in the ranges that they list.
+    { f: "music_mode", label: "What to do with the track", kind: "select", def: "" },
+    { f: "strength", label: "Strength", kind: "number" },
+    { f: "repainting_start", label: "Repaint or extend from (s)", kind: "number" },
+    { f: "repainting_end", label: "Repaint or extend to (s)", kind: "number" },
   ],
   tts: [
     { f: "model", label: "Model", kind: "model" },
     { f: "voice", label: "Voice", kind: "text" },
+    { f: "language", label: "Language", kind: "text" },
     { f: "speed", label: "Speed", kind: "number", def: "1" },
     { f: "instructions", label: "Voice instructions", kind: "textarea" },
   ],
   transcribe: [
     { f: "model", label: "Model", kind: "model" },
     { f: "language", label: "Language", kind: "text", def: "auto" },
+    { f: "output", label: "Output", kind: "select", options: ["text", "times", "srt", "speakers"], def: "text" },
+    { f: "url", label: "Public link (when nothing is wired)", kind: "text" },
   ],
   cleanvoice: [
     { f: "model", label: "Model", kind: "model" },
@@ -140,6 +171,7 @@ export const SETTING_SPECS = {
   inpaint: [
     { f: "model", label: "Model", kind: "model" },
     { f: "size", label: "Image size", kind: "select", options: SIZES, open: true, def: "1024x1024" },
+    { f: "aspect", label: "Aspect ratio", kind: "select", def: "" },
     { f: "seed", label: "Seed", kind: "number" },
   ],
   // local media knobs (play.html SETTING_SPECS) — shape-affecting fields for vframes/combine
@@ -201,18 +233,63 @@ export const SETTING_SPECS = {
     { f: "dedup", label: "Trim duplicate seam frame", kind: "boolean", def: true },
   ],
   composite: [
-    { f: "layout", label: "Layout", kind: "select", options: ["over", "row", "grid"], def: "over" },
+    { f: "layout", label: "Layout", kind: "select", options: ["layer", "over", "row", "grid"], def: "over" },
+    // Out of range is moved into it, so there are no limits to refuse by.
+    { f: "scale", label: "Size (%)", kind: "number", def: "50", when: ["layout", "layer"] },
+    { f: "x", label: "Left to right (%)", kind: "number", def: "50", when: ["layout", "layer"] },
+    { f: "y", label: "Top to bottom (%)", kind: "number", def: "50", when: ["layout", "layer"] },
     { f: "gap", label: "Gap (px)", kind: "number", def: "0" },
     { f: "background", label: "Background", kind: "select", options: ["transparent", "dark", "light"], def: "transparent" },
   ],
+  mask: [
+    { f: "from", label: "White is", kind: "select", options: ["transparency", "brightness"], def: "transparency" },
+    { f: "level", label: "Cut-off (%)", kind: "number", def: "50" },
+    { f: "grow", label: "Grow the white (px)", kind: "number", def: "0" },
+    { f: "invert", label: "Swap black and white", kind: "boolean", def: false },
+  ],
+  qr: [
+    { f: "look", label: "Look", kind: "select", options: ["snow", "lawn", "marble", "walnut", "velvet", "cotton", "plain"], def: "snow" },
+    { f: "place", label: "Place on the picture", kind: "select", options: ["bottom right", "bottom left", "top right", "top left", "center"], def: "bottom right" },
+  ],
+  lettering: [
+    { f: "font", label: "Font", kind: "select", options: ["rounded", "varsity", "slab", "serif", "script", "western", "blackletter", "retro"], def: "rounded" },
+    { f: "finish", label: "Finish", kind: "select", options: ["patch", "thread", "inlay"], def: "patch" },
+    { f: "color", label: "Letter color (when no material is wired)", kind: "color", def: "#efe6d2" },
+    { f: "backgroundColor", label: "Background color (when no background is wired)", kind: "color", def: "#27456b" },
+  ],
+  vlettering: [
+    // People may write a finish as they read it, such as "Candy cane". Others are refused before the run (lettering.mjs).
+    { f: "finish", label: "Finish", kind: "select", open: true, options: ["patch", "thread", "inlay", "neon", "marquee", "lightpen", "fireflies", "fire", "fireworks",
+      "stardust", "aurora", "cloud", "snow", "koi", "petals", "train", "candycane", "swings", "tiles", "chrome", "gold", "glitch"], def: "patch" },
+    { f: "font", label: "Font", kind: "select", options: ["rounded", "varsity", "slab", "serif", "script", "western", "blackletter", "retro"], def: "" },
+    { f: "place", label: "Place", kind: "select", options: ["top", "middle", "bottom"], def: "middle" },
+    { f: "ending", label: "At the end", kind: "select", options: ["leave", "stay", "loop"], def: "leave" },
+    { f: "size", label: "Letter size", kind: "select", options: ["large", "medium", "small"], def: "medium" },
+    { f: "start", label: "Start", kind: "select", options: ["arrive", "there"], def: "arrive" },
+    { f: "aspect", label: "Shape", kind: "select", options: ["16:9", "9:16", "1:1", "4:5"], def: "" },
+    { f: "duration", label: "Length (s, when no video is wired)", kind: "number" },
+    { f: "color", label: "Letter color (cloth finishes, when no material is wired)", kind: "color", def: "#efe6d2" },
+    { f: "backgroundColor", label: "Background color (when no video or background is wired)", kind: "color", def: "#101522" },
+  ],
   soundtrack: [
     { f: "loop", label: "Loop audio to fill video", kind: "boolean", def: false },
+    { f: "keepSound", label: "Keep the video’s own sound", kind: "boolean", def: false },
+    { f: "videoVolume", label: "Video volume (%)", kind: "number", def: "100", when: ["keepSound", true] },
+    { f: "audioVolume", label: "New audio volume (%)", kind: "number", def: "100", when: ["keepSound", true] },
   ],
   depthshift: [
     { f: "shiftX", label: "Horizontal shift (px at nearest depth)", kind: "number", def: "24" },
     { f: "shiftY", label: "Vertical shift (px at nearest depth)", kind: "number", def: "0" },
     { f: "frames", label: "Frames (one seamless loop)", kind: "number", def: "24" },
     { f: "fps", label: "FPS", kind: "number", def: "24" },
+  ],
+  mixaudio: [ // the volumes and starts of its sounds are listed by mixSettings below
+    { f: "mode", label: "Play them", kind: "select", options: ["together", "sequence"], def: "together" },
+  ],
+  trimvideo: [
+    { f: "start", label: "Start (s)", kind: "number", def: "0" },
+    { f: "length", label: "Length (s)", kind: "number" },
+    { f: "size", label: "Size", kind: "select", options: ["send", "keep", "1920", "1280", "854", "640"], def: "send" },
   ],
   trim: [
     { f: "start", label: "Start (s)", kind: "number", def: "0" },
@@ -223,3 +300,12 @@ export const SETTING_SPECS = {
     { f: "length", label: "Length (s)", kind: "number" },
   ],
 };
+
+/** The settings of a Mix audio step for the sound on one port. The number of the port is in their names. */
+export function mixSettings(port) {
+  const n = port.slice("audio".length);
+  return [
+    { f: `volume${n}`, label: `Volume ${n || 1} (%)`, kind: "number", def: "100" },
+    { f: `start${n}`, label: `Start ${n || 1} (s)`, kind: "number", def: "0", when: ["mode", "together"] },
+  ];
+}

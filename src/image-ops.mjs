@@ -1,13 +1,14 @@
 /**
  * Pictures: the PNG codec, resizing, masks and composites. Shrinking one to fit a request is in image-fit.
  *
- * PNG is read, drawn and written here, with the same geometry as a browser canvas. Other formats go
- * through ffmpeg. Camera orientation counts everywhere, as it does in a browser.
+ * PNG is read, drawn and written here, with the same geometry as a browser canvas. WebP and AVIF are read by
+ * the decoders of the sprite steps, SVG is drawn in Chromium, and other formats go through ffmpeg. Camera
+ * orientation counts everywhere, as it does in a browser.
  */
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { ffmpeg, ffprobe, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
-import { bytesToDataUrl, mediaBytes, sniffMime } from "./media.mjs";
+import { ffmpeg, ffprobe, headless, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
+import { bytesToDataUrl, dataUrlBytes, mediaBytes, sniffMime } from "./media.mjs";
 import { decodePngPixels } from "./png-decoder.mjs";
 import { orientImage, pngOrientation, takeJpegOrientation } from "./sprite-orientation.mjs";
 import { wholeNumber } from "./values.mjs";
@@ -16,8 +17,9 @@ import { deflate } from "./zlib.mjs";
 /** Longest side of a picture that is read or made here. */
 export const MAX_IMAGE_DIM = 8192;
 
-const PNG = "image/png", JPEG = "image/jpeg";
+const PNG = "image/png", JPEG = "image/jpeg", SVG = "image/svg+xml";
 const unreadable = (message, cause) => new NanoodleError(message, { code: "media-failed", ...(cause ? { cause } : {}) });
+const oversized = (message) => Object.assign(unreadable(message), { tooLarge: true });
 
 /* ---------- PNG codec ---------- */
 
@@ -57,11 +59,36 @@ export async function decodePng(bytes, allowSpriteStrip = false, breathe) {
   return decodePngPixels(bytes, { maxDim: MAX_IMAGE_DIM, allowSpriteStrip, breathe });
 }
 
-export async function encodePngRgba(w, h, rgba) {
-  // Filter type 0 (None) per row — simple, correct.
-  const stride = w * 4;
-  const raw = new Uint8Array(h * (1 + stride));
-  for (let y = 0; y < h; y++) raw.set(rgba.subarray(y * stride, (y + 1) * stride), y * (1 + stride) + 1);
+/**
+ * The rows of a PNG, each with the filter that leaves the least to compress, as the standard advises. Without filters
+ * a photo is half as large again.
+ */
+async function filteredRows(h, stride, rgba, breathe) {
+  const raw = new Uint8Array(h * (1 + stride)), none = new Uint8Array(stride);
+  const tries = [0, 1, 2, 3, 4].map(() => new Uint8Array(stride));
+  for (let y = 0; y < h; y++) {
+    if (y % 64 === 0) await breathe();
+    const row = rgba.subarray(y * stride, (y + 1) * stride), up = y ? rgba.subarray((y - 1) * stride, y * stride) : none;
+    const sums = [0, 0, 0, 0, 0], [as, left, above, mean, paeth] = tries;
+    for (let i = 0; i < stride; i++) {
+      const v = row[i], a = i > 3 ? row[i - 4] : 0, b = up[i], c = i > 3 ? up[i - 4] : 0;
+      const toA = Math.abs(b - c), toB = Math.abs(a - c), toC = Math.abs(a + b - 2 * c);
+      // How far a byte is from 0 either way, 255 being -1.
+      let d = as[i] = v; sums[0] += d < 128 ? d : 256 - d;
+      d = left[i] = v - a; sums[1] += (d &= 255) < 128 ? d : 256 - d;
+      d = above[i] = v - b; sums[2] += (d &= 255) < 128 ? d : 256 - d;
+      d = mean[i] = v - ((a + b) >> 1); sums[3] += (d &= 255) < 128 ? d : 256 - d;
+      d = paeth[i] = v - (toA <= toB && toA <= toC ? a : toB <= toC ? b : c); sums[4] += (d &= 255) < 128 ? d : 256 - d;
+    }
+    const best = sums.indexOf(Math.min(...sums)), at = y * (1 + stride);
+    raw[at] = best;
+    raw.set(tries[best], at + 1);
+  }
+  return raw;
+}
+
+export async function encodePngRgba(w, h, rgba, breathe = breather()) {
+  const raw = await filteredRows(h, w * 4, rgba, breathe);
   const compressed = await deflate(raw, { level: 9 });
   const ihdr = new Uint8Array(13);
   const dv = new DataView(ihdr.buffer);
@@ -82,15 +109,13 @@ export async function encodePngRgba(w, h, rgba) {
 /** The ffmpeg filters that turn a stored picture upright, by orientation tag. */
 const UPRIGHT = [[], [], ["hflip"], ["hflip", "vflip"], ["vflip"], ["transpose=0"], ["transpose=1"], ["transpose=3"], ["transpose=2"]];
 
-/** Write a picture for ffmpeg. Returns its path, its upright size, and the filters that turn it upright. */
-async function writePicture(dir, name, stored, url, signal) {
-  const { tag, bytes } = sniffMime(stored) === JPEG ? takeJpegOrientation(stored) : { tag: 1, bytes: stored };
-  const file = await writeInput(dir, name, bytes, url);
-  const { streams } = await ffprobe(["-select_streams", "v:0", "-show_entries", "stream=width,height"], file, { signal });
-  const { width, height } = streams?.[0] ?? {};
-  if (!(width > 0 && height > 0)) throw unreadable("couldn't read that image");
-  return { file, turn: UPRIGHT[tag], ...(tag >= 5 ? { w: height, h: width } : { w: width, h: height }) };
-}
+/**
+ * The ffmpeg filters that lay a picture on black, before it is scaled. Its opacity is kept beside it.
+ * With 8 bits a colour, ffmpeg 8 makes 254 of a white 255.
+ */
+const ON_BLACK = ["format=gbrap16le", "premultiply=inplace=1"];
+/** The pixel formats of ffmpeg that can have see-through parts. */
+const WITH_ALPHA = /^(?:rgba|bgra|argb|abgr|gbrap|yuva|ya\d|ayuv|vuya|pal8)/;
 
 /** Upright pixels of a PNG: { w, h, rgba }. */
 async function pngPixels(bytes, breathe) {
@@ -99,55 +124,149 @@ async function pngPixels(bytes, breathe) {
   return { w: width, h: height, rgba: data };
 }
 
-/** Upright pixels of any picture. */
-export async function loadPixels(url, { fetch, signal } = {}, breathe = breather(signal)) {
-  const bytes = await mediaBytes(url, { fetch, signal });
-  if (sniffMime(bytes) === PNG) {
-    try {
-      return await pngPixels(bytes, breathe);
-    } catch (e) {
-      // ffmpeg reads some damaged files
+/** See page-drawing.mjs. */
+export async function drawSvg(bytes, type, plan, signal) {
+  const page = await headless(() => import("./page-drawing.mjs"));
+  return page.drawSvg(bytes, type, plan, { signal });
+}
+
+/**
+ * Upright pixels of a PNG, SVG, WebP or AVIF, or null for a picture that is left to ffmpeg. ffmpeg cannot draw
+ * an SVG or read an animated WebP, and it hands over the opacity of an AVIF apart from its colours.
+ * An SVG gets the size a browser gives it, or `size`.
+ */
+async function ownPixels(bytes, { signal, size, breathe = breather(signal) } = {}) {
+  const type = sniffMime(bytes);
+  if (type === PNG) {
+    try { return await pngPixels(bytes, breathe); }
+    catch (e) {
       if (e.tooLarge || isFinal(e)) throw e;
+      return null; // ffmpeg reads some damaged ones
     }
   }
-  return withTemp(async (dir) => {
+  if (type === SVG) {
+    const png = await drawSvg(bytes, PNG, (width, height) => {
+      const { w, h } = size ?? { w: width, h: height };
+      if (Math.max(w, h) > MAX_IMAGE_DIM) throw oversized(`the picture is too large (${w}×${h}, at most ${MAX_IMAGE_DIM} pixels a side)`);
+      return { cw: w, ch: h, dx: 0, dy: 0, dw: w, dh: h };
+    }, signal);
+    return decodePng(dataUrlBytes(png).bytes, false, breathe);
+  }
+  return type === "image/webp" || type === "image/avif" ? decoded(bytes) : null;
+}
+
+/** The pixels of the sprite steps' decoders, or null: ffmpeg reads larger pictures. */
+async function decoded(bytes) {
+  try {
+    const { decodeSpriteBytes } = await headless(() => import("./sprite-image.mjs"));
+    const { width, height, data } = await decodeSpriteBytes(bytes);
+    return { w: width, h: height, rgba: data };
+  } catch { return null; }
+}
+
+/** Write a picture for ffmpeg. Returns its path, its upright size, the filters that turn it upright, and whether it may have see-through parts. */
+async function writePicture(dir, name, stored, url, signal) {
+  const upright = sniffMime(stored) === PNG && pngOrientation(stored) === 1;
+  const own = !upright && await ownPixels(stored, { signal });
+  if (own) return { file: await writeInput(dir, name, await encodePngRgba(own.w, own.h, own.rgba)), turn: [], w: own.w, h: own.h, alpha: seeThrough(own) };
+  const type = sniffMime(stored), { tag, bytes } = type === JPEG ? takeJpegOrientation(stored) : { tag: 1, bytes: stored };
+  const file = await writeInput(dir, name, bytes, url);
+  const { streams } = await ffprobe(["-select_streams", "v:0", "-show_entries", "stream=width,height,pix_fmt"], file, { signal });
+  const { width, height, pix_fmt } = streams?.[0] ?? {};
+  if (!(width > 0 && height > 0)) throw unreadable("couldn't read that image");
+  // A BMP with the short header has a fourth byte that means nothing. ffmpeg takes it for opacity, browsers do not.
+  if (type === "image/bmp" && bytes[14] === 40) return { file, turn: ["format=rgb24"], alpha: false, w: width, h: height };
+  return { file, turn: UPRIGHT[tag], alpha: !pix_fmt || WITH_ALPHA.test(pix_fmt), ...(tag >= 5 ? { w: height, h: width } : { w: width, h: height }) };
+}
+
+/** Upright pixels of any picture, and the type of its file: { w, h, rgba, type }. */
+export async function loadPixels(url, { fetch, signal } = {}, breathe = breather(signal)) {
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true }), type = sniffMime(bytes);
+  // A JPEG keeps half as many colors as pixels. Browsers blend them, and ffmpeg repeats them unless it is told to be exact.
+  const own = await ownPixels(bytes, { signal, breathe }) ?? (type === JPEG ? await decoded(bytes) : null);
+  const pixels = own ?? await withTemp(async (dir) => {
     const { file, turn } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     const out = file + ".out.png";
-    await ffmpeg(["-i", file, ...(turn.length ? ["-vf", turn.join(",")] : []), "-frames:v", "1", out], { signal });
+    await ffmpeg(["-i", file, ...(turn.length ? ["-vf", turn.join(",")] : []), "-sws_flags", "accurate_rnd+full_chroma_int", "-frames:v", "1", out], { signal });
     return decodePng(await readOutput(out), false, breathe);
+  });
+  return { ...pixels, type };
+}
+
+/**
+ * What loadPixels gave as a data: URL, once something opaque was drawn over all of it. A PNG or SVG becomes a PNG, which
+ * needs no other program. Anything else becomes a JPEG: a photo is several times larger as a PNG, too large for a request.
+ */
+export async function drawnPicture({ w, h, rgba, type }, signal) {
+  if (type === PNG || type === SVG) return bytesToDataUrl(await encodePngRgba(w, h, rgba), PNG);
+  return withTemp(async (dir) => {
+    const file = await writeInput(dir, "pixels", rgba), out = file + ".out.jpg";
+    await ffmpeg(["-f", "rawvideo", "-pixel_format", "rgba", "-video_size", `${w}x${h}`, "-i", file,
+      "-frames:v", "1", "-pix_fmt", "yuvj420p", "-q:v", "2", out], { signal });
+    return bytesToDataUrl(await readOutput(out), JPEG);
   });
 }
 
 /* ---------- drawing ---------- */
 
+/** The picture with every block of nx × ny pixels averaged into one. Blocks at the right and bottom edge may be smaller. */
+async function averaged(img, nx, ny, breathe) {
+  if (nx === 1 && ny === 1) return img;
+  const w = Math.ceil(img.w / nx), h = Math.ceil(img.h / ny), { rgba: src } = img, rgba = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    await breathe();
+    const top = y * ny, bottom = Math.min(img.h, top + ny);
+    for (let x = 0; x < w; x++) {
+      const left = x * nx, right = Math.min(img.w, left + nx);
+      let red = 0, green = 0, blue = 0, alpha = 0;
+      for (let row = top; row < bottom; row++) {
+        for (let i = (row * img.w + left) * 4, end = i + (right - left) * 4; i < end; i += 4) {
+          const a = src[i + 3];
+          red += src[i] * a; green += src[i + 1] * a; blue += src[i + 2] * a; alpha += a;
+        }
+      }
+      if (!alpha) continue;
+      const o = (y * w + x) * 4;
+      rgba[o] = Math.round(red / alpha); rgba[o + 1] = Math.round(green / alpha); rgba[o + 2] = Math.round(blue / alpha);
+      rgba[o + 3] = Math.round(alpha / ((right - left) * (bottom - top)));
+    }
+  }
+  return { w, h, rgba };
+}
+
 /**
- * canvas.drawImage(img, x, y, w, h) with smoothing: sample img at pixel centres, blending the four
- * nearest pixels. `over` lays it on top of what is there; without it the canvas must be empty there.
+ * canvas.drawImage(img, x, y, w, h) with smoothing. A side that shrinks to half or less is first made smaller by
+ * averaging; then img is sampled at pixel centres, blending the four nearest pixels. Colours count by their
+ * opacity. `over` lays it on top of what is there; without it the canvas must be empty there.
  */
-async function drawImage(canvas, img, { x, y, w, h }, { over = false, breathe }) {
+async function drawImage(canvas, source, { x, y, w, h }, { over = false, breathe }) {
+  const nx = Math.max(1, Math.floor(source.w / w)), ny = Math.max(1, Math.floor(source.h / h));
+  const img = await averaged(source, nx, ny, breathe);
   const { data: out } = canvas, { rgba: src } = img;
   // Destination pixels whose centre falls inside the drawn picture, with their source columns.
   const columns = [];
   for (let px = Math.max(0, Math.floor(x)); px < Math.min(canvas.w, Math.ceil(x + w)); px++) {
-    const u = (px + 0.5 - x) / w * img.w - 0.5;
-    if (u < -0.5 || u > img.w - 0.5) continue;
+    const u = (px + 0.5 - x) / w * source.w / nx - 0.5;
+    if (u < -0.5 || u > source.w / nx - 0.5) continue;
     const at = Math.max(0, Math.min(img.w - 1, u)), left = Math.floor(at);
     columns.push(px * 4, left * 4, Math.min(img.w - 1, left + 1) * 4, at - left);
   }
   for (let py = Math.max(0, Math.floor(y)); py < Math.min(canvas.h, Math.ceil(y + h)); py++) {
     await breathe();
-    const v = (py + 0.5 - y) / h * img.h - 0.5;
-    if (v < -0.5 || v > img.h - 0.5) continue;
+    const v = (py + 0.5 - y) / h * source.h / ny - 0.5;
+    if (v < -0.5 || v > source.h / ny - 0.5) continue;
     const at = Math.max(0, Math.min(img.h - 1, v)), top = Math.floor(at), fy = at - top;
     const row0 = top * img.w * 4, row1 = Math.min(img.h - 1, top + 1) * img.w * 4, line = py * canvas.w * 4;
     for (let c = 0; c < columns.length; c += 4) {
       const o = line + columns[c], x0 = columns[c + 1], x1 = columns[c + 2], fx = columns[c + 3];
       const a = row0 + x0, b = row0 + x1, d = row1 + x0, e = row1 + x1;
-      const wa = (1 - fx) * (1 - fy), wb = fx * (1 - fy), wd = (1 - fx) * fy, we = fx * fy;
-      const red = Math.round(src[a] * wa + src[b] * wb + src[d] * wd + src[e] * we);
-      const green = Math.round(src[a + 1] * wa + src[b + 1] * wb + src[d + 1] * wd + src[e + 1] * we);
-      const blue = Math.round(src[a + 2] * wa + src[b + 2] * wb + src[d + 2] * wd + src[e + 2] * we);
-      const alpha = Math.round(src[a + 3] * wa + src[b + 3] * wb + src[d + 3] * wd + src[e + 3] * we);
+      const wa = (1 - fx) * (1 - fy) * src[a + 3], wb = fx * (1 - fy) * src[b + 3];
+      const wd = (1 - fx) * fy * src[d + 3], we = fx * fy * src[e + 3], opacity = wa + wb + wd + we;
+      if (!opacity) continue;
+      const red = Math.round((src[a] * wa + src[b] * wb + src[d] * wd + src[e] * we) / opacity);
+      const green = Math.round((src[a + 1] * wa + src[b + 1] * wb + src[d + 1] * wd + src[e + 1] * we) / opacity);
+      const blue = Math.round((src[a + 2] * wa + src[b + 2] * wb + src[d + 2] * wd + src[e + 2] * we) / opacity);
+      const alpha = Math.round(opacity);
       if (!over) {
         out[o] = red; out[o + 1] = green; out[o + 2] = blue; out[o + 3] = alpha;
         continue;
@@ -218,20 +337,21 @@ function assertOutputSize(w, h) {
 }
 
 /**
- * Resize/crop an image URL. mode: fit | fill | exact. A PNG stays a PNG and needs no other program;
- * anything else comes back as a JPEG. The size is only limited in pixels: whether the result fits
- * into a request is up to the step that sends it.
+ * Resize/crop an image URL. mode: fit | fill | exact. A PNG stays a PNG and needs no other program.
+ * Anything else comes back as a JPEG, or as a PNG when some of the result is see-through. The size is only
+ * limited in pixels: whether the result fits into a request is up to the step that sends it.
  */
 export async function resizeCropImage(url, mode, width, height, { fetch, signal } = {}) {
   throwIfAborted(signal);
   const target = resizeTarget(width, height);
-  const bytes = await mediaBytes(url, { fetch, signal });
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   const planFor = (w, h) => {
     const plan = resizePlan(w, h, mode || "fit", target.width, target.height);
     assertOutputSize(plan.cw, plan.ch);
     return plan;
   };
-  if (sniffMime(bytes) === PNG) {
+  const type = sniffMime(bytes);
+  if (type === PNG) {
     const breathe = breather(signal);
     const img = await pngPixels(bytes, breathe);
     const p = planFor(img.w, img.h);
@@ -239,15 +359,28 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
     await drawImage(canvas, img, { x: p.dx, y: p.dy, w: p.dw, h: p.dh }, { breathe });
     return canvasPng(canvas);
   }
+  if (type === SVG) return drawSvg(bytes, null, planFor, signal);
   return withTemp(async (dir) => {
-    const { file, turn, w, h } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
+    const { file, turn, alpha, w, h } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     const { cw, ch, dw, dh } = planFor(w, h);
     const scale = dw === cw && dh === ch ? [`scale=${cw}:${ch}`]
       : [`scale=${cw}:${ch}:force_original_aspect_ratio=increase`, `crop=${cw}:${ch}:exact=1`];
-    const out = file + ".out.jpg";
-    await ffmpeg(["-i", file, "-vf", [...turn, ...scale].join(","), "-frames:v", "1", "-q:v", "2", out], { signal });
-    return bytesToDataUrl(await readOutput(out), JPEG);
+    const draw = async (ending, filters, ...more) => {
+      const out = file + ending;
+      await ffmpeg(["-i", file, "-vf", [...turn, ...filters].join(","), "-frames:v", "1", ...more, out], { signal });
+      return readOutput(out);
+    };
+    if (alpha) {
+      const png = await draw(".out.png", [...ON_BLACK, ...scale, "format=gbrap16le", "unpremultiply=inplace=1"], "-pix_fmt", "rgba");
+      if (seeThrough(await decodePng(png, false, breather(signal)))) return bytesToDataUrl(png, PNG);
+    }
+    return bytesToDataUrl(await draw(".out.jpg", scale, "-q:v", "2"), JPEG);
   });
+}
+
+function seeThrough({ rgba }) {
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return true;
+  return false;
 }
 
 /* ---------- fitting a picture into a request (more in image-fit.mjs) ---------- */
@@ -259,7 +392,7 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
  * Needs ffmpeg (decisions without images never touch this).
  */
 export async function fitImageJpeg(url, maxDim, budget, { fetch, signal } = {}) {
-  const bytes = await mediaBytes(url, { fetch, signal });
+  const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   return withTemp(async (dir) => {
     const { file, turn, w: sw, h: sh } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     let s = Math.min(1, maxDim / Math.max(sw, sh));
@@ -270,7 +403,7 @@ export async function fitImageJpeg(url, maxDim, budget, { fetch, signal } = {}) 
         const out = `${file}.${round}-${q}.jpg`;
         await ffmpeg([
           "-i", file, "-filter_complex",
-          `color=c=white:s=${w}x${h}[bg];[0:v]${[...turn, `scale=${w}:${h}`].join(",")},format=rgba[fg];[bg][fg]overlay=shortest=1,format=yuvj420p`,
+          `color=c=white:s=${w}x${h}[bg];[0:v]${[...turn, ...ON_BLACK, `scale=${w}:${h}`].join(",")},format=rgba[fg];[bg][fg]overlay=shortest=1:format=rgb:alpha=premultiplied,format=yuvj420p`,
           "-frames:v", "1", "-q:v", String(q), out,
         ], { signal });
         const result = bytesToDataUrl(await readOutput(out), JPEG);
@@ -298,8 +431,8 @@ export async function maskToSource(maskUrl, sourceUrl, { fetch, signal } = {}) {
   throwIfAborted(signal);
   if (!maskUrl) throw new NanoodleError("couldn't read the mask", { code: "missing-input" });
   if (!sourceUrl) throw new NanoodleError("couldn't read the source image", { code: "missing-input" });
-  const source = await mediaBytes(sourceUrl, { fetch, signal });
-  const mask = await mediaBytes(maskUrl, { fetch, signal });
+  const source = await mediaBytes(sourceUrl, { fetch, signal, noPage: true });
+  const mask = await mediaBytes(maskUrl, { fetch, signal, noPage: true });
   /** Name the picture that failed, unless something else ended the work. */
   const reading = async (what, work) => {
     try { return await work(); }
@@ -309,43 +442,52 @@ export async function maskToSource(maskUrl, sourceUrl, { fetch, signal } = {}) {
     }
   };
 
-  if (sniffMime(source) === PNG && sniffMime(mask) === PNG) {
-    const breathe = breather(signal);
-    const { w, h } = await reading("the source image", () => pngPixels(source, breathe));
-    const img = await reading("the mask", () => pngPixels(mask, breathe));
+  const breathe = breather(signal);
+  const size = await reading("the source image", async () => await ownPixels(source, { signal, breathe }) ??
+    withTemp((dir) => writePicture(dir, "source", source, String(sourceUrl), signal)));
+  const { w, h } = size;
+  if (w * h > MAX_IMAGE_DIM * MAX_IMAGE_DIM) throw oversized(`the source image is too large (${w}×${h})`);
+  const img = await reading("the mask", () => ownPixels(mask, { signal, breathe, size }));
+  if (img) {
     const canvas = newCanvas(w, h, [0, 0, 0, 255]); // black = keep
     await drawImage(canvas, img, { x: 0, y: 0, w, h }, { over: true, breathe });
     return canvasPng(canvas);
   }
-  return withTemp(async (dir) => {
-    const { w, h } = await reading("the source image", () => writePicture(dir, "source", source, String(sourceUrl), signal));
-    const { file, turn } = await reading("the mask", () => writePicture(dir, "mask", mask, String(maskUrl), signal));
-    const out = file + ".out.png";
-    // ffmpeg makes a plain picture in even sizes only: 3x5 would come out as 2x4.
-    await reading("the mask", () => ffmpeg([
-      "-f", "lavfi", "-i", `color=c=black:s=${w + w % 2}x${h + h % 2}:d=1`, "-i", file, "-filter_complex",
-      `[1:v]${[...turn, `scale=${w}:${h}:flags=bilinear`].join(",")},format=rgba[m];[0:v]format=rgba[b];` +
-      `[b][m]overlay=0:0:format=rgb,crop=${w}:${h}:0:0:exact=1`,
-      "-frames:v", "1", out,
-    ], { signal }));
+  return withTemp((dir) => reading("the mask", async () => {
+    const { file, turn } = await writePicture(dir, "mask", mask, String(maskUrl), signal), out = file + ".out.png";
+    await ffmpeg(["-i", file, "-vf", [...turn, ...ON_BLACK, `scale=${w}:${h}:flags=bilinear`, "format=rgb24"].join(","), "-frames:v", "1", "-pix_fmt", "rgb24", "-pred", "none", out], { signal });
     return bytesToDataUrl(await readOutput(out), PNG);
-  });
+  }));
 }
 
 /* ---------- composite (Edge Styles S3) ---------- */
 
 /**
  * Layout geometry for composite: given source sizes, a layout
- * (over = vertical stack, row = horizontal strip, grid = near-square
- * cells) and a gap, return the canvas size and each image's dest rect.
- * over/row scale every image to the shared cross-axis size; grid
- * contain-fits each image into the largest cell, centered.
+ * (layer = every image on the first, over = vertical stack, row =
+ * horizontal strip, grid = near-square cells) and a gap, return the
+ * canvas size and each image's dest rect. over/row scale every image to
+ * the shared cross-axis size; grid contain-fits each image into the
+ * largest cell, centered. `place` is for layer: scale in percent of the
+ * largest size that fits, x and y in percent of the room that is left.
  */
-export function compositePlan(sizes, layout = "over", gap = 0) {
+export function compositePlan(sizes, layout = "over", gap = 0, place = {}) {
   const n = sizes.length;
   if (!n) return null;
   const g = Math.max(0, Math.round(gap) || 0);
   const placements = [];
+  if (layout === "layer") {
+    // The order of the sums is that of the website: 45 pixels at 70 % are 31.499…, not 31.5.
+    const { scale = 50, x = 50, y = 50 } = place;
+    const [{ w: W, h: H }, ...rest] = sizes, size = Math.min(1000, Math.max(1, scale)) / 100, across = x / 100, down = y / 100;
+    placements.push({ x: 0, y: 0, w: W, h: H });
+    for (const s of rest) {
+      const fit = Math.min(W / s.w, H / s.h) * size;
+      const w = Math.max(1, Math.round(s.w * fit)), h = Math.max(1, Math.round(s.h * fit));
+      placements.push({ x: Math.round((W - w) * across), y: Math.round((H - h) * down), w, h });
+    }
+    return { width: W, height: H, placements };
+  }
   if (layout === "row") {
     const H = Math.max(...sizes.map((s) => s.h));
     let x = 0;
@@ -398,11 +540,23 @@ function compositeBackground(background) {
  * Composite 2+ images into one PNG (data URL): contact sheets, view
  * boards, before/after stacks. Source-over alpha compositing.
  */
-export async function compositeImages(urls, { layout = "over", gap = 0, background = "transparent" } = {}, { fetch, signal } = {}) {
+export async function compositeImages(urls, { layout = "over", gap = 0, background = "transparent", ...place } = {}, { fetch, signal } = {}) {
   if (!urls || urls.length < 2) throw new NanoodleError("composite: wire at least two images", { code: "missing-input" });
   throwIfAborted(signal);
   const tooLarge = () => unreadable("composite: result would exceed the max image dimension");
   const breathe = breather(signal);
+  if (layout === "layer") {
+    // The first picture is the canvas, so one after the other can be drawn and let go.
+    let canvas;
+    for (const url of urls) {
+      const image = await loadPixels(url, { fetch, signal }, breathe);
+      const [first, laid] = compositePlan([canvas ?? image, image], layout, 0, place).placements;
+      const at = canvas ? laid : first;
+      canvas ??= newCanvas(image.w, image.h, compositeBackground(background));
+      await drawImage(canvas, image, at, { over: true, breathe });
+    }
+    return canvasPng(canvas);
+  }
   const images = [];
   let pixels = 0;
   for (const url of urls) {

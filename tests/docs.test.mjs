@@ -119,7 +119,7 @@ test("the examples in SPEC-report.md fit the schema, one for each outcome", () =
 test("every error and warning code in the source is in SPEC-report.md", () => {
   const spec = read("docs/SPEC-report.md");
   // Words on the same lines that are no codes, and one code that never leaves the library.
-  const other = new Set(["payment", "failed", "nothing", "string", "function", "mp4", "decide-gate"]);
+  const other = new Set(["payment", "failed", "nothing", "string", "function", "mp4", "exit", "close", "decide-gate"]);
   const missing = new Set();
   let found = 0;
   const look = (file, lines) => {
@@ -173,7 +173,7 @@ test("the node tables in SPEC-format.md are conformance/nodes.json", () => {
       const known = new Set([...node.settings, ...node.inputs, ...(node.conditionalSettings ?? [])].map((s) => s.field).concat(node.wireableFields));
       for (const common of ["timeoutMs", "optional"]) known.delete(common);
       // Fields that only the file can set, so that nodes.json does not list them.
-      for (const fixed of { decide: ["branch"], vedit: ["keyframeTime"] }[type] ?? []) known.add(fixed);
+      for (const fixed of { decide: ["branch"], vedit: ["keyframeTime"], edit: ["matchSource"], inpaint: ["matchSource"] }[type] ?? []) known.add(fixed);
       assert.deepEqual(names(fields).sort(), [...known].sort(), type + " fields");
     }
   }
@@ -185,7 +185,7 @@ test("the settings table in SPEC-io.md is conformance/nodes.json", () => {
   const show = (v) => (v == null ? "—" : v === "" ? "blank" : "`" + String(v).replaceAll("\n", "\\n") + "`");
   const allowed = (s) => (s.options ? (s.open ? "suggested: " : "") + s.options.map((o) => o || "blank").join(", ")
     : s.min != null ? (s.max != null ? `${s.min} to ${s.max}` : `${s.min} or more`)
-    : s.kind === "boolean" ? "true, false" : "—") + (s.when ? ` (when ${s.when})` : "");
+    : s.kind === "boolean" ? "true, false" : "—") + (s.when ? ` (when ${[s.when].flat().join(" is ")})` : "");
   const expected = Object.entries(NODES).flatMap(([type, node]) => [...node.settings, ...(node.conditionalSettings ?? [])]
     .filter((s) => s.field !== "model" || s.default)
     .map((s) => `| \`${type}\` | ${s.field} | ${s.kind} | ${show(s.default)} | ${allowed(s)} |`));

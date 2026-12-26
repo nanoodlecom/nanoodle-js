@@ -2,8 +2,8 @@
 import { access, constants, mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { throwIfAborted } from "../src/deadline.mjs";
-import { MediaRef, NanoodleError, extForMime, sniffMime } from "../src/index.mjs";
-import { isTextPort, morePorts, stepValues } from "./steps.mjs";
+import { MediaRef, NanoodleError, extForMime } from "../src/index.mjs";
+import { stepResults } from "./steps.mjs";
 
 /** Refuse an output folder that cannot be used while the run is still free. Creates nothing. */
 export async function assertWritable(dir) {
@@ -48,7 +48,7 @@ class OutputFolder {
       // Fetch before naming. Hosted media may reveal its type only in the response.
       const data = media ? await value.bytes(hosted ? { signal: this.signal } : {}) : String(value);
       if (hosted) throwIfAborted(this.signal);
-      const ext = media ? extForMime(value.mime || sniffMime(data)) : "txt";
+      const ext = media ? extForMime(value.mime) : /^_(?:layout|layers|assets|decision)$/.test(suffix) ? "json" : "txt";
       const path = await this.write(fileName(label) + suffix, ext, data, step ? { flag: "wx", mode: 0o600 } : { flag: "wx" });
       this.say(`${label}${suffix}: saved ${path}`);
       return path;
@@ -87,51 +87,37 @@ export async function saveResults(wf, result, steps, { dir, signal, say }) {
   const folder = new OutputFolder(dir, { signal, say });
   const outputs = Object.create(null), frameFiles = Object.create(null);
   const extraOutputs = Object.create(null), stepFiles = Object.create(null);
+  const { fetch } = wf.client;
 
-  // Keep the primary output contract and filename. Append the other actual
-  // ports last so they cannot displace another sink's preferred filename.
-  // Use the run's ports: a setting or a short source can change their count.
-  const pending = wf.outputs.map((o) => ({ o, value: result.outputs[o.key], frame: 1 }));
-  for (const o of wf.outputs) {
-    if (!(result.outputs[o.key] instanceof MediaRef)) continue;
-    const out = result.nodes[o.nodeId]?.out || {};
-    // An animated sheet produces a movie even with the turntable off.
-    // A single pose without a turntable produces only the existing PNG.
-    for (const port of morePorts(o.type, out)) pending.push({ o, value: isTextPort(o.type, port) ? out[port] : new MediaRef(out[port]), port });
-    if (o.type !== "vframes") continue;
-    for (let frame = 2; out["frame" + frame]; frame++) {
-      frameFiles[o.key] ??= [];
-      pending.push({ o, value: new MediaRef(out["frame" + frame]), frame });
-    }
+  const nodes = new Map(wf.graph.nodes.map((node) => [node.id, node]));
+  const finals = wf.outputs.map((o) => ({ o, results: [...stepResults(nodes.get(o.nodeId), result, fetch)] }));
+  const kept = new Map(); // what became of the files of the final steps
+  const keep = async (o, { port, value, text }, suffix) => {
+    const saved = value instanceof MediaRef ? await folder.save(o.nodeId, o.key, o.key, value, { suffix }) : value;
+    if (!text) kept.set(`${o.nodeId}.${port}`, saved);
+    return saved;
+  };
+  // The main results come first, so that the others cannot take the file name of one.
+  for (const { o, results: [main] } of finals) {
+    outputs[o.key] = main ? await keep(o, main, "") : null;
+    if (main && !(main.value instanceof MediaRef)) say(`${o.key}: ${main.value}`);
   }
-  for (const { o, value, frame, port } of pending) {
-    if (value === undefined) { outputs[o.key] = null; continue; }
-    if (!(value instanceof MediaRef)) {
-      if (port) (extraOutputs[o.nodeId] ??= Object.create(null))[port] = value;
-      else outputs[o.key] = value;
-      say(`${o.key}${port ? " " + port : ""}: ${value}`);
-      continue;
-    }
-    const suffix = port ? `_${port}` : frame === 1 ? "" : `_frame${frame}`;
-    const saved = await folder.save(o.nodeId, o.key, o.key, value, { suffix });
-    if (port) (extraOutputs[o.nodeId] ??= Object.create(null))[port] = saved;
-    else {
-      if (frame === 1) outputs[o.key] = saved;
-      frameFiles[o.key]?.push(saved);
+  for (const { o, results: [, ...others] } of finals) {
+    for (const other of others) {
+      const saved = await keep(o, other, "_" + other.port);
+      if (other.port === "report") say(`${o.key} report: ${saved}`);
+      if (o.type === "vframes") (frameFiles[o.key] ??= [outputs[o.key]]).push(saved);
+      else (extraOutputs[o.nodeId] ??= Object.create(null))[other.port] = saved;
     }
   }
 
   for (const node of steps) {
-    const final = wf.outputs.find((o) => o.nodeId === node.id);
-    for (const { port, value, suffix, frame } of stepValues(node, result, wf.client.fetch)) {
-      const paths = stepFiles[node.id] ??= Object.create(null);
-      if (final && value instanceof MediaRef) {
-        // Never download a final output twice, even if the first save failed.
-        paths[port] = frame ? frameFiles[final.key][frame - 1]
-          : suffix ? extraOutputs[node.id][port] : outputs[final.key];
-      } else {
-        paths[port] = await folder.save(node.id, node.id, "step-" + node.id, value, { suffix, step: true });
-      }
+    for (const [i, { port, value, text }] of [...stepResults(node, result, fetch)].entries()) {
+      const files = stepFiles[node.id] ??= Object.create(null), id = `${node.id}.${port}`;
+      // Never download a final result twice, even if the first save failed.
+      if (kept.has(id)) files[port] = kept.get(id);
+      else if (value === "" && !text) files[port] = ""; // an optional upload that was left out
+      else files[port] = await folder.save(node.id, node.id, "step-" + node.id, value, { suffix: i ? "_" + port : "", step: true });
     }
   }
   return { outputs, frameFiles, extraOutputs, stepFiles, errors: folder.errors };

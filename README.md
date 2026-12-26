@@ -110,11 +110,11 @@ npx nanoodle run noodle-graph.json --input "Text=A ramen shop on a rainy night, 
 | `--input KEY=VALUE` | Set an input. `KEY=@FILE` reads a file. |
 | `--set KEY=VALUE` | Change a setting, such as `n3.model=flux-pro`. |
 | `--out DIR` | Where files go. Default `./noodle-out`. Nothing is ever overwritten. |
-| `--save-step ID` | Also keep the result of a step in the middle. |
+| `--save-step ID` | Also keep the results of a step in the middle. |
 | `--json` | No progress lines, just the report. |
 | `--env-file FILE` | Read `NANOGPT_API_KEY` from a `.env` file. |
 | `--timeout-ms N` | Stop after this time. |
-| `--catalog FILE` | A saved list of models, for better checks. |
+| `--catalog FILE` | A saved list of models, for better checks and for settings that only some models take. |
 
 Exit codes: `0` success, `1` failed, `2` typed wrong, `130` stopped with Ctrl-C. After
 Ctrl-C the report still has every finished output and the ids of accepted jobs, which
@@ -159,9 +159,9 @@ npx nanoodle run film.json --catalog video-models.json --out ./film
 ```
 
 In code, pass `catalog: { video: list.data }` to `Workflow.load`. Lists for chat, image,
-audio and 3D models [work too](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#catalogs).
-The shape of a picture (`aspect`) and the language of speech need the image and the audio
-list in the same way.
+audio, 3D and decision models [work too](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#catalogs).
+Most settings of pictures and sound, such as `aspect` and the language of speech, need the
+image and the audio list in the same way.
 
 ### Load an editor link
 
@@ -207,9 +207,14 @@ await wf.run({ Image: "https://example.com/photo.jpg" });      // link
 await wf.run({ Image: bytesUint8Array });                      // bytes
 ```
 
+A saved graph can hold such a link in the `url` of an image, audio or video input. There it has
+to start with `https://`, and it must not lead to your own computer or network.
+
 Files travel inside the request, so they are limited to about 4.4 MB (3.5 MB for
 Transcribe). Larger pictures are compressed, and made smaller only when that is not enough.
-`result.warnings` then has both sizes. Other files are refused before paying.
+`result.warnings` then has both sizes. Other files are refused before paying. A Trim video step
+makes a video small enough.
+A public `https` link to a recording goes to Transcribe as a link, so it can be longer.
 
 ### Progress and errors
 
@@ -264,20 +269,25 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 |---|---|
 | local | text, upload (image/audio/video), mupload (3D asset), choice, join, comment |
 | local 3D rendering | slice-3d, sprite-stack-render, render3d |
-| local media† | resize, vframes, combine, soundtrack, trim, extractaudio |
-| NanoGPT | llm (incl. vision + audio input), image, edit, inpaint*, vision, decide†, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts, transcribe, cleanvoice§, game¶, draw2d¶, build3d¶ |
+| local media† | resize, vframes, combine, soundtrack, trim, trimvideo, extractaudio, mixaudio |
+| NanoGPT | llm (incl. picture, sound and video input), image, edit, inpaint*, vision, decide‖, tvideo, ivideo, model3d‡, vedit, lipsync, music, remix, tts, transcribe, cleanvoice§, game¶, draw2d¶, build3d¶ |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
-**composite** (several pictures into one) and **depthshift** (a picture with a depth map
-into a moving video) are local too. They need no key.
+**composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
+code, also on a picture), **depthshift** (a picture with a depth map into a moving video),
+**lettering** (words cut from cloth or any picture) and **vlettering** (words that move, alone
+or over a clip) are local too. They need no key.
 
 [Every step with its ports, fields and needs](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-format.md#node-types-and-ports).
 
 - † **Local media:** PNG resizing, trimming of PCM WAV and joining of matching MP4 files
   with `dedup: false` work without FFmpeg. Everything else needs `ffmpeg` and `ffprobe` on your `PATH`.
+  An SVG needs Chromium.
 - \* **inpaint:** white in the mask is painted, black is kept.
-- † **decide:** picks a picture, chooses a label, scores, or answers yes or no.
-- ‡ **model3d:** turns a picture or a prompt into a GLB. The output port is `model`.
+- ‖ **decide:** picks a picture, chooses a label, scores, or answers yes or no.
+- ‡ **model3d:** turns pictures or a prompt into a 3D file, or works on a file you have.
+  The output port is `model`, and models that also give depth, masks, points or a report
+  have [ports for those](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#what-a-3d-job-returns).
 - § **cleanvoice:** needs a public `http(s)` link to the sound or video.
 - ¶ **game, draw2d, build3d:** a chat model writes a browser game, a drawing or a 3D model as code.
   The step runs it in Chromium and lets the model improve it. See below.
@@ -336,6 +346,39 @@ With `google/gemini-4-helium`, one drawing or model cost 0.05 to 0.12 USD in our
 [Try it with the fox](https://nanoodle.com/guide/run-headless#render-3d), which is free.
 Install Chromium, or set `NANOODLE_CHROME` to the path of Chrome or Chromium. For a
 video, install FFmpeg too.
+
+### Draw words and textures locally
+
+`qr` makes a code out of a link or a text. With `"look": "plain"` it is black and white and
+needs no other program, except FFmpeg to lay it on a picture that is not a PNG. The other looks,
+such as `snow` and `marble`, need Chromium and about half a minute.
+
+`lettering` sews words onto cloth. Wire a picture to `material` or `background` to make the
+letters or the ground from it. An image input can hold a recipe of the editor's Texture maker
+in place of a file, and draws it when it runs. Both are free and need Chromium, like `render3d`.
+Save this as `sign.json`:
+
+```json
+{
+  "nodes": [{ "id": "sign", "type": "lettering", "fields": { "text": "Corner Café" } }],
+  "links": []
+}
+```
+
+```sh
+npx nanoodle run sign.json --input Words="Open late" --set sign.finish=thread --out ./sign
+```
+
+`vlettering` makes a film in which the words arrive, move and leave: titles over a clip that you wire
+to `video`, a lyric video for a song wired to `audio`, or a film of the words alone. It needs FFmpeg too.
+Change `lettering` to `vlettering` in `sign.json` and try
+
+```sh
+npx nanoodle run sign.json --set sign.finish=neon --set sign.duration=3 --out ./sign
+```
+
+Glowing letters take their time to draw: this film about a minute. An empty line starts a new page,
+and `[0:12]` before a line shows it at that moment. [All settings](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#video-lettering).
 
 ### Make a sprite animation
 

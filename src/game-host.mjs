@@ -8,19 +8,31 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { abortReason } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { Cdp, findChromium, missingChromium, waitForDevTools } from "./render3d.mjs";
+import { Cdp, findChromium, lockIn, missingChromium, waitForDevTools } from "./chromium.mjs";
 
 const ADDRESS = "http://game.invalid/", PLAY_TIMEOUT_MS = 120_000;
+/** Characters of the files in one page. Chromium drops the connection at a message of 100 MB, and the page goes out in base64: 78.6 million characters, with the game itself. */
+const FILES_MAX = 78_000_000;
+/** Nothing else stops WebRTC, which does not ask for its packets. Full Chrome knows the first name, the headless shell the second. */
+const WEBRTC_OFF = ["--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"];
 
-/** three: the pages draw in 3D. Chromium then does that on the processor, which it does not offer by itself. */
-export async function openGameHost({ signal = new AbortController().signal, step = "game", three = false } = {}) {
+/** The environment for a program that runs what a model wrote. */
+const withoutKeys = (env) => Object.fromEntries(Object.entries(env).filter(([name]) => !/key|token|secret|passw|credential/i.test(name)));
+
+/**
+ * three: the pages draw in 3D. Chromium then does that on the processor, which it does not offer by itself.
+ * size: the characters of the files in a page.
+ */
+export async function openGameHost({ signal = new AbortController().signal, step = "game", three = false, size = 0 } = {}) {
+  if (size > FILES_MAX) throw new NanoodleError(`${step}: the wired files are too large to be tried out in a page (${Math.ceil(size * 0.75 / 1048576)} MB, 55 MB fit). Use a shorter sound, as MP3, or smaller files`, { code: "body-too-large" });
   const missing = await missingChromium();
-  if (missing) throw new NanoodleError(missing.message.replace(/^render3d needs/, step + " needs"), { code: "missing-tool" });
+  if (missing) throw new NanoodleError(missing.message.replace(/^this step needs/, step + " needs"), { code: "missing-tool" });
   const profile = await mkdtemp(join(tmpdir(), "nanoodle-game-"));
+  const env = { ...withoutKeys(process.env), ...lockIn(profile) };
   const unsandboxed = process.env.NANOODLE_CHROME_NO_SANDBOX === "1";
   const child = spawn(await findChromium(), ["--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`,
     ...(unsandboxed ? ["--no-sandbox"] : []), "--no-first-run", "--disable-background-networking", ...(three ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : ["--disable-gpu"]), "--mute-audio",
-    "--host-resolver-rules=MAP * ~NOTFOUND", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+    "--host-resolver-rules=MAP * ~NOTFOUND", ...WEBRTC_OFF, "about:blank"], { env, stdio: ["ignore", "ignore", "pipe"] });
   const exited = new Promise((resolve) => child.once("close", resolve));
   let ws, closing, said = "";
   child.stderr.on("data", (chunk) => { said = (said + chunk).slice(-4000); });
@@ -35,12 +47,12 @@ export async function openGameHost({ signal = new AbortController().signal, step
   const pages = new Map(); // session → its page
   let cdp;
   try {
-    ws = new WebSocket(await waitForDevTools(child, signal));
+    ws = new WebSocket(await waitForDevTools(child, signal, step));
     await new Promise((resolve, reject) => {
       ws.addEventListener("open", resolve, { once: true });
-      for (const end of ["error", "close"]) ws.addEventListener(end, () => reject(new NanoodleError(step + ": could not connect to Chromium")), { once: true });
+      for (const end of ["error", "close"]) ws.addEventListener(end, () => reject(new NanoodleError(step + ": could not connect to Chromium", { code: "missing-tool" })), { once: true });
     });
-    cdp = new Cdp(ws, ({ method, params, sessionId }) => {
+    cdp = new Cdp(ws, step, ({ method, params, sessionId }) => {
       if (method !== "Fetch.requestPaused") return;
       const html = params.request.url === ADDRESS ? pages.get(sessionId) : undefined;
       const answer = html === undefined ? ["Fetch.failRequest", { requestId: params.requestId, errorReason: "BlockedByClient" }]
@@ -69,9 +81,11 @@ export async function openGameHost({ signal = new AbortController().signal, step
     const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("the page stopped answering (an endless loop?)")), PLAY_TIMEOUT_MS); });
     const run = async () => {
       ({ browserContextId } = await cdp.send("Target.createBrowserContext"));
-      const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", browserContextId, width: 1100, height: 700 });
+      const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", browserContextId });
       ({ sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }));
       pages.set(sessionId, html);
+      // In full Chrome the window has bars, which take their part of the 700.
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
       await cdp.send("Fetch.enable", {}, sessionId);
       await cdp.send("Page.navigate", { url: ADDRESS }, sessionId);
       const expression = `window.__kit && location.href === ${JSON.stringify(ADDRESS)} ? window.__kit[${JSON.stringify(method)}](...${JSON.stringify(args)}) : "loading"`;

@@ -21,6 +21,15 @@ export function jobStage(status) {
   return DONE.has(status) ? "done" : FAILED.has(status) ? "failed" : PENDING.has(status) ? "pending" : "unknown";
 }
 
+/** The longest pause, in ms, that an answer can ask for. */
+const MAX_PAUSE_MS = 60 * 1000;
+
+/** The ms until the next status check: as many seconds as the answer asks for, but at least `every` ms. */
+export function askedPause(response, every) {
+  const seconds = parseFloat(response.headers?.get?.("retry-after") || response.headers?.get?.("x-poll-after")) || 0;
+  return Math.max(every, Math.min(MAX_PAUSE_MS, seconds * 1000));
+}
+
 /** Why a job failed, in the provider's words; "" when it does not say. */
 export function failureReason(s) {
   const from = (error) => filledText(error) || filledText(error?.message);
@@ -53,7 +62,7 @@ export function model3dStatusUrl(s, model) {
  * `output.model3d_assets[]` / `output.processing_assets[]` — arrays of
  * {label, url, filename?, contentType?}. Until now every executor reduced the
  * payload to the primary URL and dropped the rest. Returns a normalized
- * [{label, url, kind}] list (kind: model3d | image | video | audio | file),
+ * [{label, url, kind}] list (kind: model3d | image | video | audio | text | file),
  * or [] when the payload carries no assets array.
  */
 export function parseStatusAssets(s) {
@@ -69,7 +78,8 @@ export function parseStatusAssets(s) {
   return assets;
 }
 
-function assetKindOf(a) {
+/** What kind of file an asset is, by its type, else by the end of its link. */
+export function assetKindOf(a) {
   const ct = String(a.contentType || "").toLowerCase();
   if (ct.startsWith("image/")) return "image";
   if (ct.startsWith("video/")) return "video";
@@ -80,6 +90,7 @@ function assetKindOf(a) {
   if (/\.(png|jpe?g|webp|gif|avif)$/.test(path)) return "image";
   if (/\.(mp4|mov|webm|mkv)$/.test(path)) return "video";
   if (/\.(mp3|wav|ogg|flac|m4a)$/.test(path)) return "audio";
+  if (/\bjson\b|^text\//.test(ct) || /\.(json|txt)$/.test(path)) return "text";
   return "file";
 }
 
@@ -90,10 +101,13 @@ function assetKindOf(a) {
  * wire directly. First match wins per role; the primary URL never reappears
  * as an extra model port. Returns {} when there are no assets.
  * mediaKind "model3d": depth / normals / mask (image), points (model3d),
- *   model2..N for further 3D assets beyond the primary.
+ *   model2..N for further 3D assets beyond the primary. Without a primary the first of them is `model`,
+ *   and a file with a report is `text`, as { url }. `picture` is the port for a picture without such a name,
+ *   from a model that returns one; `report` says that the model writes reports. withKinds in model3d-result.mjs
+ *   has looked into the files that `kind` calls "file".
  * mediaKind "video": matte / cutout (video).
  */
-export function assetOutputs(assets, primaryUrl, mediaKind) {
+export function assetOutputs(assets, primaryUrl, mediaKind, { picture, report } = {}) {
   if (!assets || !assets.length) return {};
   const out = { assets: JSON.stringify(assets) };
   const taken = new Set();
@@ -106,13 +120,17 @@ export function assetOutputs(assets, primaryUrl, mediaKind) {
     claim("depth", (a) => a.kind === "image" && labelHas(a, "depth"));
     claim("normals", (a) => a.kind === "image" && labelHas(a, "normal"));
     claim("mask", (a) => a.kind === "image" && labelHas(a, "mask"));
+    if (picture && !out[picture]) claim(picture, (a) => a.kind === "image" && !/thumb|preview/i.test(a.label));
     claim("points", (a) => a.kind === "model3d" && (labelHas(a, "point") || /\.ply$/i.test(a.url.split(/[?#]/)[0])));
-    let n = 2;
+    let n = primaryUrl ? 2 : 1;
     for (const a of assets) {
       if (a.kind !== "model3d" || taken.has(a) || a.url === primaryUrl) continue;
       taken.add(a);
-      out["model" + n++] = a.url;
+      out[n > 1 ? "model" + n : "model"] = a.url;
+      n++;
     }
+    const file = (!primaryUrl || report) && assets.find((a) => a.kind === "text");
+    if (file) out.text = { url: file.url };
   } else if (mediaKind === "video") {
     claim("matte", (a) => a.kind === "video" && labelHas(a, "matte"));
     claim("cutout", (a) => a.kind === "video" && a.url !== primaryUrl && (labelHas(a, "cutout") || labelHas(a, "alpha")));

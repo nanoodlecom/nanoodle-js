@@ -51,7 +51,7 @@ async function apiKey({ key, envFile }) {
   return found;
 }
 
-const SECTIONS = ["chat", "image", "video", "audio", "model3d"];
+const SECTIONS = ["chat", "image", "video", "audio", "model3d", "decision"];
 
 /**
  * A model list from a file: sections by kind, or a public /api/v1/video-models response or its rows.
@@ -77,7 +77,7 @@ async function readCatalog({ flag, path }) {
   };
   if (!Array.isArray(video) || !video.length || video.some((row) => typeof row?.id !== "string" || !row.id.trim())
       || !video.some(hasParameters)) {
-    throw new NanoodleError(`Invalid ${flag} file. Save the JSON response from /api/v1/video-models, or give lists under chat, image, video, audio and model3d.`,
+    throw new NanoodleError(`Invalid ${flag} file. Save the JSON response from /api/v1/video-models, or give lists under chat, image, video, audio, model3d and decision.`,
       { code: "invalid-input" });
   }
   return { video };
@@ -114,6 +114,6 @@ export async function loadWorkflow(options) {
     catalog: catalog && await readCatalog(catalog),
     timeouts: submitTimeoutMs == null ? undefined : { submit: submitTimeoutMs },
     pollIntervals: pollIntervalMs == null ? undefined
-      : { video: pollIntervalMs, audio: pollIntervalMs, model3d: pollIntervalMs, x402: pollIntervalMs },
+      : { video: pollIntervalMs, audio: pollIntervalMs, model3d: pollIntervalMs, transcribe: pollIntervalMs, x402: pollIntervalMs },
   });
 }

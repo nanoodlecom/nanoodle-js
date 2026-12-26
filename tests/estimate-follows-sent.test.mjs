@@ -311,13 +311,11 @@ test("a 3D model priced by input is priced for the input the runner sends, not e
   const tp = priced(t, textOnly, wire("image"), [src]);
   assert.equal(tp.strict.usd, null);
   near(tp.loose.usd, 0.6);   // never below what was quoted for the wired image
-  // Two views to a model whose entry asks for at least three: one image goes out.
+  // Two views to a model whose entry asks for at least three: a run refuses them.
   const three = { model3d: [{ id: "m/views", supported_parameters: { parameters: { images: { type: "array", minItems: 3, maxItems: 4 } } },
     pricing: { per_run: 0.6, per_run_by_variant: by, default_variant: "image:standard" } }] };
   const v = { id: "n", type: "model3d", fields: { model: "m/views", prompt: "a chair" } };
-  const two = await sentBody(v, three, { image: PNG_DATA_URL, image2: PNG_DATA_URL });
-  assert.equal("images" in two, false);
-  assert.equal(typeof two.imageDataUrl, "string");
+  assert.equal(await sentBody(v, three, { image: PNG_DATA_URL, image2: PNG_DATA_URL }), null);
   const vp = priced(v, three, wire("image", "image2"), [src]);
   assert.equal(vp.strict.usd, null);
   near(vp.loose.usd, 0.9);
@@ -336,22 +334,25 @@ test("media saved in a 3D step's modelOpts goes out unless the views or the mesh
   const src = { id: "u", type: "upload", fields: { image: PNG_DATA_URL } };
   const wire = (...ports) => ports.map((p) => ({ from: { node: "u", port: "image" }, to: { node: "n", port: p } }));
   const n = { id: "n", type: "model3d", fields: { model: "m/views", prompt: "a chair", modelOpts: { images: saved } } };
-  // Two views fall short of the minimum: one image goes out, and the saved list with it.
-  const two = await sentBody(n, three, { image: PNG_DATA_URL, image2: PNG_DATA_URL });
-  assert.equal(typeof two.imageDataUrl, "string");
-  assert.equal(two.images.length, 4);
-  assert.equal(two.images[0], saved[0]);
+  // A single picture goes out, and the saved list with it.
+  const one = await sentBody(n, three, { image: PNG_DATA_URL });
+  assert.equal(typeof one.imageDataUrl, "string");
+  assert.deepEqual(one.images, saved);
+  // Two views fall short of the minimum: a run refuses them.
+  assert.equal(await sentBody(n, three, { image: PNG_DATA_URL, image2: PNG_DATA_URL }), null);
   assert.equal(priced(n, three, wire("image", "image2"), [src]).strict.usd, null);
   // Three views reach it and replace the saved list: the catalog's price.
   const views = await sentBody(n, three, { image: PNG_DATA_URL, image2: PNG_DATA_URL, image3: PNG_DATA_URL });
   assert.equal(views.images.length, 3);
   assert.equal(views.images[0], PNG_DATA_URL);
   looseOnly(priced(n, three, wire("image", "image2", "image3"), [src]), 0.5);
-  // A wired mesh replaces a saved model_url only on a model that takes a mesh.
+  // A wired mesh replaces a saved model_url, except on a model that is known to take none.
   const meshBy = { "text:standard": 0.3, "image:standard": 0.6 };
   const cats = { model3d: [
     { id: "m/gen", modalities: ["image", "text"], pricing: { per_run: 0.6, per_run_by_variant: meshBy, default_variant: "image:standard" } },
     { id: "m/rig", modalities: ["3d"], pricing: { per_run: 0.6, per_run_by_variant: meshBy, default_variant: "image:standard" } },
+    { id: "m/unsaid", pricing: { per_run: 0.6, per_run_by_variant: meshBy, default_variant: "image:standard" } },
+    { id: "m/flat", pricing: { per_run: 0.6 } },
   ] };
   const mesh = { id: "u", type: "mupload", fields: {} };
   const meshLink = [{ from: { node: "u", port: "model" }, to: { node: "n", port: "model" } }];
@@ -361,6 +362,12 @@ test("media saved in a 3D step's modelOpts goes out unless the views or the mesh
   assert.equal(priced(m3("m/gen"), cats, meshLink, [mesh]).strict.usd, null);
   assert.equal((await sentBody(m3("m/rig"), cats, { model: wiredMesh })).model_url, wiredMesh);
   looseOnly(priced(m3("m/rig"), cats, meshLink, [mesh]), 0.3);
+  // Without a word about meshes in the catalog it goes out too. Its price is known only when every input costs the same.
+  const bare = (model) => ({ id: "n", type: "model3d", fields: { model, prompt: "a chair" } });
+  assert.equal((await sentBody(bare("m/unsaid"), cats, { model: wiredMesh })).model_url, wiredMesh);
+  assert.equal(priced(bare("m/unsaid"), cats, meshLink, [mesh]).strict.usd, null);
+  assert.equal(priced(bare("m/unsaid"), cats).strict.usd, 0.3);
+  assert.equal(priced(bare("m/flat"), cats, meshLink, [mesh]).strict.usd, 0.6);
 });
 
 test("a wire into a priced setting replaces the saved value at run time, so the item is a guess", () => {
@@ -555,15 +562,13 @@ test("a tier the catalog does not list, or a length past a per-length table, goe
 });
 
 test("a 3D input with no price of its own is still priced at least at the run price", async () => {
-  // Text and image rows only: two views with no view list go out as one image, and the step has no multiview row.
+  // Text and image rows only: a run refuses two views without a view list, and the step has no multiview row.
   const pricing = { per_run: 0.8, per_run_by_variant: { "text:standard": 0.4, "image:standard": 0.6 }, default_variant: "image:standard" };
   const src = { id: "u", type: "upload", fields: { image: PNG_DATA_URL } };
   const wire = (...ports) => ports.map((p) => ({ from: { node: "u", port: "image" }, to: { node: "n", port: p } }));
   const n = { id: "n", type: "model3d", fields: { model: "m/rows", prompt: "a chair" } };
   const both = { model3d: [{ id: "m/rows", modalities: ["text", "image"], pricing }] };
-  const body = await sentBody(n, both, { image: PNG_DATA_URL, image2: PNG_DATA_URL });
-  assert.equal(typeof body.imageDataUrl, "string");
-  assert.equal("images" in body, false);
+  assert.equal(await sentBody(n, both, { image: PNG_DATA_URL, image2: PNG_DATA_URL }), null);
   const views = priced(n, both, wire("image", "image2"), [src]);
   assert.equal(views.strict.usd, null);
   assert.equal(views.loose.basis, "guess");
@@ -643,10 +648,10 @@ test("a per-minute Music, Speech or Remix price bills the whole minutes of the l
   const short = priced(replaced, cats({ min_duration: 5, max_duration: 300 }));
   assert.equal(short.strict.usd, null);
   near(short.loose.usd, 0.5);
-  // A transcript's input is measured by the provider: one minute, as before.
+  // A transcript's input is measured by the provider: one minute, as a guess.
   const stt = priced({ id: "t", type: "transcribe", fields: { model: "x/min" } }, cats(undefined));
-  assert.equal(stt.strict.basis, "catalog");
-  near(stt.strict.usd, 0.1);
+  assert.equal(stt.strict.usd, null);
+  near(stt.loose.usd, 0.1);
 });
 
 test("a Remix step's length check does not count the model's per-second rate as priced", async () => {
@@ -672,7 +677,7 @@ test("a Remix step's length check does not count the model's per-second rate as 
 
 test("text keys a music model never receives are not priced as its text", async () => {
   const chars = (id) => ({ audio: [{ id, pricing: { per_thousand_chars: 0.1 } }] });
-  const song = (id, extra) => ({ id: "a", type: "music", fields: { model: id, prompt: "a fox", extraJson: JSON.stringify(extra) } });
+  const song = (id, extra) => ({ id: "a", type: "music", fields: { model: id, prompt: "a fox", lyrics: "la", extraJson: JSON.stringify(extra) } });
   const long = "z".repeat(3000);
   // A model that takes its text as prompt gets no input; one that takes it as style gets neither.
   for (const [id, key] of [["x/prompt-to-song", "input"], ["m/yue2-3b/text-to-music", "input"], ["m/yue2-3b/text-to-music", "prompt"]]) {
@@ -697,7 +702,7 @@ const EVERY = {
     decision: [{ id: "c/chat", pricing: { prompt: 1, completion: 2 } }],
     image: [{ id: "i/one", supported_parameters: { max_output_images: 1, max_input_images: 1 }, pricing: { per_image: { "1024x1024": 0.04 } } }],
     video: [{ id: "v/clip", supported_parameters: { parameters: {} }, pricing: { per_video: 0.5 } }],
-    audio: [{ id: "x/gen", pricing: { per_generation: 0.07 } }, { id: "x/stt", pricing: { per_minute: 0.1 } }],
+    audio: [{ id: "x/gen", pricing: { per_generation: 0.07 } }, { id: "x/stt", pricing: { per_generation: 0.1 } }],
     model3d: [{ id: "m/one", pricing: { per_run: 0.2 } }],
   },
   models: { llm: "c/chat", vision: "c/chat", decide: "c/chat", "decide-branch": "c/chat", image: "i/one", edit: "i/one", inpaint: "i/one",
@@ -776,25 +781,84 @@ test("strict mode leaves unpriced a video step whose modelOpts empties its own L
   }
 });
 
-test("strict mode leaves unpriced an Avatar step whose modelOpts empties its wired audio", async () => {
-  // An empty audioDataUrl in modelOpts goes out in place of the wired audio.
+test("strict mode leaves unpriced an Avatar step whose modelOpts holds an empty sound", async () => {
+  // The wired sound goes out, not the empty one. A name the catalog does not list still leaves the price open.
   const v2 = { id: "x/v2", pricing: { per_second_by_resolution: { "480p": 0.05, "720p": 0.1, "1080p": 0.2 } },
     supported_parameters: { parameters: { duration: { options: [5, 10], default: 5 }, resolution: { default: "720p", options: ["480p", "720p", "1080p"] }, aspect_ratio: { default: "16:9" } } } };
   const interview = fixture.video.find((m) => m.id === "copycat/interview");
-  const sources = [{ id: "sa", type: "aupload", fields: { audio: WAV_DATA_URL, duration: 12 } }, { id: "sp", type: "upload", fields: { image: PNG_DATA_URL } }];
+  const sources = [{ id: "sa", type: "aupload", fields: { audio: WAV_DATA_URL, duration: 16 } }, { id: "sp", type: "upload", fields: { image: PNG_DATA_URL } }];
   const wires = [{ from: { node: "sa", port: "audio" }, to: { node: "n", port: "audio" } }, { from: { node: "sp", port: "image" }, to: { node: "n", port: "image" } }];
-  for (const [entry, usd] of [[v2, 1.2], [interview, 1.9]]) {
+  for (const [entry, usd] of [[v2, 1.6], [interview, 2.3]]) {
     const avatar = (modelOpts) => ({ id: "n", type: "lipsync", fields: { model: entry.id, prompt: "talk", modelOpts } });
     const own = priced(avatar(), { video: [entry] }, wires, sources);
     assert.equal(own.strict.basis, "catalog", entry.id);
     near(own.strict.usd, usd, entry.id);
     for (const v of ["", null]) {
       const what = `${entry.id} audioDataUrl=${label(v)}`;
-      assert.equal((await sentBody(avatar({ audioDataUrl: v }), { video: [entry] }, { audio: WAV_DATA_URL, image: PNG_DATA_URL })).audioDataUrl, v, what);
+      assert.equal((await sentBody(avatar({ audioDataUrl: v }), { video: [entry] }, { audio: WAV_DATA_URL, image: PNG_DATA_URL })).audioDataUrl, WAV_DATA_URL, what);
       const p = priced(avatar({ audioDataUrl: v }), { video: [entry] }, wires, sources);
       assert.equal(p.strict.usd, null, what);
       assert.ok(p.strict.guesses.some((g) => FREE_FORM.test(g)), what);
     }
+  }
+});
+
+test("the number of samples a Music step holds is sent and priced, and every number the model bills is a certain price", async () => {
+  const row = JSON.parse(readFileSync(new URL("./fixtures/media-billing-catalog-2026-10-31.json", import.meta.url))).audio.find((m) => m.id === "mirelo-ai/sfx2.0");
+  const cats = { audio: [row] }, perSecond = row.pricing.per_second;
+  const node = (fields) => ({ id: "a", type: "music", fields: { model: row.id, prompt: "rain", duration: "10", ...fields } });
+  // Stored as text or as a number, the default, out of range (held to it), and replaced by extraJson.
+  for (const [fields, sent, billed] of [[{ num_samples: "1" }, 1, 1], [{ num_samples: 4 }, 4, 4], [{ num_samples: "2" }, undefined, 2], [{}, undefined, 2],
+    [{ num_samples: "9" }, 4, 4], [{ num_samples: "1", extraJson: "{\"num_samples\":3}" }, 3, 3]]) {
+    const what = JSON.stringify(fields), line = priced(node(fields), cats);
+    assert.equal((await sentBody(node(fields), cats)).num_samples, sent, what);
+    near(line.loose.usd, perSecond * 10 * billed, what);
+    if (!fields.extraJson) near(line.strict.usd, perSecond * 10 * billed, what);
+  }
+  // A key that orders songs is never sent, whatever the catalog calls it, so it is not priced either.
+  const songs = { audio: [{ id: "x/songs", supported_parameters: {}, pricing: { per_generation: 0.1, multiplier_parameter: "number_of_songs", multiplier_default: 1, multiplier_max: 4 } }] };
+  const song = { id: "a", type: "music", fields: { model: "x/songs", prompt: "x", number_of_songs: 4 } };
+  assert.equal("number_of_songs" in await sentBody(song, songs), false);
+  near(priced(song, songs).strict.usd, 0.1);
+});
+
+test("a length outside the catalog's range is priced as the length the run sends", async () => {
+  const cats = { audio: [{ id: "x/ranged", supported_parameters: { min_duration: 5, max_duration: 60 }, pricing: { per_second: 0.01 } }] };
+  for (const type of ["music", "remix"]) for (const [asked, sent] of [["500", 60], [2, 5], ["-3", 5], ["7.5", 7.5]]) {
+    const node = { id: "a", type, fields: { model: "x/ranged", prompt: "x", duration: asked } }, what = `${type} ${asked}`;
+    assert.equal((await sentBody(node, cats, type === "remix" ? { audio: WAV_DATA_URL } : {})).duration, sent, what);
+    near(priced(node, cats).strict.usd, sent * 0.01, what);
+  }
+  // The step after it gets a clip of that length.
+  const avatar = { id: "l", type: "lipsync", fields: { model: "v/avatar", prompt: "x" } };
+  const withAvatar = { ...cats, video: [{ id: "v/avatar", supported_parameters: { parameters: {} }, pricing: { per_second: 0.1 } }] };
+  const link = [{ from: { node: "a", port: "audio" }, to: { node: "l", port: "audio" } }];
+  for (const [asked, made] of [["2", 5], ["20", 20], ["500", 60]]) {
+    near(priced(avatar, withAvatar, link, [{ id: "a", type: "music", fields: { model: "x/ranged", prompt: "x", duration: asked } }]).loose.usd, made * 0.1, `avatar after ${asked}`);
+  }
+  // The same for a video whose length the model does not offer: it makes the default one.
+  const clips = { video: [{ id: "v/clip", supported_parameters: { parameters: { duration: { default: "5", options: [{ value: "5" }, { value: "10" }] } } }, pricing: { per_second: 0.1 } },
+    { id: "v/edit", supported_parameters: { parameters: {} }, pricing: { unit: "input_video_second", per_second_by_output_resolution: { "720p": 0.1 }, default_resolution: "720p" } }] };
+  const edit = { id: "e", type: "vedit", fields: { model: "v/edit", prompt: "x" } };
+  for (const [asked, made] of [["7", 5], ["10", 10]]) {
+    near(priced(edit, clips, [{ from: { node: "c", port: "video" }, to: { node: "e", port: "video" } }],
+      [{ id: "c", type: "tvideo", fields: { model: "v/clip", prompt: "x", duration: asked } }]).loose.usd, made * 0.1, `edit after ${asked}`);
+  }
+});
+
+test("a Decide mode in another case is priced as the mode it is read as", () => {
+  const cats = { decision: [{ id: "d", pricing: { prompt: 1, completion: 0, unit: "per_million_tokens" } }] };
+  const usd = (mode) => priced({ id: "a", type: "decide", fields: { model: "d", mode, question: "ok?" } }, cats).loose.usd;
+  near(usd("YesNo"), usd("yesno"));
+  near(usd("Pick"), 2 * usd("yesno")); // a pick asks twice
+});
+
+test("the estimate reads any stored value without throwing", () => {
+  const cats = { audio: [{ id: "x", supported_parameters: { min_duration: 5, max_duration: 60 }, pricing: { per_second: 0.01 } }] };
+  for (const type of ["music", "tts", "remix"]) for (const value of [{ toString: 1 }, [], [1], null, true, NaN]) {
+    const fields = { model: "x", prompt: "p" };
+    for (const key of ["lyrics", "duration", "num_samples", "language", "voice", "speed", "response_format", "instrumental", "seed"]) fields[key] = value;
+    assert.equal(estimateGraphCost({ nodes: [{ id: "a", type, fields }], links: [] }, cats).items.length, 1);
   }
 });
 
@@ -804,12 +868,168 @@ test("the frame rate of a video step is priced as it is sent", async () => {
   const node = (fps, modelOpts) => ({ id: "v", type: "tvideo", fields: { model: "x/fps", prompt: "a fox", duration: "5", fps, modelOpts } });
   const usdFor = (key, step) => priced(step, entry(key)).loose.usd;
   const slow = usdFor("fps", node("24")), fast = usdFor("fps", node("", { fps: "60" }));
-  for (const [key, fps, modelOpts] of [["fps", "60"], ["frames_per_second", "60"], ["fps", "60", { fps: "24" }], ["fps", "24", { fps: "60" }], ["fps", ""], [null, "60"]]) {
+  for (const [key, fps, modelOpts] of [["fps", "60"], ["frames_per_second", "60"], ["fps", "60", { fps: "24" }], ["fps", "24", { fps: "60" }], ["fps", "", { fps: "60" }], ["fps", ""], [null, "60"]]) {
     const what = `${key} ${fps} ${JSON.stringify(modelOpts)}`;
     const body = await sentBody(node(fps, modelOpts), entry(key));
     const rate = body.fps ?? body.frames_per_second;
-    assert.equal(rate, modelOpts?.fps ?? (key && fps ? fps : undefined), what);
+    assert.equal(rate, key ? fps || modelOpts?.fps || "24" : undefined, what);
     near(usdFor(key, node(fps, modelOpts)), usdFor(key, node("", rate == null ? undefined : { [key]: rate })), what);
   }
   assert.ok(fast > slow, `${fast} > ${slow}: this price depends on the rate`);
+});
+
+/* ---------- the length of the step before ---------- */
+
+const wire = (from, output, to, input) => ({ from: { node: from, port: output }, to: { node: to, port: input } });
+const FOLLOWS = {
+  audio: [
+    { id: "a/flat", supported_parameters: {}, pricing: { per_generation: 0.05 } },
+    { id: "a/silent", pricing: { per_generation: 0.05 } },
+    { id: "a/ranged", supported_parameters: { min_duration: 3, max_duration: 60 }, pricing: { per_generation: 0.05 } },
+    { id: "a/clean", pricing: { per_second: 0.002 } },
+  ],
+  video: [
+    ...["v/avatar", "v/edit"].map((id) => ({ id, supported_parameters: { parameters: {} }, pricing: { per_second: 0.1, default_duration: 5 } })),
+    { id: "v/bysource", supported_parameters: { parameters: {} }, pricing: { unit: "input_video_second", per_second_by_output_resolution: { "720p": 0.1 }, default_resolution: "720p" } },
+    { id: "v/fixed8", supported_parameters: { parameters: {} }, pricing: { per_video: 0.4, fixed_duration_seconds: 8 } },
+    { id: "v/makes5", supported_parameters: { parameters: {} }, pricing: { per_video: 0.4, supported_durations: [5] } },
+    { id: "v/listed", supported_parameters: { parameters: { duration: { default: "5", options: [{ value: "5" }, { value: "10" }] } } }, pricing: { per_video: 0.3 } },
+  ],
+};
+/** The price line of a step behind `source`. `wires` are more wires, into the source. */
+function behind(source, type, model, wires = []) {
+  const port = { lipsync: "audio", vedit: "video", transcribe: "audio", cleanvoice: "audio" }[type];
+  return priced({ id: "n", type, fields: { model, prompt: "x" } }, FOLLOWS, [wire("s", "out", "n", port), ...wires], [{ id: "s", ...source }, { id: "t", type: "text", fields: { text: "30" } }]);
+}
+
+test("strict mode trusts the length of the step before only when that step surely makes it", () => {
+  const video = (type, model, fields) => ({ type, fields: { model, prompt: "x", duration: "5", ...fields } });
+  const known = [
+    [{ type: "aupload", fields: { duration: 7 } }, "lipsync", "v/avatar", 0.7],
+    [{ type: "aupload", fields: { duration: 7 } }, "cleanvoice", "a/clean", 0.014],
+    [{ type: "vupload", fields: { duration: 7 } }, "vedit", "v/edit", 0.7],
+    [{ type: "vupload", fields: { duration: 7 } }, "vedit", "v/bysource", 0.7],
+    [{ type: "render3d", fields: { duration: "2" } }, "vedit", "v/edit", 0.2],
+    [{ type: "music", fields: { model: "a/ranged", prompt: "x", duration: "90" } }, "transcribe", "a/clean", 0.12],   // held to 60 s
+    [video("tvideo", "v/listed"), "vedit", "v/edit", 0.5],
+    [video("tvideo", "v/listed", { duration: "7" }), "vedit", "v/bysource", 0.5],   // not listed: 5 s go out
+    [video("ivideo", "v/makes5"), "vedit", "v/edit", 0.5],
+  ];
+  for (const [source, type, model, usd] of known) {
+    const what = `${type} behind ${JSON.stringify(source)}`, line = behind(source, type, model);
+    assert.equal(line.strict.basis, "catalog", what);
+    near(line.strict.usd, usd, what);
+  }
+  const wired = (port) => [wire("t", "text", "s", port)];
+  const unknown = [
+    [{ type: "aupload", fields: {} }, "lipsync", "v/avatar"],
+    [{ type: "music", fields: { model: "a/flat", prompt: "x", duration: "5" } }, "lipsync", "v/avatar"],
+    [{ type: "music", fields: { model: "a/silent", prompt: "x", duration: "5" } }, "transcribe", "a/clean"],
+    [{ type: "music", fields: { model: "a/ranged", prompt: "x", duration: "5" } }, "transcribe", "a/clean", wired("duration")],
+    [{ type: "music", fields: { model: "a/ranged", prompt: "x", duration: "5", extraJson: "{\"duration\":50}" } }, "transcribe", "a/clean"],
+    [{ type: "music", fields: { model: "a/unlisted", prompt: "x", duration: "5" } }, "cleanvoice", "a/clean"],
+    [{ type: "render3d", fields: { duration: "2" } }, "vedit", "v/edit", wired("duration")],
+    [{ type: "render3d", fields: { duration: "2" } }, "vedit", "v/bysource", wired("duration")],
+    [video("tvideo", "v/fixed8"), "vedit", "v/edit"],
+    [video("ivideo", "v/makes5", { duration: "10" }), "vedit", "v/edit"],
+    [video("tvideo", "v/listed", { modelOpts: { seconds: 10 } }), "vedit", "v/edit"],
+    [video("tvideo", "v/listed"), "vedit", "v/edit", wired("model")],
+    [video("vedit", "v/edit"), "vedit", "v/edit"],
+    [video("lipsync", "v/listed"), "vedit", "v/edit"],   // it may last as long as its voice
+  ];
+  for (const [source, type, model, wires] of unknown) {
+    const what = `${type} behind ${JSON.stringify(source)}`, line = behind(source, type, model, wires);
+    assert.equal(line.strict.usd, null, what);
+    assert.ok(line.strict.guesses.some((g) => /^the price follows the length of the (?:voice|clip|recording), which is not known$/.test(g)), `${what}: ${line.strict.guesses}`);
+  }
+});
+
+test("a price that follows the length of a clip or a voice is sure only when the catalog says how that length is billed", () => {
+  const params = { parameters: {} }, lips = { architecture: { input_modalities: ["video", "audio"] }, supported_parameters: { parameters: { audio: { required: true } } } };
+  const video = [
+    { id: "v/ceil", supported_parameters: params, pricing: { price_per_second: { "720p": 0.2 }, minimum_seconds: 5, rounding: "ceil_whole_seconds" } },
+    { id: "v/lengths", supported_parameters: params, pricing: { per_second: 0.1, supported_durations: [5, 10] } },
+    { id: "v/clip", supported_parameters: params, pricing: { per_video: 0.4, supported_durations: [5, 10] } },
+    { id: "v/frames", supported_parameters: params, pricing: { per_frame_unit: 0.03, frames_per_unit: 30 } },
+    { id: "v/lips", ...lips, pricing: { per_second: 0.1 } },
+    { id: "v/lips-flat", ...lips, pricing: { per_video: 0.4 } },
+  ];
+  const line = (type, model, clip, voice) => priced({ id: "n", type, fields: { model, prompt: "x" } }, { video },
+    [["c", "video", clip], ["u", "audio", voice]].filter(([, , source]) => source).map(([id, port]) => wire(id, port, "n", port)),
+    [{ id: "c", type: "vupload", fields: { duration: clip } }, { id: "u", type: "aupload", fields: { duration: voice } }]);
+  for (const [type, model, clip, voice, usd, sure] of [
+    ["vedit", "v/ceil", 2.5, null, 1, true],
+    ["vedit", "v/ceil", 6.5, null, 1.4, true],
+    ["vedit", "v/lengths", 10, null, 1, true],
+    ["vedit", "v/lengths", 7, null, 0.7, false],
+    ["lipsync", "v/lengths", null, 7, 0.7, true],   // an avatar is as long as its voice
+    ["vedit", "v/clip", 7, null, 0.4, true],
+    ["vedit", "v/frames", 7, null, 0.21, false],   // at 30 frames a second. A clip can have more
+    ["vedit", "v/lips", 3, 9, 0.9, false],   // nothing says which of the two decides
+    ["vedit", "v/lips", 9, 3, 0.9, false],
+    ["vedit", "v/lips", 4, 4, 0.4, true],
+    ["vedit", "v/lips", 2.5, 2.5, 0.3, true],
+    ["vedit", "v/lips", 3, "-", 0.3, false],
+    ["vedit", "v/lips-flat", 3, 9, 0.4, true],
+  ]) {
+    const what = `${type} ${model} ${clip}/${voice}`, { loose, strict } = line(type, model, clip, voice);
+    near(loose.usd, usd, what);
+    assert.equal(strict.usd != null, sure, `${what}: ${loose.guesses}`);
+  }
+});
+
+test("a duration_multiplier is for clips longer than the base length only", () => {
+  const cats = (more) => ({ video: [{ id: "v", supported_parameters: { parameters: { resolution: { default: "480p", options: ["480p", "720p"] }, duration: { default: "5", options: ["5", "10"] } } },
+    pricing: { base_prices_by_resolution: { "480p": 0.08007, "720p": 0.16201 }, duration_multiplier: 2, ...more } }] });
+  const usd = (fields, more) => priced({ id: "v", type: "tvideo", fields: { model: "v", prompt: "x", ...fields } }, cats(more)).strict.usd;
+  near(usd({ duration: "5" }), 0.08007);
+  near(usd({ duration: "5", resolution: "720p" }), 0.16201);
+  near(usd({}), 0.08007);
+  near(usd({ duration: "10" }), 0.16014);
+  near(usd({ duration: "10" }, { base_duration: 10 }), 0.08007);
+});
+
+test("FLUX.3 is priced by quality, by whether a clip is made or edited, and by resolution", () => {
+  const cats = { video: [{ id: "flux-3", supported_parameters: { parameters: { quality: { default: "full", options: ["full", "draft"] }, resolution: { default: "720p", options: ["720p", "1080p"] }, duration: { default: "5", options: ["5", "6"] } } },
+    pricing: { full_per_second_by_mode_and_resolution: { standard: { "720p": 0.17, "1080p": 0.29 }, extend: { "720p": 0.41, "1080p": 0.53 } },
+      draft_per_second_by_mode: { standard: 0.06, extend: 0.12 }, enhance_per_second: 0.29, default_duration: 5, default_resolution: "720p" } }] };
+  const line = (type, fields) => priced({ id: "v", type, fields: { model: "flux-3", prompt: "x", ...fields } }, cats);
+  for (const [type, fields, usd] of [["tvideo", {}, 0.85], ["ivideo", { resolution: "1080p", duration: "6" }, 1.74]]) {
+    near(line(type, fields).strict.usd, usd, `${type} ${JSON.stringify(fields)}`);
+  }
+  for (const [type, modelOpts, usd] of [["tvideo", { quality: "draft" }, 0.3], ["tvideo", { quality: "enhance" }, 1.45], ["tvideo", { mode: "extend" }, 2.05]]) {
+    looseOnly(line(type, { modelOpts }), usd, `${type} ${JSON.stringify(modelOpts)}`);
+  }
+  // Nobody says whether the seconds of the clip are billed too.
+  for (const [fields, usd] of [[{ duration: "6" }, 2.46], [{ duration: "6", resolution: "1080p" }, 3.18], [{ modelOpts: { quality: "draft" } }, 0.6]]) {
+    const { loose, strict } = line("vedit", fields);
+    near(loose.usd, usd, JSON.stringify(fields));
+    assert.equal(strict.usd, null, JSON.stringify(fields));
+  }
+});
+
+test("two voices are priced as if they speak in turn, which is a guess", () => {
+  const cats = { video: [{ id: "v/two", supported_parameters: { parameters: { left_audio: { type: "string" }, right_audio: { type: "string" } } }, pricing: { per_second_by_resolution: { "480p": 0.04 }, default_resolution: "480p", minimum_billable_duration: 3, maximum_billable_duration: 64 } }] };
+  const voice = (id, duration) => ({ id, type: "aupload", fields: { duration } }), avatar = { id: "n", type: "lipsync", fields: { model: "v/two", prompt: "x" } };
+  const both = [wire("a", "audio", "n", "audio"), wire("b", "audio", "n", "audio2")];
+  const { loose, strict } = priced(avatar, cats, both, [voice("a", 5), voice("b", 8)]);
+  near(loose.usd, 13 * 0.04);
+  assert.equal(strict.usd, null);
+  near(priced(avatar, cats, both.slice(0, 1), [voice("a", 5)]).strict.usd, 5 * 0.04);
+});
+
+test("a saved picture, clip or sound that a wire replaces is no reason for a guess", () => {
+  const row = (id, input_modalities) => ({ id, architecture: { input_modalities }, supported_parameters: { parameters: { duration: { type: "number", default: 5 } } }, pricing: { per_second: 0.1 } });
+  const cats = { video: [row("i", ["text", "image"]), row("e", ["text", "video"]), row("a", ["image", "audio"])] };
+  const reason = /sends media from modelOpts/, link = "https://cdn.example/old";
+  for (const [type, model, port, source, names] of [
+    ["ivideo", "i", "image", "upload", ["imageDataUrl"]],
+    ["vedit", "e", "video", "vupload", ["videoUrl", "videoDataUrl"]],
+    ["lipsync", "a", "audio", "aupload", ["audioUrl", "audioDataUrl"]],
+  ]) for (const name of names) {
+    const node = { id: "n", type, fields: { model, prompt: "p", modelOpts: { [name]: link } } };
+    const given = [{ id: "s", type: source, fields: { optional: true } }];
+    assert.doesNotMatch(String(priced(node, cats, [wire("s", port, "n", port)], given).loose.guesses), reason, `${type} ${name}`);
+    assert.match(String(priced(node, cats, [], given).loose.guesses), reason, `${type} ${name}, not wired`);
+  }
 });

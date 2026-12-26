@@ -1,6 +1,7 @@
 import { NanoodleError } from "./errors.mjs";
 import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { planBranches } from "./branches.mjs";
+import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues, staticCompetingInputIssues } from "./input-wires.mjs";
 
 /* Dynamic input-port families also used by the runners to collect their values. */
@@ -9,10 +10,23 @@ export const EDIT_IMG_RE = /^image\d*$/;    // edit multi-reference: image, imag
 export const MESH_PORT_RE = /^mesh\d*$/;    // a game's 3D models: mesh, mesh2, ... (`model` is the chat model)
 export const VID_PORT_RE = /^vid\d*$/;
 export const CLIP_PORT_RE = /^clip\d*$/;    // combine clips
-export const REF_PORT_RE = /^ref\d*$/;      // tvideo reference images
+export const REF_PORT_RE = /^ref\d*$/;      // reference pictures of the video steps
+export const REF_VIDEO_PORT_RE = /^refvideo\d*$/;
+export const REF_AUDIO_PORT_RE = /^refaudio\d*$/;
+export const SOUND_PORT_RE = /^audio\d*$/;  // mixaudio sounds
 export const FRAME_PORT_RE = /^frame[1-9]\d*$/;  // vframes outputs
 export const MAX_FRAMES = 48;
 
+/** The number at the end of a port name, which orders a family. The first port has none. */
+export function portIdx(port) {
+  const m = /(\d+)$/.exec(port);
+  return m ? +m[1] : 1;
+}
+
+/** The ports of a Mix audio step among these names, in the order their sounds play. */
+export const soundPorts = (names) => names.filter((name) => SOUND_PORT_RE.test(name)).sort((a, b) => portIdx(a) - portIdx(b) || a.length - b.length);
+
+const REFERENCES = [REF_PORT_RE, REF_VIDEO_PORT_RE, REF_AUDIO_PORT_RE];
 const DYNAMIC_INPUTS = new Map([
   ["llm", [IMG_PORT_RE]],
   ["decide", [IMG_PORT_RE]],
@@ -22,15 +36,17 @@ const DYNAMIC_INPUTS = new Map([
   ["draw2d", [EDIT_IMG_RE]],
   ["build3d", [EDIT_IMG_RE]],
   ["model3d", [/^image(?:[2-9]|[1-9][0-9]+)$/]],
-  ["tvideo", [REF_PORT_RE]],
-  ["vedit", [REF_PORT_RE]],
+  ["tvideo", REFERENCES],
+  ["ivideo", REFERENCES],
+  ["vedit", REFERENCES],
   ["combine", [VID_PORT_RE, CLIP_PORT_RE]],
+  ["mixaudio", [SOUND_PORT_RE]],
 ]);
 
 // Runtime-consumed fields that aren't surfaced as workflow inputs or settings.
 const LORA_FIELDS = ["loras", "loraUrl", "loraStrength"];
-const IMAGE_FIELDS = ["modelOpts", "aspect", "customCivitaiAir", "negativePrompt", ...LORA_FIELDS];
-const VIDEO_FIELDS = ["fps", "modelOpts", ...LORA_FIELDS];
+const IMAGE_FIELDS = ["modelOpts", "customCivitaiAir", "negativePrompt", ...LORA_FIELDS];
+const VIDEO_FIELDS = ["modelOpts", ...LORA_FIELDS];
 const AUDIO_FIELDS = ["response_format", "extraJson"];
 const EXTRA_WIRED_FIELDS = new Map([
   ["upload", ["optional"]],
@@ -43,12 +59,12 @@ const EXTRA_WIRED_FIELDS = new Map([
   ["inpaint", ["prompt", ...IMAGE_FIELDS]],
   ["tvideo", VIDEO_FIELDS],
   ["ivideo", VIDEO_FIELDS],
-  ["vedit", ["aspect", "duration", ...VIDEO_FIELDS]],
-  ["lipsync", ["aspect", "duration", "fps", "modelOpts"]],
+  ["vedit", ["size", "aspect", "duration", ...VIDEO_FIELDS]],
+  ["lipsync", ["size", "aspect", "duration", "modelOpts"]],
   ["model3d", ["modelOpts"]],
   ["music", AUDIO_FIELDS],
   ["remix", AUDIO_FIELDS],
-  ["tts", ["language", ...AUDIO_FIELDS]],
+  ["tts", AUDIO_FIELDS],
   ["endpoint", ["system", "size"]],
 ]);
 
@@ -73,6 +89,7 @@ export function wiredFramesFloor(graph, nodeId) {
  * flags: local (pure logic / on-device media) | network (calls NanoGPT) | note.
  * defaultModel: runs without a chosen model; every other network step needs one.
  * extraSourcePorts lists runtime outputs that are absent from the standard port list.
+ * A video step lists every input a model can add to it. Which of them a model takes is in video-reference.mjs.
  * Local media: pure-JS first (MP4CAT / PCM-WAV / PNG); ffmpeg on PATH is the heavy fallback.
  */
 export const NODE_TYPES = {
@@ -95,21 +112,27 @@ export const NODE_TYPES = {
   resize:  { title: "Resize / crop",   inputs: ["image"], outputs: [{ name: "image", type: "image" }], local: true },
   vision:  { title: "Vision",          inputs: ["image"], outputs: [{ name: "text", type: "text" }], network: true },
   decide:  { title: "Decide",          inputs: ["text"], outputs: [{ name: "text", type: "text" }, { name: "image", type: "image" }], extraSourcePorts: ["yes", "no", "decision"], network: true }, // img1… candidates (IMG_PORT_RE)
-  tvideo:  { title: "Text→Video",      inputs: [], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
-  ivideo:  { title: "Image→Video",     inputs: ["image", "endframe"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
-  model3d: { title: "3D model",        inputs: ["image", "model"], outputs: [{ name: "model", type: "model3d" }, { name: "depth", type: "image" }, { name: "normals", type: "image" }, { name: "mask", type: "image" }, { name: "points", type: "model3d" }, { name: "assets", type: "text" }], network: true, defaultModel: true },
-  vedit:   { title: "Video edit",      inputs: ["video", "image", "keyframe", "background"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
+  tvideo:  { title: "Text→Video",      inputs: ["presenter_image", "presenter_audio", "guest_image", "guest_audio", "multi_prompt", "keyframes"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
+  ivideo:  { title: "Image→Video",     inputs: ["image", "endframe", "multi_prompt", "element_list", "keyframes"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
+  model3d: { title: "3D model",        inputs: ["image", "model", "reference"], outputs: [{ name: "model", type: "model3d" }, { name: "depth", type: "image" }, { name: "normals", type: "image" }, { name: "mask", type: "image" }, { name: "points", type: "model3d" }, { name: "text", type: "text" }, { name: "assets", type: "text" }], network: true, defaultModel: true },
+  vedit:   { title: "Video edit",      inputs: ["video", "image", "keyframe", "background", "endframe", "audio", "presenter_image", "presenter_audio", "guest_image", "guest_audio"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
   vframes: { title: "Video → frames",  inputs: ["video"], outputs: [{ name: "frame1", type: "image" }], local: true, framesOut: true }, // dynamic frame1..N
   render3d: { title: "Render 3D",      inputs: ["model"], outputs: [{ name: "image", type: "image" }, { name: "video", type: "video" }], local: true },
   combine: { title: "Combine videos",  inputs: [], outputs: [{ name: "video", type: "video" }], local: true },
   composite: { title: "Composite images", inputs: [], outputs: [{ name: "image", type: "image" }], local: true }, // image, image2, … (EDIT_IMG_RE)
+  mask:    { title: "Mask",            inputs: ["image"], outputs: [{ name: "image", type: "image" }], local: true },
+  qr:      { title: "QR code",         inputs: ["image"], outputs: [{ name: "image", type: "image" }], local: true },
+  lettering: { title: "Lettering",     inputs: ["material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
+  vlettering: { title: "Video lettering", inputs: ["video", "background", "audio", "material"], outputs: [{ name: "video", type: "video" }], local: true },
   soundtrack: { title: "Soundtrack",   inputs: ["video", "audio"], outputs: [{ name: "video", type: "video" }], local: true },
   depthshift: { title: "Depth Shift",   inputs: ["image", "depth"], outputs: [{ name: "video", type: "video" }], local: true },
-  lipsync: { title: "Avatar / lipsync", inputs: ["image", "audio"], outputs: [{ name: "video", type: "video" }], network: true },
+  lipsync: { title: "Avatar / lipsync", inputs: ["image", "audio", "audio2"], outputs: [{ name: "video", type: "video" }], network: true },
   music:   { title: "Music",           inputs: [], outputs: [{ name: "audio", type: "audio" }], network: true },
   remix:   { title: "Remix audio",     inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], network: true },
   tts:     { title: "Speech",          inputs: [], outputs: [{ name: "audio", type: "audio" }], network: true },
   trim:    { title: "Trim audio",      inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], local: true },
+  mixaudio: { title: "Mix audio",      inputs: [], outputs: [{ name: "audio", type: "audio" }], local: true }, // audio, audio2, … (SOUND_PORT_RE)
+  trimvideo: { title: "Trim video",    inputs: ["video"], outputs: [{ name: "video", type: "video" }], local: true },
   extractaudio: { title: "Extract audio", inputs: ["video"], outputs: [{ name: "audio", type: "audio" }], local: true },
   transcribe: { title: "Transcribe",   inputs: ["audio"], outputs: [{ name: "text", type: "text" }], network: true },
   cleanvoice: { title: "Clean voice", inputs: ["audio", "video"], outputs: [{ name: "audio", type: "audio" }], network: true, defaultModel: true },
@@ -195,12 +218,6 @@ export function wireIssue({ from, to }, byId) {
   }
   if (!target.unknown && !isTargetPort(target, to.port)) {
     return { code: "invalid-target-port", message: `${wire} uses undeclared target port "${to.port}" on ${displayName(target)}` };
-  }
-  if (target.type === "llm" && to.port === "video") {
-    return {
-      code: "unsupported-target-port",
-      message: `${wire} uses unsupported LLM input "video" in the JavaScript executor. Run this workflow in the nanoodle editor or player to use the clip.`,
-    };
   }
 }
 
@@ -296,6 +313,7 @@ export function materialize(data) {
     const name = Number.isFinite(raw.name) ? String(raw.name) : typeof raw.name === "string" ? raw.name : undefined;
     const n = { id, type, name, fields: { ...(raw.fields || {}) } };
     if (raw.type === "decide-branch") n.fields.branch = true;
+    if (type === "decide" && modelId(n) !== String(n.fields.model ?? "").trim()) n.fields.model = modelId(n); // it was retired
     if (!Object.hasOwn(NODE_TYPES, type)) {
       n.unknown = true;
       warn("unknown-node-type", `unknown node type "${raw.type}" (node ${n.id}) — kept, but running this workflow will fail; you may need a newer nanoodle library`, n.id);

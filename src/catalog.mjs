@@ -1,7 +1,7 @@
 /**
  * Opt-in model catalog (replace-prep: catalog gates behave like play RUNTIME_JS).
  *
- * Data-only: pass `{ catalog: { chat, image, video, audio, model3d } }` to Workflow with
+ * Data-only: pass `{ catalog: { chat, image, video, audio, model3d, decision } }` to Workflow with
  * the raw arrays the NanoGPT public catalog endpoints return (/api/v1/models,
  * /api/v1/image-models, …) — the library never fetches them itself. Every gate
  * is permissive: no catalog, or a model absent from it, changes nothing, so
@@ -11,6 +11,8 @@
  * with a warning.
  */
 
+import { RETIRED_DECIDE_MODELS, ruleFor } from "./model-rules.mjs";
+
 export function catItem(catalog, kind, id) {
   const wanted = String(id ?? "").trim();
   if (!catalog || !wanted) return null;
@@ -18,9 +20,17 @@ export function catItem(catalog, kind, id) {
   return (Array.isArray(raw) && raw.find((m) => m && m.id === wanted)) || null;
 }
 
-/** A node's model id, trimmed and otherwise verbatim. */
+/** A node's model id, trimmed and otherwise verbatim. A Decide step's retired model is its successor. */
 export function modelId(node) {
-  return String(node.fields?.model ?? "").trim();
+  const id = String(node.fields?.model ?? "").trim();
+  const decides = node.type === "decide" || node.type === "decide-branch";
+  return (decides && ruleFor(RETIRED_DECIDE_MODELS, id)) || id;
+}
+
+/** A node's options for its model. Only an object has any: spreading text would send each character as a key. */
+export function modelOpts(node) {
+  const opts = node.fields?.modelOpts;
+  return opts && typeof opts === "object" && !Array.isArray(opts) ? opts : {};
 }
 
 /**
@@ -42,20 +52,9 @@ export function pricingAdvertisesRefs(pricing) {
   return !!(mm && mm.reference_to_video != null);
 }
 
-/**
- * Does this image model take a shape as aspect_ratio beside its size? True when its row lists two or
- * more ratios and they are not just its sizes over again: then `size` carries the shape already
- * (FIBO Edit 1.5). A blank entry stands for "not set".
- */
-export function listsAspectRatio(catalog, model) {
-  const { aspect_ratio: listed, resolutions } = catItem(catalog, "image", model)?.supported_parameters || {};
-  const ratios = Array.isArray(listed) ? listed.filter((r) => typeof r === "string" && r !== "") : [];
-  return ratios.length > 1 && !(Array.isArray(resolutions) && ratios.every((r) => resolutions.includes(r)));
-}
-
-/** The key under which a video model lists its frame rate, or null. `params`: supported_parameters.parameters. */
-export function frameRateKey(params) {
-  return params?.fps ? "fps" : params?.frames_per_second ? "frames_per_second" : null;
+/** Does the catalog say that this image model works from the picture alone, such as one that removes the background? */
+export function takesNoPrompt(catalog, model) {
+  return catItem(catalog, "image", model)?.supported_parameters?.prompt_length?.status === "not_applicable";
 }
 
 /** Permissive capability probe: false only when the catalog lists the model's capabilities without the flag. */
@@ -66,6 +65,7 @@ export function chatModelCan(catalog, model, flag) {
 
 // Image→3D (Tripo) takes a photo only. Hunyuan Rapid takes text and an optional image.
 // Mesh processors can be run offline from a saved graph without fetching the model list.
+// mesh: null means that nobody knows. A wired mesh goes out, but none is asked for.
 export const MODEL3D_IMAGE_DEFAULT = "tripo3d/v2.5";
 const MODEL3D_TEXT_DEFAULT = "wavespeed-ai/hunyuan-3d-v3.1-rapid";
 
@@ -84,7 +84,19 @@ export function model3dInputMods(catalog, id) {
   if (id === "tripo3d/segment") return { image: false, text: false, mesh: true };
   if (id === MODEL3D_IMAGE_DEFAULT) return { image: true, text: false, mesh: false };
   if (id === MODEL3D_TEXT_DEFAULT) return { image: true, text: true, mesh: false };
-  return { image: true, text: true, mesh: false };
+  return { image: true, text: true, mesh: null };
+}
+
+/**
+ * What a 3D model returns, by its row: { returns, picture }, or {} when the catalog does not say. `picture` is the
+ * port of its only picture; its description names what the pictures show.
+ */
+export function model3dReturns(catalog, id) {
+  const row = catItem(catalog, "model3d", id), returns = row?.architecture?.output_modalities;
+  if (!Array.isArray(returns)) return {};
+  const ports = !returns.includes("image") ? [] : [["depth", /\bdepth\b/i], ["normals", /\bnormals\b/i], ["mask", /\b(mask|validity)\b/i]]
+    .filter(([, named]) => named.test(row.description || "")).map(([port]) => port);
+  return { returns, picture: ports.length === 1 ? ports[0] : undefined };
 }
 
 /** The input kinds the catalog states for a video model, or null when it says nothing about them. */

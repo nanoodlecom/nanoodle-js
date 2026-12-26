@@ -49,11 +49,11 @@ Hello — reader!
 | --- | --- | --- |
 | `apiKey` | the variable `NANOGPT_API_KEY` | Provider key. `null` means no key, and the variable is not read. |
 | `baseUrl` | `https://nano-gpt.com` | Provider address. The library does not read `NANOGPT_BASE_URL`; the command line does. |
-| `catalog` | none | `{ chat, image, video, audio, model3d }`, lists of [models](SPEC-engine.md#catalogs). Never downloaded for you. |
+| `catalog` | none | `{ chat, image, video, audio, model3d, decision }`, lists of [models](SPEC-engine.md#catalogs). Never downloaded for you. |
 | `payment` | none | Function that gets an invoice, for [paying per run](../README.md#no-account-at-all-pay-per-run-in-nano-x402). |
 | `fetch` | the built-in one | Your own `fetch`, for tests or proxies. |
-| `timeouts` | `submit` 1800000, `video` none, `audio` 300000, `model3d` 1500000 | Milliseconds. `submit` is for one request that can bill, the others for a whole job. |
-| `pollIntervals` | `video` and `model3d` 5000, `audio` and `x402` 3000 | Milliseconds between status checks. |
+| `timeouts` | `submit` 1800000, `video` none, `audio` 300000, `model3d` 1500000, `transcribe` 1800000 | Milliseconds. `submit` is for one request that can bill, the others for a whole job. |
+| `pollIntervals` | `video` and `model3d` 5000, `audio`, `transcribe` and `x402` 3000 | Milliseconds between status checks. |
 | `maxPollFailures` | 60 | Status checks in a row that may fail before a job is given up. |
 | `quiet` | `false` | Do not print warnings. They are in `loadWarnings` and in the result. |
 
@@ -125,24 +125,46 @@ Source, by task:
 | --- | --- |
 | `index`, `browser`, `index.d.mts`, `browser.d.mts` | What the package exports, and its types |
 | `workflow`, `engine`, `branches`, `run-result`, `deadline` | Prepare a run, schedule steps, routes and gates, results, time limits |
-| `graph`, `input-wires`, `share`, `content-url` | Load graphs and links, check wires, decide which links may be fetched with the key |
+| `graph`, `input-wires`, `quiet-wires`, `share`, `content-url` | Load graphs and links, check wires, decide which wires leave a field alone and which links may be fetched with the key |
 | `io`, `io-specs`, `values`, `unset` | Inputs, outputs, settings and how values are read |
-| `nodes`, `requirements`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
-| `decide`, `endpoint`, `cleanvoice`, `audio-params`, `air`, `lora`, `image-options` | Request details of single steps |
+| `nodes`, `requirements`, `known-picture`, `model-settings`, `source-shape`, `wired-model`, `picture-size`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
+| `video-reference` | What a video model takes besides its picture or clip, and which job it does. The website has the same functions in `scripts/lib/video-reference.js` |
+| `decide`, `endpoint`, `cleanvoice`, `audio-params`, `model3d-request`, `air`, `lora`, `image-options` | Request details of single steps |
+| `transcript`, `model3d-result`, `result-files`, `missing-outputs` | What comes back: lines, subtitles and speakers of a transcription, the outputs of a 3D job, files that have to be opened to know what they are, and outputs that a next step waits for in vain |
 | `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
-| `estimate` | [Price forecast](ESTIMATE.md) |
-| `media`, `local-media`, `image-ops`, `image-fit`, `audio-ops`, `video-ops`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
-| `render3d*`, `gltf-*`, `sprite-*` | Local 3D |
+| `estimate`, `video-price`, `area-pricing`, `price-tables` | [Price forecast](ESTIMATE.md). `video-price` has the rates of edits, longer clips and references, as the website's `scripts/lib/video-reference.js` does. `area-pricing` has prices by the pixels of the source |
+| `media`, `local-media`, `image-ops`, `mask`, `image-fit`, `audio-ops`, `audio-mix`, `video-ops`, `video-trim`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
+| `render3d*`, `gltf-*`, `sprite-*`, `mesh-file` | Local 3D. `mesh-file` tells the kinds of 3D files apart |
+| `chromium` | Opens one of our pages in a local Chromium, for `render3d`, `page-drawing` and `vlettering` |
+| `public-link`, `local-link` | The `url` of an Image, Audio or Video input, and which links lead to this computer or its network |
+| `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering, QR codes in a material and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
+| `vlettering` | Video lettering: passes pictures between the page and ffmpeg |
+| `qr-code` | What the code of a `qr` step holds, and its black and white look |
 | `browser-media`, `browser-mp4` | Media in the browser |
+| `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
+| `data-url` | Files as text, for Node and for pages |
 
 `bin/nanoodle.mjs` is the command. `args` reads flags, `load` the key and the graph, `run` and `inspect` do the work, `save` writes files, `report` builds the JSON.
 
 [`model-rules.mjs`](../src/model-rules.mjs) holds data only. Python and Rust carry the same tables.
 
+[`src/page-assets`](../src/page-assets/README.md) holds copies from the website, and `makers`, see below. `node scripts/page-assets.mjs ../nanoodle` takes them again, and `--check` compares them. The modules that start Chromium are loaded with `headless()` from [`ffmpeg.mjs`](../src/ffmpeg.mjs), so that a browser build leaves them out.
+
+## Game, Draw 2D and Build 3D
+
+[`makers.mjs`](../src/makers.mjs) holds these steps from their wired files to their outputs. It imports neither Node nor the network, and gets what it needs from a small host: `makerJob` in [`nodes.mjs`](../src/nodes.mjs).
+
+Python and Rust do not translate it. [`makers-page.mjs`](../src/makers-page.mjs) runs the same modules in a page and passes the host's questions on to the executor. The [protocol](../src/page-assets/makers/README.md) says what is asked, and what the executor refuses.
+
+- After a change to one of these modules, run `node scripts/makers-page.mjs` and `node conformance/sync.mjs`. `npm test` fails until then.
+- `tests/harness/loop-page.mjs` is a driver for that page, and the model for the ports. `node --import ./tests/harness/loop-mode.mjs` in front of a program, such as `bin/nanoodle.mjs` or a test file, runs these steps both ways and fails when anything differs. `npm test` does that with all tests of these steps, and CI with the shared cases.
+- A module that the page needs may use named imports and exports only, as the script says when it cannot translate a line. The kits go into played pages as text, so they use nothing from outside their function.
+- What a model wrote runs only in [`game-host.mjs`](../src/game-host.mjs), or in a frame in the browser. Take nothing from such a page without a check.
+
 ## Money and keys in the code
 
 - `onSend` in [`client.mjs`](../src/client.mjs) runs just before a request that can bill leaves. From then on a missing price makes `costExact` false. A new paid request must go through it.
-- Nothing sends such a request twice. Only status checks and downloads are repeated.
+- Nothing sends such a request twice, but for the [two refusals in the spec](SPEC-engine.md#sent-once). Only status checks and downloads are repeated.
 - [`http.mjs`](../src/http.mjs) follows redirects by hand, so that the key stays on the provider's address.
 - A job id is reported with `onRunId` before the first status check. It must survive every later failure.
 
@@ -171,8 +193,12 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | --- | --- | --- |
 | `progress(message)` | none | A passing remark. |
 | `live(info)` | none | How a step is coming along in which a model writes code: the fields of [`node-live`](SPEC-report.md#progress-events). |
-| `note(code, message)` | `progress` | Something else went out than what was wired or set. Keep it with the result. The codes are `setting-dropped`, `image-resized` and `audio-trimmed`. |
+| `note(code, message)` | `progress` | Something else went out than what was wired or set. Keep it with the result. The codes are `setting-dropped`, `output-missing`, `image-resized` and `audio-trimmed`. |
 | `inputDropped(message)` | `progress` | A wired file was left out. |
 | `fitImage(url, { budget, onShrink, fetch, signal })` | the canvas of the page | Returns the picture as a data URL of at most `budget` characters. Call `onShrink({ from: { w, h }, to: { w, h } })` so that the sizes can be reported. |
 | `maskToSource(mask, source, { fetch, signal })` | PNG only | The mask at the size of the picture. |
+| `sound` | 16 kHz mono | How good a cut sound must be: a rate in Hz for mono, `"fit"` or `"full"` for the sound of the clip itself. See [the quality of a cut sound](SPEC-engine.md#the-quality-of-a-cut-sound). |
+| `video(…)` of a 3D step | the request and the wait | Returns `{ url, assets, text }`, where `url` is empty without a mesh. An output `text` of the step that is `{ url }` is a report in a file, which the page still has to read. |
+| `fileKind(link, { json, open })` | by the label of the file | What is behind a link that does not tell: `"image"`, `"model3d"`, `"text"`, `"video"`, `"audio"`, `"file"` when the file does not tell either, or `""` when it cannot be read. `json` says that a JSON file is a report. With `open: false`, a link that anybody can open is not read. |
+| `wantsGlb` | `false` | Whether a step that takes the 3D model opens it here, so that it is asked for as GLB. |
 | `trimAudio(url, start, seconds, rate)` | PCM WAV only | The piece as a mono WAV data URL. |

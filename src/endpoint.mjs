@@ -7,8 +7,9 @@
  */
 import { NanoodleError } from "./errors.mjs";
 import { throwIfAborted } from "./deadline.mjs";
-import { fetchAtHome, patientOptions, SUBMIT_TIMEOUT_MS, withinLimit } from "./http.mjs";
-import { b64ImageMime, bytesToBase64, bytesToDataUrl, downloadMedia, isPageType, sniffMime } from "./media.mjs";
+import { apiMessage, fetchAtHome, patientOptions, SUBMIT_TIMEOUT_MS, withinLimit } from "./http.mjs";
+import { isLocalLink, isLoopbackHost, isPrivateIPv4 } from "./local-link.mjs";
+import { b64ImageMime, bytesToDataUrl, downloadMedia, isPageType, mediaTypeOf, sniffMime, soundFormat } from "./media.mjs";
 import { wiredText } from "./values.mjs";
 
 export const ENDPOINT_DEF_URL = "http://127.0.0.1:8787/v1/chat/completions";
@@ -26,23 +27,6 @@ export function endpointOutPort(n, out) {
   return { name, type: name };
 }
 
-function endpointIsLoopbackHost(host) {
-  const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
-  return h === "localhost" || h === "127.0.0.1" || h === "::1";
-}
-
-function endpointIsPrivateIPv4(host) {
-  const p = String(host || "").split(".");
-  if (p.length !== 4) return false;
-  if (!p.every((x) => /^\d+$/.test(x) && +x >= 0 && +x <= 255)) return false;
-  const a = +p[0], b = +p[1];
-  if (a === 10) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 169 && b === 254) return true;
-  return false;
-}
-
 export function endpointUrlOk(url) {
   const s = String(url || "").trim();
   if (!s) return "URL required — set the custom endpoint URL";
@@ -58,7 +42,7 @@ export function endpointUrlOk(url) {
   }
   if (u.protocol === "https:") return true;
   const host = u.hostname;
-  if (endpointIsLoopbackHost(host) || endpointIsPrivateIPv4(host) || /\.local$/i.test(host)) return true;
+  if (isLoopbackHost(host) || isPrivateIPv4(host) || /\.local$/i.test(host)) return true;
   return "that URL isn’t allowed — http is only for localhost, 127.0.0.1, or a LAN host; use https for a public host";
 }
 
@@ -180,7 +164,7 @@ export function endpointRequestBody(mode, n, inp) {
     if (sys) messages.push({ role: "system", content: sys });
     const imgs = inp.image ? (Array.isArray(inp.image) ? inp.image : [inp.image]) : [];
     const aud = inp.audio
-      ? { type: "input_audio", input_audio: { data: String(inp.audio).replace(/^data:[^,]*,/, ""), format: "wav" } }
+      ? { type: "input_audio", input_audio: { data: String(inp.audio).replace(/^data:[^,]*,?/, ""), format: soundFormat(String(inp.audio)) || "wav" } }
       : null;
     if (imgs.length || aud) {
       const parts = [{ type: "text", text: prompt || "" }];
@@ -236,22 +220,8 @@ function endpointShapeHint(mode) {
   return '{ "text" } or { "data": ... }';
 }
 
-function endpointApiMessage(body) {
-  try {
-    const j = JSON.parse(String(body || "").replace(/^\d{3}:\s*/, ""));
-    const err = j && j.error;
-    let msg = (typeof err === "string" && err)
-      || (err && typeof err.message === "string" && err.message)
-      || (j && typeof j.message === "string" && j.message)
-      || (j && typeof j.detail === "string" && j.detail)
-      || (j && typeof j.title === "string" && j.title);
-    msg = String(msg || "").replace(/\s+/g, " ").trim();
-    return msg || null;
-  } catch { return null; }
-}
-
 function endpointHttpError(status, body) {
-  const extracted = endpointApiMessage(body);
+  const extracted = apiMessage(body);
   let hint = "";
   if (status === 404) hint = "check the custom endpoint URL";
   else if (status === 401 || status === 403) hint = "check the Authorization field";
@@ -389,17 +359,9 @@ async function endpointParseResponse(mode, r, base) {
     return endpointParseJsonMode(j);
   } catch (e) {
     // Some servers report an error with status 200. Theirs says more than ours.
-    const said = e?.code === "empty-result" && j?.error ? endpointApiMessage(raw) : null;
+    const said = e?.code === "empty-result" && j?.error ? apiMessage(raw) : null;
     throw said ? noResult(`the endpoint answered with an error: ${said}`) : e;
   }
-}
-
-function endpointUrlIsLocal(url) {
-  try {
-    const u = new URL(String(url || "").trim());
-    const host = u.hostname;
-    return endpointIsLoopbackHost(host) || endpointIsPrivateIPv4(host) || /\.local$/i.test(host);
-  } catch { return false; }
 }
 
 /** A browser reports CORS and network failures alike, without a reason. Node keeps one in `cause`. */
@@ -412,15 +374,15 @@ function browserHidesReason(e) {
 
 function endpointFetchError(e, url) {
   if (!browserHidesReason(e)) return (e && e.message) || String(e);
-  if (!endpointUrlIsLocal(url)) return "blocked by CORS — your server needs Access-Control-Allow-Origin";
+  if (!isLocalLink(url)) return "blocked by CORS — your server needs Access-Control-Allow-Origin";
   return "blocked — CORS (Access-Control-Allow-Origin + OPTIONS) or Chrome local-network permission";
 }
 
 /** Chat messages carry a sound's bytes, so a hosted one is fetched first, without anyone's login. */
 async function inlineHostedAudio(inp, { fetch, signal }) {
-  if (!/^https?:/i.test(String(inp.audio ?? ""))) return inp;
-  const { bytes } = await downloadMedia(inp.audio, { fetch, signal, what: "the audio for the endpoint", noPage: true });
-  return { ...inp, audio: "data:;base64," + bytesToBase64(bytes) };
+  if (!/^(?:https?|blob):/i.test(String(inp.audio ?? ""))) return inp;
+  const { bytes, response } = await downloadMedia(inp.audio, { fetch, signal, what: "the audio for the endpoint", noPage: true });
+  return { ...inp, audio: bytesToDataUrl(bytes, mediaTypeOf(response) || undefined) };
 }
 
 /**

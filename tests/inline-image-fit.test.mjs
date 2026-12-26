@@ -100,6 +100,15 @@ test("fitImageInline: pixels go only when a JPEG of the full size is too large, 
   assert.ok(out.length <= 1_000_000);
 });
 
+test("fitImageInline: a turn that is noted in a WebP is not applied, as in browsers", async () => {
+  let sizes;
+  const url = await noise(3000, 1500, "webp", { orientation: 6 });
+  const out = await fitImageInline(url, { budget: url.length - 1, onShrink: (found) => { sizes = found; } });
+  assert.deepEqual(sizes.from, { w: 3000, h: 1500 });
+  const { width, height } = await facts(out);
+  assert.equal(width, 2 * height);
+});
+
 test("fitImageInline: a picture with see-through pixels stays a PNG with them", async () => {
   let sizes;
   const out = await fitImageInline(await noise(1200, 1100, "png", { alpha: true }), { onShrink: (found) => { sizes = found; } });
@@ -244,7 +253,7 @@ test("files that do not fit however small the pictures get are refused before an
   const image = await noise(2400, 1600, "jpeg");
   const beside = await send("vedit", {}, { video: inline("video/mp4", 4_475_000), image });
   assert.equal(beside.error?.code, "body-too-large");
-  assert.match(beside.error.message, /files of this step are too large to send in one request/);
+  assert.match(beside.error.message, /^this video is too large to send/, "named after what fills the request");
   const seeThrough = await noise(1200, 1100, "png", { alpha: true });
   const many = await send("edit", {}, Object.fromEntries(Array.from({ length: 8 }, (_, i) => ["image" + (i + 1), seeThrough])));
   assert.equal(many.error?.code, "body-too-large");

@@ -53,6 +53,8 @@ export function render3dPlan(fields = {}) {
     throw badSetting("render3d video needs even dimensions, 1–60 fps, 0.1–10 seconds, at most 240 frames and 200 million pixels");
   }
   if (fps * duration < 1) throw badSetting("render3d video duration must be at least one frame at the selected fps");
+  // A video has no transparency. Drawn on black, soft edges blend; dropped later, they would keep their full colour.
+  if (scene.background === "transparent") scene.background = "#000000";
   return {
     mode: "video", scene, fps, duration, frames,
     turntable: jsNumber(fields.turntable) ?? 360,

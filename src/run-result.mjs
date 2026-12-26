@@ -12,7 +12,8 @@ export class RunResult {
      * "gated": a ⚖️ Decide yes/no gate that answered no — it ran and billed, `out` holds its answer
      * ({ text: "no", decision }), and it carries `gate: { yes, message }`. Not an error.
      * "skipped" + `gatedBy: <decide node id>`: downstream of a closed gate — never ran, never billed.
-     * skipReason: "gated" (above), "branch" (a Decide routed the run elsewhere) or "error" (it failed,
+     * skipReason: "gated" (above), "branch" (a Decide routed the run elsewhere, or a custom endpoint
+     * returned another kind of result, which other steps use) or "error" (it failed,
      * and its onError is "skip"). Annotation notes are "skipped" with neither.
      */
     this.nodes = nodes;

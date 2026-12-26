@@ -1,6 +1,8 @@
 /** Which programs a local step needs on this computer, and whether they are there. */
-import { findProgram, h264Args, missingProgram } from "./ffmpeg.mjs";
-import { IMG_PORT_RE, VID_PORT_RE } from "./graph.mjs";
+import { findProgram, h264Args, headless, missingProgram } from "./ffmpeg.mjs";
+import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE } from "./graph.mjs";
+import { isSvgUrl } from "./media.mjs";
+import { textureRecipe } from "./texture-recipe.mjs";
 import { dropsSeam } from "./video-ops.mjs";
 
 const H264 = "an H.264 encoder", CHROMIUM = "chromium";
@@ -9,11 +11,17 @@ const H264 = "an H.264 encoder", CHROMIUM = "chromium";
 const NEEDS = {
   extractaudio: () => ["ffmpeg"],
   soundtrack: () => ["ffmpeg"],
+  mixaudio: () => ["ffmpeg"],
   vframes: () => ["ffmpeg", "ffprobe"],
+  trimvideo: () => ["ffmpeg", "ffprobe", H264],
   depthshift: () => ["ffmpeg", H264],
   // Matching clips are joined without ffmpeg when every picture stays.
   combine: (f, { known }) => (known("dedup") && dropsSeam(f.dedup) ? ["ffmpeg", "ffprobe", H264] : []),
   render3d: (f, { known }) => [CHROMIUM, ...(known("mode") && f.mode === "video" ? ["ffmpeg", H264] : [])],
+  lettering: () => [CHROMIUM],
+  vlettering: (f, { ports }) => [CHROMIUM, "ffmpeg", H264, ...(ports.get("video") ? ["ffprobe"] : [])],
+  qr: (f, { known }) => (known("look") && f.look !== "plain" ? [CHROMIUM] : []),
+  upload: (f, { known }) => (known("image") && textureRecipe(f.image) ? [CHROMIUM] : []),
   // The model and the playtest see still pictures of a video.
   game: (f, { ports }) => [CHROMIUM, ...([...ports.keys()].some((port) => VID_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : [])],
   draw2d: () => [CHROMIUM],
@@ -22,21 +30,31 @@ const NEEDS = {
   decide: (f, { ports }) => ([...ports].some(([port, ok]) => ok && IMG_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : []),
 };
 
+/** Step type → the ports whose pictures it draws, also those behind a link. For an SVG that takes Chromium. */
+const DRAWS = { resize: /^image$/, mask: /^image$/, qr: /^image$/, inpaint: /^(?:image|mask)$/, composite: EDIT_IMG_RE, depthshift: /^(?:image|depth)$/, decide: IMG_PORT_RE };
+/** The picture ports of the other steps at the provider. They draw an SVG that they have as a file, and send a link on. */
+const SENDS = /^(?:image|img|ref)\d*$|^(?:endframe|keyframe|reference|(?:presenter|guest)_image)$/;
+/** Step type → the fields that can hold a picture instead of the port. */
+const PICTURE_FIELDS = { inpaint: ["image", "mask"], model3d: ["image"] };
+
 /**
  * @param {string} type node type
  * @param {object} fields as they will run
- * @param {{ ports: Map<string, boolean>, pending?: Set<string> }} given as for checkRequirements
+ * @param {{ ports: Map<string, boolean>, pending?: Set<string>, svg?: Map<string, "file"|"result"> }} given as for
+ *   checkRequirements. svg: the ports that are sure to get an SVG, and whether the graph holds the file
  */
-export function neededTools(type, fields, { ports, pending = new Set() }) {
-  return NEEDS[type]?.(fields, { ports, known: (field) => !pending.has(field) }) ?? [];
+export function neededTools(type, fields, { ports, pending = new Set(), svg = new Map() }) {
+  const tools = NEEDS[type]?.(fields, { ports, known: (field) => !pending.has(field) }) ?? [];
+  const drawn = ([port, from]) => (DRAWS[type] ? DRAWS[type].test(port) : NODE_TYPES[type].network && from === "file" && SENDS.test(port));
+  const saved = PICTURE_FIELDS[type]?.some((port) => !ports.has(port) && isSvgUrl(fields[port]));
+  return saved || [...svg].some(drawn) ? [...tools, CHROMIUM] : tools;
 }
 
 /** The error a step would end in without this tool, or null when it is there. */
 export async function missingTool(tool, { signal } = {}) {
-  // The driver and its assets stay out of the classic browser bundle.
-  if (tool === CHROMIUM) return (await import("./render3d.mjs")).missingChromium();
-  if (tool !== H264) return (await findProgram(tool)) ? null : missingProgram(tool);
+  if (tool !== H264 && tool !== CHROMIUM) return (await findProgram(tool)) ? null : missingProgram(tool);
   try {
+    if (tool === CHROMIUM) return (await headless(() => import("./chromium.mjs"))).missingChromium();
     await h264Args({}, { signal });
     return null;
   } catch (e) {

@@ -1,8 +1,10 @@
 // --save-step reads completed results. Turning a step into a new sink
 // would change the graph, which can change what runs and what it costs.
 import { NODE_TYPES, NanoodleError } from "../src/index.mjs";
-import { endpointOutPort } from "../src/endpoint.mjs";
+import { mediaOutputKeys } from "../src/engine.mjs";
+import { mainPort } from "../src/io.mjs";
 import { MediaRef } from "../src/media.mjs";
+import { wiredText } from "../src/values.mjs";
 
 export function selectSteps(graph, ids) {
   return Array.from(new Set(ids), id => {
@@ -14,36 +16,29 @@ export function selectSteps(graph, ids) {
   });
 }
 
-/** Of those ports, the ones that carry words. They go into extraOutputs as they are. */
-export const isTextPort = (type, port) => NODE_TYPES[type].outputs.some((output) => output.name === port && output.type === "text");
-
-/** Ports besides the first that have their own file: an animated sheet's video, a game's pictures and report, a drawing's sheet. */
-export function morePorts(type, out) {
-  const ports = type === "sprite-stack-render" ? ["video"] : type === "game" ? ["image", "map", "cast", "report"] : type === "draw2d" ? ["sheet", "layout", "report"] : type === "build3d" ? ["image", "sheet", "report"] : [];
-  return ports.filter((port) => out[port]);
-}
-
-// Match the normal primary output, plus extracted frames and animated
-// sprite videos. Runtime settings and wires can change the actual ports.
-export function* stepValues(node, result, fetch) {
-  const rec = result.nodes[node.id];
-  if (!rec?.out || !["done", "gated"].includes(rec.status)) return;
-  const out = rec.out;
-  const ports = NODE_TYPES[node.type].outputs;
-  let primary = ports[0];
-  if (node.type === "endpoint") primary = endpointOutPort(node, out);
-  if (node.type === "render3d") primary = ports.find(p => Object.hasOwn(out, p.name)) ?? primary;
-  const value = out[primary.name];
+/**
+ * Everything a step returned, its main output first: { port, value, text }. The rules are in
+ * SPEC-report "All results of a step". A media port that was left empty has the value "".
+ */
+export function* stepResults(node, result, fetch) {
+  const { status, out } = result.nodes[node.id] ?? {};
+  if (!out || !["done", "gated"].includes(status)) return;
+  const main = mainPort(node, out), value = out[main.name];
   if (value == null) return;
-  const media = raw => new MediaRef(raw, { fetch });
-  yield { port: primary.name, value: primary.type === "text" ? value : media(value), suffix: "" };
-  for (const port of morePorts(node.type, out)) {
-    yield { port, value: isTextPort(node.type, port) ? out[port] : media(out[port]), suffix: "_" + port };
+  const media = (link) => link && new MediaRef(link, { fetch });
+  const text = main.type === "text";
+  yield { port: main.name, value: text ? value : media(value), text };
+
+  // Except for pick, the picture of a Decide step is only the one that it was asked about.
+  const asked = node.type === "decide" && out.decision?.mode !== "pick";
+  for (const port of mediaOutputKeys(node, out)) {
+    if (port === main.name || port === "images" || (asked && port === "image") || !out[port]) continue;
+    yield { port, value: media(out[port]) };
   }
-  if (node.type === "vframes") {
-    for (let frame = 2; out["frame"+frame]; frame++) {
-      const port = "frame"+frame;
-      yield { port, value: media(out[port]), suffix: "_"+port, frame };
-    }
+  const others = [...out.images ?? []];
+  if (others.includes(value)) others.splice(others.indexOf(value), 1);
+  for (const [i, link] of others.entries()) yield { port: `image${i + 2}`, value: media(link) };
+  for (const port of ["text", "layout", "report", "layers", "assets", "decision"]) {
+    if (port !== main.name && out[port]) yield { port, value: wiredText(out[port]), text: true };
   }
 }

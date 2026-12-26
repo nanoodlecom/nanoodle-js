@@ -69,10 +69,9 @@ test("FlashVSR has no whole-second contract: preserve fractional forecast and ma
 });
 
 test("rounding mentioned only for references does not round MiniMax output or LoRA output", () => {
-  // The duration select lists whole seconds 3-15 and the pricing block 5-15,
-  // and a length they do not list is priced at the next listed one as a guess
-  // (audit 2026-12-14). The rounding text is checked on a copy without either
-  // list, so 5.04 s still goes out.
+  // The duration select lists whole seconds 3-15, and a length it does not
+  // list goes out as its default, 5 s. The rounding text is checked on a copy
+  // without a list, so 5.04 s still goes out.
   const listed = catalog.video.find((m) => m.id === "minimax-h3");
   const m = structuredClone(listed);
   delete m.supported_parameters.parameters.duration;
@@ -84,13 +83,14 @@ test("rounding mentioned only for references does not round MiniMax output or Lo
   near(estimate({}).usd, 0.14 * 5.04);
   near(estimate({ loraUrl: "https://cdn.example/lora" }).usd, 0.05 * 5.04);
   const offList = estimate({}, listed);
-  near(offList.usd, 0.14 * 6);
-  assert.equal(offList.items[0].basis, "guess");
+  near(offList.usd, 0.14 * 5);
+  assert.equal(offList.items[0].basis, "catalog");
 });
 
 test("missing or invalid output FPS does not invent frame-cap quantities", () => {
   const model = structuredClone(catalog.video.find((m) => m.id === "pruna-ai/p-video/upscale"));
   delete model.pricing.default_fps;
+  delete model.supported_parameters.parameters.fps;
   for (const fps of [undefined, 0, 25, "not-a-number"]) {
     const result = estimateGraphCost({ nodes: [{ id: "n", type: "vedit", fields: {
       model: model.id, duration: 5.04, resolution: "1080p", modelOpts: { fps },

@@ -301,7 +301,7 @@ test("endpoint output metadata recognizes an authored route prefix and the run h
   assert.deepEqual(wf.outputs[0].ports, [{ name: "audio", type: "audio" }]);
 });
 
-test("an endpoint wire can read a dynamic route's output and tolerate an empty alternative", async () => {
+test("an endpoint wire can read a dynamic route's output, and a step wired to another kind of output does not run", async () => {
   const movie = "https://cdn.example/movie.mp4";
   const wf = Workflow.fromJSON({
     nodes: [
@@ -321,7 +321,7 @@ test("an endpoint wire can read a dynamic route's output and tolerate an empty a
     return Response.json({ url: movie });
   } });
   assert.deepEqual(wf.warnings, []);
-  assert.equal((await wf.run()).get("result"), "done");
+  await assert.rejects(wf.run(), (e) => e.code === "missing-input" && /Custom endpoint returned no video/.test(e.message));
   assert.equal((await wf.run({ Route: "video: /movie" })).get("result"), movie + " done");
 });
 

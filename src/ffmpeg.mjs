@@ -6,7 +6,7 @@
  */
 import { abortReason, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { sniffMime } from "./media.mjs";
+import { extForMime, sniffMime } from "./media.mjs";
 
 const STDOUT_MAX = 32 * 1024 * 1024;
 const STDERR_TAIL = 64 * 1024;
@@ -30,18 +30,22 @@ export async function withTemp(work) {
   finally { await fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); }
 }
 
-const EXTENSIONS = {
-  "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif",
-  "audio/wav": "wav", "audio/mpeg": "mp3", "audio/ogg": "ogg", "audio/flac": "flac",
-  "video/mp4": "mp4", "video/webm": "webm",
-};
+/**
+ * Is this a list of other files: HLS, DASH or ffmpeg's own? ffmpeg would open each one, whatever path or address it names.
+ * It looks for DASH in the first megabyte, up to a zero byte.
+ */
+function isPlaylist(bytes) {
+  const start = bytes.subarray(0, 1 << 20), zero = start.indexOf(0);
+  return /^\s*(?:#EXTM3U|ffconcat)|<MPD/i.test(new TextDecoder().decode(zero < 0 ? start : start.subarray(0, zero)));
+}
 
-/** Write one input and return its path. The bytes decide the extension; `url` only helps with unknown ones. */
+/** Write one input and return its path. The bytes decide the extension; `url` only helps with unknown ones. ffmpeg runs an .avs file as a script. */
 export async function writeInput(dir, name, bytes, url = "") {
   await builtins();
-  const known = EXTENSIONS[sniffMime(bytes)];
-  const named = !known && /^https?:/i.test(url) && /\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(url)?.[1].toLowerCase();
-  const file = path.join(dir, `${name}.${known || named || "bin"}`);
+  if (isPlaylist(bytes)) throw new NanoodleError("this is a playlist, a list of other files, and not the picture, sound or video itself", { code: "media-failed" });
+  const known = extForMime(sniffMime(bytes));
+  const named = known === "bin" && /^https?:/i.test(url) && /\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(url)?.[1].toLowerCase();
+  const file = path.join(dir, `${name}.${(named !== "avs" && named) || known}`);
   await fsp.writeFile(file, bytes);
   return file;
 }
@@ -49,7 +53,18 @@ export async function writeInput(dir, name, bytes, url = "") {
 /** Read what a program wrote. */
 export const readOutput = (file) => fsp.readFile(file);
 
+export const fileSize = async (file) => (await fsp.stat(file)).size;
+
+/** Open what a program wrote, to read it in parts. Close the handle afterwards. */
+export const openOutput = (file) => fsp.open(file);
+
 /* ---------- programs ---------- */
+
+/** Load a module that draws in Chromium. Those and their assets stay out of the classic browser bundle. */
+export async function headless(load) {
+  if (!globalThis.process?.versions?.node) throw new NanoodleError("this step requires a Node.js executor with Chromium", { code: "missing-tool" });
+  return load();
+}
 
 /** Full path of a program on PATH, or null. */
 export async function findProgram(name) {
@@ -78,24 +93,28 @@ const TEMP_PATH = new RegExp(`[^\\s'"\\[]*${TEMP_PREFIX}[^/\\\\\\s'"]+[/\\\\]`, 
 /**
  * Run a program to its end and return what it printed. When the signal aborts or the time is up it
  * is killed, and the promise settles once it is gone, so its folder can be removed.
+ * `connect` gets { stdin, stdout } of a program that works on a stream. Then nothing is returned, and only the signal ends it early.
  */
-export async function runProgram(name, args, { signal, timeoutMs = PROGRAM_TIMEOUT_MS, cwd } = {}) {
+export async function runProgram(name, args, { signal, timeoutMs = PROGRAM_TIMEOUT_MS, cwd, connect } = {}) {
   await builtins();
   throwIfAborted(signal);
   return new Promise((resolve, reject) => {
-    const child = cp.spawn(name, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = cp.spawn(name, args, { cwd, stdio: [connect ? "pipe" : "ignore", "pipe", "pipe"] });
     const out = [];
     let outBytes = 0, err = Buffer.alloc(0), stopped = null;
     const stop = (reason) => { stopped ??= reason; child.kill("SIGKILL"); };
     const onAbort = () => stop(abortReason(signal));
-    const timer = setTimeout(() => stop(new NanoodleError(`${name} timed out after ${timeoutMs}ms`, { code: "timeout" })), timeoutMs);
+    const timer = connect ? null : setTimeout(() => stop(new NanoodleError(`${name} timed out after ${timeoutMs}ms`, { code: "timeout" })), timeoutMs);
     signal?.addEventListener("abort", onAbort, { once: true });
     const settle = (finish) => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       finish();
     };
-    child.stdout.on("data", (part) => {
+    if (connect) {
+      child.stdin.on("error", () => {}); // it is gone, and its exit says why
+      connect(child);
+    } else child.stdout.on("data", (part) => {
       if (outBytes < STDOUT_MAX) out.push(part.subarray(0, STDOUT_MAX - outBytes));
       outBytes += part.length;
     });
@@ -131,10 +150,22 @@ function insideFolder(args) {
   return { cwd: dir, args: args.map((arg) => (arg.startsWith(dir) ? arg.slice(dir.length + 1) : arg)) };
 }
 
-/** Run ffmpeg. Only errors are printed, so the message holds the cause and not the build banner. */
-export function ffmpeg(given, options) {
-  const { args, cwd } = insideFolder(given);
-  return runProgram("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { ...options, cwd });
+/**
+ * Run ffmpeg. Only errors are printed, so the message holds the cause and not the build banner.
+ * ffmpeg 5.1 brought -fps_mode and 9 dropped its old name, -vsync. For an ffmpeg that does not know
+ * the new name, `older` replaces the arguments when more than that name has to change.
+ */
+export async function ffmpeg(given, { older = given.map((arg) => (arg === "-fps_mode" ? "-vsync" : arg)), ...options } = {}) {
+  const run = (asked) => {
+    const { args, cwd } = insideFolder(asked);
+    return runProgram("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { ...options, cwd });
+  };
+  try {
+    return await run(given);
+  } catch (e) {
+    if (isFinal(e) || !/Unrecognized option 'fps_mode'/.test(e.message)) throw e;
+    return run(older);
+  }
 }
 
 /** Ask ffprobe about a file: its JSON answer. */
@@ -153,14 +184,22 @@ export function isFinal(error) {
 /* ---------- H.264 ---------- */
 
 // Encoders without a constant-quality mode we can rely on get a bit rate that suits the picture.
-const byBitrate = (name) => ({ width = 1280, height = 720, fps = 30 }) =>
-  ["-c:v", name, "-b:v", String(Math.round(Math.max(1e6, width * height * fps * 0.5)))];
+const byBitrate = (name) => ({ width = 1280, height = 720, fps = 30, bitrate }) =>
+  ["-c:v", name, "-b:v", String(bitrate ?? Math.round(Math.max(1e6, width * height * fps * 0.5))), ...(bitrate ? ["-bf", "0"] : [])];
+
+/** libx264 with a bit rate, as an average, or as the limit of a clip that lasts so many seconds: its buffer adds one second's worth. */
+function x264Rate({ crf = 18, bitrate, seconds, fps = 30 }) {
+  if (!bitrate) return ["-crf", String(crf)];
+  const limit = String(Math.round(bitrate * seconds / (seconds + 1)));
+  return [...(seconds ? ["-crf", String(crf), "-maxrate", limit, "-bufsize", limit] : ["-b:v", String(bitrate)]), "-profile:v", "baseline",
+    "-x264-params", `fps=${Math.round(fps * 1000)}/1000`]; // a filter or an uneven clip can leave it out
+}
 
 // In order of preference. The encoder list of a build says nothing about whether one works on this
 // computer, so each is tried. "libopenh264" alone aims at a fixed 2 Mbit/s, which ruins large pictures.
 const H264_ENCODERS = [
-  { name: "libx264", args: ({ crf = 18, preset }) => ["-c:v", "libx264", ...(preset ? ["-preset", preset] : []), "-crf", String(crf)] },
-  { name: "libopenh264", args: () => ["-c:v", "libopenh264", "-rc_mode", "off"] },
+  { name: "libx264", args: ({ preset, ...want }) => ["-c:v", "libx264", ...(preset ? ["-preset", preset] : []), ...x264Rate(want)] },
+  { name: "libopenh264", args: (want) => (want.bitrate ? [...byBitrate("libopenh264")(want), "-rc_mode", "bitrate"] : ["-c:v", "libopenh264", "-rc_mode", "off"]) },
   { name: "libopenh264", args: byBitrate("libopenh264") }, // ffmpeg builds from before rc_mode
   ...["h264_videotoolbox", "h264_mf", "h264_nvenc", "h264_qsv", "h264_amf"].map((name) => ({ name, args: byBitrate(name) })),
 ];
@@ -185,8 +224,9 @@ const searches = new Map();
 
 /**
  * Arguments that encode H.264 with this computer's ffmpeg.
- * @param {{ crf?: number, preset?: string, width?: number, height?: number, fps?: number }} want
+ * @param {{ crf?: number, preset?: string, width?: number, height?: number, fps?: number, bitrate?: number, seconds?: number }} want
  *   crf and preset are for libx264. The size and rate are for encoders that need a bit rate.
+ *   bitrate: bits a second to aim at, without B-frames. With seconds, the length of the clip, libx264 does not go over it.
  */
 export async function h264Args(want = {}, { signal } = {}) {
   throwIfAborted(signal);

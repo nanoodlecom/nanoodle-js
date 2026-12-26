@@ -123,19 +123,6 @@ test("dangling wires and undeclared destinations fail before a fallback can reac
   assert.equal(srv.requests[0].json.messages.at(-1).content, "source value");
 });
 
-test("a browser LLM video wire reports where to run it before submitting the stored prompt", async () => {
-  const wf = Workflow.fromJSON({
-    nodes: [
-      { id: "clip", type: "vupload", fields: { video: "https://example.test/source.mp4" } },
-      { id: "llm", type: "llm", fields: { model: "video-chat", prompt: "describe the clip" } },
-    ],
-    links: [{ from: { node: "clip", port: "video" }, to: { node: "llm", port: "video" } }],
-  }, { ...noNet, fetch: () => assert.fail("unexpected provider traffic") });
-  const message = /wire clip\.video → llm\.video uses unsupported LLM input "video" in the JavaScript executor.*nanoodle editor or player/;
-  assert.match(wf.warnings[0], message);
-  await assert.rejects(wf.run(), { code: "unsupported-target-port", message });
-});
-
 test("unknown node type: load warns, run fails fast with UnsupportedNodeError", async () => {
   const wf = Workflow.fromJSON({
     nodes: [{ id: "n1", type: "hologram", fields: {} }],

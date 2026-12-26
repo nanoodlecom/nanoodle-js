@@ -50,20 +50,22 @@ test("Speech never sends the language that the editor filled in by itself", asyn
 test("Image, Edit and Inpaint send the shape to a model that lists sizes and ratios", async () => {
   const tiers = { resolutions: ["1k", "2k"], aspect_ratio: ["1:1", "9:16"] };
   const shape = async (type, supported_parameters, fields = {}) => {
-    let sent;
+    let sent, dropped = 0;
     await RUNNERS[type](step(type, { aspect: "9:16", ...fields }), { image: PNG_DATA_URL, mask: PNG_DATA_URL }, {
       catalog: supported_parameters && { image: [{ id: "m", supported_parameters }] },
       image: async (request) => { sent = request.extra; return [PNG_DATA_URL]; },
+      note: (code) => { assert.equal(code, "setting-dropped"); dropped++; },
     });
-    return sent.aspect_ratio;
+    return [sent.aspect_ratio, dropped];
   };
   for (const type of ["image", "edit", "inpaint"]) {
-    assert.equal(await shape(type, tiers), "9:16", type);
-    assert.equal(await shape(type, tiers, { modelOpts: { aspect_ratio: "1:1" } }), "1:1", type + ": modelOpts wins");
-    assert.equal(await shape(type, tiers, { aspect: "" }), undefined, type + ": nothing chosen");
-    assert.equal(await shape(type, null), undefined, type + ": no catalog");
-    assert.equal(await shape(type, { resolutions: ["1:1", "9:16"], aspect_ratio: ["", "9:16"] }), undefined, type + ": size has it");
-    assert.equal(await shape(type, { aspect_ratio: ["9:16"] }), undefined, type + ": nothing to choose from");
+    assert.deepEqual(await shape(type, tiers), ["9:16", 0], type);
+    assert.deepEqual(await shape(type, tiers, { modelOpts: { aspect_ratio: "1:1" } }), ["9:16", 1], type + ": the step's own wins");
+    assert.deepEqual(await shape(type, tiers, { aspect: "", modelOpts: { aspect_ratio: "9:16" } }), ["9:16", 0], type + ": only modelOpts has one");
+    assert.deepEqual(await shape(type, tiers, { aspect: "" }), ["1:1", 0], type + ": nothing chosen");
+    assert.deepEqual(await shape(type, null), [undefined, 1], type + ": no catalog");
+    assert.deepEqual(await shape(type, { resolutions: ["1:1", "9:16"], aspect_ratio: ["", "9:16"] }), [undefined, 0], type + ": size has it");
+    assert.deepEqual(await shape(type, { aspect_ratio: ["9:16"] }), [undefined, 0], type + ": nothing to choose from");
   }
 });
 

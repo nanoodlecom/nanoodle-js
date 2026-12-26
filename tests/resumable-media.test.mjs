@@ -143,3 +143,15 @@ test("video delivery also resolves a structured result with no companion assets"
   });
   assert.deepEqual(result, { url: "resolved-url", assets: [] });
 });
+
+test("a 3D job that has no model keeps its report and files for another delivery", async () => {
+  const jobs = new Map(), assets = [{ label: "Height map", url: "https://cdn.example/h.png", kind: "image" }];
+  const opts = { jobs, key: "node", sig: "same", idField: "runId", resolve: () => assert.fail("there is no link to resolve") };
+  const run = async ({ onRunId }) => { onRunId("paid"); return { url: "", assets, text: "{\"ok\":true}" }; };
+  assert.deepEqual(await runResumableMedia({ ...opts, run }), { url: "", assets, text: "{\"ok\":true}" });
+  assert.equal(jobs.has("node"), false);
+  // Stopped while it finished: the result waits for the next run.
+  const stop = new AbortController();
+  await runResumableMedia({ ...opts, signal: stop.signal, run: async (o) => { const result = await run(o); stop.abort(); return result; } });
+  assert.deepEqual(await runResumableMedia({ ...opts, run: () => assert.fail("must not submit or poll again") }), { url: "", assets, text: "{\"ok\":true}" });
+});

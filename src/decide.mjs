@@ -93,7 +93,7 @@ export function decideOutputs(mode, ans, q, imgs, usage, model) {
   }
   if (mode === "choose") {
     d.confidence = ans.confidence;
-    d.rows = orderedKeys(q.criteria).map((key) => ({ label: key, p: +probs[key] || 0, win: key === ans.choice }));
+    d.rows = orderedKeys(q.criteria).map((key) => ({ label: key, p: +probs[key] || 0, win: key === String(ans.choice) }));
     return { text: String(ans.choice || ""), image: imgs[0] || "", decision: d };
   }
   if (mode === "score") {
@@ -173,6 +173,7 @@ export async function decideRun(f, model, text, imgs, lim, send, fit, { stopOnFa
   const out = decideOutputs(mode, answer, q, imgs, j && j.usage, model);
   if (branching) {
     out.decision.branch = out.text;
+    if (!text) out.decision.bare = true; // its yes or no port has only the answer to pass on (quiet-wires.mjs)
     out[out.text] = text || out.text;
     return out;
   }

@@ -12,7 +12,7 @@ const catalog = JSON.parse(readFileSync(new URL("./fixtures/3d-models-20261031.j
 
 const ply = Buffer.from("ply\nformat binary_little_endian 1.0\nelement vertex 1\nend_header\n");
 
-test("Idol returns its Gaussian splat, keeps other models on GLB, and refuses a missing splat", async () => {
+test("Idol returns its Gaussian splat, keeps other models on GLB, and gives the paid preview without a splat", async () => {
   const output = {
     kind: "3d", format: "glb", model_url: "https://cdn.example/preview.glb",
     model_mesh: { url: "https://cdn.example/output.ply" },
@@ -28,7 +28,9 @@ test("Idol returns its Gaussian splat, keeps other models on GLB, and refuses a 
   assert.equal(await client.video("speridlabs/idol", "", { mediaKind: "model3d" }, "https://cdn.example/input.png"), output.model_mesh.url);
   assert.equal(requests.filter(([, init]) => init.method === "POST").length, 1);
   delete output.model_mesh;
-  await assert.rejects(client.video("speridlabs/idol", "", { mediaKind: "model3d" }, null, { resume: "idol-job" }), /no model url/);
+  assert.equal(await client.video("speridlabs/idol", "", { mediaKind: "model3d" }, null, { resume: "idol-job" }), output.model_url);
+  delete output.model_url;
+  await assert.rejects(client.video("speridlabs/idol", "", { mediaKind: "model3d", returns: ["3d"] }, null, { resume: "idol-job" }), /no model url/);
   assert.equal(requests.filter(([, init]) => init.method === "POST").length, 1, "resume does not resubmit a paid generation");
 });
 

@@ -142,9 +142,24 @@ export const GAME_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-s
 
 /** The names in window.art that hold 3D files. A page that has any also gets the 3D kit. */
 export const modelNames = (art) => Object.keys(art).filter((name) => /^model\d*$/.test(name));
-const KIT_3D = /<script id="nanoodle-3d">[\s\S]*?<\/script>/, KIT_VIDEO = /<script id="nanoodle-video">[\s\S]*?<\/script>/;
+const KIT_3D = '<script id="nanoodle-3d">', KIT_VIDEO = '<script id="nanoodle-video">', END = "</script>";
 /** The names in window.art that hold videos. */
 export const videoNames = (art) => Object.keys(art).filter((name) => /^video\d*$/.test(name));
+
+/**
+ * Where the doctype of a page ends, or 0. Only spaces and comments may stand before it, read as a browser reads them:
+ * "<!-->" is a whole comment, and after any other character the page has begun and its rules would not count.
+ */
+function afterDoctype(html) {
+  const space = /[\t\n\f\r ]*/y, comment = /--!?>/g, doctype = /<!doctype[^>]*>/iy;
+  for (let at = 0; ;) {
+    space.lastIndex = at; space.exec(html); at = space.lastIndex;
+    if (!html.startsWith("<!--", at)) { doctype.lastIndex = at; return doctype.test(html) ? doctype.lastIndex : 0; }
+    comment.lastIndex = at + 2;
+    if (!comment.test(html)) return 0;
+    at = comment.lastIndex;
+  }
+}
 
 /**
  * The page with the kit, or only its wired files under window.art, in front of everything else.
@@ -155,16 +170,21 @@ export function gamePage(html, { art = {}, videos = {}, playtest = false } = {})
   const files = text(playtest ? { ...art, ...Object.fromEntries(clips.map((name) => [name, "data:video/mp4;base64," + name])) } : art);
   const facts = Object.fromEntries(clips.map((name) => { const { stills, ...plain } = videos[name]; return [name, playtest ? { ...plain, stills } : plain]; }));
   const head = `<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true)` : ""}</script>${modelNames(art).length ? `<script id="nanoodle-3d">(${stageKit})()</script>` : ""}${clips.length ? `<script id="nanoodle-video">(${videoKit})(${text(facts)})</script>` : ""}`;
-  const doctype = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(html);
-  const cut = doctype ? doctype[0].length : 0;
+  html = html.replace(/^\ufeff/, ""); // the mark of a text file. Inside a page it would be a character
+  const cut = afterDoctype(html);
   return (cut ? html.slice(0, cut) : "<!doctype html>") + head + html.slice(cut);
 }
 
 /** A page from gamePage() taken apart again: what the model wrote, and the files that came with it. */
 export function unpackGame(page) {
-  const head = /<meta http-equiv="Content-Security-Policy" content="[^"]*"><script id="nanoodle-files">window\.art=(.*?);<\/script>/s.exec(page);
-  if (!head) return { html: page, art: {} };
+  const head = /<meta http-equiv="Content-Security-Policy" content="[^"]*"><script id="nanoodle-files">window\.art=/.exec(page);
+  const from = head && head.index + head[0].length, to = head ? page.indexOf(";" + END, from) : -1;
+  if (to < 0) return { html: page, art: {} };
   let art = {};
-  try { art = JSON.parse(head[1]); } catch { /* not ours after all */ }
-  return { html: page.replace(head[0], () => "").replace(modelNames(art).length ? KIT_3D : "", "").replace(videoNames(art).length ? KIT_VIDEO : "", ""), art };
+  try { art = JSON.parse(page.slice(from, to)) ?? {}; } catch { /* not ours after all */ }
+  const without = (html, start) => { const at = html.indexOf(start), end = at < 0 ? -1 : html.indexOf(END, at); return end < 0 ? html : html.slice(0, at) + html.slice(end + END.length); };
+  let html = page.slice(0, head.index) + page.slice(to + 1 + END.length);
+  if (modelNames(art).length) html = without(html, KIT_3D);
+  if (videoNames(art).length) html = without(html, KIT_VIDEO);
+  return { html, art };
 }

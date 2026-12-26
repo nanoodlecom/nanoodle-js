@@ -180,7 +180,7 @@ test("minimax-h3 LoRA tier matches the client quote at 480p / 5s", () => {
       max_duration: 15,
     },
   };
-  const cats = { video: [{ id: "minimax-h3", pricing, supported_parameters: { parameters: { duration: {}, resolution: {} } } }] };
+  const cats = { video: [{ id: "minimax-h3", pricing, supported_parameters: { parameters: { duration: {}, resolution: {}, lora_url_1: {} } } }] };
   const graphFor = (refs, lora) => {
     const fields = { model: "minimax-h3", duration: "5", resolution: "480p" };
     if (lora) fields.loras = [{ url: LORA, strength: "1" }];
@@ -227,4 +227,28 @@ test("pixverse-v6-max bills per_second_with/without_audio by resolution and the 
   near(run({ resolution: "1080p", duration: "5", modelOpts: { generateAudio: true } }), 0.62);
   near(run({ resolution: "360p", duration: "15" }), 0.405);
   near(run({ resolution: "1080p", duration: "15", modelOpts: { generate_audio_switch: true } }), 1.86);
+});
+
+test("a sound or a clip wired into an LLM is a guess, because its length is not known", () => {
+  const catalog = { chat: [{ id: "m", pricing: { prompt: 1, completion: 1, video: 5 } }] };
+  const wired = (port) => ({
+    nodes: [{ id: "f", type: "text", fields: {} }, { id: "n", type: "llm", fields: { model: "m", prompt: "p" } }],
+    links: [{ id: "1", from: { node: "f", port: "text" }, to: { node: "n", port } }],
+  });
+  for (const port of ["audio", "video"]) {
+    const [item] = estimateGraphCost(wired(port), catalog).items;
+    assert.equal(item.basis, "guess", port);
+    assert.match(item.guesses[0], /length, which is not known/);
+    assert.equal(estimateGraphCost(wired(port), catalog, { strict: true }).unpriced, 1, port);
+  }
+  assert.equal(estimateGraphCost(wired("prompt"), catalog, { strict: true }).unpriced, 0);
+});
+
+test("a text that names a 3D model is no 3D file", () => {
+  const model3d = [{ id: "m", pricing: { per_run_by_variant: { "text:default": 0.1, "image:default": 0.2 } } }], graph = (port) => ({
+    nodes: [{ id: "a", type: port === "text" ? "text" : "mupload", fields: { text: "m" } }, { id: "v", type: "model3d", fields: { model: "m", prompt: "p" } }],
+    links: [{ id: "1", from: { node: "a", port }, to: { node: "v", port: "model" } }],
+  });
+  const takesMesh = (port) => estimateGraphCost(graph(port), { model3d }).items[0].guesses?.some((guess) => /takes the mesh/.test(guess));
+  assert.deepEqual([takesMesh("text"), takesMesh("model")], [false, true]);
 });

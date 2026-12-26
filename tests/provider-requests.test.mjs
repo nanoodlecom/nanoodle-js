@@ -133,7 +133,8 @@ test("a hosted clip is downloaded again after a passing answer, and only the cli
     ? (++gets < 3 ? new Response("busy", { status: 429 }) : new Response(new Uint8Array([1, 2]), { headers: { "content-type": "audio/mpeg" } }))
     : Response.json({ text: "hello", cost: 0.1 }));
   const hosted = { type: "aupload", fields: { audio: "https://cdn.example/a.mp3" } };
-  const { sent, result } = await step("transcribe", { model: "w" }, { wires: { audio: hosted }, reply });
+  const catalog = { audio: [{ id: "w", supported_parameters: { supports_remote_url: false } }] };
+  const { sent, result } = await step("transcribe", { model: "w" }, { wires: { audio: hosted }, reply, catalog });
   assert.equal(result.get("n"), "hello");
   assert.equal(gets, 3);
   assert.equal(sent.length, 4);

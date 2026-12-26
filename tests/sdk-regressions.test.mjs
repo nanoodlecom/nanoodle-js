@@ -104,7 +104,7 @@ test("inline, transcription, and local media downloads recover without repeating
     };
     const client = new NanoClient({ apiKey: "test", fetch });
     if (mode === "inline") assert.match(await client.fetchMediaDataUrl(cdn), /^data:image\/png;base64,/);
-    if (mode === "transcribe") assert.equal(await client.transcribe("test", cdn), "heard");
+    if (mode === "transcribe") assert.equal(await client.transcribe("test", cdn, "", { link: false }), "heard");
     if (mode === "local") assert.match(await resizeCropImage(cdn, "fit", 1, 1, { fetch }), /^data:image\/png;base64,/);
     assert.equal(gets, 2, mode);
     assert.equal(posts, mode === "transcribe" ? 1 : 0, mode);
@@ -224,9 +224,9 @@ test("per-second video shapes round only under an explicit whole-second quantity
         const source = pricing.lora ? Math.max(3, Math.min(15, duration)) : duration;
         const seconds = rule === billing ? Math.ceil(source) : source;
         const graph = { nodes: [{ id: "v", type: "tvideo", fields: {
-          model: "v", duration, resolution: "720p", loraUrl: "https://cdn.example/lora", modelOpts: { generate_audio: true },
+          model: "x-ltx", duration, resolution: "720p", loraUrl: "https://cdn.example/lora", modelOpts: { generate_audio: true },
         } }], links: [] };
-        const result = estimateGraphCost(graph, { video: [{ id: "v", pricing }] });
+        const result = estimateGraphCost(graph, { video: [{ id: "x-ltx", pricing }] });
         assert.ok(Math.abs(result.usd - 0.085 * seconds) < 1e-12, JSON.stringify({ pricing, duration, usd: result.usd, seconds }));
         assert.equal(result.exact, false);
       }

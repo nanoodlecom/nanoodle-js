@@ -53,6 +53,13 @@ test("decide: decideRun pick with a fake send — two requests, winner image out
   assert.ok(Math.abs(out.decision.cost - 0.00002) < 1e-12);
 });
 
+test("decide: a number as the answer marks its label as the winner", async () => {
+  const send = async () => ({ answers: { answer: { type: "choice", choice: 2, probabilities: { 1: 0.2, 2: 0.8 } } }, usage: usage(0.00001) });
+  const out = await decideRun({ mode: "choose", options: "1\n2" }, "m", "judge", [], DECIDE_IMG_FALLBACK, send, async (u) => u);
+  assert.equal(out.text, "2");
+  assert.deepEqual(out.decision.rows.map(({ label, win }) => [label, win]), [["1", false], ["2", true]]);
+});
+
 test("decide: choose (text only) — exact body, label out, usage.cost billed", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
@@ -205,4 +212,12 @@ test("decide: estimate uses the decision catalog and bills input tokens twice fo
   assert.deepEqual([...graphModelKinds(branch)], ["decision"]);
   assert.equal(estimateGraphCost(branch, catalog).usd, one.usd);
   assert.equal(estimateGraphCost(branch, { chat: models }).unpriced, 1);
+});
+
+test("decide: a retired model is priced as its successor, in a graph that was never loaded too", () => {
+  const catalog = { decision: [{ id: "perplexity/pplx-decider-v1.2", pricing: { prompt: 0.04, completion: 0 } }] };
+  const graph = { nodes: [{ id: "d", type: "decide", fields: { model: "perplexity/pplx-decider-v1.1-27b", mode: "yesno" } }], links: [] };
+  const { items } = estimateGraphCost(graph, catalog);
+  assert.equal(items[0].model, "perplexity/pplx-decider-v1.2");
+  assert.equal(items[0].basis, "catalog");
 });

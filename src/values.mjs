@@ -11,15 +11,37 @@ export const MEDIA_INPUT_KINDS = new Set(["image", "audio", "video", "model3d", 
 const TEXT_KINDS = new Set(["textarea", "text", "model", "choice"]);
 
 // Text the runners read that is not listed as an input or a setting.
-const UNLISTED_TEXT = { choice: ["options", "selected"], inpaint: ["prompt"], endpoint: ["system"] };
+const UNLISTED_TEXT = { choice: ["options", "selected"], edit: ["negativePrompt"], inpaint: ["prompt", "negativePrompt"], endpoint: ["system"],
+  upload: ["url"], aupload: ["url"], vupload: ["url"] };
 
-/** type → Map(field → "text" | "number"). Other kinds keep whatever the graph stores. */
+const BOOLEAN_WORDS = new Map([
+  ["true", "true"], ["1", "true"], ["yes", "true"], ["on", "true"],
+  ["false", "false"], ["0", "false"], ["no", "false"], ["off", "false"],
+]);
+
+/** The words a yes/no setting or a closed list knows: a lookup from lower case to the spelling the steps compare. */
+function wordsOf({ kind, options, open }) {
+  if (kind === "boolean") return BOOLEAN_WORDS;
+  return kind === "select" && options && !open ? new Map(options.map((o) => [o.toLowerCase(), o])) : null;
+}
+
+/** A word in the spelling the steps compare. Blank is not set, and what fits nothing stays as it is. */
+function knownWord(words, value) {
+  if (value == null || isObject(value)) return value;
+  const word = String(value).trim().toLowerCase();
+  return word === "" ? undefined : words.get(word) ?? value;
+}
+
+/** type → Map(field → "text" | "number" | "color" | the words it knows). Other kinds keep whatever the graph stores. */
 const FIELD_KINDS = new Map();
 for (const type of new Set([...Object.keys(INPUT_SPECS), ...Object.keys(SETTING_SPECS), ...Object.keys(UNLISTED_TEXT)])) {
   const kinds = new Map((UNLISTED_TEXT[type] || []).map((field) => [field, "text"]));
-  for (const { f, kind } of [...(INPUT_SPECS[type] || []), ...(SETTING_SPECS[type] || [])]) {
+  for (const spec of [...(INPUT_SPECS[type] || []), ...(SETTING_SPECS[type] || [])]) {
+    const { f, kind } = spec, words = wordsOf(spec);
     if (TEXT_KINDS.has(kind)) kinds.set(f, "text");
-    else if (kind === "number") kinds.set(f, "number");
+    else if (kind === "number" || kind === "color") kinds.set(f, kind);
+    // A gate stops everything below it, so only true and "true" switch it on.
+    else if (words && !(type === "decide" && f === "gate")) kinds.set(f, words);
   }
   FIELD_KINDS.set(type, kinds);
 }
@@ -40,6 +62,16 @@ export function jsNumber(value) {
   return Number.isFinite(n) ? n : null;
 }
 
+/** A color as #rrggbb, or null. The # may be missing, so 336699 may have been saved as a number. */
+function hexColor(value) {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  const digits = /^#?([0-9a-f]{6})$/i.exec(String(value).trim());
+  return digits && "#" + digits[1].toLowerCase();
+}
+
+/** How each kind that not every text can be is read (null: it can't), and what messages call it. */
+const READERS = { number: [jsNumber, "a number"], color: [hexColor, "a color such as #efe6d2"] };
+
 /** A stored count, rounded down, or `fallback` when it is not a number. */
 export function wholeNumber(value, fallback) {
   const n = jsNumber(value);
@@ -48,13 +80,13 @@ export function wholeNumber(value, fallback) {
 
 /** The options of a Choice node, one per line. */
 export function choiceOptions(fields) {
-  return String(fields?.options || "").split("\n").map((s) => s.trim()).filter(Boolean);
+  return typeof fields?.options === "object" ? [] : String(fields?.options || "").split("\n").map((s) => s.trim()).filter(Boolean);
 }
 
 /**
- * Bring a node's stored fields to the types its runner expects, in place. A stored number that
- * does not parse counts as unset. A list or object where text belongs has no single meaning, so
- * it is refused. Fields in `wired` are left alone: their value is decided upstream.
+ * Bring a node's stored fields to the types its runner expects, in place. A stored number or color
+ * that does not parse counts as unset, as does a blank yes/no or choice. A list or object where text
+ * belongs has no single meaning, so it is refused. Fields in `wired` are left alone: their value is decided upstream.
  */
 export function normalizeFields(node, fields, wired) {
   const kinds = FIELD_KINDS.get(node.type);
@@ -62,16 +94,13 @@ export function normalizeFields(node, fields, wired) {
   for (const [field, kind] of kinds) {
     const value = fields[field];
     if (value === undefined || wired?.has(field)) continue;
-    if (kind === "number") {
-      const n = jsNumber(value);
-      if (n == null) delete fields[field];
-      else fields[field] = n;
-    } else if (isObject(value)) {
+    if (kind === "text" && isObject(value)) {
       throw new NanoodleError(`node ${node.id}: fields.${field} expects text — got ${describe(value)}`,
         { code: "invalid-input", nodeId: node.id });
-    } else {
-      fields[field] = scalarText(value);
     }
+    const read = fieldValue(node, field, value);
+    if (read == null && kind !== "text") delete fields[field];
+    else fields[field] = read;
   }
 }
 
@@ -81,36 +110,52 @@ export function normalizeFields(node, fields, wired) {
  * instead of stopping it.
  */
 export function storedFieldValue(node, field, value, { defaults = true } = {}) {
-  const read = readableValue(node, field, value);
+  const read = fieldValue(node, field, value);
   if (!defaults || (read != null && read !== "")) return read;
   const { def } = INPUT_SPECS[node.type]?.find(({ f }) => f === field) ?? {};
   return def != null && String(def) !== "" ? def : read;
 }
 
-function readableValue(node, field, value) {
+/** A stored value as the step will read it. What cannot be read counts as unset. */
+export function fieldValue(node, field, value = node.fields?.[field]) {
   if (field === "timeoutMs") {
     try { normalizeTimeoutMs(value, field); return value; } catch { return undefined; }
   }
   const kind = FIELD_KINDS.get(node.type)?.get(field);
-  if (kind === "number") return jsNumber(value) ?? undefined;
+  if (READERS[kind]) return READERS[kind][0](value) ?? undefined;
   if (kind === "text") return isObject(value) ? undefined : scalarText(value);
-  return value;
+  return kind ? knownWord(kind, value) : value;
 }
 
+const jsonText = (fits) => (text) => {
+  try {
+    const value = JSON.parse(text);
+    return fits(value) ? value : null;
+  } catch { return null; }
+};
+
+/** Fields that hold a list or an object. By wire they arrive as JSON text. */
+const WIRED_JSON = {
+  modelOpts: [jsonText((value) => isObject(value) && !Array.isArray(value)), "a JSON object"],
+  loras: [jsonText(Array.isArray), "a JSON list"],
+};
+
 /**
- * A value arriving on a wire that overrides `field`. Unlike a stored value, a number that does not
- * parse is an error: something upstream produced it, and dropping it would bill for another setting.
+ * A value arriving on a wire that overrides `field`. Unlike a stored value, a number, a color or JSON
+ * that does not parse is an error: something upstream produced it, and dropping it would bill for another setting.
  */
 export function wiredFieldValue(node, field, value) {
-  const kind = FIELD_KINDS.get(node.type)?.get(field);
-  if (!kind) return value;
+  const kind = FIELD_KINDS.get(node.type)?.get(field), reader = READERS[kind] ?? WIRED_JSON[field];
+  if (!kind && !reader) return value;
   const text = wiredText(value);
-  if (kind === "text" || text.trim() === "") return kind === "text" ? text : undefined;
-  const n = jsNumber(text);
-  if (n == null) {
-    throw new NanoodleError(`${field} expects a number — got ${JSON.stringify(text.slice(0, 60))}`, { code: "invalid-setting" });
+  if (kind === "text") return text;
+  if (text.trim() === "") return undefined;
+  if (!reader) return knownWord(kind, text);
+  const [read, what] = reader, result = read(text);
+  if (result == null) {
+    throw new NanoodleError(`${field} expects ${what} — got ${JSON.stringify(text.slice(0, 60))}`, { code: "invalid-setting" });
   }
-  return n;
+  return result;
 }
 
 /** Text ports carry strings, so an object such as a Decide's `decision` arrives as compact JSON. */
@@ -118,16 +163,23 @@ export function wiredText(value) {
   return isObject(value) ? JSON.stringify(value) : String(value);
 }
 
-/* ---- values supplied by the caller ---- */
+/** A yes/no value from the graph as true or false, or null when it is neither. */
+export function yesNo(value) {
+  const word = knownWord(BOOLEAN_WORDS, value);
+  return word === "true" ? true : word === "false" ? false : null;
+}
 
-const BOOLEAN_WORDS = new Map([
-  ["true", "true"], ["1", "true"], ["yes", "true"], ["on", "true"],
-  ["false", "false"], ["0", "false"], ["no", "false"], ["off", "false"],
-]);
+/** The option a Choice step passes on. */
+export function chosenOption(fields) {
+  const options = choiceOptions(fields), selected = String(fields.selected ?? "");
+  return options.includes(selected) ? selected : options[0];
+}
+
+/* ---- values supplied by the caller ---- */
 
 /**
  * Why a setting override can't run as given, or null. Only what is knowable offline:
- * a number that doesn't parse or is outside its limits, a flag that isn't yes/no, and a value outside a closed
+ * a number or color that doesn't parse, a number outside its limits, a flag that isn't yes/no, and a value outside a closed
  * option list. Model ids and model-dependent lists (sizes, durations) are left to the
  * provider. The value the graph already stores is always accepted.
  */
@@ -137,8 +189,8 @@ export function settingValueProblem(entry, value, node) {
   const s = String(value).trim();
   if (s === "" || s === String(node?.fields?.[entry.field] ?? "").trim()) return null;
   const shown = JSON.stringify(String(value));
-  if (entry.kind === "number" && jsNumber(s) == null) {
-    return `setting "${entry.key}" expects a number — got ${shown}`;
+  if (READERS[entry.kind]?.[0](s) === null) {
+    return `setting "${entry.key}" expects ${READERS[entry.kind][1]} — got ${shown}`;
   }
   if (entry.kind === "number" && (jsNumber(s) < entry.min || jsNumber(s) > entry.max)) {
     return `setting "${entry.key}" expects ${jsNumber(s) < entry.min ? `at least ${entry.min}` : `at most ${entry.max}`} — got ${shown}`;
@@ -146,8 +198,7 @@ export function settingValueProblem(entry, value, node) {
   if (entry.kind === "boolean" && !BOOLEAN_WORDS.has(s.toLowerCase())) {
     return `setting "${entry.key}" expects true or false — got ${shown}`;
   }
-  if (entry.kind === "select" && entry.options && !entry.open
-      && !entry.options.some((o) => o.toLowerCase() === s.toLowerCase())) {
+  if (entry.kind === "select" && wordsOf(entry)?.has(s.toLowerCase()) === false) {
     return `setting "${entry.key}" expects one of ${entry.options.join(", ")} — got ${shown}`;
   }
   return null;
@@ -156,15 +207,8 @@ export function settingValueProblem(entry, value, node) {
 /** An override in the form the graph stores it. Check it with settingValueProblem first. */
 export function coerceSetting(entry, value) {
   if (value == null) return value;
-  const s = String(value);
-  if (s.trim() === "") return s;
-  // Runners read a flag as true only when it is true or "true".
-  if (entry.kind === "boolean") return BOOLEAN_WORDS.get(s.trim().toLowerCase()) ?? s;
-  // A closed select matches its options without regard to case ("json" → "JSON").
-  if (entry.kind === "select" && entry.options && !entry.open) {
-    return entry.options.find((o) => o.toLowerCase() === s.trim().toLowerCase()) ?? s;
-  }
-  return s;
+  const s = String(value), words = wordsOf(entry);
+  return s.trim() !== "" && words ? knownWord(words, s) : s;
 }
 
 /** A supplied input in the form the graph stores it. */

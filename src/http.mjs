@@ -8,6 +8,7 @@
 import { costFromHeaders } from "./cost.mjs";
 import { abortReason, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { isLocalLink } from "./local-link.mjs";
 
 // Connection failures where the request never left this machine, and failures
 // on a connection that was already open, where a POST may have arrived.
@@ -79,6 +80,15 @@ export function networkError(e, url) {
   return new NanoodleError(message, { code: "network", ...(code ? { causeCode: code } : {}), cause: e });
 }
 
+/** The reason in the JSON of an error answer, null when it has none. */
+export function apiMessage(body) {
+  try {
+    const j = JSON.parse(String(body || "").replace(/^\d{3}:\s*/, "")), said = j?.error;
+    const reason = [said, said?.message, j?.message, j?.detail, j?.title].find((text) => typeof text === "string" && text);
+    return String(reason ?? "").replace(/\s+/g, " ").trim() || null;
+  } catch { return null; }
+}
+
 /** Map an HTTP failure to an actionable error (mirrors the app's httpRunError). Never leaks the key. */
 export function httpError(status, bodyText, headers) {
   if (status === 403 && (headers?.get?.("x-vercel-mitigated") === "challenge" ||
@@ -89,17 +99,28 @@ export function httpError(status, bodyText, headers) {
   if (status === 401 || status === 403) {
     return new NanoodleError(`API key rejected (HTTP ${status}) — check your NanoGPT key / NANOGPT_API_KEY`, { code: "auth", status });
   }
-  // Words count only in a refusal: a 502 from a "load balancer" says nothing about credit.
-  if (status === 402 || (status >= 400 && status < 500 && /insufficient|balance|funds|not enough|payment required/i.test(String(bodyText || "")))) {
+  // Words count only in a refusal: a 502 from a "load balancer" says nothing about credit. Nor does the field that states the balance.
+  if (status === 402 || (status >= 400 && status < 500 && /insufficient|balance|funds|not enough|payment required/i.test(String(bodyText || "").replaceAll('"remainingBalance"', "")))) {
     return new NanoodleError("out of balance — this run needs more credit. Top up at nano-gpt.com, then run again.", { code: "funds", status });
   }
-  return new NanoodleError(status + ": " + String(bodyText).slice(0, 160), { code: "http", status });
+  // The reason in full: how to go on can stand at its end. Anything else may be a whole page.
+  return new NanoodleError(status + ": " + (apiMessage(bodyText)?.slice(0, 1000) ?? String(bodyText).slice(0, 160)), { code: "http", status });
 }
 
 /** An error answer as an error. `key` is taken out of what it says. */
 export async function answerError(response, key, said) {
   said ??= await response.text().catch(() => "");
   return httpError(response.status, withoutKey(said, key), response.headers);
+}
+
+/**
+ * Did the provider turn the request down before taking it on? Only then may it be sent again.
+ * A gateway's 5xx, a lost connection, a timeout, a redirect, a job id or a payment leave that open,
+ * whatever they say, and a refusal with a price was billed.
+ */
+export function submitRefused(e) {
+  if (!e || e.runId != null || e.paymentId != null || e.redirected || e.costUsd > 0) return false;
+  return [400, 413, 415, 422].includes(e.status);
 }
 
 /** Text without the API key. A very short key is left, because it could be part of any word. */
@@ -303,23 +324,48 @@ export async function patientOptions(fetchFn, trip) {
 
 /* ---- downloads ---- */
 
+/** Redirects a download follows, as many as fetch does. */
+const DOWNLOAD_REDIRECTS = 20;
+
+/**
+ * fetch for a download. A link to somebody else's server may not lead to this computer or its network, where
+ * whoever wrote the link could choose what is read. A browser follows redirects itself and does not say where to.
+ */
+export async function fetchDownload(fetchFn, url, init) {
+  if (!isNode() || isLocalLink(url)) return fetchFn(url, init);
+  let from = url;
+  for (let hop = 0; ; hop++) {
+    const response = await fetchFn(from, { ...init, redirect: "manual" });
+    let target;
+    try { target = redirectTarget(response, from); }
+    catch (e) { throw new NanoodleError(e.message, { code: "download" }); }
+    if (!target) return response;
+    await discard(response);
+    const why = isLocalLink(target.href) ? "leads to your own computer or network, so it was not followed. Use a public one"
+      : hop === DOWNLOAD_REDIRECTS ? `redirected more than ${DOWNLOAD_REDIRECTS} times` : "";
+    if (why) throw new NanoodleError(`the link to ${new URL(url).origin} ${why}`, { code: "download" });
+    from = target.href;
+  }
+}
+
 /** A download that brings nothing for this long is given up. */
 export const DOWNLOAD_IDLE_MS = 5 * 60 * 1000;
 
 /**
  * Run work({ signal, options, read }) for a download of `what`, which may take as long as it takes
  * while data arrives. `options` are extra fetch options, read(response) gives the bytes and calls
- * check(total) as they come in. Silence has the code "download" and is not tried again.
+ * check(total) as they come in, which can say true to leave the rest. Silence has the code
+ * "download" and is not tried again.
  */
 export async function download(work, { fetch, signal, what, idleMs = DOWNLOAD_IDLE_MS }) {
   const options = await patientOptions(fetch);
   return withinLimit((limit) => work({
     signal: limit.signal, options,
-    read: (response, check) => readBytes(response, (total) => { limit.restart(); check?.(total); }, limit.signal),
+    read: (response, check) => readBytes(response, (total) => { limit.restart(); return check?.(total); }, limit.signal),
   }), { signal, ms: idleMs, code: "download", message: `couldn't download ${what}: no data for ${Math.round(idleMs / 1000)} seconds` });
 }
 
-async function readBytes(response, onData, signal) {
+async function readBytes(response, isEnough, signal) {
   if (typeof response.body?.getReader !== "function") return new Uint8Array(await response.arrayBuffer());
   const reader = response.body.getReader();
   const parts = [];
@@ -330,8 +376,11 @@ async function readBytes(response, onData, signal) {
       throwIfAborted(signal);
       if (done) break;
       total += value.byteLength;
-      onData(total);
       parts.push(value);
+      if (isEnough(total)) {
+        reader.cancel().catch(() => {});
+        break;
+      }
     }
   } catch (e) {
     reader.cancel().catch(() => {});

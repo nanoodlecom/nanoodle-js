@@ -106,20 +106,23 @@ export function gamePageOf(reply) {
 /** Play a page and say what holds. `play` is the host's. seen(label, picture) hears of each picture as it comes in. */
 export async function playtestGame(play, html, { art = {}, videos = {}, signal, seen } = {}) {
   const page = gamePage(html, { art, videos, playtest: true });
+  let gone = "";
   const call = async (method, ...args) => {
     signal?.throwIfAborted();
     try { return (await play(page, method, args)) || { failed: true, errors: ["the page gave no answer"] }; }
     catch (error) {
       signal?.throwIfAborted();
       if (error?.code === "missing-tool") throw error;
-      return { failed: true, errors: [String(error?.message || error).slice(0, 300)] };
+      const message = String(error?.message || error).slice(0, 300);
+      if (error?.code) gone = message; // what a page does wrong has no code: the browser itself has ended
+      return { failed: true, errors: [message] };
     }
   };
   const info = await call("info");
   // The page is a model's work: take pictures from it only as pictures.
   const picture = (src) => (typeof src === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src) ? src : null);
   const none = { basics: {}, map: {}, cast: {}, plays: [], passed: 0, winLog: null };
-  if (info.failed) return { ...none, checks: { runs: false }, score: 0, info, errors: info.errors || [] };
+  if (info.failed) return { ...none, checks: { runs: false }, score: 0, info, gone, errors: info.errors || [] };
   const count = Math.min(8, info.plays?.length || 0);
   const show = (label, key) => (r) => { seen?.(label, picture(r[key])); return r; };
   const [basics, map, cast, ...plays] = await Promise.all([call("basics").then(show("title", "title")), call("view", "map").then(show("map", "picture")), call("view", "cast").then(show("cast", "picture")),
@@ -146,7 +149,7 @@ export async function playtestGame(play, html, { art = {}, videos = {}, signal, 
     plays: count >= 3 && plays.every((p) => p.ok), winnable,
   };
   const passed = plays.filter((p) => p.ok).length;
-  return { checks, score: Object.values(checks).filter(Boolean).length + (count ? passed / count : 0), info, basics, map, cast, plays, passed, errors, winLog: winnable ? pilot.log : null };
+  return { checks, score: Object.values(checks).filter(Boolean).length + (count ? passed / count : 0), info, basics, map, cast, plays, passed, gone, errors, winLog: winnable ? pilot.log : null };
 }
 
 export const gameFinished = (result) => Object.keys(CHECKS).every((name) => result.checks[name]);
@@ -255,8 +258,9 @@ export async function buildGame({ brief, start, art = {}, images = [], three = n
   };
   progress("playing it…"); live.stage("look");
   let best = { html, result: await test(html) }, trouble = "", wish = changing ? brief : "";
-  let stopped = "";
-  for (let round = 1; round <= rounds && (wish || !gameFinished(best.result)); round++) {
+  // Without the browser no repair can be checked, so none is paid for.
+  let stopped = best.result.gone;
+  for (let round = 1; round <= rounds && !stopped && (wish || !gameFinished(best.result)); round++) {
     signal?.throwIfAborted();
     const failing = Object.values(best.result.checks).filter((ok) => !ok).length;
     progress(wish ? "making the change…" : `repair ${round} of ${rounds}: ${failing} check${failing === 1 ? "" : "s"} left…`);
@@ -291,11 +295,12 @@ export async function buildGame({ brief, start, art = {}, images = [], three = n
     if (!next || next === best.html) { trouble = "\nYour last diff changed nothing in index.html."; continue; }
     progress("playing it again…"); live.stage(wish && round === 1 ? "look" : "again", at);
     const result = await test(next);
+    stopped = result.gone;
     // A wish may cost a check for one round; the repairs that follow bring it back.
     if (result.score >= best.result.score || (wish && result.checks.runs)) { best = { html: next, result }; trouble = left; wish = ""; }
     else trouble = "\nYour last diff made it worse and was undone:\n" + gameReport(result).split("\n").filter((line) => /^(?:FAIL|error)/.test(line)).join("\n");
   }
   live.end();
-  if (wish) throw new NanoodleError("the change could not be made: " + (trouble.trim() || "the model sent no edit"), { code: "empty-result" });
+  if (wish) throw new NanoodleError("the change could not be made: " + (stopped || trouble.trim() || "the model sent no edit"), { code: stopped ? "media-failed" : "empty-result" });
   return { ...best, stopped };
 }

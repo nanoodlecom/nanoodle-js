@@ -5,15 +5,20 @@ import { isChatStream, readChatStream } from "./chat-stream.mjs";
 import { NanoodleError } from "./errors.mjs";
 import {
   answerError, discard, fetchAtHome, isNode, isPassingStatus, networkError, patientOptions, sleep,
-  SUBMIT_TIMEOUT_MS, Trip, withinLimit,
+  submitRefused, SUBMIT_TIMEOUT_MS, Trip, withinLimit,
 } from "./http.mjs";
 import { imageModelOpts } from "./image-options.mjs";
-import { failureReason, jobStage, model3dStatusUrl, parseStatusAssets, statusOf } from "./job-status.mjs";
-import { b64ImageMime, bytesToDataUrl, dataUrlBytes, downloadMedia, isDataUrl, isJsonType, isPageType, mediaTypeOf, MEDIA_INLINE_MAX, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
+import { askedPause, failureReason, jobStage, parseStatusAssets, statusOf } from "./job-status.mjs";
+import { model3dResult } from "./model3d-result.mjs";
+import {
+  b64ImageMime, bytesToDataUrl, dataUrlBytes, downloadMedia, inlineSizes, isDataUrl, isJsonType, isPageType, mediaTypeOf,
+  MEDIA_INLINE_MAX, requestTooLarge, TRANSCRIBE_MAX_BYTES,
+} from "./media.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, FIXED_SAMPLING_MODELS, ruleFor } from "./model-rules.mjs";
 import { stringifyInOrder } from "./ordered-json.mjs";
+import { plainText, transcriptJob } from "./transcript.mjs";
 import { isUnset } from "./unset.mjs";
-import { jsNumber, wiredText } from "./values.mjs";
+import { jsNumber } from "./values.mjs";
 import { VERSION } from "./version.mjs";
 import { assertPaymentOption, parseNanoInvoice, looksLikeResult } from "./x402.mjs";
 
@@ -37,8 +42,9 @@ function waitLimits(given) {
   // video: no default deadline — NanoGPT jobs keep running server-side and long renders
   // routinely exceed 10 min. Pass timeouts.video (ms) to cap a headless/CI run. Audio keeps
   // a 5-min default (shorter jobs; still overridable). 3D stops at 25 min (the editor's
-  // MODEL3D_DEADLINE_MS); the job may still be running after that.
-  const limits = { video: Infinity, audio: 300000, model3d: 25 * 60 * 1000, submit: SUBMIT_TIMEOUT_MS };
+  // MODEL3D_DEADLINE_MS), a transcription at the 30 min that NanoGPT asks to allow; the job may
+  // still be running after that.
+  const limits = { video: Infinity, audio: 300000, model3d: 25 * 60 * 1000, transcribe: 30 * 60 * 1000, submit: SUBMIT_TIMEOUT_MS };
   for (const [name, value] of Object.entries(given || {})) {
     if (value === undefined) continue;
     limits[name] = value === Infinity ? value : normalizeTimeoutMs(value, `timeouts.${name}`) ?? Infinity;
@@ -92,6 +98,10 @@ function replyText(content) {
   return content.map((part) => (typeof part?.text === "string" ? part.text : "")).join("");
 }
 
+/** What the model thought, as text. Some providers send it as a list. */
+const thinkingText = (reasoning) =>
+  replyText(Array.isArray(reasoning) ? reasoning.map((part) => (typeof part === "string" ? { text: part } : part)) : reasoning);
+
 function notePaymentResponse(payment, response) {
   const requestId = response.headers?.get?.("x-request-id");
   payment.httpStatus = response.status;
@@ -114,6 +124,9 @@ function paidResponseError(response, payment) {
   return paymentError(payment, `NanoGPT x402 ${stage} failed (HTTP ${httpStatus}${requestId ? `, request ${requestId}` : ""}).`);
 }
 
+/** How base64 begins. Text that begins otherwise holds no picture. */
+const BASE64_START = /^\s*[\w+/-]\s*[\w+/-]/;
+
 /**
  * NanoGPT transport. Each call takes `io` hooks: onSend(neverLeft) just before a request that can
  * bill leaves (it may return a function, called if the request turns out to have cost nothing;
@@ -126,9 +139,6 @@ function paidResponseError(response, payment) {
  * request that can bill may take to answer (0: no limit, for all of them). `maxPollFailures` is
  * how many status checks in a row may fail before a job is given up.
  */
-/** How base64 begins. Text that begins otherwise holds no picture. */
-const BASE64_START = /^\s*[\w+/-]\s*[\w+/-]/;
-
 export class NanoClient {
   constructor({ apiKey, baseUrl = "https://nano-gpt.com", fetch = globalThis.fetch, pollIntervals = {}, timeouts = {}, maxPollFailures = MAX_POLL_FAILURES, payment } = {}) {
     // non-enumerable: console.log/util.inspect/JSON.stringify of a client (or a Workflow holding
@@ -138,7 +148,7 @@ export class NanoClient {
     this.payment = payment || null;
     this.baseUrl = String(baseUrl).trim().replace(/\/+$/, "");
     this.fetch = fetch;
-    this.pollIntervals = { video: 5000, audio: 3000, x402: 3000, ...pollIntervals };
+    this.pollIntervals = { video: 5000, audio: 3000, transcribe: 3000, x402: 3000, ...pollIntervals };
     this.timeouts = waitLimits(timeouts);
     this.submitTimeoutMs = this.timeouts.submit === Infinity ? null : this.timeouts.submit;
     this.maxPollFailures = maxPollFailures;
@@ -388,7 +398,7 @@ export class NanoClient {
     const error = await answerError(r, this.apiKey, said);
     if (cost.usd > 0) error.costUsd = cost.usd;
     if (call.trip.redirected) error.redirected = true;
-    const runId = startsJob ? body?.runId ?? body?.id : null;
+    const runId = startsJob ? body?.runId ?? body?.run_id ?? body?.id : null;
     if (typeof runId === "string" && runId) {
       error.runId = runId;
       call.onRunId?.(runId);
@@ -399,13 +409,16 @@ export class NanoClient {
   async _postJson(path, body, io, read, { stringify = JSON.stringify, startsJob } = {}) {
     const payload = stringify(body);
     if (overInlineMax(payload)) {
-      throw new NanoodleError("request body is too large (~4 MB max) — nanoodle sends media inline as base64; use smaller/shorter media", { code: "body-too-large" });
+      throw requestTooLarge(inlineSizes(payload));
     }
     return this._submit(path, { headers: { "Content-Type": "application/json" }, body: payload }, io, read, { startsJob });
   }
 
-  /** The JSON object in a billed answer. Its price counts even when the body cannot be used. */
-  async _billedJson(r, { onCost, onPrice, signal }, { usageCost = false } = {}) {
+  /**
+   * The JSON object in a billed answer. Its price counts even when the body cannot be used. When it has none
+   * and `pricedLater(body)`, nothing is reported yet: the request stays one without a price until then.
+   */
+  async _billedJson(r, { onCost, onPrice, signal }, { usageCost = false, pricedLater } = {}) {
     let body;
     // A price in the headers is known now, also when the caller stops waiting for the body.
     const stated = costFromHeaders(r);
@@ -419,7 +432,8 @@ export class NanoClient {
     } finally {
       const usage = usageCost && typeof body?.usage?.cost === "number" ? body.usage.cost : null;
       counted?.();
-      onCost?.(costWithHeaders(usage != null ? { ...body, cost: usage } : body, r));
+      const cost = costWithHeaders(usage != null ? { ...body, cost: usage } : body, r);
+      if (cost.usd != null || !(isRecord(body) && pricedLater?.(body))) onCost?.(cost);
     }
     return isRecord(body) ? body : {};
   }
@@ -436,9 +450,12 @@ export class NanoClient {
     return json;
   }
 
-  /** One status check. Throws unless the answer is a JSON object. */
-  async _status(path, signal) {
-    const r = await fetchAtHome(this.fetch, this.baseUrl + path, { headers: this._headers(), signal });
+  /** One status check, a POST when it has a body. Throws unless the answer is a JSON object. */
+  async _status(path, signal, { body, answered } = {}) {
+    const r = await fetchAtHome(this.fetch, this.baseUrl + path, body
+      ? { method: "POST", headers: { "Content-Type": "application/json", ...this._headers() }, body: JSON.stringify(body), signal }
+      : { headers: this._headers(), signal });
+    answered?.(r);
     if (!r.ok) throw await answerError(r, this.apiKey);
     const s = await r.json();
     if (!isRecord(s)) throw new NanoodleError("the status is not a JSON object");
@@ -447,35 +464,38 @@ export class NanoClient {
 
   /**
    * Check a job until it has finished and return its last status. The job is paid for, so a check
-   * that fails for a passing reason, or is sent to another host, is only repeated later.
+   * that fails for a passing reason, or is sent to another host, is only repeated later. `pace(response)`
+   * is the ms until the next check, where the answers say how long to wait.
    */
-  async _pollJob({ path, runId, label, every, cap, signal, report }) {
+  async _pollJob({ path, body, runId, label, every, pace, cap, signal, report, readStatus = statusOf, maxFailures = this.maxPollFailures }) {
     const t0 = Date.now();
     const elapsed = () => Date.now() - t0;
     const left = () => cap - elapsed();
     const mayRun = `job ${runId} may still be running on NanoGPT's side`;
-    let failed = 0, unknown = 0;
+    let failed = 0, unknown = 0, wait = every;
     while (true) {
-      await sleep(Math.min(every, Math.max(0, left())), signal);
+      await sleep(Math.min(wait, Math.max(0, left())), signal);
       if (left() <= 0) break;
       let s;
+      wait = every;
+      const answered = pace && ((r) => { wait = pace(r); });
       try {
-        s = await withinLimit((limit) => this._status(path, limit.signal),
+        s = await withinLimit((limit) => this._status(path, limit.signal, { body, answered }),
           { signal, ms: Number.isFinite(cap) ? left() : null, message: "poll deadline reached" });
       } catch (e) {
         if (signal?.aborted) throw abortReason(signal);
         if (left() <= 0) break;
         if (typeof e?.status === "number" && !isPassingStatus(e.status)) throw e;
-        if (++failed < this.maxPollFailures) continue;
+        if (++failed < maxFailures) continue;
         throw new NanoodleError(`${label}: ${failed} status checks in a row failed (${e?.message ?? e}) — ${mayRun}`, { code: "poll-timeout", cause: e });
       }
       failed = 0;
-      const status = statusOf(s), stage = jobStage(status);
+      const status = readStatus(s), stage = jobStage(status);
       report?.(status, elapsed(), s);
       if (stage === "done") return s;
       if (stage === "failed") throw new NanoodleError(`${label} failed: ${failureReason(s) || status}`, { code: "job-failed" });
       unknown = stage === "unknown" ? unknown + 1 : 0;
-      if (unknown === this.maxPollFailures) {
+      if (unknown === maxFailures) {
         throw new NanoodleError(`${label}: ${unknown} status checks in a row gave no known status (last: "${status}") — ${mayRun}`, { code: "poll-timeout" });
       }
     }
@@ -494,7 +514,11 @@ export class NanoClient {
     }
   }
 
-  /** POST /api/v1/chat/completions. Returns the assistant text. With io.onText the answer is streamed, and onText hears it grow. */
+  /**
+   * POST /api/v1/chat/completions. Returns the assistant text, and nothing else: it goes into the next step.
+   * opts.onThinking(text) hears what the model thought, when the reply says. With io.onText the answer is
+   * streamed, and onText hears it grow.
+   */
   async chat(messages, model, opts = {}, io = {}) {
     const body = { model, messages };
     const adjustable = !FIXED_SAMPLING_MODELS.has(model);
@@ -509,13 +533,11 @@ export class NanoClient {
     if (io.onText) Object.assign(body, { stream: true, stream_options: { include_usage: true } });
     const j = await this._postJson("/api/v1/chat/completions", body, io, (r, call) => (io.onText && isChatStream(r) ? this._billedStream(r, call, io.onText) : this._billedJson(r, call)));
     const msg = j.choices?.[0]?.message || {};
-    // empty-string content is a billed-but-empty reply, not a protocol failure — return it
-    // (showThinking can still surface msg.reasoning), matching the editor/play built-in parsers
-    let out = replyText(msg.content);
+    // empty-string content is a billed-but-empty reply, not a protocol failure
+    const out = replyText(msg.content);
     if (out == null) throw emptyResult("no text in response");
-    if (opts.showThinking && msg.reasoning) {
-      out = "```thinking\n" + msg.reasoning + "\n```\n\n" + out;
-    }
+    const thinking = thinkingText(msg.reasoning);
+    if (thinking) opts.onThinking?.(thinking);
     return out;
   }
 
@@ -573,12 +595,10 @@ export class NanoClient {
     if (opts.duration) body.duration = opts.duration;
     if (opts.aspect_ratio) body.aspect_ratio = opts.aspect_ratio;
     if (opts.resolution) body.resolution = opts.resolution;
-    // catalog-declared wire names (videoDims with an opt-in catalog): Sora-style seconds/orientation
+    // catalog-declared wire names (model-settings.mjs with an opt-in catalog): Sora-style seconds/orientation
     if (opts.seconds) body.seconds = opts.seconds;
     if (opts.orientation) body.orientation = opts.orientation;
     if (opts.resolution_ratio) body.resolution_ratio = opts.resolution_ratio;
-    // The frame rate alone gives way to a modelOpts copy: for long that was the only way to set one,
-    // while the step's own holds the model's default until somebody changes it.
     if (opts.fps) body.fps = opts.fps;
     if (opts.frames_per_second) body.frames_per_second = opts.frames_per_second;
     if (imageDataUrl) body.imageDataUrl = imageDataUrl;
@@ -589,6 +609,11 @@ export class NanoClient {
     if (opts.audioDataUrl) body.audioDataUrl = opts.audioDataUrl;
     if (opts.lora) Object.assign(body, opts.lora); // LoRA params (lora_url_1.. for LTX video)
     if (opts.extra) Object.assign(body, opts.extra); // fields.modelOpts — per-model knobs incl. seed
+    // What a wire brings wins over a copy saved in modelOpts, a link and a file being two names for one thing.
+    for (const names of [["imageDataUrl"], ["last_image"], ["videoUrl", "videoDataUrl"], ["audioUrl", "audioDataUrl"]]) {
+      const given = names.map((name) => ({ ...opts, imageDataUrl })[name]);
+      if (given.some(Boolean)) names.forEach((name, i) => { if (given[i]) body[name] = given[i]; else delete body[name]; });
+    }
     // node-owned dims win over stale modelOpts copies (twin of the app runtime)
     if (opts.duration) body.duration = opts.duration;
     if (opts.aspect_ratio) body.aspect_ratio = opts.aspect_ratio;
@@ -596,6 +621,8 @@ export class NanoClient {
     if (opts.seconds) body.seconds = opts.seconds;
     if (opts.orientation) body.orientation = opts.orientation;
     if (opts.resolution_ratio) body.resolution_ratio = opts.resolution_ratio;
+    if (opts.fps) body.fps = opts.fps;
+    if (opts.frames_per_second) body.frames_per_second = opts.frames_per_second;
     if (opts.refImages && opts.refImages.length) body[opts.refKey || "reference_images"] = opts.refImages; // wired refs win last
     if (opts.keyframes && opts.keyframes.length) body.keyframes = opts.keyframes; // wired keyframes win last (over any stored modelOpts copy)
     let runId = resume || null;
@@ -619,9 +646,13 @@ export class NanoClient {
         report: onPoll && ((status, elapsedMs) => onPoll({ status, elapsedMs, runId })),
       });
       const out = s.data?.output || s.output || {};
-      const url = is3d ? model3dStatusUrl(s, model)
-        : out.video?.url || out.url || (Array.isArray(out.video) ? out.video[0]?.url : null);
-      if (!url) throw emptyResult(is3d ? "completed but no model url" : "completed but no video url");
+      if (is3d) {
+        const result = model3dResult(s, model, opts.returns);
+        if (!result) throw emptyResult("completed but no model url, other file or report");
+        return opts.wantAssets ? result : result.url || result.assets[0]?.url || result.text;
+      }
+      const url = out.video?.url || out.url || (Array.isArray(out.video) ? out.video[0]?.url : null);
+      if (!url) throw emptyResult("completed but no video url");
       // S1: callers that ask (opts.wantAssets) get the payload's labeled companion assets alongside
       // the primary URL; everyone else keeps the standing string contract.
       return opts.wantAssets ? { url, assets: parseStatusAssets(s) } : url;
@@ -671,7 +702,7 @@ export class NanoClient {
     }));
     if (!bytes.length || isPageType(mime)) throw emptyResult(`no audio in response (${bytes.length ? mime : "empty"})`);
     // Unnamed bytes have the format that was asked for.
-    if (!mime) mime = ruleFor(AUDIO_MIME, extra?.output_format || extra?.response_format || "mp3") || "audio/mpeg";
+    if (!mime) mime = ruleFor(AUDIO_MIME, extra?.upload_audio_format || extra?.output_format || extra?.response_format || "mp3") || "audio/mpeg";
     return { url: bytesToDataUrl(bytes, mime) };
   }
 
@@ -693,49 +724,134 @@ export class NanoClient {
     });
   }
 
-  /** POST /api/v1/audio/transcriptions (multipart; the audio form field MUST be "file"). */
+  /** Speech to text. Returns the text alone; `transcription` returns everything the provider said. */
   async transcribe(model, audioUrl, language, io = {}) {
+    const text = plainText(await this.transcription(model, audioUrl, language ? { language } : {}, io));
+    if (text == null) throw emptyResult("no transcription in response");
+    return text;
+  }
+
+  /**
+   * POST /api/v1/audio/transcriptions. Returns the provider's answer, which transcript.mjs reads. `fields` go
+   * out beside the model: language, response_format, timestamp_granularities, diarize.
+   *
+   * NanoGPT opens an https link itself, so a long recording goes out as one. With `link` false, and for any
+   * other source, the file is uploaded. The provider refuses a link that it cannot open (400), and then
+   * the file is uploaded once if it can be read from here.
+   *
+   * Some models answer with a job. As in audio(), io.onRunId(job) fires when there is one, and io.resume
+   * (that same object) skips the submit and its charge.
+   */
+  async transcription(model, source, fields = {}, { link = true, ...io } = {}) {
+    if (io.resume) return this._pollTranscription(io.resume, io);
+    const params = { model, ...fields }, asLink = link && /^https:/i.test(source);
+    let job = null, priced = false;
+    const read = async (r, call) => {
+      const onCost = (cost) => { priced = cost.usd != null; call.onCost(cost); };
+      const answer = await this._billedJson(r, { ...call, onCost }, { pricedLater: (body) => !!transcriptJob(body) });
+      job = transcriptJob(answer, fields);
+      if (job && priced !== (job.cost != null)) job.priced = priced; // a price in a header is not in the job
+      if (job) io.onRunId?.(job); // also when the caller stopped waiting, as for video
+      return answer;
+    };
+    const path = "/api/v1/audio/transcriptions";
+    const upload = (body) => this._submit(path, { body }, io, read, { startsJob: true });
+    let answer;
+    if (!asLink) answer = await upload(await this._soundForm(params, source, io));
+    else {
+      try {
+        answer = await this._postJson(path, { ...params, file_url: source }, io, read, { startsJob: true });
+      } catch (e) {
+        if (e?.status !== 400 || !submitRefused(e)) throw e;
+        const form = await this._soundForm(params, source, io).catch(() => null);
+        throwIfAborted(io.signal);
+        if (!form) throw e; // the refusal of the link says more than a file that cannot be read
+        answer = await upload(form);
+      }
+    }
+    return job ? this._pollTranscription(job, io) : answer;
+  }
+
+  /** The upload of a transcription. The file MUST be the field "file". */
+  async _soundForm(params, source, { signal } = {}) {
+    const tooBig = () => new NanoodleError("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; cut it with a Trim audio step, or use a public https link", { code: "body-too-large" });
     let bytes, mime;
-    if (isDataUrl(audioUrl)) {
-      ({ bytes, mime } = dataUrlBytes(audioUrl));
+    if (isDataUrl(source)) {
+      ({ bytes, mime } = dataUrlBytes(source));
     } else {
-      const downloaded = await downloadMedia(audioUrl, { fetch: this.fetch, signal: io.signal, what: "the audio to transcribe", noPage: true });
-      const r = downloaded.response;
-      bytes = downloaded.bytes;
+      const { bytes: loaded, response: r } = await downloadMedia(source, {
+        fetch: this.fetch, signal, what: "the audio to transcribe", noPage: true, maxBytes: TRANSCRIBE_MAX_BYTES,
+      }).catch((e) => { throw e?.tooLarge ? tooBig() : e; });
+      bytes = loaded;
       mime = ((r.headers && r.headers.get && r.headers.get("content-type")) || "audio/mpeg").split(";")[0];
     }
-    if (bytes.length > TRANSCRIBE_MAX_BYTES) {
-      throw new NanoodleError("this clip is too big to transcribe directly (~3.5 MB max) — nanoodle sends audio inline; use a shorter clip", { code: "body-too-large" });
-    }
+    if (bytes.length > TRANSCRIBE_MAX_BYTES) throw tooBig();
     const ext = ((mime || "audio/mp3").split("/")[1] || "mp3").split(";")[0];
-    const fd = new FormData();
-    fd.append("file", new Blob([bytes], { type: mime || "audio/mpeg" }), "audio." + ext);
-    fd.append("model", model);
-    if (language) fd.append("language", language);
-    // no explicit Content-Type — fetch sets the multipart boundary
-    const j = await this._submit("/api/v1/audio/transcriptions", { body: fd }, io, (r, call) => this._billedJson(r, call));
-    const text = j.transcription ?? j.text ?? j.data?.transcription ?? j.data?.text;
-    if (text == null) throw emptyResult("no transcription in response");
-    return Array.isArray(text) ? text.join(",") : wiredText(text);
+    const form = new FormData(); // no explicit Content-Type: fetch sets the multipart boundary
+    form.append("file", new Blob([bytes], { type: mime || "audio/mpeg" }), "audio." + ext);
+    for (const [name, value] of Object.entries(params)) {
+      if (Array.isArray(value)) for (const item of value) form.append(name + "[]", item);
+      else form.append(name, value);
+    }
+    return form;
+  }
+
+  /**
+   * Wait for a transcription job. The provider asks for up to 30 minutes and says how long to wait
+   * between checks. When the submit already said what it cost, nothing is counted here. `priced` in the job
+   * tells that where its own `cost` does not.
+   */
+  async _pollTranscription(accepted, { onPoll, onCost, signal } = {}) {
+    let { priced, ...job } = typeof accepted === "object" ? accepted : { runId: accepted };
+    priced ??= job.cost != null;
+    const runId = String(job.runId), every = this.pollIntervals.transcribe;
+    return this._withJob(runId, signal, async () => {
+      let headers;
+      const count = (s) => {
+        if (priced || !onCost) return;
+        priced = true;
+        const own = costWithHeaders(s, { headers });
+        onCost(own.usd == null && isRecord(s.data) ? { ...own, usd: costWithHeaders(s.data).usd } : own);
+      };
+      return this._pollJob({
+        path: "/api/transcribe/status", body: job, runId, signal, label: "transcription", every, cap: this.timeouts.transcribe,
+        // Asking again is free, and the transcript is paid for: only the time limit ends it.
+        maxFailures: Infinity,
+        pace: (r) => {
+          headers = r.headers;
+          return askedPause(r, every);
+        },
+        // The status can stand in two places, and one that is finished counts.
+        readStatus: (s) => {
+          const own = statusOf({ status: s.status });
+          return jobStage(own) === "done" ? own : statusOf(s);
+        },
+        report: (status, elapsedMs, s) => {
+          if (["done", "failed"].includes(jobStage(status))) count(s);
+          onPoll?.({ status: status.toLowerCase(), elapsedMs, runId });
+        },
+      });
+    });
   }
 
   /**
    * Download hosted media (CDN — no auth headers) and inline it as a data: URL.
    * Used when a chat audio part needs base64 bytes but the upstream node produced an https URL.
+   * `page`: a web page is what is wanted, and no sign of a missing file.
    */
-  async fetchMediaDataUrl(url, { signal } = {}) {
-    const { bytes, response: r } = await downloadMedia(url, { fetch: this.fetch, signal, what: "media to inline", noPage: true });
+  async fetchMediaDataUrl(url, { signal, page = false } = {}) {
+    const { bytes, response: r } = await downloadMedia(url, { fetch: this.fetch, signal, what: "media to inline", noPage: true, page });
     return bytesToDataUrl(bytes, mediaTypeOf(r) || undefined); // sniffs magic bytes when the CDN's content-type is generic
   }
 
   /**
    * Make a provider media URL usable outside this client (see content-url.mjs). `runId` names the
-   * paid job in an error.
+   * paid job in an error, and `json` says that the file may be JSON.
    */
-  async resolveContentUrl(url, { signal, runId } = {}) {
+  async resolveContentUrl(url, { signal, runId, json } = {}) {
     const { Authorization, "User-Agent": agent } = this._headers();
     return resolveProviderMediaUrl(url, {
-      baseUrl: this.baseUrl, fetch: this.fetch, apiKey: this.apiKey, signal, runId,
+      baseUrl: this.baseUrl, fetch: this.fetch, apiKey: this.apiKey, signal, runId, json,
       // The one header a file host needs to know the caller by.
       authHeaders: { ...(Authorization ? { Authorization } : {}), ...(agent ? { "User-Agent": agent } : {}) },
     });

@@ -61,11 +61,12 @@ export function runResumableMedia(options: {
   jobs: Map<string, any>;
   key?: string;
   sig?: any;
-  /** "runId" for video and 3D, "job" for audio. */
+  /** "runId" for video and 3D, "job" for audio and transcriptions. */
   idField: string;
   signal?: AbortSignal;
   run: (options: { resume?: any; onRunId: (id: any) => void }) => Promise<any>;
-  resolve: (url: string) => any | Promise<any>;
+  /** What to do with the finished result: a link, or the answer to a transcription. */
+  resolve: (result: any) => any | Promise<any>;
   onTerminalFailure?: () => void;
 }): Promise<any>;
 
@@ -76,8 +77,10 @@ export function resizeCropImage(url: string, mode: string, width: number | strin
   options?: { fetch?: typeof fetch; signal?: AbortSignal }): Promise<string>;
 /** The mask on black at the size of the source picture, as a PNG data: URL. */
 export function maskToSource(maskUrl: string, sourceUrl: string, options?: { fetch?: typeof fetch; signal?: AbortSignal }): Promise<string>;
-/** 16-bit mono WAV. */
-export function encodeWavMono(samples: ArrayLike<number>, sampleRate: number): Uint8Array;
+/** 16-bit WAV, mono unless `channels` says otherwise. The samples of the channels take turns. */
+export function encodeWavMono(samples: ArrayLike<number>, sampleRate: number, channels?: number): Uint8Array;
+/** The `sound` of the context of a Trim or Extract audio step, from the types of the steps its result is wired to. */
+export function soundFor(consumers: string[]): number | "fit" | "full";
 
 export function mediaArrayBuffer(url: string, signal?: AbortSignal): Promise<ArrayBuffer>;
 export function watchLocalVideo(video: HTMLVideoElement): void;

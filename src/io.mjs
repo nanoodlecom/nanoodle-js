@@ -1,10 +1,11 @@
-import { model3dInputMods } from "./catalog.mjs";
+import { model3dInputMods, takesNoPrompt } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { NODE_TYPES, displayName, lockedNode, nodeName, optionalNode, topoSort, wiredFramesFloor, MAX_FRAMES } from "./graph.mjs";
+import { NODE_TYPES, displayName, lockedNode, nodeName, optionalNode, topoSort, wiredFramesFloor, MAX_FRAMES, soundPorts } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
-import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
-import { MEDIA_INPUT_KINDS, choiceOptions, scalarText, wholeNumber } from "./values.mjs";
+import { INPUT_SPECS, SETTING_SPECS, mixSettings } from "./io-specs.mjs";
+import { savedFields } from "./texture-recipe.mjs";
+import { MEDIA_INPUT_KINDS, choiceOptions, fieldValue, scalarText, wholeNumber } from "./values.mjs";
 
 export { INPUT_SPECS, SETTING_SPECS, MEDIA_INPUT_KINDS };
 
@@ -57,6 +58,7 @@ function wireIndex(graph) {
   }
   return {
     fed: (id, port) => into.has(id) && into.get(id).has(port),
+    ports: (id) => [...into.get(id) ?? []],
     hasOutgoing: (id) => from.has(id),
     /** The graph restricted to wires leaving `id`, for wiredFramesFloor. */
     outgoing: (id) => ({ links: from.get(id) || [] }),
@@ -74,7 +76,7 @@ export function deriveInputs(graph, catalog = null) {
   const { fed } = wireIndex(graph);
   const entries = [];
   const mk = (n, field, label, kind, optional, specDef) => {
-    const cur = n.fields[field];
+    const cur = savedFields(n)[field];
     return {
       nodeId: n.id, field, label, kind, optional: !!optional || optionalNode(n),
       def: cur != null && String(cur) !== "" ? scalarText(cur) : specDef,
@@ -95,7 +97,7 @@ export function deriveInputs(graph, catalog = null) {
       continue;
     }
     if (n.type === "inpaint") {
-      if (!fed(n.id, "prompt")) entries.push(mk(n, "prompt", "What to paint in", "textarea", false));
+      if (!fed(n.id, "prompt")) entries.push(mk(n, "prompt", "What to paint in", "textarea", !fed(n.id, "model") && takesNoPrompt(catalog, n.fields.model)));
       // image and/or mask surface whenever not wired (SPEC-io). The app's combined brush widget
       // captures both at once when neither is wired; the library derives two plain image inputs —
       // dropping the mask half would make such graphs un-runnable (the sink needs a mask, and
@@ -122,8 +124,10 @@ export function deriveInputs(graph, catalog = null) {
     if (!specs) continue;
     for (const s of specs) {
       if (fed(n.id, s.f)) continue;
-      const optional = s.optional || (n.type === "endpoint" && s.f === "prompt" && fed(n.id, "text"));
-      entries.push(mk(n, s.f, s.label, s.kind, optional, s.def));
+      const optional = s.optional || (n.type === "endpoint" && s.f === "prompt" && ["text", "image", "audio", "video"].some((port) => fed(n.id, port)));
+      // The public link of a 3D input stands in for the file.
+      const def = n.type === "mupload" ? String(n.fields.url ?? "").trim() || undefined : s.def;
+      entries.push(mk(n, s.f, s.label, s.kind, optional, def));
     }
   }
   // Friendly keys: a node's custom name labels its input when it contributes exactly one
@@ -271,6 +275,14 @@ function lockedInput(graph, userKey) {
 
 /* ============================== OUTPUTS ============================== */
 
+/** The port that has a step's result. An endpoint and Render 3D fill one of several, and a 3D job need not return a mesh: only the run knows. */
+export function mainPort(node, out) {
+  const ports = NODE_TYPES[node.type].outputs;
+  if (node.type === "endpoint") return endpointOutPort(node, out);
+  if (node.type === "render3d" || node.type === "model3d") return ports.find((p) => Object.hasOwn(out, p.name)) ?? ports[0];
+  return ports[0];
+}
+
 /**
  * Output nodes = nodes with outputs and no outgoing link (sinks).
  * Keyed by display name; duplicates suffixed " 2", " 3" in topological order. Always also
@@ -307,7 +319,7 @@ export function deriveOutputs(graph) {
     }
     // The authored endpoint route predicts the port before run-time wires or settings.
     if (n.type === "endpoint") ports = [endpointOutPort(n)];
-    if (n.type === "render3d" && n.fields?.mode === "video") ports = [ports[1], ports[0]];
+    if (n.type === "render3d" && fieldValue(n, "mode") === "video") ports = [ports[1], ports[0]];
     return { key, nodeId: n.id, type: n.type, ports };
   });
 }
@@ -316,16 +328,17 @@ export function deriveOutputs(graph) {
 
 /**
  * Derive overridable settings: SETTING_SPECS fields that aren't wired.
- * @returns [{ key, nodeId, field, kind, label, def, options?, open?, min?, max?, title, locked? }]
+ * @returns [{ key, nodeId, field, kind, label, def, options?, open?, min?, max?, when?, title, locked? }]
  */
 export function deriveSettings(graph) {
   const out = [];
   const wires = wireIndex(graph);
   for (const n of graph.nodes) {
     if (n.unknown) continue;
-    const specs = SETTING_SPECS[n.type];
+    let specs = SETTING_SPECS[n.type];
     if (!specs) continue;
-    const preset = n.type === "slice-3d" && n.fields.preset === "character" ? CHARACTER_SLICE_DEFAULTS : {};
+    if (n.type === "mixaudio") specs = [...specs, ...soundPorts(wires.ports(n.id)).flatMap(mixSettings)];
+    const preset = n.type === "slice-3d" && fieldValue(n, "preset") === "character" ? CHARACTER_SLICE_DEFAULTS : {};
     for (const s of specs) {
       if (wires.fed(n.id, s.f)) continue; // wired knob is decided upstream
       const cur = n.fields[s.f];
@@ -341,6 +354,7 @@ export function deriveSettings(graph) {
         ...(s.open ? { open: true } : {}),
         ...(min != null ? { min } : {}),
         ...(s.max != null ? { max: s.max } : {}),
+        ...(s.when ? { when: [...s.when] } : {}),
         title: displayName(n),
         ...(lockedNode(n) ? { locked: true } : {}), // listed for reading; run() refuses to override it
       });
