@@ -1469,7 +1469,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | --- | --- |
 | `extractaudio`, `soundtrack`, `mixaudio` | `ffmpeg` |
 | `vframes` | `ffmpeg`, `ffprobe` |
-| `tts` with a [voice sample](#a-voice-sample) that goes out as a file and is no WAV | `ffmpeg`. With `ffprobe` a short MP3 stays as it is. |
+| `tts` with a [voice sample](#a-voice-sample) that goes out as a file and is no WAV | `ffmpeg`. A short MP3 stays as it is. |
 | `videosound` with a wire from its `audio` | `ffmpeg` |
 | `transcribe`, `remix` and the video steps with a sound in the graph that is no WAV and [too large](#sounds-that-share-a-request) to go out as it is | `ffmpeg` |
 | `trimvideo`, `overlayvideo`, `combine` with `dedup` on, which is the default | `ffmpeg`, `ffprobe`, an H.264 encoder |
