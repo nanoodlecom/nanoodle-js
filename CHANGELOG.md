@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.23.0 (unreleased)
+## 0.23.0 (2026-12-26)
 
 ### Added
 - For a page that hosts the runners: `ctx.resume` picks up a 3D job by its `runId`. The step then needs none of its inputs and sends nothing that costs money. `NanoClient.video` takes `resume` in its options too.
