@@ -72,5 +72,70 @@
     "expect": {
       "report": { "inputs": [{"key": "Image", "field": "image", "optional": true}, {"key": "Prompt", "field": "prompt", "optional": true}] }
     }
+  },
+  {
+    "name": "a-wire-may-name-another-model",
+    "note": "what the saved model needs is not required when a wire goes into model",
+    "command": "inspect",
+    "catalog": { "model3d": [{"id": "from-a-picture", "architecture": {"input_modalities": ["image"], "output_modalities": ["3d"]}}] },
+    "graph": {
+      "nodes": [
+        {"id": "m", "type": "text", "fields": {"text": "from-words"}},
+        {"id": "v", "type": "model3d", "fields": {"model": "from-a-picture"}}
+      ],
+      "links": [{"id": "l", "from": {"node": "m", "port": "text"}, "to": {"node": "v", "port": "model"}}]
+    },
+    "expect": { "report": {"inputs": {"$contains": {"nodeId": "v", "field": "image", "optional": true}}} }
+  },
+  {
+    "name": "wired-model-needs-no-picture",
+    "note": "the saved model works from a picture, the one on the wire from words, so the run is not refused",
+    "catalog": {
+      "model3d": [
+        {"id": "from-a-picture", "architecture": {"input_modalities": ["image"], "output_modalities": ["3d"]}},
+        {"id": "from-words", "architecture": {"input_modalities": ["text"], "output_modalities": ["3d"]}}
+      ]
+    },
+    "assets": { "glb": {"base64": "Z2xURgIAAABtZXNo"} },
+    "graph": {
+      "nodes": [
+        {"id": "m", "type": "text", "fields": {"text": "from-words"}},
+        {"id": "v", "type": "model3d", "name": "Out", "fields": {"model": "from-a-picture", "prompt": "a cat"}}
+      ],
+      "links": [{"id": "l", "from": {"node": "m", "port": "text"}, "to": {"node": "v", "port": "model"}}]
+    },
+    "routes": [
+      { "method": "POST", "path": "^/api/generate-video$", "json": {"runId": "r1", "cost": 0.1} },
+      {
+        "path": "^/api/video/status",
+        "json": { "data": {"status": "COMPLETED", "output": {"kind": "3d", "video": {"url": "{{other}}/m.glb"}}} }
+      },
+      { "origin": "other", "path": "^/m.glb$", "asset": "glb", "record": false }
+    ],
+    "expect": {
+      "outputs": { "Out": {"$media": "model/gltf-binary"} },
+      "requests": [
+        { "method": "POST", "path": "/api/generate-video", "bodyExact": {"model": "from-words", "prompt": "a cat"} },
+        { "path": "/api/video/status?requestId=r1" }
+      ]
+    }
+  },
+  {
+    "name": "wired-model-needs-a-picture",
+    "note": "the other way round, the run is refused before anything is sent",
+    "catalog": {
+      "model3d": [
+        {"id": "from-a-picture", "architecture": {"input_modalities": ["image"], "output_modalities": ["3d"]}},
+        {"id": "from-words", "architecture": {"input_modalities": ["text"], "output_modalities": ["3d"]}}
+      ]
+    },
+    "graph": {
+      "nodes": [
+        {"id": "m", "type": "text", "fields": {"text": "from-a-picture"}},
+        {"id": "v", "type": "model3d", "fields": {"model": "from-words", "prompt": "a cat"}}
+      ],
+      "links": [{"id": "l", "from": {"node": "m", "port": "text"}, "to": {"node": "v", "port": "model"}}]
+    },
+    "expect": { "exit": 1, "runError": {"code": "missing-input", "message": {"$re": "^Connect an image first\\."}}, "refused": "v" }
   }
 ]

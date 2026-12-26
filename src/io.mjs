@@ -89,11 +89,11 @@ export function deriveInputs(graph, catalog = null) {
     // so runs use the stored values.
     if (lockedNode(n)) continue;
     if (n.type === "model3d") {
-      const mods = model3dInputMods(catalog, n.fields.model);
+      const mods = model3dInputMods(catalog, n.fields.model), wired = fed(n.id, "model"); // a wire may name a model that needs something else
       if (mods.image && !fed(n.id, "image") && (mods.mesh || !mods.text || catalog || n.fields.image)) {
-        entries.push(mk(n, "image", "Image", "image", mods.text || mods.mesh));
+        entries.push(mk(n, "image", "Image", "image", mods.text || mods.mesh || wired));
       }
-      if (mods.text && !fed(n.id, "prompt")) entries.push(mk(n, "prompt", "Prompt", "textarea", mods.image));
+      if (mods.text && !fed(n.id, "prompt")) entries.push(mk(n, "prompt", "Prompt", "textarea", mods.image || wired));
       continue;
     }
     if (n.type === "inpaint") {

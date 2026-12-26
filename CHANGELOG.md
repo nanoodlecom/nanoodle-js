@@ -15,6 +15,7 @@
 - The conversion of `ideogram/vector` counts as 0.625 of the listed price, no longer as $0.17.
 - A picture for Bria Upscale Exact is made smaller when more than its 72 megapixels would come out. The factor of an upscaler counts by the size that goes out, no longer by the saved one.
 - A `model3d` step without the 3D file that it needs says “Connect a 3D file first.”, no longer “a model”.
+- A `model3d` step whose model comes on a wire runs without the picture or the prompt that only the saved model needs.
 - VP9 without a named matrix is read as BT.601 at any size, as a browser does. It used to be BT.709 from 720 lines on.
 
 ## 0.21.0 (unreleased)
