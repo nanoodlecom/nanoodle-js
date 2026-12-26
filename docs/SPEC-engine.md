@@ -505,7 +505,7 @@ A length, size, shape, frame rate, number of samples or token limit is empty whe
 | `tvideo`, `ivideo`, `vedit` | `ref1…`, `refvideo1…`, `refaudio1…`, `middle1…` | Left out, with the warning `input-dropped` |
 | `endpoint` | every one. It always gets a list, also when that holds one picture | — |
 
-- A value on a media port that is neither a link with a host nor a data URL is refused with `invalid-input` before the request, and before the run when it is a [known text](#checks-before-a-run). A data URL is `data:`, no white space up to the first `;` or `,`, and a comma: "Data: 7, roughly" is a text. A blank text brings nothing. Only `endpoint` gets any other text as it came, because its server can know a file by a name.
+- A value on a media port that is no link with a host, no [link of the provider](#results-in-an-answer) and no data URL is refused with `invalid-input` before the request, and before the run when it is a [known text](#checks-before-a-run). A data URL is `data:`, no white space up to the first `;` or `,`, and a comma: "Data: 7, roughly" is a text. A blank text brings nothing. Only `endpoint` gets any other text as it came, because its server can know a file by a name.
 - A hosted file that has to be read before the request, such as a sound for `llm` or `transcribe`, is read without a key. An error status or a page fails the step with `download`, and nothing is paid.
 - A link to this computer or its network has [rules of its own](#links-to-this-computer-or-its-network).
 
