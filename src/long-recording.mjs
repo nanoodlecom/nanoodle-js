@@ -2,14 +2,14 @@
  * A recording that cannot go to a Transcribe model in one request goes in parts, cut where it is quiet, one paid request
  * each: 15 minutes of Opus in an OGG file for the models that read it, else under two minutes of 16 kHz WAV.
  */
-import { cutWav, emptyWav, parseWav, soundSeconds, SPEECH_RATE } from "./audio-ops.mjs";
+import { cutWav, emptyWav, soundSeconds, SPEECH_RATE } from "./audio-ops.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, findProgram, isFinal, openOutput, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
 import { isNode } from "./http.mjs";
 import { dataUrlBytes, isDataUrl, sniffMime, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { mark, MOST_PARTS } from "./paid-parts.mjs";
-import { statedSeconds } from "./sound-files.mjs";
+import { parseWav, statedSeconds } from "./sound-length.mjs";
 
 /** Models that were tried with Opus in an OGG file and read it. */
 const READS_OGG = /^(?:nvidia\/parakeet-tdt|gemini-transcribe-1$|voxtral-mini-transcribe|qwen\/qwen3-asr-|elevenlabs\/scribe-v3$|Whisper-Large-V3$|whisper-1$|microsoft\/mai-transcribe-2\.5$)/;
@@ -29,6 +29,12 @@ const KINDS = { mpeg: "MP3", mp4: "M4A", opus: "OGG" };
 function kindOf(type) {
   const [found] = /wav|mpeg|mp3|ogg|opus|flac|webm|aac|m4a|mp4/.exec(type ?? "") ?? [""];
   return KINDS[found] ?? found.toUpperCase();
+}
+
+/** The media type of a sound to send: the one it comes with, or else what its first bytes show. "" when neither tells. */
+export function soundType(bytes, type = "") {
+  const both = [type, sniffMime(bytes)];
+  return both.find(kindOf) ?? both.find((one) => /^(?:audio|video)\/./.test(one)) ?? "";
 }
 
 const longest = (row) => +row?.supported_parameters?.max_duration_seconds || Infinity;
@@ -91,7 +97,7 @@ async function decodedByFfmpeg(bytes, url, dir, signal) {
   catch (e) { throw isFinal(e) ? e : unread(e); }
   const handle = await openOutput(raw), { size } = await handle.stat();
   return {
-    seconds: size / 2 / SPEECH_RATE,
+    seconds: Math.min(size / 2 / SPEECH_RATE, statedSeconds(bytes, { onlySound: true }) ?? Infinity), // without the silence that fills the last packet
     async read(from, count) {
       const { bytesRead, buffer } = await handle.read(new Uint8Array(count * 2), 0, count * 2, from * 2);
       return new Int16Array(buffer.buffer, 0, bytesRead >> 1);
@@ -160,7 +166,7 @@ const withFolder = (work) => (isNode() ? withTemp(work) : work(null));
 export async function transcribeInParts({ bytes, type, url = "" }, { model, row, fields, ask, run, progress, signal }) {
   const measured = bytes.length > TRANSCRIBE_MAX_BYTES || (bytes.length > MEASURED_BYTES && longest(row) < Infinity);
   const seconds = measured ? await soundSeconds(bytes, url, signal) : null;
-  if (!goesInParts({ model, row, type: kindOf(type) ? type : sniffMime(bytes), bytes: bytes.length, seconds })) return null;
+  if (!goesInParts({ model, row, type, bytes: bytes.length, seconds })) return null;
   return withFolder(async (dir) => {
     const sound = await openRecording(bytes, url, dir, signal);
     try {

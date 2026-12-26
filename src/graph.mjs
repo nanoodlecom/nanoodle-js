@@ -2,9 +2,10 @@ import { NanoodleError } from "./errors.mjs";
 import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { RUN_IF, planBranches, takesRunIf } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
-import { COMPETING_INPUT_WIRES, competingInputIssues, staticCompetingInputIssues } from "./input-wires.mjs";
+import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
 import { pictureNumber } from "./picture-sets.mjs";
 import { isSettingPort } from "./setting-ports.mjs";
+import { staticCompetingInputIssues } from "./shared-inputs.mjs";
 import { splitNames } from "./split-text.mjs";
 
 /* Dynamic input-port families also used by the runners to collect their values. */

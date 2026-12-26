@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { shareRoom } from "../src/fitted-sound.mjs";
 import { encodeWavMono } from "../src/local-media.mjs";
-import { joinSounds, mp3Frames, statedSeconds } from "../src/sound-files.mjs";
+import { joinSounds, mp3Frames } from "../src/sound-files.mjs";
+import { statedSeconds } from "../src/sound-length.mjs";
 
 const text = (s) => [...s].map((c) => c.charCodeAt(0));
 /** An MP3 of silent frames: MPEG 1, 44.1 kHz, 128 kbit/s, mono, 417 bytes each. `tag` goes into a first frame that describes the file. */

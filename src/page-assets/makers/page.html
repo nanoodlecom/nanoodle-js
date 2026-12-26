@@ -25,7 +25,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 -->
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LjdkOuAhsgM/Pm5SwsHG312kkIaz9oAGO6fjhQDT8YU='; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/prYWucrjFv7Wsz/eEVxUelwT/tfdn9LTJgQ+9ekmnw='; require-trusted-types-for 'script'; trusted-types 'none'">
 <script>
 "use strict";
 const modules = {};
@@ -110,6 +110,9 @@ function isDataUrl(value) {
   return typeof value === "string" && /^data:/i.test(value);
 }
 
+/** Is this text a file in an address, and not words such as "Data: 7, roughly"? */
+const holdsFile = (text) => /^data:[^\s,;]*(?:;[^,]*)?,/i.test(text);
+
 /** The bytes of a percent-encoded text. As in a browser, a percent sign that starts no escape stands for itself: width="50%". */
 function percentBytes(text) {
   const bytes = new TextEncoder().encode(text);
@@ -137,7 +140,7 @@ function dataUrlBytes(url) {
   }
   return { bytes: percentBytes(body), mime };
 }
-return { get bytesToBase64() { return bytesToBase64; }, get base64ToBytes() { return base64ToBytes; }, get isDataUrl() { return isDataUrl; }, get dataUrlBytes() { return dataUrlBytes; } };
+return { get bytesToBase64() { return bytesToBase64; }, get base64ToBytes() { return base64ToBytes; }, get isDataUrl() { return isDataUrl; }, get holdsFile() { return holdsFile; }, get dataUrlBytes() { return dataUrlBytes; } };
 })();
 
 // ---------- stage-kit.mjs

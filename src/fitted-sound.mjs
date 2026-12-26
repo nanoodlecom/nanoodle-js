@@ -3,7 +3,7 @@
  * step that hears speech gets a copy in mono at 16 kHz. All other steps get the best copies that fit into one request
  * together, next to their pictures.
  */
-import { cutInPage, parseWav, soundCopies, soundSeconds, soundThatFits, SPEECH_RATE, trimAudioToWav } from "./audio-ops.mjs";
+import { cutInPage, soundCopies, soundSeconds, soundThatFits, SPEECH_RATE, trimAudioToWav } from "./audio-ops.mjs";
 import { remixTrack } from "./audio-params.mjs";
 import { catItem, modelId, modelOpts } from "./catalog.mjs";
 import { isNode } from "./http.mjs";
@@ -11,6 +11,7 @@ import { INLINE_IMAGE_BUDGET } from "./image-fit.mjs";
 import { checkHeldRecording } from "./long-recording.mjs";
 import { dataUrlBytes, isDataUrl, MEDIA_INLINE_MAX, requestTooLarge, sniffMime, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { fitsAlone, leastSound, LONGEST_SOUND } from "./sound-files.mjs";
+import { parseWav } from "./sound-length.mjs";
 import { videoEntry, videoFilled, videoJobOpts, videoWires } from "./video-reference.mjs";
 
 const HEARS_SPEECH = /^(?:transcribe|llm|lipsync)$/, SENDS_SOUND = /^(?:remix|tvideo|ivideo|vedit|endpoint)$/;

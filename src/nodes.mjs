@@ -6,8 +6,7 @@ import { airParams } from "./air.mjs";
 import { audioParams, filledText, remixTrack } from "./audio-params.mjs";
 import { catItem, chatModelCan, modelId as mdl, modelOpts, model3dInputMods, model3dReturns, MODEL3D_IMAGE_DEFAULT, takesNoPrompt } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
-import { MESH_MODE_MODELS } from "./model-rules.mjs";
-import { checkJsonSettings, glbSetting, meshFor, placePictures, planPictures, unopenedMesh } from "./model3d-request.mjs";
+import { checkJsonSettings, glbSetting, meshFor, placePictures, planPictures, settingsInUse, unopenedMesh } from "./model3d-request.mjs";
 import { withKinds } from "./model3d-result.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx, soundPorts } from "./graph.mjs";
@@ -44,7 +43,8 @@ import { withMusicFiles } from "./music-files.mjs";
 import { ownMask } from "./own-mask.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { orPlain, ownSides, plainQr } from "./qr-code.mjs";
-import { picturesAsked } from "./picture-sets.mjs";
+import { takesList } from "./picture-lists.mjs";
+import { firstOfEach, picturesAsked } from "./picture-sets.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { transcriptFields, transcriptSource, transcriptText } from "./transcript.mjs";
 import { jobOptions, soundJobOpts, videoJobRow } from "./video-jobs.mjs";
@@ -445,6 +445,18 @@ function articleMedia(value) {
 /** An option as the drawing modules spell it. */
 const word = (value) => String(value ?? "").trim().toLowerCase();
 
+/** The outputs of a finished 3D job. `returns` and `picture`: what its model gives back (model3d-result.mjs). */
+async function model3dFiles(result, ctx, returns, picture) {
+  if (typeof result === "string") return { model: result };
+  const report = returns?.includes("json");
+  const { url, assets, text } = await withKinds(result, async (link, opts) => ctx.fileKind?.(link, { json: !returns || report, ...opts }));
+  const out = { ...(url ? { model: url } : {}), ...assetOutputs(assets, url, "model3d", { picture, report }), ...(text ? { text } : {}) };
+  if (Object.keys(out).every((port) => port === "assets")) {
+    noteChanged(ctx, "output-missing", "the job returned no 3D model. The assets output lists what it did return");
+  }
+  return out;
+}
+
 const STEPS = {
   "slice-3d": slice3d,
   "sprite-stack-render": renderSpriteStack,
@@ -662,7 +674,7 @@ const STEPS = {
   },
 
   async edit(n, inp, ctx) {
-    let imgs = collectPorts(inp, EDIT_IMG_RE);
+    let imgs = collectPorts(takesList(n, "image", ctx.catalog) ? inp : firstOfEach(inp), EDIT_IMG_RE);
     // cap to the model's max_input_images (item present but silent → 1; absent → no cap):
     // a baked graph can carry more refs than a later-swapped model composites
     const m = catItem(ctx.catalog, "image", mdl(n));
@@ -834,22 +846,22 @@ const STEPS = {
     const model = String((n.fields && n.fields.model) || "").trim() || MODEL3D_IMAGE_DEFAULT;
     const catalog = ctx?.catalog;
     const mods = model3dInputMods(catalog, model);
-    const { returns, picture } = model3dReturns(catalog, model);
+    const { returns, picture } = model3dReturns(catalog, model), job = { mediaKind: "model3d", wantAssets: true, returns };
+    if (ctx?.resume) return model3dFiles(await ctx.video(model, "", { ...job, resume: ctx.resume }, null), ctx, returns, picture);
     const prompt = promptOf(n, inp);
     const mesh = meshFor(model, inp.model || "");
     if (prompt && !mods.text && ctx && ctx.progress) {
       ctx.progress("This model takes an image only — the prompt stays, but this run ignores it.");
     }
     if (inp.image && !mods.image) noteDropped(ctx, "This model takes a 3D file only — the image wire stays, but this run ignores it.");
-    const wired = { image: n.fields.image, ...inp }; // a blank wire counts as no picture
-    const ports = Object.keys(wired).filter((port) => EDIT_IMG_RE.test(port) && filledText(wired[port])).map(portIdx).sort((a, b) => a - b);
-    const plan = planPictures({ catalog, model, wired: ports, mesh: !!mesh, reference: !!inp.reference });
-    if (plan.left) noteDropped(ctx, `${plan.left} view image(s) left out — without a model catalog nanoodle cannot tell how this model takes them`);
-    const settings = { ...modelOpts(n) };
-    if (mesh) {
-      settings.model_url = mesh; // the wire wins over a static modelOpts copy
-      if (MESH_MODE_MODELS.has(model)) settings.input_mode = "mesh";
-    }
+    // The pictures at each port. A blank wire counts as none, and one from `images` can bring several.
+    const wired = new Map(Object.entries({ image: n.fields.image, ...inp }).filter(([port]) => EDIT_IMG_RE.test(port))
+      .map(([port, value]) => [portIdx(port), [value].flat().filter(filledText)]).filter(([, list]) => list.length));
+    const plan = planPictures({ catalog, model, counts: new Map([...wired].map(([port, list]) => [port, list.length])), mesh: !!mesh, reference: !!inp.reference });
+    if (plan.left) noteDropped(ctx, `dropped ${plan.left} reference image(s) over this model's limit of ${plan.views.length}`);
+    const { settings, idle } = settingsInUse(modelOpts(n), { catalog, model, mesh: !!mesh });
+    for (const entry of idle) noteChanged(ctx, "setting-dropped", notSentMessage(entry, model));
+    if (mesh) settings.model_url = mesh; // the wire wins over a static modelOpts copy
     const readers = ctx?.meshReaders ?? [], unopened = unopenedMesh(settings, model, readers), glb = glbSetting(settings, catalog, model, readers);
     if (unopened) noteChanged(ctx, "file-not-opened", unopened);
     if (glb) {
@@ -859,23 +871,14 @@ const STEPS = {
     }
     checkJsonSettings(placePictures(settings, plan, () => null, null), catalog, model);
     // The wired pictures go out in this order: the single one or the views, then the reference.
-    const sent = [...new Set([...(plan.image == null ? [] : [plan.image]), ...plan.views.map((v) => v.port)])];
-    const pictures = sent.map((port) => ({ url: wired[port === 1 ? "image" : "image" + port], what: plan.views.length ? "view image" : "source image" }));
+    const sent = [...(plan.image == null ? [] : [{ port: plan.image, nth: 0 }]), ...plan.views];
+    const pictures = sent.map(({ port, nth }) => ({ url: wired.get(port)[nth], what: plan.views.length ? "view image" : "source image" }));
     if (plan.reference) pictures.push({ url: inp.reference, what: "reference image" });
     const result = await sendPictures(n, pictures, { model: inlineLength(mesh), text: textLength(prompt) }, ctx, (urls) => ctx.video(model, mods.text ? prompt : "", {
-      extra: placePictures(settings, plan, (port) => urls[sent.indexOf(port)], urls[sent.length]),
-      mediaKind: "model3d",
-      wantAssets: true,
-      returns,
-    }, plan.image == null ? null : urls[sent.indexOf(plan.image)]));
-    if (typeof result === "string") return { model: result };
-    const report = returns?.includes("json");
-    const { url, assets, text } = await withKinds(result, async (link, opts) => ctx.fileKind?.(link, { json: !returns || report, ...opts }));
-    const out = { ...(url ? { model: url } : {}), ...assetOutputs(assets, url, "model3d", { picture, report }), ...(text ? { text } : {}) };
-    if (Object.keys(out).every((port) => port === "assets")) {
-      noteChanged(ctx, "output-missing", "the job returned no 3D model. The assets output lists what it did return");
-    }
-    return out;
+      ...job,
+      extra: placePictures(settings, plan, (picture) => urls[sent.indexOf(picture)], urls[sent.length]),
+    }, plan.image == null ? null : urls[0]));
+    return model3dFiles(result, ctx, returns, picture);
   },
 
   // 🔌 Custom endpoint: POST to the graph's own URL. ctx.fetch so tests can point it at a mock.
@@ -891,6 +894,8 @@ const STEPS = {
  * Every runner checks its requirements first, so callers that drive one directly are covered too.
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
+  // A job that is only picked up was checked when it was sent, and a page that was opened again has no more than its id.
+  if (type === "model3d" && ctx?.resume) return run(n, inp, ctx);
   checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, textWired: ctx?.textWired });
   if (NODE_TYPES[type].network || type === "endpoint") {
     await checkSoundLength(n, inp, ctx?.catalog, mediaOpts(ctx));

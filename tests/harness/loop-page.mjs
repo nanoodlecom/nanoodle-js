@@ -11,7 +11,7 @@ import { abortReason } from "../../src/deadline.mjs";
 import { NanoodleError } from "../../src/errors.mjs";
 import { chatLimit, pickedEffort } from "../../src/makers.mjs";
 import { makerJob } from "../../src/nodes.mjs";
-import { Cdp, findChromium, lockIn, waitForDevTools } from "../../src/chromium.mjs";
+import { Cdp, ENDS_WITH_US, findChromium, lockIn, waitForDevTools } from "../../src/chromium.mjs";
 
 export const LOOP_PAGE = readFileSync(new URL("../../src/page-assets/makers/page.html", import.meta.url), "utf8");
 const ADDRESS = "http://makers.invalid/";
@@ -35,9 +35,9 @@ export async function openLoop(html, signal) {
   const profile = mkdtempSync(join(tmpdir(), "nanoodle-loop-"));
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/key|token|secret|passw|credential/i.test(name)));
   Object.assign(env, lockIn(profile));
-  const child = spawn(await findChromium(), ["--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`,
+  const child = spawn(await findChromium(), ["--headless=new", ...ENDS_WITH_US.flags, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`,
     ...(process.env.NANOODLE_CHROME_NO_SANDBOX === "1" ? ["--no-sandbox"] : []), "--no-first-run", "--disable-background-networking", "--disable-gpu",
-    "--host-resolver-rules=MAP * ~NOTFOUND", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "about:blank"], { env, stdio: ["ignore", "ignore", "pipe"] });
+    "--host-resolver-rules=MAP * ~NOTFOUND", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "about:blank"], { env, stdio: ["ignore", "ignore", "pipe", ...ENDS_WITH_US.pipes] });
   const exited = new Promise((resolve) => child.once("close", resolve));
   let ws, closing, said = "";
   child.stderr.on("data", (chunk) => { said = (said + chunk).slice(-4000); });

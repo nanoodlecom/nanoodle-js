@@ -1,7 +1,7 @@
 import { isAnswer, isRunIf } from "./branches.mjs";
 import { model3dInputMods, modelId, modelOpts, takesNoPrompt } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { displayName, lockedNode, nodeName, optionalNode, outputPorts, topoSort, wiredFramesFloor, MAX_FRAMES, keyframePorts, soundPorts } from "./graph.mjs";
+import { displayName, EDIT_IMG_RE, lockedNode, nodeName, optionalNode, outputPorts, topoSort, wiredFramesFloor, MAX_FRAMES, keyframePorts, soundPorts } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
 import { INPUT_SPECS, SETTING_SPECS, keyframeSetting, mixSettings } from "./io-specs.mjs";
@@ -74,7 +74,7 @@ function wireIndex(graph) {
  * @returns [{ key, nodeId, field, kind, label, optional, def, options?, title }]
  */
 export function deriveInputs(graph, catalog = null) {
-  const { fed } = wireIndex(graph);
+  const { fed, ports } = wireIndex(graph);
   const entries = [];
   const mk = (n, field, label, kind, optional, specDef) => {
     const cur = savedFields(n)[field];
@@ -90,11 +90,12 @@ export function deriveInputs(graph, catalog = null) {
     // so runs use the stored values.
     if (lockedNode(n)) continue;
     if (n.type === "model3d") {
-      const mods = model3dInputMods(catalog, n.fields.model), wired = fed(n.id, "model"); // a wire may name a model that needs something else
+      const mods = model3dInputMods(catalog, n.fields.model), wired = fed(n.id, "model"); // a 3D file, or the name of a model that needs something else
+      const pictureWired = ports(n.id).some((port) => EDIT_IMG_RE.test(port)), pictured = pictureWired || !!String(n.fields.image ?? "").trim();
       if (mods.image && !fed(n.id, "image") && (mods.mesh || !mods.text || catalog || n.fields.image)) {
-        entries.push(mk(n, "image", "Image", "image", mods.text || mods.mesh || wired));
+        entries.push(mk(n, "image", "Image", "image", mods.text || mods.mesh || wired || pictureWired));
       }
-      if (mods.text && !fed(n.id, "prompt")) entries.push(mk(n, "prompt", "Prompt", "textarea", mods.image || wired));
+      if (mods.text && !fed(n.id, "prompt")) entries.push(mk(n, "prompt", "Prompt", "textarea", (mods.image && pictured) || wired));
       continue;
     }
     if (n.type === "inpaint") {

@@ -2,21 +2,15 @@
  * Sound files as they are on disk: the samples of a WAV and the frames of an MP3, and several files as one, without
  * another round of compression where they are alike.
  */
-import { emptyWav, parseWav, soundCopies, SPEECH_RATE } from "./audio-ops.mjs";
+import { emptyWav, soundCopies, SPEECH_RATE } from "./audio-ops.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { ffmpeg, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
 import { isNode } from "./http.mjs";
 import { INLINE_IMAGE_BUDGET } from "./image-fit.mjs";
-import { dataUrlBytes, isDataUrl, sniffMime } from "./media.mjs";
-import { MP4CAT } from "./mp4cat.mjs";
+import { dataUrlBytes, isDataUrl } from "./media.mjs";
+import { mp3Frame, openMp3, statedSeconds, tagPlace } from "./sound-length.mjs";
 
 const JOIN_RATE = 48000;
-const MP3_KBPS = [
-  [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
-  [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
-];
-/** How far to look for the first frame, and past something that is none. */
-const MP3_SEARCH = 65536;
 
 const textAt = (u8, at, length = 4) => String.fromCharCode(...u8.subarray(at, at + length));
 const total = (chunks) => chunks.reduce((sum, chunk) => sum + chunk.length, 0);
@@ -28,85 +22,10 @@ function joined(chunks) {
   return out;
 }
 
-/** What an MP3 frame says about itself, or null when none begins here. `first`: MPEG 1, whose frames are twice as long. */
-function mp3Frame(u8, at) {
-  if (at + 4 > u8.length || u8[at] !== 0xff || (u8[at + 1] & 0xe6) !== 0xe2) return null; // the marker of an MPEG frame, Layer III
-  const version = (u8[at + 1] >> 3) & 3, first = version === 3;
-  const kbps = MP3_KBPS[first ? 0 : 1][u8[at + 2] >> 4], hz = [44100, 48000, 32000][(u8[at + 2] >> 2) & 3];
-  if (version === 1 || !kbps || !hz) return null;
-  const rate = first ? hz : version === 2 ? hz / 2 : hz / 4, samples = first ? 1152 : 576;
-  return { rate, samples, first, mono: u8[at + 3] >> 6 === 3, size: Math.floor((samples / 8) * kbps * 1000 / rate) + ((u8[at + 2] >> 1) & 1) };
-}
-
-/** Where the frame that describes a file has its mark. */
-const tagPlace = ({ first, mono }) => 4 + (first ? (mono ? 17 : 32) : mono ? 9 : 17);
-
-/** The samples that an encoder put around the sound, as the frame that describes the file has them behind its own fields. */
-function mp3Silence(u8, mark) {
-  const flags = u8[mark + 7], own = mark + 8 + (flags & 1 ? 4 : 0) + (flags & 2 ? 4 : 0) + (flags & 4 ? 100 : 0) + (flags & 8 ? 4 : 0);
-  if (!/^L[Aa]/.test(textAt(u8, own))) return 0; // LAME, or Lavf and Lavc of ffmpeg
-  const [a, b, c] = u8.subarray(own + 21, own + 24);
-  return ((a << 4) | (b >> 4)) + (((b & 15) << 8) | c);
-}
-
-/** The frames of an MP3: { rate, samples (in each), silence (samples around the sound), first, mono, frames }, or null. A first frame that only describes the file is left out. */
+/** An MP3 as openMp3 gives it, with the bytes of each of its frames, or null. */
 export function mp3Frames(u8) {
-  let at = textAt(u8, 0, 3) === "ID3" ? 10 + ((u8[6] << 21) | (u8[7] << 14) | (u8[8] << 7) | u8[9]) + (u8[5] & 16 ? 10 : 0) : 0;
-  const same = (a, b) => a && b && a.rate === b.rate && a.first === b.first, end = Math.min(u8.length, at + MP3_SEARCH);
-  let head = null;
-  for (; at < end && !head; at += head ? 0 : 1) {
-    const found = mp3Frame(u8, at);
-    if (found && same(found, mp3Frame(u8, at + found.size))) head = found;
-  }
-  if (!head) return null;
-  const mark = at + tagPlace(head), isTagged = /^(?:Xing|Info)$/.test(textAt(u8, mark)), silence = isTagged ? mp3Silence(u8, mark) : 0;
-  if (isTagged || textAt(u8, at + 36) === "VBRI") at += head.size;
-  const frames = [];
-  for (let lost = 0; at < u8.length && lost < MP3_SEARCH;) {
-    const frame = mp3Frame(u8, at);
-    if (!same(head, frame) || at + frame.size > u8.length) { at++; lost++; continue; }
-    frames.push(u8.subarray(at, at += frame.size));
-    lost = 0;
-  }
-  const { rate, samples, first, mono } = head;
-  return frames.length ? { rate, samples, silence, first, mono, frames } : null;
-}
-
-/** How long a track of an MP4 plays. Its edit list leaves out what the encoder put in front of the sound. */
-function playedSeconds({ samples, timescale, edit }) {
-  const all = samples.reduce((sum, { dur }) => sum + dur, 0), { start = 0, end = all } = edit ?? {};
-  return (Math.min(all, end) - start) / timescale;
-}
-
-/** How long an OGG file with Opus or Vorbis plays: its last page counts the samples. */
-function oggSeconds(u8) {
-  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), at = 27 + u8[26]; // the first packet, behind the header of its page
-  const isOpus = textAt(u8, at, 8) === "OpusHead";
-  if (at + 19 > u8.length || (!isOpus && textAt(u8, at + 1, 6) !== "vorbis")) return null;
-  let last = u8.length - 27;
-  while (last > 0 && textAt(u8, last) !== "OggS") last--;
-  const samples = Number(dv.getBigInt64(last + 6, true)) - (isOpus ? dv.getUint16(at + 10, true) : 0);
-  return samples > 0 ? samples / (isOpus ? 48000 : dv.getUint32(at + 12, true)) || null : null;
-}
-
-/** How long a WAV, an MP3, an MP4, a FLAC or an OGG plays, as its own bytes say. null when they do not, and for any other file. */
-export function statedSeconds(u8) {
-  const kind = sniffMime(u8);
-  if (kind === "audio/wav") {
-    const wav = parseWav(u8);
-    return wav && wav.count / wav.sampleRate;
-  }
-  if (MP4CAT.isMp4(u8)) {
-    try { return Math.max(...MP4CAT.parseMp4(u8).tracks.map(playedSeconds)); }
-    catch { return null; }
-  }
-  if (kind === "audio/flac" && u8.length >= 26) {
-    const dv = new DataView(u8.buffer, u8.byteOffset, 26), rate = dv.getUint32(18) >>> 12;
-    return rate ? ((dv.getUint8(21) & 15) * 2 ** 32 + dv.getUint32(22)) / rate || null : null;
-  }
-  if (textAt(u8, 0) === "OggS") return oggSeconds(u8);
-  const mp3 = mp3Frames(u8);
-  return mp3 && Math.max(1, mp3.frames.length * mp3.samples - mp3.silence) / mp3.rate;
+  const mp3 = openMp3(u8), frames = mp3 ? Array.from(mp3.frames(), ([from, to]) => u8.subarray(from, to)) : [];
+  return frames.length ? { ...mp3, frames } : null;
 }
 
 /** The longest sound that fits into a request at all. */

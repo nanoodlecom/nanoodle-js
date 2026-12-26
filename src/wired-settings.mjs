@@ -6,6 +6,7 @@
  * was made to be slow, and no name in them is looked up in a plain object.
  */
 import { modelOpts } from "./catalog.mjs";
+import { holdsFile } from "./data-url.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { suitsStep } from "./image-options.mjs";
 import { choicesOf } from "./model-settings.mjs";
@@ -233,6 +234,7 @@ export function fillWiredSettings(type, saved, texts, kit) {
       if (other && (!own || !fromSource || other.match != null)) [d, step] = [other, own ? choiceFor(text, own) : null];
     }
     if (!d || d.locked) continue;
+    if (holdsFile(raw)) throw misfit(d, raw); // a file is no text, but its base64 can hold a number or a shape by chance
     if (d.match != null && fromSource) {
       fields.matchSource = true;
       if (d.match) fields[d.port] = d.match;

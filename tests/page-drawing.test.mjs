@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { Workflow } from "../src/index.mjs";
 import { findChromium, withChromium } from "../src/chromium.mjs";
 import { NO_WORDS, TOO_MANY_LETTERS, checkWords } from "../src/lettering.mjs";
-import { drawLettering, drawTexture } from "../src/page-drawing.mjs";
+import { drawLettering, drawSvg, drawTexture } from "../src/page-drawing.mjs";
 import { linesFor } from "../src/page-assets/lettering/lettering.mjs";
 import { textureRecipe } from "../src/texture-recipe.mjs";
 
@@ -137,6 +137,33 @@ test("a stop and the two-minute limit end Chromium and remove its profile", { sk
   }
 });
 
+test("Chromium ends by itself when the command is killed", { skip: windows }, async (t) => {
+  const browser = standIn(t, 'case "$*" in *--remote-debugging-pipe*) cat <&3 >/dev/null ;; *) exec sleep 600 ;; esac'); // Chromium quits when the pipe ends
+  const graph = join(browser.temp, "graph.json");
+  writeFileSync(graph, JSON.stringify({ nodes: [{ id: "n", type: "lettering", fields: { text: "Hi" } }], links: [] }));
+  const command = spawn(process.execPath, ["--", join(ROOT, "bin/nanoodle.mjs"), "run", graph, "--out", join(browser.temp, "out")], { stdio: "ignore" });
+  while (!browser.pids().length) await sleep(20);
+  command.kill("SIGKILL");
+  const [chromium] = browser.pids(), patience = AbortSignal.timeout(20_000);
+  while (running(chromium) && !patience.aborted) await sleep(20);
+  const isLeft = running(chromium);
+  if (isLeft) process.kill(chromium, "SIGKILL");
+  assert.equal(isLeft, false);
+});
+
+test("a page that Chromium drops because a network came or went is opened again", async (t) => {
+  if (!(await findChromium())) return t.skip("no chromium discoverable");
+  const send = WebSocket.prototype.send, opened = [];
+  t.mock.method(WebSocket.prototype, "send", function (data) {
+    const { id, sessionId, method } = JSON.parse(data);
+    if (method !== "Page.navigate" || opened.push(method) > 1) return send.call(this, data);
+    this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ id, sessionId, result: { errorText: "net::ERR_NETWORK_CHANGED" } }) }));
+  });
+  const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>');
+  assert.match(await drawSvg(svg, null, () => ({ cw: 2, ch: 2, dx: 0, dy: 0, dw: 2, dh: 2 })), /^data:image\/png/);
+  assert.equal(opened.length, 2);
+});
+
 test("work that shows it goes on gets two more minutes each time", async (t) => {
   const limit = clocks(t);
   assert.equal(await withChromium("vlettering", undefined, async ({ alive }) => {
@@ -171,6 +198,33 @@ test("only the page itself is answered when it sends something", async (t) => {
     }
   });
   assert.deepEqual(got, [["2", "page"]]);
+});
+
+test("drawings take turns, also those of different runs", { skip: windows }, async (t) => {
+  // It only notes when it starts and ends. The first one goes on until it is told to stop.
+  const browser = standIn(t, 'cd "${0%/*}"; echo start >> turns; until [ -e go ] || [ ! -e "$PWD" ]; do sleep 0.05; done; echo end >> turns; exit 1');
+  const turns = join(browser.temp, "../turns"), limit = clocks(t), order = [];
+  const drawn = (name, fields, signal) => {
+    const type = name.split(" ")[0], run = Workflow.fromJSON({ nodes: [{ id: "a", type, name, fields }], links: [] }).run({}, { signal });
+    return run.then(() => assert.fail(), (error) => { order.push(name); return error; });
+  };
+  const words = drawn("lettering 1", { text: "I" });
+  while (!existsSync(turns)) await sleep(20);
+  const stop = new AbortController(), reason = new Error("not needed any more");
+  const stopped = drawn("qr 2", { text: "I", look: "hedge" }, stop.signal), late = drawn("lettering 3", { text: "I", timeoutMs: 50 });
+  const code = drawn("qr 4", { text: "I", look: "hedge" });
+  await sleep(100);
+  const texture = drawn("upload 5", { texture: recipe });
+  stop.abort(reason);
+  assert.match((await stopped).message, /not needed any more/);
+  assert.equal((await late).code, "timeout");
+  assert.equal(limit.running.size, 1, "only the one that draws has a clock");
+  assert.equal(readFileSync(turns, "utf8"), "start\n");
+  writeFileSync(join(browser.temp, "../go"), "");
+  for (const error of await Promise.all([words, code, texture])) assert.equal(error.code, "missing-tool");
+  assert.deepEqual(order.slice(-3), ["lettering 1", "qr 4", "upload 5"]);
+  assert.equal(readFileSync(turns, "utf8"), "start\nend\n".repeat(3));
+  assert.equal(limit.running.size, 0);
 });
 
 test("equal recipes in one run are drawn once", { skip: windows }, async (t) => {
@@ -208,6 +262,20 @@ test("when the step that draws a shared recipe is stopped, a waiting step draws 
   await stopped;
   assert.match((await waiting).slice(0, 30), /^data:image\/jpeg;base64,/);
   assert.equal(browser.pids().length, 2);
+});
+
+test("a stop ends the wait for a drawing of another step, and that step draws on", { skip: windows }, async (t) => {
+  const browser = standIn(t, 'cd "${0%/*}"; until [ -e go ] || [ ! -e "$PWD" ]; do sleep 0.05; done; exit 1');
+  const drawings = new Map(), second = new AbortController(), reason = new Error("second step stopped");
+  const first = assert.rejects(drawTexture(recipe, { signal: new AbortController().signal, drawings }), { code: "missing-tool" });
+  const waiting = assert.rejects(drawTexture(recipe, { signal: second.signal, drawings }), (error) => error === reason);
+  while (!browser.pids().length) await sleep(20);
+  second.abort(reason);
+  await waiting;
+  assert.ok(running(browser.pids()[0]));
+  writeFileSync(join(browser.temp, "../go"), "");
+  await first;
+  assert.equal(browser.pids().length, 1);
 });
 
 test("a browser build has no Chromium to start: what needs it fails with missing-tool", async () => {

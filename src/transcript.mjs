@@ -87,9 +87,9 @@ export function transcriptText(answer, output, none = null) {
       return { text: wanted === "srt" ? subtitles(lines) : withTimes(lines) };
     }
   }
-  const text = wordsOf(answer) ?? none;
+  const own = wordsOf(answer), text = own ?? none;
   if (text == null) throw new NanoodleError("no transcription in response", { code: "empty-result" });
-  return wanted === "text" ? { text } : { text, missing: bySpeaker ? "speakers" : "times" };
+  return own == null || wanted === "text" ? { text } : { text, missing: bySpeaker ? "speakers" : "times" };
 }
 
 /** Segments or words in one shape, without the spaces and the empty ones among them. */

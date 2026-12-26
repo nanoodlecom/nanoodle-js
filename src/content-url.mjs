@@ -57,7 +57,7 @@ function needsKey(url, origin) {
 
 /** The link as a browser on the provider's site reads it, or null when it is no web link at all. */
 function parseLink(link, baseUrl) {
-  if (!/^https?:/i.test(link) && !(link.startsWith("/") && !link.startsWith("//"))) return null;
+  if (!/^(?:https?:|\/)/i.test(link)) return null;
   try { return new URL(link, baseUrl + "/"); } catch { return null; }
 }
 

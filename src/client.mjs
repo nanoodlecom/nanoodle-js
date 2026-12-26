@@ -8,7 +8,7 @@ import {
   submitRefused, SUBMIT_TIMEOUT_MS, Trip, withinLimit,
 } from "./http.mjs";
 import { imageModelOpts } from "./image-options.mjs";
-import { limitsMatter, transcribeInParts } from "./long-recording.mjs";
+import { limitsMatter, soundType, transcribeInParts } from "./long-recording.mjs";
 import { askedPause, failureReason, jobStage, parseStatusAssets, statusOf } from "./job-status.mjs";
 import { model3dResult } from "./model3d-result.mjs";
 import {
@@ -19,6 +19,7 @@ import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, FIXED_SAMPLING_MODELS, rul
 import { stringifyInOrder } from "./ordered-json.mjs";
 import { nameMask, ownMask } from "./own-mask.mjs";
 import { inParts, withPart } from "./paid-parts.mjs";
+import { firstLink, replyText } from "./reply.mjs";
 import { transcriptJob, transcriptText } from "./transcript.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber } from "./values.mjs";
@@ -97,17 +98,6 @@ function overInlineMax(text) {
   if (text.length > MEDIA_INLINE_MAX) return true;
   return text.length * 3 > MEDIA_INLINE_MAX && new TextEncoder().encode(text).length > MEDIA_INLINE_MAX;
 }
-
-/** The text of a chat reply: a string, or the text parts of a list. Null when there is none. */
-function replyText(content) {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return null;
-  return content.map((part) => (typeof part?.text === "string" ? part.text : "")).join("");
-}
-
-/** What the model thought, as text. Some providers send it as a list. */
-const thinkingText = (reasoning) =>
-  replyText(Array.isArray(reasoning) ? reasoning.map((part) => (typeof part === "string" ? { text: part } : part)) : reasoning);
 
 /** The upload of a transcription. The file MUST be the field "file". */
 function soundForm(params, bytes, type) {
@@ -554,7 +544,7 @@ export class NanoClient {
     // empty-string content is a billed-but-empty reply, not a protocol failure
     const out = replyText(msg.content);
     if (out == null) throw emptyResult("no text in response");
-    const thinking = thinkingText(msg.reasoning);
+    const thinking = replyText(msg.reasoning);
     if (thinking) opts.onThinking?.(thinking);
     return out;
   }
@@ -587,7 +577,7 @@ export class NanoClient {
       .map((d) => {
         const inline = typeof d.b64_json === "string" && BASE64_START.test(d.b64_json) && d.b64_json;
         const url = inline ? "data:" + b64ImageMime(inline) + ";base64," + inline : d.url;
-        return typeof url === "string" && url ? { url, layer: d.layer != null ? d.layer : null } : null;
+        return firstLink(url) ? { url, layer: d.layer != null ? d.layer : null } : null;
       })
       .filter(Boolean);
     const urls = pairs.map((p) => p.url);
@@ -604,9 +594,10 @@ export class NanoClient {
   // io.onRunId(runId) fires the moment a FRESH submit returns its job id — a caller
   // keeping a resume registry (play's PENDING_VIDEO) records it before any await.
   // io.resume (a runId) skips the submit — and its charge — and goes straight to
-  // polling: how a timed-out job is picked back up without paying twice.
+  // polling: how a timed-out job is picked back up without paying twice. A 3D step that
+  // only picks a job up says so in opts (ctx.resume), so no host can send it by mistake.
   async video(model, prompt, opts = {}, imageDataUrl, io = {}) {
-    const { onPoll, onRunId, resume, signal } = io;
+    const { onPoll, onRunId, resume = opts.resume, signal } = io;
     const is3d = opts.mediaKind === "model3d";
     const body = { model };
     // 3D omits an empty prompt (image-only models). Video still sends a blank prompt.
@@ -670,7 +661,7 @@ export class NanoClient {
         if (!result) throw emptyResult("completed but no model url, other file or report");
         return opts.wantAssets ? result : result.url || result.assets[0]?.url || result.text;
       }
-      const url = out.video?.url || out.url || (Array.isArray(out.video) ? out.video[0]?.url : null);
+      const url = firstLink(out.video?.url, out.url, Array.isArray(out.video) ? out.video[0]?.url : null);
       if (!url) throw emptyResult("completed but no video url");
       // S1: callers that ask (opts.wantAssets) get the payload's labeled companion assets alongside
       // the primary URL; everyone else keeps the standing string contract.
@@ -711,7 +702,7 @@ export class NanoClient {
     let mime = mediaTypeOf(r);
     if (isJsonType(mime)) {
       const j = await this._billedJson(r, io);
-      const url = j.url || j.audioUrl || j.data?.url || j.data?.audioUrl;
+      const url = firstLink(j.url, j.audioUrl, j.data?.url, j.data?.audioUrl);
       if (url) return { url };
       if (!j.runId && !j.id) throw emptyResult("no audio url in response");
       return { job: j };
@@ -739,7 +730,7 @@ export class NanoClient {
         every: this.pollIntervals.audio, cap: this.timeouts.audio,
         report: onPoll && ((status, elapsedMs, { queuePosition }) => onPoll({ status: status.toLowerCase(), elapsedMs, runId, queuePosition })),
       });
-      const url = s.audioUrl || s.url || s.data?.audioUrl || s.data?.url;
+      const url = firstLink(s.audioUrl, s.url, s.data?.audioUrl, s.data?.url);
       const files = wantAssets && Array.isArray(s.audioOutputs) ? s.audioOutputs : [];
       if (!url && !files.length) throw emptyResult("completed but no audio url");
       return wantAssets ? { url, files } : url;
@@ -810,10 +801,10 @@ export class NanoClient {
   async _soundFile(source, { signal } = {}) {
     if (isDataUrl(source)) {
       const { bytes, mime } = dataUrlBytes(source);
-      return { bytes, type: mime || "", url: source };
+      return { bytes, type: soundType(bytes, mime), url: source };
     }
     const { bytes, response } = await downloadMedia(source, { fetch: this.fetch, signal, what: "the audio to transcribe", noPage: true, maxBytes: RECORDING_MAX_BYTES });
-    return { bytes, type: response.headers?.get?.("content-type")?.split(";")[0] || "audio/mpeg", url: source };
+    return { bytes, type: soundType(bytes, response.headers?.get?.("content-type")?.split(";")[0]), url: source };
   }
 
   /**

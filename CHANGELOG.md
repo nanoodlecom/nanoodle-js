@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.23.0 (2026-12-26)
+
+### Added
+- For a page that hosts the runners: `ctx.resume` picks up a 3D job by its `runId`. The step then needs none of its inputs and sends nothing that costs money. `NanoClient.video` takes `resume` in its options too.
+
+### Changed
+- **More than one picture for a 3D model that is not in `--catalog`**: the run asks NanoGPT for its public list of 3D models, which is free, and sends all of them under the names of that model. The same goes for a picture at `reference`. When the list does not come, the run is refused before anything is paid. It used to send the first picture and pay for a result without the others.
+- **A setting of a 3D model that only counts beside another one** goes out with it alone, such as the animations of a model without its rig. When it was set, the warning `setting-dropped` names it, and the estimate leaves it out.
+- `inspect` lists the prompt of a `model3d` step as required until a picture or a 3D file is wired.
+- **Drawings in Chromium take turns.** `lettering`, `qr` in a decorated look and Texture maker pictures are drawn one at a time in a process, and the two minutes count from the turn of a step. Several at once could all run out of time on a computer without a graphics chip.
+- The message for a 3D file that is too large names its size and the limit as the website does.
+- **More graphs that are sure to fail are refused before anything is paid.** Two wires that always bring two values into one input are now found also when a text that nobody knows yet opens both steps at `runIf`, when other parts of the workflow hold more than 8 yes-or-no answers, and when there are more than 8 before the step itself and the two wires always bring something.
+- **A known text that is no use to its step stops the run before anything is paid**: a blank one for a prompt, and words where a picture, sound, clip or 3D file belongs. The step used to fail at its turn, after others were paid for.
+- A custom endpoint takes any text at `image`, `audio` and `video`, because a server of your own can know a file by a name. It used to be refused.
+- **A picture that Image, Edit or Inpaint makes is refused as the `background` of `vedit`** before anything is paid, because it has no public link. Models of Recraft can answer with a link, so they start. The same now goes for `music`, which used to refuse them too, also while a wire still has to name the model that draws.
+- **All pictures of a step go to more steps.** A wire from `images` brings the whole list to `composite`, `game`, `draw2d`, `build3d`, to the references and the middle pictures of a video step, and to a `model3d` model that takes several pictures and names no sides, as views of one object. So one wire is enough for a `composite`. What is over the limit of the model is left out with a warning. The estimate counts all of them.
+- A model with a place for each picture, such as `google/virtual-try-on`, takes the first picture of such a list in each place. The run used to stop after the pictures were paid for.
+- A custom endpoint gets a wire from `images` as a list also when there is one picture in it. It used to get the picture alone.
+- `composite` with fewer than two pictures says “Connect at least two pictures.”
+
+### Fixed
+- **A sound is as long as its bytes say.** An MP3 with the silence that its encoder added, and an M4A or MP4 with a start or an end that is cut off, had a few hundredths of a second too much. So a recording of exactly 15 minutes went out in two parts, which can cost more, and a cut had silence at its end. A sound that begins later than its clip is cut at the right place.
+- The length of a bare AAC file is right. It used to be a guess from its size.
+- A sound file that is made to be slow to read no longer holds up a run.
+- A part of a recording for which the model sends no text at all is empty, without the warning that the names of the speakers are missing.
+- The longest sound that a model takes for a portrait that talks counts in every video step that sends it one, not only in `lipsync`.
+- **No old picture goes out beside a new character.** A picture that is wired to `image` of a `vedit` that puts it into the clip now replaces every picture saved in `modelOpts`, whichever of the five names it has.
+- A wire from `picture3` of a step that is sure to make two pictures is refused before anything is paid also when a known text sets the number and a failure of that step skips it.
+- A graph is no longer refused because the `text` of a branching Decide at `runIf` was taken for empty.
+- A `qr` with a texture that nobody knows is drawn as if it had none, so with the look `plain` that side is a plain color. It used to be the snow of the default look. A look such as `constructor` no longer fails the step.
+- The estimate of a cut is certain when a known text sets its start or length.
+- **A paid result is no longer lost when its link has no scheme**, such as `//files.example/a.png`.
+- A link in an answer that is a number or an object fails the step with `empty-result` and its price. The step used to be `done`, and then saving failed.
+- `splitsong` fails with `empty-result` when the finished job has no sound that can be used. It used to end as `done` without an output or a warning.
+- A chat answer that is a list of plain texts is read. It used to be empty.
+- An Image input that is wired to `images` gets the first picture, not the whole list, and so does an input that reads text.
+- **A picture, sound or clip that is wired into a setting is refused**, before the run when an input step holds it. Its base64 could name a shape such as `7x3` by chance.
+- The same text wired twice into one setting is checked before anything is paid.
+- A recording that is served without a real type, such as `application/octet-stream`, is sent under the type that its first bytes show, and the estimate counts its parts like the run.
+- The report names the job of an earlier run that a step went on with: `runId` used to be `null`.
+- A step that gets a PNG with damaged pixels fails with the code `media-failed`. It used to pass on a message of zlib without a code of its own.
+- Chromium no longer keeps running when the command that started it is killed.
+- A step that draws in Chromium no longer fails when a network of the computer comes or goes at that moment, such as that of a container.
+
 ## 0.22.0 (2026-12-26)
 
 ### Added

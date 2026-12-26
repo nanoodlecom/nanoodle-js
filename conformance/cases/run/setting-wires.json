@@ -1598,5 +1598,351 @@
       "statuses": {"s": "done"},
       "requests": [{"path": {"$contains": "decision"}}, {"path": "/api/generate-video", "body": {"aspect_ratio": {"$any": true}}}]
     }
+  },
+  {
+    "name": "picture-for-a-setting",
+    "note": "the picture of an input step is no text, although its base64 begins like a shape that the model has. Nothing is paid for",
+    "catalog": {
+      "video": [
+        {
+          "id": "v",
+          "supported_parameters": {
+            "parameters": {
+              "duration": {
+                "type": "select",
+                "options": [
+                  "4",
+                  "6",
+                  "8"
+                ]
+              },
+              "aspect_ratio": {
+                "type": "select",
+                "options": [
+                  "16:9",
+                  "7:3"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "p",
+          "type": "upload",
+          "fields": {
+            "image": "data:image/png;base64,7x3"
+          }
+        },
+        {
+          "id": "q",
+          "type": "llm",
+          "fields": {
+            "model": "m",
+            "prompt": "a scene"
+          }
+        },
+        {
+          "id": "v",
+          "type": "tvideo",
+          "fields": {
+            "model": "v"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "1",
+          "from": {
+            "node": "p",
+            "port": "image"
+          },
+          "to": {
+            "node": "v",
+            "port": "aspect"
+          }
+        },
+        {
+          "id": "2",
+          "from": {
+            "node": "q",
+            "port": "text"
+          },
+          "to": {
+            "node": "v",
+            "port": "prompt"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {
+        "code": "invalid-setting",
+        "message": {
+          "$contains": "got “data:image/png;base64,7x3” from its wire"
+        }
+      },
+      "refused": "v"
+    }
+  },
+  {
+    "name": "made-picture-for-a-setting",
+    "note": "nor is a picture that a step made",
+    "catalog": {
+      "video": [
+        {
+          "id": "v",
+          "supported_parameters": {
+            "parameters": {
+              "duration": {
+                "type": "select",
+                "options": [
+                  "4",
+                  "6",
+                  "8"
+                ]
+              },
+              "aspect_ratio": {
+                "type": "select",
+                "options": [
+                  "16:9",
+                  "7:3"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "i",
+          "type": "image",
+          "fields": {
+            "model": "m",
+            "prompt": "p"
+          }
+        },
+        {
+          "id": "v",
+          "type": "tvideo",
+          "fields": {
+            "model": "v",
+            "prompt": "p"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "1",
+          "from": {
+            "node": "i",
+            "port": "image"
+          },
+          "to": {
+            "node": "v",
+            "port": "aspect"
+          }
+        }
+      ]
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "^/v1/images/generations$",
+        "json": {
+          "data": [
+            {
+              "b64_json": "7x3="
+            }
+          ],
+          "cost": 0.1
+        }
+      }
+    ],
+    "expect": {
+      "exit": 1,
+      "errors": [
+        {
+          "nodeId": "v",
+          "code": "invalid-setting",
+          "message": {
+            "$contains": "from its wire. Use one of these"
+          }
+        }
+      ],
+      "costUsd": 0.1,
+      "requestCount": 1
+    }
+  },
+  {
+    "name": "sound-for-a-switch",
+    "note": "the link of an input step is judged before the run as well",
+    "graph": {
+      "nodes": [
+        {
+          "id": "a",
+          "type": "aupload",
+          "fields": {
+            "audio": "{{other}}/a.mp3"
+          }
+        },
+        {
+          "id": "q",
+          "type": "llm",
+          "fields": {
+            "model": "m",
+            "prompt": "a scene"
+          }
+        },
+        {
+          "id": "n",
+          "type": "llm",
+          "fields": {
+            "model": "m"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "1",
+          "from": {
+            "node": "a",
+            "port": "audio"
+          },
+          "to": {
+            "node": "n",
+            "port": "showThinking"
+          }
+        },
+        {
+          "id": "2",
+          "from": {
+            "node": "q",
+            "port": "text"
+          },
+          "to": {
+            "node": "n",
+            "port": "prompt"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {
+        "code": "invalid-setting",
+        "message": {
+          "$contains": "/a.mp3” from its wire. Use yes or no."
+        }
+      },
+      "refused": "n"
+    }
+  },
+  {
+    "name": "same-text-twice",
+    "note": "two wires that bring the same text are judged like one, before anything is paid",
+    "catalog": {
+      "video": [
+        {
+          "id": "v",
+          "supported_parameters": {
+            "parameters": {
+              "duration": {
+                "type": "select",
+                "options": [
+                  "4",
+                  "6",
+                  "8"
+                ]
+              },
+              "aspect_ratio": {
+                "type": "select",
+                "options": [
+                  "16:9",
+                  "7:3"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "t",
+          "type": "text",
+          "fields": {
+            "text": "two"
+          }
+        },
+        {
+          "id": "q",
+          "type": "llm",
+          "fields": {
+            "model": "m",
+            "prompt": "a scene"
+          }
+        },
+        {
+          "id": "v",
+          "type": "tvideo",
+          "fields": {
+            "model": "v"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "1",
+          "from": {
+            "node": "t",
+            "port": "text"
+          },
+          "to": {
+            "node": "v",
+            "port": "duration"
+          }
+        },
+        {
+          "id": "2",
+          "from": {
+            "node": "t",
+            "port": "text"
+          },
+          "to": {
+            "node": "v",
+            "port": "duration"
+          }
+        },
+        {
+          "id": "3",
+          "from": {
+            "node": "q",
+            "port": "text"
+          },
+          "to": {
+            "node": "v",
+            "port": "prompt"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": {
+        "code": "invalid-setting",
+        "message": {
+          "$contains": "got “two” from its wire"
+        }
+      },
+      "refused": "v"
+    }
   }
 ]

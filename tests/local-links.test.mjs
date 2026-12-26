@@ -118,6 +118,7 @@ async function pass(nodes, wires, link = LAN, { words, moved = {}, catalog } = {
   const wf = Workflow.fromJSON({ nodes, links: wires.map(([from, to], i) => ({ id: String(i), from: end(from), to: end(to) })) }, {
     apiKey: "k", catalog,
     fetch: async function get(url, { method = "GET", body, redirect } = {}) {
+      if (String(url) === "https://nano-gpt.com/api/v1/3d-models") return Response.json({ data: [] }); // a list, and no link
       if (method === "GET") {
         opened.push(String(url));
         if (moved[url]) return redirect === "manual" ? new Response(null, { status: 302, headers: { location: moved[url] } }) : get(moved[url]);

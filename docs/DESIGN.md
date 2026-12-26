@@ -125,21 +125,22 @@ Source, by task:
 | --- | --- |
 | `index`, `browser`, `index.d.mts`, `browser.d.mts` | What the package exports, and its types |
 | `workflow`, `engine`, `branches`, `run-only-if`, `run-result`, `deadline` | Prepare a run, schedule steps, routes, gates and "run only if", results, time limits |
-| `graph`, `input-wires`, `quiet-wires`, `share`, `content-url` | Load graphs and links, check wires, decide which wires leave a field alone and which links may be fetched with the key |
+| `graph`, `input-wires`, `shared-inputs`, `picture-lists`, `quiet-wires`, `share`, `content-url` | Load graphs and links, check wires, find two that always bring a value into one input, say which inputs take a whole list of pictures, decide which wires leave a field alone and which links may be fetched with the key |
 | `io`, `io-specs`, `values`, `unset` | Inputs, outputs, settings and how values are read |
 | `nodes`, `requirements`, `known-picture`, `model-settings`, `source-shape`, `wired-model`, `picture-size`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
 | `video-reference`, `video-jobs`, `shot-list` | What a video model takes besides its picture or clip, and which job it does: how a portrait that talks, new lips and a film from a layout are asked for and priced, and a list of shots in place of the prompt. The website has the same functions in `scripts/lib/video-reference.js` |
 | `model-needs`, `link-only`, `own-links`, `open-options` | What stops a step before anything is paid: an input that the model needs and the step has no port for, more files than it takes, a file where only a public link will do, a text with a link to the user's own network, and all of this while an earlier step still writes an option of the model |
 | `setting-ports`, `setting-kit`, `wired-settings`, `planned-settings`, `model-lists` | Text wires into settings: which ports take one, what the model offers there, how a text is read, what is known before the run, and the lists of models that it takes. The website has the reading in `scripts/lib/wired-settings.js` |
 | `decide`, `endpoint`, `cleanvoice`, `audio-params`, `voice-sample`, `music-files`, `own-mask`, `model3d-request`, `air`, `lora`, `image-options`, `more-image-settings` | Request details of single steps |
-| `transcript`, `model3d-result`, `result-files`, `missing-outputs`, `picture-sets` | What comes back: lines, subtitles and speakers of a transcription, the outputs of a 3D job, files that have to be opened to know what they are, and outputs that a next step waits for in vain |
+| `reply`, `transcript`, `model3d-result`, `result-files`, `missing-outputs`, `picture-sets` | What comes back: which value in an answer is a link and what a chat model said, lines, subtitles and speakers of a transcription, the outputs of a 3D job, files that have to be opened to know what they are, and outputs that a next step waits for in vain |
 | `paid-parts`, `parts-folder` | [Paid parts](SPEC-engine.md#paid-parts): sends them one after another, and keeps them in memory or in a folder until the step has its result |
-| `speech-parts`, `long-recording`, `fitted-sound`, `sound-files`, `linked-sound`, `sound-limit` | Where a long text and a long recording are cut and how the answers become one, smaller copies of sounds that share a request, what the bytes of a sound file tell, the steps `splitsong` and `videosound`, and the longest sound that a video model takes |
+| `speech-parts`, `long-recording`, `fitted-sound`, `sound-files`, `sound-length`, `linked-sound`, `sound-limit` | Where a long text and a long recording are cut and how the answers become one, smaller copies of sounds that share a request, what the bytes of a sound file tell, the steps `splitsong` and `videosound`, and the longest sound that a video model takes |
 | `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
 | `estimate`, `parts-forecast`, `video-price`, `area-pricing`, `price-tables` | [Price forecast](ESTIMATE.md). `parts-forecast` says how many requests a long text or recording takes. `video-price` has the rates of edits, longer clips and references, as the website's `scripts/lib/video-reference.js` does. `area-pricing` has prices by the pixels of the source |
 | `media`, `local-media`, `image-ops`, `mask`, `image-fit`, `audio-ops`, `audio-mix`, `video-ops`, `video-trim`, `video-overlay`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*`, `mesh-file` | Local 3D. `mesh-file` tells the kinds of 3D files apart |
 | `chromium` | Opens one of our pages in a local Chromium, for `render3d`, `page-drawing` and `vlettering` |
+| `drawing-turns` | Lets the pictures of `page-drawing` be drawn [one at a time](SPEC-engine.md#local-media) |
 | `public-link`, `local-link` | The `url` of an Image, Audio or Video input, and which links lead to this computer or its network |
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering, QR codes in a material and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
 | `vlettering` | Video lettering: passes pictures between the page and ffmpeg |
@@ -205,11 +206,18 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | `maskToSource(mask, source, { fetch, signal })` | PNG only | The mask at the size of the picture. |
 | `sound` | 16 kHz mono | How good a cut sound must be: a rate in Hz for mono, `"fit"` or `"full"` for the sound of the clip itself. See [the quality of a cut sound](SPEC-engine.md#the-quality-of-a-cut-sound). |
 | `video(…)` of a 3D step | the request and the wait | Returns `{ url, assets, text }`, where `url` is empty without a mesh. An output `text` of the step that is `{ url }` is a report in a file, which the page still has to read. |
-| `fileKind(link, { json, open })` | by the label of the file | What is behind a link that does not tell: `"image"`, `"model3d"`, `"text"`, `"video"`, `"audio"`, `"file"` when the file does not tell either, or `""` when it cannot be read. `json` says that a JSON file is a report. With `open: false`, a link that anybody can open is not read. |
+| `fileKind(link, { json, open })` | by the label of the file | What is behind a link that does not tell: `"image"`, `"model3d"`, `"text"`, `"video"`, `"audio"`, `"file"` when the file does not tell either, or `""` when it cannot be read. `json` says that a JSON file is a report. With `open: false`, a link that anybody can open is not read. A 3D step needs no more than the first three and `""`. |
 | `textWired` | `false` | Whether a wire takes the `text` of this step. A Document input with a PDF has none. |
-| `wantsGlb` | `false` | Whether a step that takes the 3D model opens it here, so that it is asked for as GLB. |
+| `meshReaders` | none | The steps that take the 3D model of this one and open it here: `[{ name: "Render 3D", reads: ["GLB", "GLTF"] }]`. The model is asked for [a format that they all open](SPEC-engine.md#what-a-3d-model-is-given). |
+| `resume` | none | Of a 3D step: the `runId` of its job, to pick it up. See [below](#picking-up-a-3d-job). |
 | `inParts(job)` | in memory, for this step alone | Sends the parts of a long text, see `inParts` in [`paid-parts.mjs`](../src/paid-parts.mjs). A page that gives it a store of its own keeps paid parts for the next run. |
 | `findRow()`, `promptCaps`, `openFile(link)` | the `catalog`, the measured limits, `fetchMedia` | The catalog entry of the step's model, the limits that rejections taught, and the bytes of a result. A long text needs the first to know where to cut. |
 | `audioFiles(model, input, extra)` | none, `splitsong` needs it | As `audio`, but returns `{ url, files: [{ stem, url }] }`. |
 | `cuts` | none | The inputs that a `trim` or `extractaudio` step made, as a `Set` of ports. A request gets a [smaller copy](SPEC-engine.md#sounds-that-share-a-request) of them. |
 | `trimAudio(url, start, seconds, rate)` | PCM WAV only, for a voice sample whatever the page can decode | The piece as a mono WAV data URL. |
+
+### Picking up a 3D job
+
+`RUNNERS.model3d(n, inp, ctx)` sends its request through `ctx.video(model, prompt, opts, image)` and nowhere else. When a page is opened again, a job that was paid for may still be running, and its inputs are gone. Then `ctx.resume` holds its `runId`. The step checks no input, reads nothing but its `model`, and calls `ctx.video(model, "", { …, resume }, null)`. `NanoClient.video` sends no request that can bill when it gets a `resume` there or among its hooks. It asks for the job until that has finished, and the outputs are the same as after a run.
+
+The page keeps the jobs. `runResumableMedia` writes them into any `Map`, or whatever has its `get`, `set` and `delete`: an entry when the request was accepted, gone once the result has arrived or the job has failed for good. An answer that is only late, a check that fails and a stop keep it. A `Workflow` has no list of jobs. Its [report](SPEC-report.md#the-run-report) has the `runId`, also after a stop.

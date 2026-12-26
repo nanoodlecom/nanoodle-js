@@ -5,10 +5,11 @@
  */
 import { answersYesNo, isRunIf } from "./branches.mjs";
 import { catItem, modelId, MODEL_KINDS } from "./catalog.mjs";
+import { holdsFile } from "./data-url.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { endpointResolveTarget } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
+import { NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
 import { isLocalLink } from "./local-link.mjs";
 import { soundFor } from "./local-media.mjs";
@@ -20,6 +21,7 @@ import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
 import { closedLink, isUsersLink, LINKED_SOUND_STEPS, writtenLink } from "./own-links.mjs";
 import { inParts, withPart } from "./paid-parts.mjs";
+import { takesList } from "./picture-lists.mjs";
 import { outputOf } from "./picture-sets.mjs";
 import { storedSettings } from "./planned-settings.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
@@ -36,10 +38,10 @@ export const DEFAULT_MAX_CONCURRENCY = 32;
 
 /** The data inputs that take text, with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
 export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list)$/;
+/** The error for a value on such an input that is neither a link nor a file. `from`: the name of the step that brings it. */
+export const noFile = (port, from) => new NanoodleError(`the ${port} port needs a link to a file or the file itself, but ${from} gave something else`, { code: "invalid-input" });
 /** What a file has to be for a port that takes one: the first part of its type. */
 const kindOfPort = (port) => (/audio|music/.test(port) ? "audio" : /vid|^top$/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
-/** The ports that take a whole list of pictures. */
-const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d", "game"]);
 
 export function mediaOutputKeys(node, out) {
@@ -138,7 +140,7 @@ const strangersLink = (url) => new NanoodleError(`${redactUrl(url)} is on your o
 
 /** Text such as "http://" starts like a link and is none. */
 const isAddress = (value) => { try { return !!new URL(value).host; } catch { return false; } };
-const isMediaValue = (value) => /^(?:data|blob):/i.test(value) || (/^https?:/i.test(value) && isAddress(value));
+export const isMediaValue = (value) => holdsFile(value) || /^blob:\S/i.test(value) || (/^https?:/i.test(value) && isAddress(value));
 
 /**
  * Does this wire bring an input, and not a value for a field? The url and mode of a custom endpoint are inputs too:
@@ -303,7 +305,7 @@ class GraphRun {
     for (const link of active) {
       const source = this.nodes[link.from.node];
       if (source.status === "done") {
-        const value = isRunIf(link) ? null : this.valueOf(link);
+        const value = isRunIf(link) ? null : this.oneForText(n, link, this.valueOf(link));
         if (value != null) supplied.push({ link, value });
       } else if (source.skipReason === "error") skipped.push(link.from.node);
       else if (source.status === "gated") gatedBy ??= link.from.node;
@@ -370,6 +372,12 @@ class GraphRun {
       && !inbound.some((link) => (link.from.node === from.node || link.to.port === to.port) && this.carries(link)));
   }
 
+  /** An input that reads a text gets the first picture of a list. A media input takes the list to wiredMedia. */
+  oneForText(n, link, value) {
+    const isText = link.from.port === "images" && Array.isArray(value) && (TEXT_PORT.test(link.to.port) || !isInput(n, link, this.byId.get(link.from.node), value));
+    return isText ? value.find((item) => !isBlank(item)) : value;
+  }
+
   /** The fields of a step with what its wires bring for them, and what its model does not take: `notSent`. */
   wiredFields(n, supplied) {
     let fields = this.fields.get(n.id);
@@ -404,7 +412,7 @@ class GraphRun {
     let inp = {};
     for (const { link, value } of supplied) {
       const { port } = link.to;
-      if (isInput(n, link, this.byId.get(link.from.node), value)) inp[port] = TEXT_PORT.test(port) ? wiredText(value) : await this.wiredMedia(n, link, isMeshLink(n, link, () => value) ? value.trim() : value, signal);
+      if (isInput(n, link, this.byId.get(link.from.node), value)) inp[port] = TEXT_PORT.test(port) ? wiredText(value) : await this.wiredMedia({ ...n, fields }, link, isMeshLink(n, link, () => value) ? value.trim() : value, signal);
     }
     const saved = this.fields.get(n.id).model;
     if (n.type === "model3d" && fields.model !== saved) inp = moveViews(inp, saved, fields.model, this.catalog);
@@ -420,8 +428,8 @@ class GraphRun {
   }
 
   /**
-   * The media a wire brings. A list of pictures (`images`) goes on whole to the steps that take
-   * several pictures; the others get the first.
+   * The media a wire brings. A list of pictures (`images`) goes on whole to the inputs that take
+   * several (picture-lists.mjs); the others get the first.
    */
   async wiredMedia(n, link, value, signal) {
     const read = async (item) => {
@@ -431,12 +439,14 @@ class GraphRun {
         : this.foreign.has(link.from.node) ? foreignLink(item)
         : await withSignal(() => this.client.resolveContentUrl(item, { signal }), signal);
       if (media != null && isMediaValue(media)) return this.openLink(n, link, media);
-      throw new NanoodleError(`the ${link.to.port} port needs a link to a file or the file itself, but ${this.nameOf(link.from.node)} gave something else`, { code: "invalid-input" });
+      // A server of its own can know the file by a name.
+      if (media != null && n.type === "endpoint") return media;
+      throw noFile(link.to.port, this.nameOf(link.from.node));
     };
     if (!Array.isArray(value)) return read(value);
     const list = value.filter((item) => !isBlank(item));
-    const takesList = n.type === "endpoint" || LIST_PORTS[n.type]?.test(link.to.port);
-    if (!takesList || list.length < 2) return read(list[0]);
+    const isWhole = n.type === "endpoint" ? list.length > 0 : list.length > 1; // a server of its own always gets the list as one
+    if (!isWhole || !takesList(n, link.to.port, this.catalog)) return read(list[0]);
     const media = [];
     for (const item of list) media.push(await read(item));
     return media;

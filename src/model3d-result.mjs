@@ -7,7 +7,7 @@ import { assetKindOf, model3dStatusUrl, parseStatusAssets } from "./job-status.m
 
 const linkOf = (v) => {
   const url = typeof v === "string" ? v : v?.url;
-  return /^(?:https?:\/\/|\/(?:api|v1)\/)/i.test(url) ? url : "";
+  return /^(?:(?:https?:)?\/\/|\/(?:api|v1)\/)/i.test(url) ? url : "";
 };
 
 /** Fields of the reply that describe or name its files. They are no part of a report. */

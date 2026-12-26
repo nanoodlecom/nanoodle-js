@@ -5,8 +5,6 @@
  *
  * Twin of the website's scripts/lib/video-reference.js, as video-reference.mjs is: the functions keep its names.
  */
-import { NanoodleError } from "./errors.mjs";
-
 export const isSet = (value) => value != null && value !== "";
 /** Is `name` another name for this parameter? */
 export const isAlias = (it, key, name) => key === name || !!(it.params[key]?.aliases || []).includes(name);
@@ -50,11 +48,6 @@ const TALK_MODELS = /^(bytedance\/seedance-2\.6(-flash)?|alibaba\/happy-wan(\/pr
 /** Can only the entry of the model tell how to ask for what this step wants? `model`: undefined as long as a wire still has to name it. */
 export const needsVideoList = (type, model, opts) => /^(?:tvideo|ivideo|vedit|lipsync)$/.test(type)
   && (isSoundJob(opts) || isLayoutJob(opts) || (type === "lipsync" && (model === undefined || TALK_MODELS.test(model))));
-
-/** The error for such a step when no list has its model. */
-export const noVideoList = (catalog, model) => new NanoodleError(catalog?.video?.length
-  ? `The video model list has no “${model}”, so nothing says how to ask it for this. Pick another model.`
-  : "The video model list is unavailable. Check your connection and try again once it loads.", { code: "unsupported-model-input" });
 
 /* ---- the entry for one job ---- */
 

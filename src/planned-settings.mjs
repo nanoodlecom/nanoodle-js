@@ -3,7 +3,7 @@
  * inputs that no other step fills. So a wire that is sure to fail stops the run before anything is paid, and the estimate
  * knows the length that a Choice sets.
  */
-import { catItem, MODEL_KINDS } from "./catalog.mjs";
+import { catItem, MODEL3D_IMAGE_DEFAULT, MODEL_KINDS } from "./catalog.mjs";
 import { documentText } from "./documents.mjs";
 import { isFieldWire } from "./graph.mjs";
 import { isMeshLink } from "./model3d-request.mjs";
@@ -32,7 +32,7 @@ export function sureText(source, port, fields, isFilled) {
 
 /** What all wires into this port bring, as sureText says it. Which of two texts comes, only the run can tell. */
 export function broughtTo(port, wires, textOf) {
-  const texts = wires.filter(({ to }) => to.port === port).map(textOf).filter((text) => text !== null);
+  const texts = [...new Set(wires.filter(({ to }) => to.port === port).map(textOf).filter((text) => text !== null))]; // two wires can bring the same one
   return texts.length > 1 ? undefined : texts.length ? texts[0] : null;
 }
 
@@ -58,12 +58,15 @@ const settingWires = (type, wires) => wires.filter(({ to }) => isSettingPort(typ
 /**
  * Does this step wait for the list with its model? Without it nothing says how to read a text for a setting, or whether
  * the model takes a voice sample, a picture or a video. The settings of a chat model are always the same. `counts`: something else of the list
- * matters: how many pictures the model makes (picture-sets.mjs), or how long the parts of a text or a recording may be.
+ * matters: how many pictures the model makes (picture-sets.mjs), how long the parts of a text or a recording may be, or how to
+ * ask for a job.
  */
 export function lacksList(type, model, wires, catalog, counts) {
   const kind = MODEL_KINDS[type], hasSample = type === "tts" && wires.some(({ to }) => to.port === "audio");
   if (!kind || type === "llm" || !(counts || settingWires(type, wires).length || (hasSample && isUnknownSampler(model, catalog)) || bringsMusicFile(type, wires))) return false;
-  return model === undefined ? !catalog?.[kind]?.length : model !== "" && !catItem(catalog, kind, model);
+  if (model === undefined) return !catalog?.[kind]?.length;
+  const id = model || (type === "model3d" ? MODEL3D_IMAGE_DEFAULT : "");
+  return id !== "" && !catItem(catalog, kind, id);
 }
 
 /**

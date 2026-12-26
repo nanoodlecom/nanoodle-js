@@ -1,4 +1,5 @@
 /** Reading the status answers of the job queue (video, 3D and audio). */
+import { firstLink } from "./reply.mjs";
 
 const DONE = new Set(["COMPLETED", "SUCCEEDED"]);
 const FAILED = new Set(["FAILED", "ERROR", "CANCELED", "CANCELLED", "CONTENT_POLICY_VIOLATION"]);
@@ -47,11 +48,9 @@ export function model3dStatusUrl(s, model) {
   const kind = String(out.kind || "").toLowerCase();
   const format = String(out.format || "").toLowerCase();
   if (kind !== "3d" && format !== "glb") return "";
-  if (model === "speridlabs/idol") return (out.model_mesh && out.model_mesh.url) || "";
-  const list = Array.isArray(out.videoUrls) ? out.videoUrls : [];
-  const first = list.length ? list[0] : null;
-  const fromList = typeof first === "string" ? first : (first && first.url) || "";
-  return out.model_url || (out.model && out.model.url) || (out.video && out.video.url) || fromList || "";
+  if (model === "speridlabs/idol") return firstLink(out.model_mesh?.url) ?? "";
+  const first = Array.isArray(out.videoUrls) ? out.videoUrls[0] : null;
+  return firstLink(out.model_url, out.model?.url, out.video?.url, first, first?.url) ?? "";
 }
 
 /**

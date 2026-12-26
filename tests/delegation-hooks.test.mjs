@@ -37,6 +37,29 @@ test("video: onRunId fires on fresh submit; resume skips the submit (and its cha
   assert.equal(runIdCb, 0, "onRunId is fresh-submit-only");
 });
 
+test("a 3D job that is only picked up needs none of its inputs and sends nothing", async (t) => {
+  const srv = await startMockServer();
+  t.after(() => srv.close());
+  const files = [{ label: "depth", url: "https://cdn.example/d.png", contentType: "image/png" }];
+  const done = { json: { data: { status: "COMPLETED", output: { kind: "3d", model_url: "https://cdn.example/m.glb", model3d_assets: files } } } };
+  srv.script("GET /api/video/status", [done, done]);
+
+  const client = new NanoClient({ apiKey: "k", baseUrl: srv.url, ...fastPolls });
+  const parameters = { views: { type: "array" }, animations: { type: "array", requires: "rig" } };
+  const catalog = { model3d: [{ id: "m", architecture: { input_modalities: ["3d", "image"] }, supported_parameters: { parameters } }] };
+  const notes = [], ctx = { catalog, video: client.video.bind(client), fileKind: () => "", note: (code) => notes.push(code) };
+  // Neither of them could start like this.
+  for (const fields of [{ model: "m", modelOpts: { views: "{broken", animations: ["walk"] } }, { model: "elsewhere" }]) {
+    const out = await RUNNERS.model3d({ id: "v", type: "model3d", fields }, {}, { ...ctx, resume: "vid_3" });
+    assert.equal(out.model, "https://cdn.example/m.glb");
+    assert.equal(out.depth, "https://cdn.example/d.png");
+  }
+  assert.deepEqual(srv.requests.map(({ method, path }) => `${method} ${path}`), Array(2).fill("GET /api/video/status"));
+  assert.deepEqual(notes, []);
+  await assert.rejects(RUNNERS.model3d({ id: "v", type: "model3d", fields: { model: "m" } }, {}, ctx), { code: "missing-input" });
+  assert.equal(srv.requests.length, 2);
+});
+
 test("audio: onRunId hands over the poll job; resume polls it without a re-submit", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());

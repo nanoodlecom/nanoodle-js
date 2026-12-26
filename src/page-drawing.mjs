@@ -4,7 +4,8 @@
  * By itself: an SVG as pixels.
  */
 import { withChromium } from "./chromium.mjs";
-import { throwIfAborted } from "./deadline.mjs";
+import { orAborted, throwIfAborted } from "./deadline.mjs";
+import { inTurn } from "./drawing-turns.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { NO_WORDS, TOO_MANY_LETTERS } from "./lettering.mjs";
 import { b64ImageMime, bytesToBase64, bytesToDataUrl, mediaBytes } from "./media.mjs";
@@ -39,10 +40,10 @@ export async function picturesFor(pictures, files, { fetch, signal }) {
 
 /** Run a job of the page whose `pictures` it loads by name. */
 function drawWith(job, step, fields, pictures, { fetch, signal } = {}) {
-  return withChromium(step, signal, async ({ signal, open }) => {
+  return inTurn(signal, () => withChromium(step, signal, async ({ signal, open }) => {
     const files = new Map(), input = { ...fields, ...await picturesFor(pictures, files, { fetch, signal }) };
     return (await start(open, files))(job, input);
-  });
+  }));
 }
 
 /**
@@ -59,18 +60,20 @@ export const drawQr = (fields, pictures, options) => drawWith("qr", "QR code", f
 
 /**
  * The JPEG data URL of a valid recipe. Steps that share `drawings` share one drawing of equal recipes.
- * It belongs to the step that asked first: when that one is stopped, a step that still waits draws it.
+ * It belongs to the step that asked first, which ends when its browser is gone. When it is stopped, a step that still
+ * waits draws it.
  */
 export async function drawTexture(recipe, { signal, drawings = new Map() } = {}) {
   const key = JSON.stringify(recipe);
   for (;;) {
     let drawing = drawings.get(key);
-    if (!drawing || drawing.signal?.aborted) {
-      drawing = { signal, picture: withChromium("texture recipe", signal, async ({ open }) => (await start(open))("texture", recipe)) };
+    const isOurs = !drawing || drawing.signal?.aborted;
+    if (isOurs) {
+      drawing = { signal, picture: inTurn(signal, () => withChromium("texture recipe", signal, async ({ open }) => (await start(open))("texture", recipe))) };
       drawings.set(key, drawing);
     }
     try {
-      return await drawing.picture;
+      return await (isOurs || !signal ? drawing.picture : orAborted(drawing.picture, signal));
     } catch (error) {
       throwIfAborted(signal);
       if (!drawing.signal?.aborted) throw error;
