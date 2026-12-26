@@ -62,7 +62,7 @@ export function sureLinks(order, { fieldsOf, isPending, wiresTo, isOpened, isJoi
     else if (type === "decide") made.set(id, best(handedOn(id)));
     // A small MP4 that needs no cut goes on as it came, link included.
     else if (type === "trimvideo") {
-      const isCut = !wiresTo(id).some(({ to }) => to.port === "start") && jsNumber(fields.start) >= 0.01;
+      const isCut = !(isPending(id, "start") && wiresTo(id).some(({ to }) => to.port === "start")) && jsNumber(fields.start) >= 0.01;
       made.set(id, isCut || at(id, "video") === "file" ? "file" : undefined);
     } else if (field && !isPending(id, field)) made.set(id, kindOf(fields[field]));
   }

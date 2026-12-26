@@ -509,7 +509,6 @@ export class Workflow {
     const isJoined = (n) => n.type === "tts" && textsToSpeak({ type: n.type, fields: { model: modelOf(n) } }, spokenText(n), { catalog }).length > 1;
     // A game can lack each of its pictures.
     const isSure = ({ from: { node, port } }) => { const source = byId.get(node); return isCertain(source) && source.type !== "game" && !canOmitOutput(source, port); };
-    const linkAt = sureLinks(order, { ...planned, isOpened: (link) => !opensAll && isLocalLink(link), isJoined, isSure });
     // A Decide or Compare can pass on nothing but its answer, an optional text can be blank, and an endpoint can return something else.
     const bringsText = (wire) => {
       const source = byId.get(wire.from.node), text = textOf(wire);
@@ -535,6 +534,8 @@ export class Workflow {
       if (isWaiting) later.add("model"); // its list is asked for next, and then all this is checked again
       settled.set(n.id, { node: { ...n, fields: { ...set.fields, ...brought } }, pending: later });
     }
+    const linkAt = sureLinks(order, { fieldsOf: (id) => settled.get(id).node.fields, isPending: (id, field) => settled.get(id).pending.has(field), wiresTo: planned.wiresTo,
+      isOpened: (link) => !opensAll && isLocalLink(link), isJoined, isSure });
     const tools = [], films = [], sounds = [];
     const stillOf = (id) => (isStillRender(id, planned) ? byId.get(id).type : undefined);
     for (const n of certain) {

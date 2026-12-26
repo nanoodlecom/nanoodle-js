@@ -538,6 +538,45 @@
     }
   },
   {
+    "name": "clip-that-is-cut-by-a-written-start",
+    "note": "a text that is known before the run decides the start, so this clip is cut",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "u", "type": "vupload", "fields": {"video": "https://cdn.example/v.mp4"}},
+        {"id": "s", "type": "text", "name": "Start", "fields": {"text": "0:02"}},
+        {"id": "t", "type": "trimvideo", "fields": {"start": ""}},
+        {"id": "n", "type": "cleanvoice", "fields": {}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "u", "port": "video"}, "to": {"node": "t", "port": "video"}},
+        {"id": "2", "from": {"node": "s", "port": "text"}, "to": {"node": "t", "port": "start"}},
+        {"id": "3", "from": {"node": "t", "port": "video"}, "to": {"node": "n", "port": "video"}}
+      ]
+    },
+    "expect": {"exit": 1, "runError": {"code": "invalid-input", "message": {"$contains": "Clean voice needs a hosted file"}}, "refused": "n"}
+  },
+  {
+    "name": "clip-that-a-written-start-leaves-whole",
+    "note": "the text takes the place of the saved start, and at 0 nothing has to be cut",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "u", "type": "vupload", "fields": {"video": "http://files.example/v.mp4"}},
+        {"id": "s", "type": "text", "name": "Start", "fields": {"text": "0"}},
+        {"id": "t", "type": "trimvideo", "fields": {"start": "2"}},
+        {"id": "n", "type": "cleanvoice", "fields": {}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "u", "port": "video"}, "to": {"node": "t", "port": "video"}},
+        {"id": "2", "from": {"node": "s", "port": "text"}, "to": {"node": "t", "port": "start"}},
+        {"id": "3", "from": {"node": "t", "port": "video"}, "to": {"node": "n", "port": "video"}}
+      ]
+    },
+    "routes": [{"path": "/chat/completions$", "status": 400, "json": {"error": {"message": "no"}}}, {"origin": "files.example", "path": "^/v\\.mp4$", "status": 404, "record": false}],
+    "expect": {"exit": 1, "statuses": {"w": "error"}, "requests": [{"path": "/api/v1/chat/completions"}]}
+  },
+  {
     "name": "clip-whose-start-is-still-to-come",
     "note": "a start that a model still has to say can be zero",
     "catalog": {
