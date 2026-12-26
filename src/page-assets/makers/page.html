@@ -25,7 +25,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 -->
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/prYWucrjFv7Wsz/eEVxUelwT/tfdn9LTJgQ+9ekmnw='; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-FqIwgbAbxnnO68BYhWwOyLCi0kAqcWv6v7Le2lSE4ho='; require-trusted-types-for 'script'; trusted-types 'none'">
 <script>
 "use strict";
 const modules = {};
@@ -8001,7 +8001,7 @@ return { get SmartApplyError() { return SmartApplyError; }, get buildEnvironment
 
 // ---------- patchling/index.js
 modules["patchling/index.js"] = (() => {
-// The part of Patchling 0.3.6 that the Game step uses. See VENDORED.md.
+// The part of Patchling 0.3.6 that Game and Motion director use. See VENDORED.md.
 return { get buildEnvironment() { return modules["patchling/gptdiff.js"].buildEnvironment; }, get callLlmForApply() { return modules["patchling/gptdiff.js"].callLlmForApply; }, get generateDiff() { return modules["patchling/gptdiff.js"].generateDiff; }, get smartapply() { return modules["patchling/gptdiff.js"].smartapply; }, get SmartApplyError() { return modules["patchling/gptdiff.js"].SmartApplyError; } };
 })();
 

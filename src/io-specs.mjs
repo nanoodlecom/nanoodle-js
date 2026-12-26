@@ -14,6 +14,7 @@ export const INPUT_SPECS = {
             { f: "game", label: "Game to change", kind: "textarea", optional: true }],
   draw2d:  [{ f: "prompt", label: "Drawing", kind: "textarea" }],
   build3d: [{ f: "prompt", label: "3D model", kind: "textarea" }],
+  motiondirector: [{ f: "prompt", label: "How should it move?", kind: "textarea" }],
   image:   [{ f: "prompt", label: "Image prompt", kind: "textarea" }],
   tvideo:  [{ f: "prompt", label: "Video prompt", kind: "textarea" }],
   music:   [{ f: "prompt", label: "Style / prompt", kind: "textarea" }],
@@ -41,6 +42,7 @@ const QR_TEXTURES = ["plain", "hedge", "grass", "moss", "snow", "ice", "sand", "
 
 /** The films of vendor/motion. Their module reads the settings as they were saved, and refuses what it can't read (motion.mjs). */
 export const MOTION_FILMS = ["particles", "animate2d"];
+export const MOTION_STEPS = [...MOTION_FILMS, "motiondirector"];
 const SCENES = ["fireflies", "current", "stars", "aurora", "petals", "galaxy", "rain"];
 const MOTION_LENGTH = { f: "duration", label: "Length (s)", kind: "number", min: 1, max: 30, def: "5" };
 const MOTION_SHAPE = { f: "aspect", label: "Shape", kind: "select", options: ["16:9", "9:16", "1:1"], def: "16:9" };
@@ -77,6 +79,10 @@ export const SETTING_SPECS = {
   ],
   draw2d: CRAFT_SETTINGS,
   build3d: CRAFT_SETTINGS,
+  motiondirector: [
+    { f: "model", label: "Model", kind: "model" },
+    { f: "plan", label: "Starting plan", kind: "textarea" },
+  ],
   vision: [
     { f: "model", label: "Model", kind: "model" },
     { f: "q", label: "Question", kind: "textarea", def: "Describe this image." },

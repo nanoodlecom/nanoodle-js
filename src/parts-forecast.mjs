@@ -16,7 +16,7 @@ const isCut = (source) => /^(?:trim|extractaudio)$/.test(source?.type);
 const wiresInto = (graph, id, port) => (graph?.links ?? []).filter((l) => l?.to?.node === id && (port === undefined || l.to.port === port));
 
 /** The text that wires are sure to bring to this port, as broughtTo says it. */
-const knownText = (node, graph, port) => broughtTo(port, wiresInto(graph, node.id, port), ({ from }) => {
+export const knownText = (node, graph, port) => broughtTo(port, wiresInto(graph, node.id, port), ({ from }) => {
   const source = graph.nodes.find((n) => n.id === from?.node);
   return sureText(source, from?.port, source?.fields ?? {}, wiresInto(graph, from?.node).length > 0);
 });

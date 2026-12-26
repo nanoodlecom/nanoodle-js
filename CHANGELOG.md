@@ -6,6 +6,7 @@
 - **The Particle backdrop step runs.** `particles` makes a silent loop of 1 to 30 seconds with fireflies, silk, star trails, an aurora, cherry blossoms, a galaxy or neon rain, alone or over a wired picture. It is free and local, and needs Chromium and ffmpeg. The pictures are the editor's, because its own modules draw them.
 - **The Animate 2D step runs.** `animate2d` moves a picture along a path, or plays a clip of a sprite sheet from Draw 2D on it, on the sea, a color, a wired picture or moving lights. A model can write the path as a small JSON plan. The step reads the plan strictly, and nothing in it is run. It is free and needs the same programs.
 - What these two steps are sure to refuse stops the run before anything is paid, in the editor's words. So does a wire of the wrong kind: a picture for a setting, or a text for a picture.
+- **Motion director** (`motiondirector`): say how a picture should move, and a chat model changes the motion plan, which comes out as text for an Animate 2D step. It is one paid request and never a second one. A plan, a prompt or a model that cannot work is refused before the run, and an answer that does not fit fails the step with its price. [How the answer is read](docs/SPEC-motion-diff.md).
 
 ## 0.23.0 (unreleased)
 

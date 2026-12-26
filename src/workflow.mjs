@@ -1,6 +1,7 @@
 import { NanoodleError, RunError, UnsupportedNodeError, fileErrorCode } from "./errors.mjs";
 import { enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline } from "./deadline.mjs";
 import { NODE_TYPES, assertNodeRecord, displayName, isFieldWire, lockedNode, materialize, optionalNode, sourcesOf, topoSort, wireIssue } from "./graph.mjs";
+import { absoluteLink } from "./content-url.mjs";
 import { canOmitOutput, COMPETING_INPUT_WIRES, conditionalNodes, linksBy } from "./input-wires.mjs";
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
 import { MODEL_KINDS, modelOpts } from "./catalog.mjs";
@@ -8,7 +9,7 @@ import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph, isMediaValue, noFile, TEXT_PORT } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { headless } from "./ffmpeg.mjs";
-import { MOTION_FILMS } from "./io-specs.mjs";
+import { MOTION_STEPS } from "./io-specs.mjs";
 import { hasTimes } from "./lettering.mjs";
 import { isLocalLink } from "./local-link.mjs";
 import { sureLinks } from "./link-only.mjs";
@@ -535,7 +536,7 @@ export class Workflow {
     const settle = (n) => {
       // The editor looks this far ahead for a film, which may stand behind steps that cost money. The others are free,
       // and what they cannot do is certain. A blank text is certain for every step.
-      const looksAhead = ["vlettering", ...MOTION_FILMS, "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
+      const looksAhead = ["vlettering", ...MOTION_STEPS, "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
       const early = fieldWires(n).filter(({ to }) => looksAhead || broughtTo(to.port, fieldWires(n), textOf)?.trim() === "");
       const brought = forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
       const model = modelOf(n), stored = fields.get(n.id), unlisted = isUnlisted(n), isWaiting = unlisted && !isLast;
@@ -580,9 +581,10 @@ export class Workflow {
           const sound = LINKED_SOUND_STEPS[n.type] && ![...ports.values()].includes(true) ? writtenTo("url", fieldWires(n)) : null;
           if (sound && LINKED_SOUND_STEPS[n.type].test(sound)) checkWrittenLink(sound, steps);
         }
-        const words = n.type === "endpoint" ? undefined : wires.find((l) => asFile(l) && !isMediaValue(asFile(l)));
-        if (words) throw noFile(words.to.port, displayName(byId.get(words.from.node)));
         checkRequirements(n.type, node, given);
+        // A link without a host belongs to the provider.
+        const words = n.type === "endpoint" ? undefined : wires.find((l) => asFile(l) && !isMediaValue(absoluteLink(asFile(l), this.client.baseUrl)));
+        if (words) throw noFile(words.to.port, displayName(byId.get(words.from.node)));
         checkStillRender(inbound.get(n.id), stillOf, () => true);
       } catch (e) {
         throw atNode(e, n);

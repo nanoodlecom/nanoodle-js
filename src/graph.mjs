@@ -1,8 +1,9 @@
 import { NanoodleError } from "./errors.mjs";
-import { INPUT_SPECS, MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
+import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { RUN_IF, planBranches, takesRunIf } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
+import { plansAsText, wrongMotionWire } from "./motion-wires.mjs";
 import { pictureNumber } from "./picture-sets.mjs";
 import { isSettingPort } from "./setting-ports.mjs";
 import { staticCompetingInputIssues } from "./shared-inputs.mjs";
@@ -140,6 +141,7 @@ export const NODE_TYPES = {
   lettering: { title: "Lettering",     inputs: ["material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
   particles: { title: "Particle backdrop", inputs: ["background"], outputs: [{ name: "video", type: "video" }], local: true },
   animate2d: { title: "Animate 2D",    inputs: ["image", "background"], outputs: [{ name: "video", type: "video" }], local: true },
+  motiondirector: { title: "Motion director", inputs: [], outputs: [{ name: "text", type: "text" }], network: true },
   vlettering: { title: "Video lettering", inputs: ["video", "background", "audio", "material"], outputs: [{ name: "video", type: "video" }], local: true },
   soundtrack: { title: "Soundtrack",   inputs: ["video", "audio"], outputs: [{ name: "video", type: "video" }], local: true },
   depthshift: { title: "Depth Shift",   inputs: ["image", "depth"], outputs: [{ name: "video", type: "video" }], local: true },
@@ -220,15 +222,6 @@ function isSourcePort(source, port) {
     (type?.framesOut && FRAME_PORT_RE.test(port) && Number(port.slice(5)) <= MAX_FRAMES);
 }
 
-/** What comes out of an output that isSourcePort knows: "image", "text", … */
-function kindOfOutput(source, port) {
-  const listed = outputPorts(source).find((output) => output.name === port)?.type;
-  if (listed) return listed;
-  if (source.type === "model3d") return "model3d"; // model2, model3, …
-  if (["yes", "no", "decision"].includes(port)) return "text";
-  return source.type === "endpoint" && port !== "images" ? port : "image";
-}
-
 /** The outputs that are wired to a port, as { node, port, type }: the step, its output and the type of the step. */
 export const sourcesOf = (links, port, stepOf) => links.filter(({ to }) => to.port === port).map(({ from }) => ({ ...from, type: stepOf(from.node).type }));
 
@@ -258,13 +251,8 @@ export function wireIssue({ from, to }, byId) {
   if (!target.unknown && !isTargetPort(target, to.port)) {
     return { code: "invalid-target-port", message: `${wire} uses undeclared target port "${to.port}" on ${displayName(target)}` };
   }
-  // A picture is no plan, and no text is taken for the link to a picture here.
-  if (!source.unknown && MOTION_FILMS.includes(target.type) && to.port !== RUN_IF) {
-    const wanted = isInputPort(target, to.port) ? "image" : "text";
-    if (kindOfOutput(source, from.port) !== wanted) {
-      return { code: "invalid-target-port", message: `${wire}: ${wanted === "text" ? "Connect a text output to this motion setting." : "Connect a picture to this animation input."}` };
-    }
-  }
+  const wrong = !source.unknown && !target.unknown && wrongMotionWire({ from, to }, source, target, outputPorts(source));
+  if (wrong) return { code: "invalid-target-port", message: `${wire}: ${wrong}` };
   // Anywhere else the file would go out as megabytes of base64 in a paid prompt.
   const brings = source.type === "dupload" && from.port === "document", takes = target.type === "llm" && to.port === "document";
   if (!source.unknown && !target.unknown && (brings ? to.port !== "document" : takes)) {
@@ -373,6 +361,7 @@ export function materialize(data) {
       warn("unknown-node-type", `unknown node type "${raw.type}" (node ${n.id}) — kept, but running this workflow will fail; you may need a newer nanoodle library`, n.id);
     } else {
       scrubMediaPlaceholders(n, warn);
+      plansAsText(n);
     }
     nodes.push(n);
   }

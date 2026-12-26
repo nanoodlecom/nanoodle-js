@@ -158,8 +158,8 @@ These problems are warnings on load, so that you can inspect and repair the file
 | A wire to or from a step that does not exist | `missing-wire-node` |
 | A wire from a port that the type does not have | `invalid-source-port` |
 | A wire to a port that the type does not have | `invalid-target-port` |
-| A wire of [the wrong kind](SPEC-engine.md#before-the-run) into `particles` or `animate2d`: a text for a picture, or a picture for a setting | `invalid-target-port` |
 | A wire from `document` of a `dupload` to a port that is not called `document`, or one to `document` of an `llm` from anything else | `invalid-target-port` |
+| A wire that does not bring a text into a setting of `motiondirector`, `animate2d` or `particles`, or one that does not bring a picture to `image` or `background` of `animate2d` and `particles`. `yes`, `no` and `decision` count as text. A wire to `runIf` may bring anything | `invalid-target-port` |
 | A wire into `onError` or into `branch` of a Decide | `unsupported-target-port` |
 | Two wires that are sure to compete for one input | `competing-input-wires` |
 
@@ -253,6 +253,7 @@ These call NanoGPT and can cost money. Except for `model3d`, `cleanvoice`, `spli
 | `game` | Game | image, image2…, mesh, mesh2…, vid1, vid2…, audio, game | game, image, map, cast, report | model, prompt, rounds, reasoningEffort, game | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `draw2d` | Draw 2D | image, image2…, drawing | image, sheet, layout, report | model, prompt, rounds, reasoningEffort | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `build3d` | Build 3D | image, image2…, mesh | model, image, sheet, report | model, prompt, rounds, reasoningEffort | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
+| `motiondirector` | Motion director | — | text | model, prompt, plan | prompt |
 | `vision` | Vision | image | text | model, q | image |
 | `decide` | Decide | text, img1… | text, image, yes, no, decision | model, mode, question, options, levels, gate, branch | see [Decide](SPEC-engine.md#decide) |
 | `image` | Image | — | image, images, picture1…picture99 | model, prompt, size, variations, seed, sel, aspect, negativePrompt, steps, guidance, promptExpansion, customCivitaiAir, loraUrl, loraStrength, loras, modelOpts, modelOpts.<key> | prompt |

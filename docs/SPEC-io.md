@@ -28,7 +28,7 @@ A field is an input when callers are meant to fill it and no wire feeds it. A wi
 | `upload`, `aupload`, `vupload`, `mupload` | `image`, `audio`, `video`, `model`. The `url` of a `mupload` is the default of its `model`. |
 | `dupload` | `document` |
 | `llm` | `prompt`, and `system`, which is optional |
-| `image`, `music`, `remix`, `tts`, `draw2d`, `build3d` | `prompt` |
+| `image`, `music`, `remix`, `tts`, `draw2d`, `build3d`, `motiondirector` | `prompt` |
 | `tvideo` | `prompt`. Optional when `multi_prompt` is wired and the catalog says that the model takes the [shots in place of the prompt](SPEC-engine.md#a-list-of-shots). |
 | `game` | `prompt`, and `game`, the text of a saved game to change, which is optional |
 | `inpaint` | `prompt`, `image` and `mask`. White in the mask marks what to repaint. `prompt` is optional when the catalog says that the model takes none. |
@@ -231,6 +231,7 @@ The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidan
 | `mixaudio` | mode | select | `together` | together, sequence |
 | `mixaudio` | volume* | number | `100` | — (when the audio port with that number is wired) |
 | `mixaudio` | start* | number | `0` | — (when the audio port with that number is wired, and listed with when: [mode, together]) |
+| `motiondirector` | plan | textarea | — | — |
 | `music` | lyrics | textarea | — | — |
 | `music` | instrumental | boolean | — | true, false |
 | `music` | duration | number | — | — |
