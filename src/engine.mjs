@@ -39,7 +39,7 @@ export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|
 /** What a file has to be for a port that takes one: the first part of its type. */
 const kindOfPort = (port) => (/audio|music/.test(port) ? "audio" : /vid|^top$/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
 /** The ports that take a whole list of pictures. */
-const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
+const LIST_PORTS = { edit: EDIT_IMG_RE, model3d: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d", "game"]);
 
 export function mediaOutputKeys(node, out) {

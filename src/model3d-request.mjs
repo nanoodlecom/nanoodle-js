@@ -4,10 +4,11 @@
  */
 import { catItem, model3dInputMods } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { displayName } from "./graph.mjs";
+import { displayName, EDIT_IMG_RE, portIdx } from "./graph.mjs";
 import { heldMesh, written } from "./mesh-file.mjs";
-import { MESH_KINDS, ONE_MESH_FORMAT, QUAD_FBX_RE, ruleFor } from "./model-rules.mjs";
-import { paramsOf } from "./video-jobs.mjs";
+import { noEntry } from "./model-lists.mjs";
+import { MESH_KINDS, MESH_MODE_MODELS, ONE_MESH_FORMAT, QUAD_FBX_RE, ruleFor } from "./model-rules.mjs";
+import { isSet, paramsOf, showWhenOK } from "./video-jobs.mjs";
 import { isLinkOnly } from "./video-reference.mjs";
 
 const VIEW_KEYS = ["images", "image_urls", "view_images", "multiview_image_urls"];
@@ -41,58 +42,76 @@ export function model3dViews(row) {
 
 const view = (side) => `${side.replaceAll("_", " ")} view`;
 
+/** Can only the entry of its model say how to send what this wire brings to a 3D step? A single picture at `image` has one name everywhere. */
+export const needsModel3dEntry = ({ from, to: { port } }) => port === "reference" || (EDIT_IMG_RE.test(port) && (portIdx(port) > 1 || from.port === "images"));
+
 /**
  * Which picture goes where. Throws when the model cannot take the pictures as they are wired: it would be paid for a
  * result that lacks one.
- * @param {{ catalog, model: string, wired: number[], mesh: boolean, reference: boolean }} given `wired`: the numbers of
- *   the image ports that bring a picture, in order; `mesh` and `reference`: whether those are wired
- * @returns {{ image: number | null, key: string | null, views: { port: number, side?: string }[], reference: string | null, left: number }}
+ * @param {{ catalog, model: string, counts: Map<number, number>, mesh: boolean, reference: boolean }} given `counts`: how many
+ *   pictures come at each image port, by its number, and 0 when only the run can tell; `mesh` and `reference`: whether those are wired
+ * @returns {{ image: number | null, key: string | null, views: { port: number, nth: number, side?: string }[], reference: string | null, left: number }}
  *   `image` is the port of the single picture, `views` go into the list `key`, `reference` is the key for the reference
- *   picture, and `left` counts the pictures that stay here because nothing is known about the model
+ *   picture, and `left` counts the pictures of lists that are too many
  */
-export function planPictures({ catalog, model, wired, mesh, reference }) {
+export function planPictures({ catalog, model, counts, mesh, reference }) {
   const row = catItem(catalog, "model3d", model), params = paramsOf(row), takes = model3dInputMods(catalog, model);
+  const wired = [...counts.keys()].sort((a, b) => a - b);
   // The website leaves out the picture at `image` for such a model and says so. It refuses the others, and so do we.
   if (!takes.image && wired.some((port) => port > 1)) throw unsupported("this 3D model takes no pictures — remove the image wires, or pick a model that does");
   if (mesh && takes.mesh === false) throw unsupported("Choose a model that accepts a 3D file.");
   const ports = takes.image ? wired : [];
+  if (!row && (reference || ports.some((port) => port > 1 || counts.get(port) !== 1))) throw noEntry("3D", catalog?.model3d, model);
   const plan = { image: ports[0] ?? null, key: null, views: [], reference: null, left: 0 };
   const spec = model3dViews(row);
   if (reference) {
     plan.reference = REFERENCE_KEYS.find((key) => params[key]) ?? null;
-    if (!plan.reference) {
-      throw unsupported(row ? "this 3D model takes no reference picture — remove that wire, or pick a model that does"
-        : "without a model catalog nanoodle cannot tell how this 3D model takes a reference picture — give one, or remove that wire");
-    }
+    if (!plan.reference) throw unsupported("this 3D model takes no reference picture — remove that wire, or pick a model that does");
   }
-  if (ports.length && ports[0] !== 1 && (!row || spec?.sides)) {
-    throw missing(spec?.sides ? `connect the ${view(spec.sides[0])} to the image port too — the other views cannot be sent without it`
-      : "connect the first view to the image port before adding other views");
-  }
-  if (ports.length < 2) return plan;
-  if (!row) return { ...plan, left: ports.length - 1 };
+  if (ports.length && ports[0] !== 1 && spec?.sides) throw missing(`connect the ${view(spec.sides[0])} to the image port too — the other views cannot be sent without it`);
+  // Of a list, only the first picture goes to a port that stands for one side, or for the only picture.
+  const pictures = ports.flatMap((port) => Array.from({ length: spec && !spec.sides ? counts.get(port) || 1 : 1 }, (_, nth) => ({ port, nth })));
+  if (pictures.length < 2) return plan;
   if (mesh && spec?.key !== "multiview_image_urls") throw unsupported("this model takes a 3D file or several pictures, not both — remove one of them");
   if (!spec) throw unsupported(`this 3D model takes one picture, and ${ports.length} are wired — remove the others, or pick a model that takes several`);
   const tooMany = () => unsupported(`this 3D model takes at most ${spec.max} pictures — remove the others, or pick a model that takes more`);
   if (plan.reference === "texture_image_url" && params.texture_image_urls) plan.reference = "texture_image_urls";
   if (spec.named) {
     if (ports.at(-1) > spec.max) throw tooMany();
-    return { ...plan, key: spec.key, views: ports.slice(1).map((port) => ({ port, side: spec.sides[port - 1] })) };
+    return { ...plan, key: spec.key, views: pictures.slice(1).map((picture) => ({ ...picture, side: spec.sides[picture.port - 1] })) };
   }
   if (ports.length > spec.max) throw tooMany();
   const gap = spec.sides?.find((_, i) => i < ports.length && !ports.includes(i + 1));
   if (gap) throw missing(`connect the ${view(gap)} too — this model takes the views in a fixed order`);
-  if (ports.length < spec.min) throw missing(`this 3D model needs at least ${spec.min} pictures, or a single one`);
-  return { ...plan, image: null, key: spec.key, views: ports.map((port) => ({ port })) };
+  if (pictures.length < spec.min && ports.every((port) => counts.get(port))) throw missing(`this 3D model needs at least ${spec.min} pictures, or a single one`);
+  return { ...plan, image: null, key: spec.key, views: pictures.slice(0, spec.max), left: Math.max(0, pictures.length - spec.max) };
 }
 
-/** The settings of a request: without what the views replace, and with the pictures `urlOf(port)` in their places. */
+/**
+ * What a step has set, without the settings that only count beside another one that is set differently. Its card does not
+ * show those, and the model may refuse them. A 3D file decides the mode of the models that have one for it.
+ * @returns {{ settings: object, idle: { field: string, value: *, when: object }[] }} `idle`: what is left out
+ */
+export function settingsInUse(opts, { catalog, model, mesh = false }) {
+  const row = catItem(catalog, "model3d", model), it = { params: paramsOf(row), defaults: row?.supported_parameters?.defaults ?? {} };
+  const settings = { ...opts, ...(mesh && MESH_MODE_MODELS.has(model) ? { input_mode: "mesh" } : {}) }, idle = [];
+  for (const [key, value] of Object.entries(opts)) {
+    const { requires, showWhen } = (Object.hasOwn(it.params, key) && it.params[key]) || {};
+    const when = { ...(typeof requires === "string" ? { [requires]: true } : {}), ...showWhen };
+    if (showWhenOK(when, settings, it)) continue;
+    delete settings[key];
+    if (isSet(value) && String(value) !== String(it.defaults[key] ?? it.params[key].default ?? "")) idle.push({ field: key, value, when });
+  }
+  return { settings, idle };
+}
+
+/** The settings of a request: without what the views replace, and with the pictures `urlOf(view)` in their places. */
 export function placePictures(settings, plan, urlOf, reference) {
   const extra = { ...settings };
   if (plan.views.length) {
     for (const key of SINGLE_PICTURE_KEYS) delete extra[key];
     for (const { side } of plan.views) if (side) delete extra["view_" + side];
-    extra[plan.key] = plan.views.map(({ port, side }) => (side ? { view: side, image_url: urlOf(port) } : urlOf(port)));
+    extra[plan.key] = plan.views.map((picture) => (picture.side ? { view: picture.side, image_url: urlOf(picture) } : urlOf(picture)));
   }
   if (plan.reference) extra[plan.reference] = plan.reference === "texture_image_urls" ? [reference] : reference;
   return extra;

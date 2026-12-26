@@ -1039,3 +1039,14 @@ test("a saved picture, clip or sound that a wire replaces is no reason for a gue
     assert.match(String(priced(node, cats, [], given).loose.guesses), reason, `${type} ${name}, not wired`);
   }
 });
+
+test("all pictures of a list are priced for a 3D model that names no sides", () => {
+  const row = (description) => ({ id: "m/views", architecture: { input_modalities: ["image"] }, supported_parameters: { parameters: { images: { type: "array", maxItems: 4, description } } },
+    pricing: { per_run: 0.6, per_run_by_variant: { "image:std": 0.6, "multiview:std": 0.9 }, default_variant: "image:std" } });
+  const mesh = { id: "n", type: "model3d", fields: { model: "m/views" } }, pictures = (variations) => [{ id: "i", type: "image", fields: { prompt: "p", variations } }];
+  for (const [description, variations, usd, basis] of [["Pictures of one object.", 3, 0.9, "guess"], ["Pictures of one object.", 1, 0.6, "catalog"], ["In this order: front, left, back, right.", 3, 0.6, "catalog"]]) {
+    const { loose } = priced(mesh, { model3d: [row(description)] }, [wire("i", "images", "n", "image")], pictures(variations));
+    near(loose.usd, usd, description);
+    assert.equal(loose.basis, basis, `${description} ${variations}`);
+  }
+});

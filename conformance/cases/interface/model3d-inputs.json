@@ -1,10 +1,10 @@
 [
   {
     "name": "name-is-the-prompt",
-    "note": "without a catalog the step name is the prompt",
+    "note": "without a catalog the step name is the prompt, which is needed as long as no picture and no 3D file is wired",
     "command": "inspect",
-    "graph": { "nodes": [{"id": "v", "type": "model3d", "name": "Statue", "fields": {"model": "tripo3d/h4"}}], "links": [] },
-    "expect": { "report": {"inputs": {"$contains": {"key": "Statue", "nodeId": "v", "field": "prompt", "optional": true}}} }
+    "graph": {"nodes": [{"id": "v", "type": "model3d", "name": "Statue", "fields": {"model": "tripo3d/h4"}}], "links": []},
+    "expect": {"report": {"inputs": {"$contains": {"key": "Statue", "nodeId": "v", "field": "prompt", "optional": false}}}}
   },
   {
     "name": "prompt-by-name",
@@ -66,11 +66,47 @@
   },
   {
     "name": "mesh-model-inputs",
-    "note": "a model that also takes a mesh lists its picture and its prompt as optional, without a catalog too",
+    "note": "a model that takes a prompt, a picture or a mesh needs its prompt until something is wired beside it. The picture is optional, without a catalog too",
     "command": "inspect",
-    "graph": { "nodes": [{"id": "v", "type": "model3d", "fields": {"model": "hyper3d/lowpoly"}}], "links": [] },
+    "graph": {"nodes": [{"id": "v", "type": "model3d", "fields": {"model": "hyper3d/lowpoly"}}], "links": []},
     "expect": {
-      "report": { "inputs": [{"key": "Image", "field": "image", "optional": true}, {"key": "Prompt", "field": "prompt", "optional": true}] }
+      "report": {"inputs": [{"key": "Image", "field": "image", "optional": true}, {"key": "Prompt", "field": "prompt", "optional": false}]}
+    }
+  },
+  {
+    "name": "what-stands-in-for-the-prompt",
+    "note": "a wired picture, a stored one, a wired 3D file and the name of another model make it optional, and a reference picture does not",
+    "command": "inspect",
+    "graph": {
+      "nodes": [
+        {"id": "p", "type": "text", "fields": {"text": "https://cdn.example/p.png"}},
+        {"id": "m", "type": "mupload", "fields": {}},
+        {"id": "a", "type": "model3d", "fields": {"model": "tripo3d/h4"}},
+        {"id": "b", "type": "model3d", "fields": {"model": "tripo3d/h4", "image": "https://cdn.example/i.png"}},
+        {"id": "c", "type": "model3d", "fields": {"model": "tripo3d/h4"}},
+        {"id": "d", "type": "model3d", "fields": {"model": "tripo3d/h4"}},
+        {"id": "e", "type": "model3d", "fields": {"model": "tripo3d/h4"}},
+        {"id": "t", "type": "text", "fields": {"text": "words"}}
+      ],
+      "links": [
+        {"id": "l1", "from": {"node": "p", "port": "text"}, "to": {"node": "a", "port": "image2"}},
+        {"id": "l2", "from": {"node": "m", "port": "model"}, "to": {"node": "c", "port": "model"}},
+        {"id": "l3", "from": {"node": "t", "port": "text"}, "to": {"node": "d", "port": "model"}},
+        {"id": "l4", "from": {"node": "p", "port": "text"}, "to": {"node": "e", "port": "reference"}}
+      ]
+    },
+    "expect": {
+      "report": {
+        "inputs": {
+          "$contains": [
+            {"nodeId": "a", "field": "prompt", "optional": true},
+            {"nodeId": "b", "field": "prompt", "optional": true},
+            {"nodeId": "c", "field": "prompt", "optional": true},
+            {"nodeId": "d", "field": "prompt", "optional": true},
+            {"nodeId": "e", "field": "prompt", "optional": false}
+          ]
+        }
+      }
     }
   },
   {

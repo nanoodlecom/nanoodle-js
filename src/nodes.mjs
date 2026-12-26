@@ -6,8 +6,7 @@ import { airParams } from "./air.mjs";
 import { audioParams, filledText, remixTrack } from "./audio-params.mjs";
 import { catItem, chatModelCan, modelId as mdl, modelOpts, model3dInputMods, model3dReturns, MODEL3D_IMAGE_DEFAULT, takesNoPrompt } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
-import { MESH_MODE_MODELS } from "./model-rules.mjs";
-import { checkJsonSettings, glbSetting, meshFor, placePictures, planPictures, unopenedMesh } from "./model3d-request.mjs";
+import { checkJsonSettings, glbSetting, meshFor, placePictures, planPictures, settingsInUse, unopenedMesh } from "./model3d-request.mjs";
 import { withKinds } from "./model3d-result.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx, soundPorts } from "./graph.mjs";
@@ -841,15 +840,14 @@ const STEPS = {
       ctx.progress("This model takes an image only — the prompt stays, but this run ignores it.");
     }
     if (inp.image && !mods.image) noteDropped(ctx, "This model takes a 3D file only — the image wire stays, but this run ignores it.");
-    const wired = { image: n.fields.image, ...inp }; // a blank wire counts as no picture
-    const ports = Object.keys(wired).filter((port) => EDIT_IMG_RE.test(port) && filledText(wired[port])).map(portIdx).sort((a, b) => a - b);
-    const plan = planPictures({ catalog, model, wired: ports, mesh: !!mesh, reference: !!inp.reference });
-    if (plan.left) noteDropped(ctx, `${plan.left} view image(s) left out — without a model catalog nanoodle cannot tell how this model takes them`);
-    const settings = { ...modelOpts(n) };
-    if (mesh) {
-      settings.model_url = mesh; // the wire wins over a static modelOpts copy
-      if (MESH_MODE_MODELS.has(model)) settings.input_mode = "mesh";
-    }
+    // The pictures at each port. A blank wire counts as none, and one from `images` can bring several.
+    const wired = new Map(Object.entries({ image: n.fields.image, ...inp }).filter(([port]) => EDIT_IMG_RE.test(port))
+      .map(([port, value]) => [portIdx(port), [value].flat().filter(filledText)]).filter(([, list]) => list.length));
+    const plan = planPictures({ catalog, model, counts: new Map([...wired].map(([port, list]) => [port, list.length])), mesh: !!mesh, reference: !!inp.reference });
+    if (plan.left) noteDropped(ctx, `dropped ${plan.left} image(s) over this model's limit of ${plan.views.length}`);
+    const { settings, idle } = settingsInUse(modelOpts(n), { catalog, model, mesh: !!mesh });
+    for (const entry of idle) noteChanged(ctx, "setting-dropped", notSentMessage(entry, model));
+    if (mesh) settings.model_url = mesh; // the wire wins over a static modelOpts copy
     const readers = ctx?.meshReaders ?? [], unopened = unopenedMesh(settings, model, readers), glb = glbSetting(settings, catalog, model, readers);
     if (unopened) noteChanged(ctx, "file-not-opened", unopened);
     if (glb) {
@@ -859,15 +857,15 @@ const STEPS = {
     }
     checkJsonSettings(placePictures(settings, plan, () => null, null), catalog, model);
     // The wired pictures go out in this order: the single one or the views, then the reference.
-    const sent = [...new Set([...(plan.image == null ? [] : [plan.image]), ...plan.views.map((v) => v.port)])];
-    const pictures = sent.map((port) => ({ url: wired[port === 1 ? "image" : "image" + port], what: plan.views.length ? "view image" : "source image" }));
+    const sent = [...(plan.image == null ? [] : [{ port: plan.image, nth: 0 }]), ...plan.views];
+    const pictures = sent.map(({ port, nth }) => ({ url: wired.get(port)[nth], what: plan.views.length ? "view image" : "source image" }));
     if (plan.reference) pictures.push({ url: inp.reference, what: "reference image" });
     const result = await sendPictures(n, pictures, { model: inlineLength(mesh), text: textLength(prompt) }, ctx, (urls) => ctx.video(model, mods.text ? prompt : "", {
-      extra: placePictures(settings, plan, (port) => urls[sent.indexOf(port)], urls[sent.length]),
+      extra: placePictures(settings, plan, (picture) => urls[sent.indexOf(picture)], urls[sent.length]),
       mediaKind: "model3d",
       wantAssets: true,
       returns,
-    }, plan.image == null ? null : urls[sent.indexOf(plan.image)]));
+    }, plan.image == null ? null : urls[0]));
     if (typeof result === "string") return { model: result };
     const report = returns?.includes("json");
     const { url, assets, text } = await withKinds(result, async (link, opts) => ctx.fileKind?.(link, { json: !returns || report, ...opts }));

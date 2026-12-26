@@ -50,9 +50,8 @@ async function runViews(t, viewCount, catalog, prepare) {
   srv.script("GET /api/video/status", [DONE_3D]);
   const { nodes, links } = graph(viewCount);
   prepare?.(nodes, links);
-  const notes = [];
-  await one(srv, nodes, links, { catalog }).run({}, { onProgress: (e) => { if (e.type === "node-progress") notes.push(e.message); } });
-  return { body: srv.of("POST /api/generate-video")[0].json, notes };
+  await one(srv, nodes, links, { catalog }).run();
+  return { body: srv.of("POST /api/generate-video")[0].json };
 }
 
 test("two views ride the declared images array instead of imageDataUrl", async (t) => {
@@ -69,10 +68,9 @@ test("single-image model: several views are refused", async (t) => {
   await assert.rejects(runViews(t, 3, singleCatalog), { code: "unsupported-model-input", message: /takes one picture, and 3 are wired/ });
 });
 
-test("a model that no catalog knows gets the first image, with a note about the others", async (t) => {
-  const { body, notes } = await runViews(t, 3, undefined);
-  assert.equal(body.imageDataUrl, PNG_DATA_URL);
-  assert.ok(notes.some((m) => /2 view image\(s\) left out/.test(m)), notes.join(" | "));
+test("a model that no list has gets one image, and several are refused", async (t) => {
+  await assert.rejects(runViews(t, 3, undefined), { code: "unsupported-model-input", message: /3D model list is unavailable/ });
+  assert.equal((await runViews(t, 1, undefined)).body.imageDataUrl, PNG_DATA_URL);
 });
 
 test("one view only: the ordinary single-image path, no array", async (t) => {

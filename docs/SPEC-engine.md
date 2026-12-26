@@ -460,7 +460,7 @@ A length, size, shape, frame rate, number of samples or token limit is empty whe
 
 ### Media on a wire
 
-- A picture step can pass on all its pictures as a list, on the port `images`. `edit`, `llm` and `decide` send all of them in order, before the picture of the next port. A custom endpoint gets the list. Every other step uses the first.
+- A picture step can pass on all its pictures as a list, on the port `images`. `edit`, `llm` and `decide` send all of them in order, before the picture of the next port. So does `model3d` when its model [names no sides](#what-a-3d-model-is-given). A custom endpoint gets the list. Every other step uses the first.
 - A value on a media port that is no link and no file is refused with `invalid-input` before the request.
 - A hosted file that has to be read before the request, such as a sound for `llm` or `transcribe`, is read without a key. An error status or a page fails the step with `download`, and nothing is paid.
 - A link to this computer or its network has [rules of its own](#links-to-this-computer-or-its-network).
@@ -1243,6 +1243,8 @@ A single picture goes out as `imageDataUrl`: the one wired to `image`, else the 
 
 A list takes the place of `images`, `image_urls`, `imageDataUrl` and `image_url` in the settings. A single picture is never sent as a list.
 
+One wire can bring a [list of pictures](#media-on-a-wire). For a model that takes several and names no sides, all of them count, and those over its limit are left out with the warning `input-dropped`. Otherwise the first one counts.
+
 These are refused before anything is paid, because the result would lack a picture:
 
 | Problem | Code |
@@ -1254,13 +1256,15 @@ These are refused before anything is paid, because the result would lack a pictu
 | Any picture at `image2` or later, for a model that takes only a 3D file. One at `image` alone is left out with the warning `input-dropped`, because it is often left from another model. | `unsupported-model-input` |
 | A 3D file and several pictures, unless the key is `multiview_image_urls` | `unsupported-model-input` |
 
-Without a catalog entry the key is not known, and it is not guessed: only the first picture is sent, and `input-dropped` tells about the others. `image` must be there.
+**Without a catalog entry** the key is not known, and it is not guessed. So the run [asks for the list](#text-wires-into-settings) at `/api/v1/3d-models` when a wire that brings something goes to `image2` or later or to `reference`, or comes from the port `images`. When it does not come, the run is refused with `unsupported-model-input`: `The 3D model list is unavailable. Check your connection and try again once it loads.` When it comes without the model, the message is `The 3D model list has no “{model}”, so nothing says how to ask it for this. Pick another model.` One picture at `image` goes out without a list.
 
 **A model from a wire.** The ports still show the sides of the model that is chosen in the step. When both that model and the one that runs name their sides, each picture goes to the port with its side on the one that runs. A side that this one lacks stops the step with `unsupported-model-input`.
 
-**A reference picture.** `reference` guides the look, or marks the parts. It goes out under the first of these keys that the entry lists: `texture_image`, `texture_image_url`, `style_image`, `ref_image`. When that is `texture_image_url`, several views go out, and the entry lists `texture_image_urls`, it goes out as a list with one item under that key. A model that lists none of them, or no entry, is refused with `unsupported-model-input`.
+**A reference picture.** `reference` guides the look, or marks the parts. It goes out under the first of these keys that the entry lists: `texture_image`, `texture_image_url`, `style_image`, `ref_image`. When that is `texture_image_url`, several views go out, and the entry lists `texture_image_urls`, it goes out as a list with one item under that key. A model that lists none of them is refused with `unsupported-model-input`.
 
-**Settings.** A setting in `modelOpts` that the entry lists as `array` or `object` and that is still text has a mistake in its JSON. It is refused with `invalid-setting`.
+**Settings.** An entry can tie a setting to others: by `requires`, which names a switch that has to be on, and by [`showWhen`](#the-extra-inputs-of-a-video-step). While that does not hold, the setting is left out. The settings are looked at in the order of `modelOpts`, without those that were left out before. A wired mesh sets `input_mode` first, for the models that have it. When the value is neither blank nor the default of the entry, the warning `setting-dropped` says `{key} was not sent, because {model} takes it only with {other key} {value or value}. Set that too, or clear {key}.`, with ` and ` between several other keys. What is left out is not checked either.
+
+A setting in `modelOpts` that the entry lists as `array` or `object` and that is still text has a mistake in its JSON. It is refused with `invalid-setting`.
 
 **The format.** When the `model` output is wired to the `model` port of a `render3d` or `slice-3d`, or to a `mesh` port of a `game` or `build3d`, the model is asked for as GLB, which those open. The setting is one whose key is `format`, ends in `_format` or is `target_formats`, and whose `options` have `glb` in any letter case. When they have no `glb` but `gltf`, and one of these steps is a `render3d` or `slice-3d`, which open that too, it is glTF instead. Its value now is the one in `modelOpts`, else the one in `supported_parameters.defaults`, else its own `default`. When there is one and it is another kind, a single choice becomes GLB or glTF, and it is added to a list. When a single choice was made in `modelOpts`, the warning `setting-dropped` tells so.
 
@@ -1372,7 +1376,7 @@ A switch is on for `yes`, `on`, `true` and `1`, and off for `no`, `off`, `false`
 
 **What fits nothing** stops the step with `invalid-setting`: `{Setting} got “{value}” from its wire. Use one of these: {choices}.` The value is the text, cut after 60 UTF-16 units, but not inside a character, with `…` behind it. Up to 24 choices are named, with ` …` when there are more. For a list of more than 8 numbers with the same distance, and for limits, the end is `Use one number from {min} to {max}.`, without limits `Use one number.`, for a switch `Use yes or no.`
 
-**Without the model in the catalog** nobody can say what a text means, except for `llm`. So the run asks NanoGPT for the list before its first other request: `/api/v1/image-models`, `/api/v1/video-models` or `/api/v1/audio-models`, without the key, once for each run and only for the kinds that are missing. It is a list that costs nothing. The rows that were given come first. When it has no such model either, or does not come within 30 seconds (an answer that is no JSON is not asked for again), the wire is refused with `invalid-setting`: `This model’s settings are not known, so the value from the wire can’t be used. Check your connection or pick another model.` A graph without such a wire asks for no list, except for a [set of pictures](#picture-sets), and for a video step that [cannot do without its entry](#models-without-an-entry) or has a list of shots.
+**Without the model in the catalog** nobody can say what a text means, except for `llm`. So the run asks NanoGPT for the list before its first other request: `/api/v1/image-models`, `/api/v1/video-models`, `/api/v1/audio-models` or `/api/v1/3d-models`, without the key, once for each run and only for the kinds that are missing. It is a list that costs nothing. The rows that were given come first. When it has no such model either, or does not come within 30 seconds (an answer that is no JSON is not asked for again), the wire is refused with `invalid-setting`: `This model’s settings are not known, so the value from the wire can’t be used. Check your connection or pick another model.` A graph without such a wire asks for no list, except for a [set of pictures](#picture-sets), for a video step that [cannot do without its entry](#models-without-an-entry) or has a list of shots, and for a 3D model with [more than one picture](#what-a-3d-model-is-given).
 
 **Before the run** every wire into an option is checked, and every text that is [known](#checks-before-a-run) by then. A model that no list has is refused then too, unless all these wires may bring nothing. When its list is asked for, the other checks of the step wait for it, and still come before the first request that costs money.
 

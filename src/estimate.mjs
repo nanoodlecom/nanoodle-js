@@ -47,7 +47,7 @@
 import { fieldValue } from "./values.mjs";
 import { EDIT_IMG_RE, isFieldWire } from "./graph.mjs";
 import { catItem, MODEL_KINDS, modelId, model3dInputMods, modelOpts } from "./catalog.mjs";
-import { model3dViews, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
+import { model3dViews, settingsInUse, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { songSeconds, SONG_SPLITTER, videoSoundSeconds, VIDEO_SOUND_MODEL } from "./linked-sound.mjs";
 import { lengthOf, partsNote, recordingParts, spokenTexts, stepBefore } from "./parts-forecast.mjs";
@@ -1023,15 +1023,20 @@ function model3dInputPrice(model, node, graph) {
 // for that; the list replaces every image key in modelOpts. Else one image goes
 // out and those modelOpts keys stay.
 function model3dInputs(model, node, graph) {
-  const views = new Set();
+  const views = new Set(), list = model3dViews(model);
   let meshWired = false;
   for (const l of (graph && graph.links) || []) if (l.to && l.to.node === node.id) {
-    if (EDIT_IMG_RE.test(l.to.port)) views.add(l.to.port);
+    if (EDIT_IMG_RE.test(l.to.port)) {
+      views.add(l.to.port);
+      // All pictures of a list go out, unless each port stands for a side.
+      const many = l.from?.port === "images" && list && !list.sides ? picturesAsked(graph.nodes.find((n) => n.id === l.from.node)) : 1;
+      if (many > 1) guess("how many pictures come in a list is only known in the run");
+      for (let i = 1; i < many && views.size < list.max; i++) views.add(`${l.to.port} ${i}`);
+    }
     if (l.to.port === "model" && !isFieldWire(node, { from: {}, ...l }, graph.nodes.find((n) => n.id === l.from?.node))) meshWired = true; // a text names the model
   }
   const mods = model3dInputMods({ model3d: [model] }, model.id);
   if (String((node.fields || {}).image || "").trim()) views.add("image"); // a wire replaces the stored one
-  const list = model3dViews(model);
   const meshGoes = mods.mesh !== false && meshWired;
   const viewsGo = mods.image && views.size > 1 && !!list && views.size >= list.min && views.size <= list.max && (!meshGoes || list.key === "multiview_image_urls");
   return { views, mods, viewsGo, meshGoes, viewKey: list && list.key };
@@ -1956,18 +1961,19 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
   }) };
   let usd = 0, priced = 0, unpriced = 0, guessed = 0, exact = true;
   const items = [];
-  for (const n of nodes) {
-    const kind = MODEL_KINDS[n.type]; if (!kind) continue;   // free/local node
-    const id = pricedModelId(n);
+  for (const saved of nodes) {
+    const kind = MODEL_KINDS[saved.type]; if (!kind) continue;   // free/local node
+    const id = pricedModelId(saved);
     const entries = id ? byKind[kind].get(String(id)) : null;
     const m = entries ? entries[0] : null;
+    const n = m && kind === "model3d" ? { ...saved, fields: { ...saved.fields, modelOpts: settingsInUse(modelOpts(saved), { catalog: catalogs, model: id }).settings } } : saved;
     const r = m ? priceEntries(n, entries, made) : { usd: null, guesses: [] };
     if (m && CHECKED_BY_CATALOG.has(n.type) && catItem(catalogs, kind, id) !== m) {
       r.guesses = [...r.guesses, "the run's catalog checks find another entry for this model, or none"];
     }
     if (m && wiredSetting(n, graph)) r.guesses = [...r.guesses, "a wire sets this step's settings at run time, which the estimate does not know"];
     // Strict mode only: free-form settings may hold any key a provider bills by.
-    if (strict && sendsFreeForm(n)) r.guesses = [...r.guesses, FREE_FORM_GUESS];
+    if (strict && sendsFreeForm(saved)) r.guesses = [...r.guesses, FREE_FORM_GUESS];
     const u = r.usd;
     const item = { nodeId: n.id, type: n.type, kind, model: id || null, usd: null, exact: false, basis: null };
     if (m) Object.assign(item, partsNote(n, m, made));

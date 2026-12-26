@@ -413,7 +413,7 @@ export async function mediaFromFile(path, mime) {
 }
 
 const TOO_LARGE = {
-  model: (length) => `this 3D file is too large to send (${(length * 0.75 / 1048576).toFixed(1)} MB, and about 3 MB fits) — use a smaller file, or give the 3D input a public link to it`,
+  model: (length) => `This 3D file is too large to send: ${(length * 0.75 / 1048576).toFixed(1)} MB, and the limit is about 3 MB. Use a smaller file, or give the 3D input a public link to it.`,
   video: () => "this video is too large to send (~4 MB limit of one request) — make it smaller with a Trim video step, or use a public link to it",
   audio: () => "this audio is too large to send (~4 MB limit of one request) — cut it with a Trim audio step, or use a public link to it",
   image: () => "these pictures are too large to send (~4 MB limit of one request) — use fewer or smaller pictures",

@@ -17,7 +17,7 @@ import { limitsMatter } from "./long-recording.mjs";
 import { checkStillRender, isStillRender } from "./missing-outputs.mjs";
 import { withModelLists } from "./model-lists.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
-import { isMeshLink, moveViews, wiredMeshes } from "./model3d-request.mjs";
+import { isMeshLink, moveViews, needsModel3dEntry, wiredMeshes } from "./model3d-request.mjs";
 import { checkWrittenLink, LINKED_SOUND_STEPS } from "./own-links.mjs";
 import { PaidParts } from "./paid-parts.mjs";
 import { SHORTEST_SPEECH } from "./prompt-caps.mjs";
@@ -469,7 +469,8 @@ export class Workflow {
     }
     // A list of shots can take the place of the prompt. Whether it does, the entry of the model says (requirements.mjs).
     const hasShots = (id) => inbound.get(id).some(({ to }) => to.port === "multi_prompt");
-    const lacking = blank.find(({ nodeId, field }) => !conditional.has(nodeId) && !(field === "prompt" && hasShots(nodeId)));
+    // A picture that is given for the run can stand in for the prompt of a 3D step, and its check says what is missing.
+    const lacking = blank.find(({ nodeId, field }) => !conditional.has(nodeId) && !(field === "prompt" && (hasShots(nodeId) || byId.get(nodeId).type === "model3d")));
     if (lacking) throw new NanoodleError(`missing required input "${lacking.key}" (${lacking.nodeId}.${lacking.field})`, { code: "missing-input", nodeId: lacking.nodeId });
 
     // A wired timeout is read when it arrives.
@@ -503,8 +504,10 @@ export class Workflow {
       const heard = n.type === "transcribe" && inbound.get(n.id).filter((l) => l.to.port === "audio").map((l) => heldMedia(l, byId, fields, pending)).find(isDataUrl);
       return !!heard && limitsMatter(modelOf(n) ?? "", heard.length * 3 / 4);
     };
-    // Only the entry of a model says how to ask for some jobs of a video, and what becomes of the prompt beside a list of shots.
-    const isListedJob = (n) => needsVideoList(n.type, modelOf(n), modelOpts({ fields: fields.get(n.id) })) || inbound.get(n.id).some((l) => l.to.port === "multi_prompt" && brings(l));
+    // Only the entry of a model says how to ask for some jobs of a video, what becomes of the prompt beside a list of shots, and
+    // how a 3D model takes more than one picture.
+    const isListedJob = (n) => needsVideoList(n.type, modelOf(n), modelOpts({ fields: fields.get(n.id) }))
+      || inbound.get(n.id).some((l) => (l.to.port === "multi_prompt" || (n.type === "model3d" && needsModel3dEntry(l))) && brings(l));
     const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(brings), catalog, countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)) || isLong(n) || isListedJob(n));
     const isJoined = (n) => n.type === "tts" && textsToSpeak({ type: n.type, fields: { model: modelOf(n) } }, spokenText(n), { catalog }).length > 1;
     // A game can lack each of its pictures.
