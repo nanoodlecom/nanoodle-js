@@ -187,9 +187,13 @@ test("equal recipes in one run are drawn once", { skip: windows }, async (t) => 
 
 test("the seed of a QR code changes its drawing, and 1 is the usual one", { skip: windows }, async (t) => {
   if (!(await findChromium())) return t.skip("no chromium discoverable");
-  const code = (id, seed) => ({ id, type: "qr", fields: { text: "nanoodle.com", seed } });
-  const { nodes } = await Workflow.fromJSON({ nodes: [code("a"), code("b", 1), code("c", 2)], links: [] }).run();
-  assert.ok(nodes.a.out.image === nodes.b.out.image && nodes.a.out.image !== nodes.c.out.image);
+  // One after another: without a graphics chip each takes all cores for a while.
+  const drawn = [];
+  for (const seed of [undefined, 1, 2]) {
+    const { nodes } = await Workflow.fromJSON({ nodes: [{ id: "a", type: "qr", fields: { text: "nanoodle.com", look: "lawn", seed } }], links: [] }).run();
+    drawn.push(nodes.a.out.image);
+  }
+  assert.ok(drawn[0] === drawn[1] && drawn[0] !== drawn[2]);
 });
 
 test("when the step that draws a shared recipe is stopped, a waiting step draws it", { skip: windows }, async (t) => {
