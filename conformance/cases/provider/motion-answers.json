@@ -4302,6 +4302,851 @@
     }
   },
   {
+    "name": "rules-that-few-answers-show",
+    "note": "one answer for each rule of the diff that no case above shows. What comes out is what the website makes of it",
+    "graph": {
+      "nodes": [
+        {
+          "id": "a1",
+          "type": "motiondirector",
+          "name": "a context line that no line is like",
+          "fields": {
+            "model": "m",
+            "prompt": "a1: change it",
+            "plan": "{\"path\":\"drift\",\"x\":50,\"y\":50,\"size\":42,\"travel\":0,\"tilt\":0,\"cycles\":1,\"trail\":2,\"effect\":\"none\",\"points\":[]}"
+          }
+        },
+        {
+          "id": "a2",
+          "type": "motiondirector",
+          "name": "a context line between the changes, and one line end apart",
+          "fields": {
+            "model": "m",
+            "prompt": "a2: change it"
+          }
+        },
+        {
+          "id": "a3",
+          "type": "motiondirector",
+          "name": "a list that stands in two places alike",
+          "fields": {
+            "model": "m",
+            "prompt": "a3: change it",
+            "plan": "{\"path\":\"custom\",\"x\":40,\"y\":50,\"size\":42,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":0,\"effect\":\"none\",\"points\":[[0,50,50],[6,50,50],[12,30,30]]}"
+          }
+        },
+        {
+          "id": "a4",
+          "type": "motiondirector",
+          "name": "two blocks and an empty line",
+          "fields": {
+            "model": "m",
+            "prompt": "a4: change it",
+            "plan": "{\"path\":\"figure8\",\"x\":0,\"y\":77,\"size\":79,\"travel\":33,\"tilt\":60.67,\"cycles\":1,\"trail\":6,\"effect\":\"none\",\"points\":[]}"
+          }
+        },
+        {
+          "id": "a5",
+          "type": "motiondirector",
+          "name": "a context line of three characters",
+          "fields": {
+            "model": "m",
+            "prompt": "a5: change it"
+          }
+        },
+        {
+          "id": "a6",
+          "type": "motiondirector",
+          "name": "an added line with another place from below",
+          "fields": {
+            "model": "m",
+            "prompt": "a6: change it",
+            "plan": "{\"path\":\"drift\",\"x\":50,\"y\":60,\"size\":42,\"travel\":18,\"tilt\":9,\"cycles\":1,\"trail\":0,\"effect\":\"aurora\",\"points\":[]}"
+          }
+        },
+        {
+          "id": "a7",
+          "type": "motiondirector",
+          "name": "a line that goes and comes, and one line end apart",
+          "fields": {
+            "model": "m",
+            "prompt": "a7: change it",
+            "plan": "{\"path\":\"custom\",\"x\":50,\"y\":50,\"size\":42,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":0,\"effect\":\"none\",\"points\":[[0,50,50],[10,50,30]]}"
+          }
+        },
+        {
+          "id": "a8",
+          "type": "motiondirector",
+          "name": "a mark at the end, by the nearest line number",
+          "fields": {
+            "model": "m",
+            "prompt": "a8: change it",
+            "plan": "{\"path\":\"custom\",\"x\":50,\"y\":50,\"size\":50,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":0,\"effect\":\"none\",\"points\":[[0,30,50],[6,30,50],[12,50,50],[18,50,50],[24,50,30],[30,30,30],[36,50,50],[42,50,30],[48,50,50],[54,30,30],[60,50,30],[66,30,30],[72,50,50],[78,30,50],[84,50,30],[90,30,30]]}"
+          }
+        },
+        {
+          "id": "a9",
+          "type": "motiondirector",
+          "name": "an index in capitals, and a semicolon",
+          "fields": {
+            "model": "m",
+            "prompt": "a9: change it",
+            "plan": "{\"path\":\"drift\",\"x\":51,\"y\":42,\"size\":81.09,\"travel\":20,\"tilt\":-27,\"cycles\":6,\"trail\":2,\"effect\":\"aurora\",\"points\":[]}"
+          }
+        },
+        {
+          "id": "a10",
+          "type": "motiondirector",
+          "name": "a bracket that goes and comes with another line end",
+          "fields": {
+            "model": "m",
+            "prompt": "a10: change it",
+            "plan": "{\"path\":\"custom\",\"x\":50,\"y\":50,\"size\":42,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":0,\"effect\":\"none\",\"points\":[[0,50,30],[10,50,30],[20,50,50]]}"
+          }
+        },
+        {
+          "id": "a11",
+          "type": "motiondirector",
+          "name": "an empty added line",
+          "fields": {
+            "model": "m",
+            "prompt": "a11: change it"
+          }
+        },
+        {
+          "id": "a12",
+          "type": "motiondirector",
+          "name": "a fence that is further in does not close",
+          "fields": {
+            "model": "m",
+            "prompt": "a12: change it"
+          }
+        },
+        {
+          "id": "a13",
+          "type": "motiondirector",
+          "name": "a fence as far in as the first closes",
+          "fields": {
+            "model": "m",
+            "prompt": "a13: change it"
+          }
+        },
+        {
+          "id": "a14",
+          "type": "motiondirector",
+          "name": "an index and a fence in a context line",
+          "fields": {
+            "model": "m",
+            "prompt": "a14: change it"
+          }
+        },
+        {
+          "id": "a15",
+          "type": "motiondirector",
+          "name": "a mark at a line that is not the last of the file",
+          "fields": {
+            "model": "m",
+            "prompt": "a15: change it",
+            "plan": "{\"path\":\"custom\",\"x\":50,\"y\":50,\"size\":42,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":0,\"effect\":\"none\",\"points\":[[0,50,50],[10,50,30],[20,50,50]]}"
+          }
+        },
+        {
+          "id": "a16",
+          "type": "motiondirector",
+          "name": "a name from thirty lines above",
+          "fields": {
+            "model": "m",
+            "prompt": "a16: change it",
+            "plan": "{\"path\":\"custom\",\"x\":50,\"y\":50,\"size\":42,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":0,\"effect\":\"none\",\"points\":[[0,50,60],[10,50,40],[20,50,60],[30,50,40],[40,50,60]]}"
+          }
+        },
+        {
+          "id": "a17",
+          "type": "motiondirector",
+          "name": "a name from fifty lines above",
+          "fields": {
+            "model": "m",
+            "prompt": "a17: change it",
+            "plan": "{\"path\":\"custom\",\"x\":50,\"y\":50,\"size\":42,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":0,\"effect\":\"none\",\"points\":[[0,50,60],[10,50,40],[20,50,60],[30,50,40],[40,50,60],[50,50,40],[60,50,60],[70,50,40],[80,50,60]]}"
+          }
+        },
+        {
+          "id": "a18",
+          "type": "motiondirector",
+          "name": "one line end of Windows below a line of git",
+          "fields": {
+            "model": "m",
+            "prompt": "a18: change it"
+          }
+        },
+        {
+          "id": "a19",
+          "type": "motiondirector",
+          "name": "a number of 33 digits",
+          "fields": {
+            "model": "m",
+            "prompt": "a19: change it"
+          }
+        },
+        {
+          "id": "a20",
+          "type": "motiondirector",
+          "name": "line ends of Windows but for the line of git",
+          "fields": {
+            "model": "m",
+            "prompt": "a20: change it"
+          }
+        },
+        {
+          "id": "a21",
+          "type": "motiondirector",
+          "name": "a context line twice around an added one",
+          "fields": {
+            "model": "m",
+            "prompt": "a21: change it"
+          }
+        },
+        {
+          "id": "a22",
+          "type": "motiondirector",
+          "name": "thinking ends with the first seconds",
+          "fields": {
+            "model": "m",
+            "prompt": "a22: change it"
+          }
+        },
+        {
+          "id": "a23",
+          "type": "motiondirector",
+          "name": "a line that is 0.55 alike",
+          "fields": {
+            "model": "m",
+            "prompt": "a23: change it",
+            "plan": "{\"path\":\"drift\",\"x\":50,\"y\":50,\"size\":42,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":0,\"effect\":\"fireflies\",\"points\":[]}"
+          }
+        },
+        {
+          "id": "a24",
+          "type": "motiondirector",
+          "name": "under other names and one space to the left",
+          "fields": {
+            "model": "m",
+            "prompt": "a24: change it"
+          }
+        },
+        {
+          "id": "a25",
+          "type": "motiondirector",
+          "name": "a tab where the plan has spaces",
+          "fields": {
+            "model": "m",
+            "prompt": "a25: change it",
+            "plan": "{\"path\":\"custom\",\"x\":14,\"y\":48,\"size\":87,\"travel\":1,\"tilt\":235,\"cycles\":5,\"trail\":7,\"effect\":\"fireflies\",\"points\":[[0,100,80],[13,50,100],[24,100,0],[26,50,80]]}"
+          }
+        },
+        {
+          "id": "a26",
+          "type": "motiondirector",
+          "name": "a name for an added line behind a tab",
+          "fields": {
+            "model": "m",
+            "prompt": "a26: change it",
+            "plan": "{\"path\":\"drift\",\"x\":50,\"y\":60,\"size\":30,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":3,\"effect\":\"petals\",\"points\":[]}"
+          }
+        },
+        {
+          "id": "a27",
+          "type": "motiondirector",
+          "name": "a mark in a hunk that only adds",
+          "fields": {
+            "model": "m",
+            "prompt": "a27: change it",
+            "plan": "{\"path\":\"figure8\",\"x\":27,\"y\":55,\"size\":6,\"travel\":29,\"tilt\":187,\"cycles\":2,\"trail\":2,\"effect\":\"stars\",\"points\":[]}"
+          }
+        },
+        {
+          "id": "a28",
+          "type": "motiondirector",
+          "name": "an index, and two lines without a count",
+          "fields": {
+            "model": "m",
+            "prompt": "a28: change it"
+          }
+        },
+        {
+          "id": "a29",
+          "type": "motiondirector",
+          "name": "a length of zero counts from the next line",
+          "fields": {
+            "model": "m",
+            "prompt": "a29: change it",
+            "plan": "{\"path\":\"custom\",\"x\":50,\"y\":50,\"size\":42,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":0,\"effect\":\"none\",\"points\":[[0,50,50],[6,30,30],[12,50,50],[18,30,50],[24,30,50],[30,30,30],[36,30,30],[42,50,50],[48,30,50],[54,30,30]]}"
+          }
+        },
+        {
+          "id": "a30",
+          "type": "motiondirector",
+          "name": "a line end of Windows within a line",
+          "fields": {
+            "model": "m",
+            "prompt": "a30: change it"
+          }
+        },
+        {
+          "id": "a31",
+          "type": "motiondirector",
+          "name": "a name from a line with fewer words",
+          "fields": {
+            "model": "m",
+            "prompt": "a31: change it",
+            "plan": "{\"path\":\"custom\",\"x\":60,\"y\":50,\"size\":42,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":4,\"effect\":\"none\",\"points\":[[0,20,20],[10,50,20],[20,20,50],[30,50,50]]}"
+          }
+        },
+        {
+          "id": "a32",
+          "type": "motiondirector",
+          "name": "an index without a line of git",
+          "fields": {
+            "model": "m",
+            "prompt": "a32: change it",
+            "plan": "{\"path\":\"custom\",\"x\":87,\"y\":5,\"size\":26.84,\"travel\":12,\"tilt\":328,\"cycles\":4,\"trail\":2,\"effect\":\"none\",\"points\":[[0,20,80],[14,50,20],[24,50,100]]}"
+          }
+        },
+        {
+          "id": "a33",
+          "type": "motiondirector",
+          "name": "dots at the end do not count",
+          "fields": {
+            "model": "m",
+            "prompt": "a33: change it"
+          }
+        },
+        {
+          "id": "a34",
+          "type": "motiondirector",
+          "name": "two added lines with places of their own",
+          "fields": {
+            "model": "m",
+            "prompt": "a34: change it",
+            "plan": "{\"path\":\"bounce\",\"x\":37,\"y\":90.24,\"size\":29,\"travel\":7,\"tilt\":81,\"cycles\":1,\"trail\":0,\"effect\":\"fireflies\",\"points\":[]}"
+          }
+        },
+        {
+          "id": "a35",
+          "type": "motiondirector",
+          "name": "a name of a line that goes",
+          "fields": {
+            "model": "m",
+            "prompt": "a35: change it",
+            "plan": "{\"path\":\"custom\",\"x\":50,\"y\":50,\"size\":42,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":0,\"effect\":\"none\",\"points\":[[0,50,30],[6,50,30],[12,30,30],[18,50,30]]}"
+          }
+        },
+        {
+          "id": "a36",
+          "type": "motiondirector",
+          "name": "one hunk with two line ends",
+          "fields": {
+            "model": "m",
+            "prompt": "a36: change it",
+            "plan": "{\"path\":\"still\",\"x\":87,\"y\":100,\"size\":51,\"travel\":19,\"tilt\":-43,\"cycles\":3,\"trail\":5,\"effect\":\"petals\",\"points\":[]}"
+          }
+        },
+        {
+          "id": "a37",
+          "type": "motiondirector",
+          "name": "the last bracket alone does not say where",
+          "fields": {
+            "model": "m",
+            "prompt": "a37: change it"
+          }
+        },
+        {
+          "id": "a38",
+          "type": "motiondirector",
+          "name": "the nearer of two places under other names",
+          "fields": {
+            "model": "m",
+            "prompt": "a38: change it",
+            "plan": "{\"path\":\"drift\",\"x\":50,\"y\":50,\"size\":42,\"travel\":20,\"tilt\":9,\"cycles\":1,\"trail\":4,\"effect\":\"none\",\"points\":[]}"
+          }
+        },
+        {
+          "id": "a39",
+          "type": "motiondirector",
+          "name": "only lines behind the hunk above count",
+          "fields": {
+            "model": "m",
+            "prompt": "a39: change it",
+            "plan": "{\"path\":\"custom\",\"x\":50,\"y\":50,\"size\":50,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":0,\"effect\":\"none\",\"points\":[[0,30,50],[6,30,50],[12,50,50],[18,50,30],[24,50,30],[30,50,30],[36,50,50],[42,30,50],[48,50,30],[54,30,30],[60,30,50],[66,30,50],[72,30,50],[78,30,30],[84,50,30],[90,30,50]]}"
+          }
+        },
+        {
+          "id": "a40",
+          "type": "motiondirector",
+          "name": "a bracket and line ends that differ by hunk",
+          "fields": {
+            "model": "m",
+            "prompt": "a40: change it",
+            "plan": "{\"path\":\"custom\",\"x\":40,\"y\":50,\"size\":42,\"travel\":18,\"tilt\":0,\"cycles\":1,\"trail\":0,\"effect\":\"none\",\"points\":[[0,30,30],[10,30,50],[20,50,30]]}"
+          }
+        }
+      ],
+      "links": []
+    },
+    "routes": [
+      {
+        "path": "chat",
+        "match": "\"a1: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n-  \"size\": 42,\n@@\n \"sized\": 42,\n+\"sized\": 50,\n \"tilt\": 0,\n \"cycles\": 7,\n \"sized\": 42,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a2: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@ -3 +3 @@\r\n-  \"x\": 50,\n   \"y\": 50,\r\n+  \"x\": 60,\n@@ -5 +5 @@\n-  \"size\": 42,\n+  \"size\": 50,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a3: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@ -20,0 +20,1 @@\n       50,;\n       50\n     ],\n-    [\n+    [\n       12,;\n       50,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a4: ",
+        "say": "--- \n```diff \n--- a/motion.json\n+++ b/motion.json\n@@\n- \"y\": 77,\n+ \"y\": 52,\n\n```\n```diff\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a5: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n   x5,\n   \"path\": \"drift\",\n+  \"x5\": 60,\n@@\n-  \"x\": 50,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a6: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@ -8,3 +30,4 @@\n \t\"x1\": 50,\n+\t\"cycles\": 1,\n \t\"trail\": 0,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a7: ",
+        "say": "```diff\n--- a/motion.json\r\n+++ b/motion.json\r\n@@\n-  \"x\": 50,\n+  \"x\": 50,\n-  \"y\": 50,\n+  \"y\": 59,\r\n@@ -8 +8 @@\r\n-  \"cycles\": 1,\r\n-  \"trail\": 0,\r\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a8: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@ -44,0 +44,3 @@\n-      30\n+      20\n\\ No newline at end of file\n@@\n-    ],\n+    ],\n\\ No newline at end of file\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a9: ",
+        "say": "diff --git a/motion.json b/motion.json\r\nindex 1a2b..3C4D 100644\n--- a/motion.json\n+++ b/motion.json\n@@ -5,2 +5,2 @@\n+  \"travel\": 31,\n-  \"trail\": 2,;\n+  \"trail\": 1,"
+      },
+      {
+        "path": "chat",
+        "match": "\"a10: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\r\n@@ -3 +3 @@\n   \"x\": 50,\n   \"y\": 50,\n+  \"size\": 46,\n@@\n-  \"effect\": \"none\",\n   \"points\": [\n-    [\n+    [\r\n@@ -17 +17 @@\r\n-    [\r\n-      10,\r\n+      10,\r\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a11: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n-    \"x\": 50,\n+    \"x\": 60,\n+\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a12: ",
+        "say": "Here:\n  ```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n-  \"x\": 50,\n    ```\n+  \"x\": 60,\n  ```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a13: ",
+        "say": "Here:\n  ```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n-  \"x\": 50,\n+  \"x\": 60,\n  ```\nThat is it."
+      },
+      {
+        "path": "chat",
+        "match": "\"a14: ",
+        "say": "```diff\nindex 1a2b..3c4d\n--- a/motion.json\n+++ b/motion.json\n@@\n ```diff\n-  \"x\": 50,\n+  \"x\": 60,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a15: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@ -20 +20 @@\n-      50,\n\\ No newline at end of file\n+      80,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a16: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n-  \"travel\": 18,\n@@\n   \"Travel\": 18,\n-  ]\n+  ],\n+  \"Travel\": 9\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a17: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n-  \"travel\": 18,\n@@\n   \"Travel\": 18,\n-  ]\n+  ],\n+  \"Travel\": 9\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a18: ",
+        "say": "```diff\ndiff --git a/motion.json b/motion.json\n--- a/motion.json\r\n+++ b/motion.json\n@@\n-  \"x\": 50,\n+  \"x\": 60,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a19: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@ -000000000000000000000000000000003 +3 @@\n-  \"x\": 50,\n+  \"x\": 60,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a20: ",
+        "say": "```diff\r\ndiff --git a/motion.json b/motion.json\n--- a/motion.json\r\n+++ b/motion.json\r\n@@\r\n-  \"x\": 50,\r\n+  \"x\": 60,\r\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a21: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n-  \"tilt\": 0,\n@@\n   \"points\": []\n+  \"tilts\": 9,\n   \"tilts\": 0,\n   \"points\": []\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a22: ",
+        "say": "> Reasoning one\n> Reasoned for 2 seconds\n```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n-  \"x\": 50,\n+  \"x\": 60,\n```\nThat took 3 seconds."
+      },
+      {
+        "path": "chat",
+        "match": "\"a23: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n   \"esst\": \"feiofiala\",\n   \"trail\": 0,\n+  \"esst\": \"stars\",\n@@\n-  \"effect\": \"fireflies\",\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a24: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n-  \"tilt\": 0,\n@@\n  \"tilts\": 5,\n+ \"tilts\": 9,\n- \"cycles\": 1,\n  \"trail\": 0,\n+ \"cycles\": 2,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a25: ",
+        "say": "> x\n```diff\n--- a/motion.json\n+++ b/motion.json\n@@ -1,1 +1,1 @@\n-\t\"y\": 48,\n+  \"y\": 75, \n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a26: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n \t\"y2\": 60,\n-\t\"x\": 50,\n+\t\"x\": 40,\n+\t\"y2\": 40,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a27: ",
+        "say": "--- a/motion.json\n+++ b/motion.json\n@@ -6,0 +7,0 @@\n+  \"effect\": \"none\",\n\\ No newline at end of file"
+      },
+      {
+        "path": "chat",
+        "match": "\"a28: ",
+        "say": "```diff\ndiff --git a/motion.json b/motion.json\nindex 1a2b..3c4d 100644\n--- a/motion.json\n+++ b/motion.json\n@@ -3 +3 @@\n-  \"x\": 50,\n-  \"y\": 50,\n+  \"x\": 60,\n+  \"y\": 40,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a29: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@ -38,0 +38,6 @@\n-      30,\n+      20,\n\\ No newline at end of file\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a30: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@ -4 +4 @@\r\n-  \"y\": 50,\r\n+  \"y\": 50,;\r\n@@\n+  \"cycles\":\r 3,\n   \"trail\": 0,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a31: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n  \"efect\": 3,\n  \"y\": 50,\n- \"size\": 42,\n+ \"size\": 50,\n+ \"efect\": \"none\",\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a32: ",
+        "say": "Here it is:\n\n``` diff \nindex 1a2b..3c4d\r\n--- a/motion.json\n+++ b/motion.json\n@@ -1 +1 @@\r\n+      100\n-  \"x\": 87,\n+  \"x\": 50,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a33: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n-  \"x\": 50,\n+  \"x\": 50,\n@@\n   \"pos_x\": 50,\n+  \"cycles\": 1,\n   \"trail\": 0,\n ...\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a34: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@ -1,5 +1,7 @@\n {\n   \"path\": \"bounce\",\n+  \"path\": \"figure8\",\n   \"x\": 37,\n+}\n   \"y\": 90.24,```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a35: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n   \"Travel\": 18,\n \"y\":50,\n-\"size\": 42,\n-\"travel\": 18,\n+\"size\": 30,\n+\"Travel\": 50,\n   \"tilt\": 0,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a36: ",
+        "say": "--- a/motion.json\n+++ b/motion.json\n@@ -5,2 +5,2 @@\r\n-  \"tilt\": -43,\n-  \"cycles\": 3,\r\n+  \"tilt\": 235.82,\r\n+  \"cycles\": 6,\n\\ No newline at end of file"
+      },
+      {
+        "path": "chat",
+        "match": "\"a37: ",
+        "say": "```diff\n--- a/motion.json\r\n+++ b/motion.json\r\n@@ -4 +4 @@\n   \"y\": 50,\n-  \"size\": 42,\n+  \"size\": 49,\r\n   \"travel\": 18,\n   \"tilt\": 0,\n@@ -12 +12 @@\r\n-}\r\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a38: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@ -6,3 +28,3 @@\n   \"y2\": 50,\n   \"path\": \"drift\",\n+  \"x\": 50,\n+  \"y2\": 40,\n   \"y\": 50,\n   \"size\": 7,\n@@\n-  \"y\": 50,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a39: ",
+        "say": "```diff\n--- a/motion.json\n+++ b/motion.json\n@@\n   \"my_path\": \"custom\",\n-66,\n+      60,\n@@\n        48,\n       50,;\n-      30;\n-    ],;\n+      20\n+    ],\n [\n ...\n       30,\n```"
+      },
+      {
+        "path": "chat",
+        "match": "\"a40: ",
+        "say": "```diff\n--- a/motion.json\r\n+++ b/motion.json\n@@ -4 +4 @@\r\n   \"y\": 50,\n-  \"size\": 42,\n+  \"size\": 46,\n   \"travel\": 18,\n@@\n   \"trail\": 0,\n   \"effect\": \"none\",\n-  \"points\": [\n@@ -14 +14 @@\r\n+      30,\r\n       30\r\n```"
+      }
+    ],
+    "expect": {
+      "exit": 1,
+      "runError": "empty-result",
+      "statuses": {
+        "a1": "error",
+        "a2": "error",
+        "a3": "error",
+        "a4": "error",
+        "a5": "error",
+        "a6": "error",
+        "a7": "error",
+        "a8": "done",
+        "a9": "error",
+        "a10": "error",
+        "a11": "done",
+        "a12": "error",
+        "a13": "done",
+        "a14": "error",
+        "a15": "done",
+        "a16": "done",
+        "a17": "error",
+        "a18": "error",
+        "a19": "error",
+        "a20": "error",
+        "a21": "error",
+        "a22": "done",
+        "a23": "error",
+        "a24": "done",
+        "a25": "error",
+        "a26": "error",
+        "a27": "error",
+        "a28": "error",
+        "a29": "done",
+        "a30": "error",
+        "a31": "error",
+        "a32": "error",
+        "a33": "error",
+        "a34": "error",
+        "a35": "error",
+        "a36": "error",
+        "a37": "error",
+        "a38": "error",
+        "a39": "error",
+        "a40": "error"
+      },
+      "outputs": {
+        "a mark at the end, by the nearest line number": "{\n  \"path\": \"custom\",\n  \"x\": 50,\n  \"y\": 50,\n  \"size\": 50,\n  \"travel\": 18,\n  \"tilt\": 0,\n  \"cycles\": 1,\n  \"trail\": 0,\n  \"effect\": \"none\",\n  \"points\": [\n    [\n      0,\n      30,\n      50\n    ],\n    [\n      6,\n      30,\n      50\n    ],\n    [\n      12,\n      50,\n      50\n    ],\n    [\n      18,\n      50,\n      50\n    ],\n    [\n      24,\n      50,\n      30\n    ],\n    [\n      30,\n      30,\n      20\n    ],\n    [\n      36,\n      50,\n      50\n    ],\n    [\n      42,\n      50,\n      30\n    ],\n    [\n      48,\n      50,\n      50\n    ],\n    [\n      54,\n      30,\n      30\n    ],\n    [\n      60,\n      50,\n      30\n    ],\n    [\n      66,\n      30,\n      30\n    ],\n    [\n      72,\n      50,\n      50\n    ],\n    [\n      78,\n      30,\n      50\n    ],\n    [\n      84,\n      50,\n      30\n    ],\n    [\n      90,\n      30,\n      30\n    ]\n  ]\n}",
+        "an empty added line": "{\n  \"path\": \"drift\",\n  \"x\": 60,\n  \"y\": 50,\n  \"size\": 42,\n  \"travel\": 18,\n  \"tilt\": 0,\n  \"cycles\": 1,\n  \"trail\": 0,\n  \"effect\": \"none\",\n  \"points\": []\n}",
+        "a fence as far in as the first closes": "{\n  \"path\": \"drift\",\n  \"x\": 60,\n  \"y\": 50,\n  \"size\": 42,\n  \"travel\": 18,\n  \"tilt\": 0,\n  \"cycles\": 1,\n  \"trail\": 0,\n  \"effect\": \"none\",\n  \"points\": []\n}",
+        "a mark at a line that is not the last of the file": "{\n  \"path\": \"custom\",\n  \"x\": 50,\n  \"y\": 50,\n  \"size\": 42,\n  \"travel\": 18,\n  \"tilt\": 0,\n  \"cycles\": 1,\n  \"trail\": 0,\n  \"effect\": \"none\",\n  \"points\": [\n    [\n      0,\n      50,\n      50\n    ],\n    [\n      10,\n      80,\n      30\n    ],\n    [\n      20,\n      50,\n      50\n    ]\n  ]\n}",
+        "a name from thirty lines above": "{\n  \"path\": \"custom\",\n  \"x\": 50,\n  \"y\": 50,\n  \"size\": 42,\n  \"travel\": 9,\n  \"tilt\": 0,\n  \"cycles\": 1,\n  \"trail\": 0,\n  \"effect\": \"none\",\n  \"points\": [\n    [\n      0,\n      50,\n      60\n    ],\n    [\n      10,\n      50,\n      40\n    ],\n    [\n      20,\n      50,\n      60\n    ],\n    [\n      30,\n      50,\n      40\n    ],\n    [\n      40,\n      50,\n      60\n    ]\n  ]\n}",
+        "thinking ends with the first seconds": "{\n  \"path\": \"drift\",\n  \"x\": 60,\n  \"y\": 50,\n  \"size\": 42,\n  \"travel\": 18,\n  \"tilt\": 0,\n  \"cycles\": 1,\n  \"trail\": 0,\n  \"effect\": \"none\",\n  \"points\": []\n}",
+        "under other names and one space to the left": "{\n  \"path\": \"drift\",\n  \"x\": 50,\n  \"y\": 50,\n  \"size\": 42,\n  \"travel\": 18,\n  \"tilt\": 9,\n  \"cycles\": 2,\n  \"trail\": 0,\n  \"effect\": \"none\",\n  \"points\": []\n}",
+        "a length of zero counts from the next line": "{\n  \"path\": \"custom\",\n  \"x\": 50,\n  \"y\": 50,\n  \"size\": 42,\n  \"travel\": 18,\n  \"tilt\": 0,\n  \"cycles\": 1,\n  \"trail\": 0,\n  \"effect\": \"none\",\n  \"points\": [\n    [\n      0,\n      50,\n      50\n    ],\n    [\n      6,\n      30,\n      30\n    ],\n    [\n      12,\n      50,\n      50\n    ],\n    [\n      18,\n      30,\n      50\n    ],\n    [\n      24,\n      30,\n      50\n    ],\n    [\n      30,\n      20,\n      30\n    ],\n    [\n      36,\n      30,\n      30\n    ],\n    [\n      42,\n      50,\n      50\n    ],\n    [\n      48,\n      30,\n      50\n    ],\n    [\n      54,\n      30,\n      30\n    ]\n  ]\n}"
+      },
+      "errors": [
+        {
+          "nodeId": "a1",
+          "name": "a context line that no line is like",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a2",
+          "name": "a context line between the changes, and one line end apart",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a3",
+          "name": "a list that stands in two places alike",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a4",
+          "name": "two blocks and an empty line",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a5",
+          "name": "a context line of three characters",
+          "code": "empty-result",
+          "message": "Motion director removed a setting. Try a smaller change."
+        },
+        {
+          "nodeId": "a6",
+          "name": "an added line with another place from below",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a7",
+          "name": "a line that goes and comes, and one line end apart",
+          "code": "empty-result",
+          "message": "Motion director removed a setting. Try a smaller change."
+        },
+        {
+          "nodeId": "a9",
+          "name": "an index in capitals, and a semicolon",
+          "code": "empty-result",
+          "message": "Motion director repeated a setting. Try a smaller change."
+        },
+        {
+          "nodeId": "a10",
+          "name": "a bracket that goes and comes with another line end",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a12",
+          "name": "a fence that is further in does not close",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a14",
+          "name": "an index and a fence in a context line",
+          "code": "empty-result",
+          "message": "The motion plan did not change. Ask for a specific change."
+        },
+        {
+          "nodeId": "a17",
+          "name": "a name from fifty lines above",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a18",
+          "name": "one line end of Windows below a line of git",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a19",
+          "name": "a number of 33 digits",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a20",
+          "name": "line ends of Windows but for the line of git",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a21",
+          "name": "a context line twice around an added one",
+          "code": "empty-result",
+          "message": "Motion director returned invalid JSON. Try a smaller change."
+        },
+        {
+          "nodeId": "a23",
+          "name": "a line that is 0.55 alike",
+          "code": "empty-result",
+          "message": "Motion director removed a setting. Try a smaller change."
+        },
+        {
+          "nodeId": "a25",
+          "name": "a tab where the plan has spaces",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a26",
+          "name": "a name for an added line behind a tab",
+          "code": "empty-result",
+          "message": "Motion director repeated a setting. Try a smaller change."
+        },
+        {
+          "nodeId": "a27",
+          "name": "a mark in a hunk that only adds",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a28",
+          "name": "an index, and two lines without a count",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a30",
+          "name": "a line end of Windows within a line",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a31",
+          "name": "a name from a line with fewer words",
+          "code": "empty-result",
+          "message": "Use a motion plan with path, x, y, size, travel, tilt, cycles, trail, effect or points."
+        },
+        {
+          "nodeId": "a32",
+          "name": "an index without a line of git",
+          "code": "empty-result",
+          "message": "Motion director returned invalid JSON. Try a smaller change."
+        },
+        {
+          "nodeId": "a33",
+          "name": "dots at the end do not count",
+          "code": "empty-result",
+          "message": "Motion director repeated a setting. Try a smaller change."
+        },
+        {
+          "nodeId": "a34",
+          "name": "two added lines with places of their own",
+          "code": "empty-result",
+          "message": "Motion director returned invalid JSON. Try a smaller change."
+        },
+        {
+          "nodeId": "a35",
+          "name": "a name of a line that goes",
+          "code": "empty-result",
+          "message": "Motion director removed a setting. Try a smaller change."
+        },
+        {
+          "nodeId": "a36",
+          "name": "one hunk with two line ends",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a37",
+          "name": "the last bracket alone does not say where",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a38",
+          "name": "the nearer of two places under other names",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        },
+        {
+          "nodeId": "a39",
+          "name": "only lines behind the hunk above count",
+          "code": "empty-result",
+          "message": "Use 2 to 16 [time %, x %, y %] points. Start at 0 and increase time to less than 100. The last part returns to the start."
+        },
+        {
+          "nodeId": "a40",
+          "name": "a bracket and line ends that differ by hunk",
+          "code": "empty-result",
+          "message": "Motion director could not apply this edit. Try a smaller change."
+        }
+      ]
+    }
+  },
+  {
     "name": "answers-by-chance",
     "note": "short answers of a program that writes them by chance, chosen so that together they reach every step of docs/SPEC-motion-diff.md",
     "graph": {

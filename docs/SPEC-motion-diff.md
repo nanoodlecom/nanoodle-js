@@ -2,7 +2,7 @@
 
 `motiondirector` changes a motion plan, the few settings that say how a picture moves. It sends one chat request, gets a unified diff of the plan, applies it, and hands on the new plan as text. No second request ever leaves: an answer that does not fit fails the step. It is paid all the same, so the failure is `empty-result` and carries its cost.
 
-nanoodle-js runs the website's own code for this, with [Patchling](https://github.com/255BITS/patchling). This page describes what of it can be reached here, so that another language can do the same without either. The shared cases `provider/motion-answers` hold more than 250 answers with what has to come out.
+nanoodle-js runs the website's own code for this, with [Patchling](https://github.com/255BITS/patchling). This page describes what of it can be reached here, so that another language can do the same without either. The shared cases `provider/motion-answers` hold more than 300 answers with what has to come out.
 
 ## The plan
 
@@ -11,27 +11,28 @@ A plan is a JSON object with these keys, always written in this order:
 | Key | Default | Value |
 | --- | --- | --- |
 | `path` | `"drift"` | `drift`, `orbit`, `figure8`, `bounce`, `still` or `custom` |
-| `x`, `y` | 50 | number from 0 to 100 |
-| `size` | 42 | number from 1 to 100 |
-| `travel` | 18 | number from 0 to 45 |
-| `tilt` | 0 | number from -360 to 360 |
-| `cycles` | 1 | whole number from 1 to 6 |
-| `trail` | 0 | whole number from 0 to 8 |
-| `effect` | `"none"` | `none`, `fireflies`, `current`, `stars`, `aurora`, `petals`, `galaxy` or `rain` |
-| `points` | `[]` | for `custom`, 2 to 16 lists of three numbers from 0 to 100. The first number of each starts at 0, rises from list to list, and stays below 100. For every other path, `[]` |
+| `x`, `y` | 50 | the middle of the path in percent, a number from 0 to 100 |
+| `size` | 42 | the longer side of the picture in percent of the shorter side of the film, a number from 1 to 100 |
+| `travel` | 18 | how far it moves, in percent, a number from 0 to 45 |
+| `tilt` | 0 | degrees, a number from -360 to 360 |
+| `cycles` | 1 | how often it goes along the path, a whole number from 1 to 6 |
+| `trail` | 0 | shadows behind it, a whole number from 0 to 8 |
+| `effect` | `"none"` | `none`, `fireflies`, `current`, `stars`, `aurora`, `petals`, `galaxy` or `rain`, spelled exactly |
+| `points` | `[]` | for `custom`, 2 to 16 lists `[time, x, y]` of three numbers from 0 to 100, in percent. The first time is 0, each next one is larger, and all are below 100. For every other path, `[]` |
 
-**Reading.** Outer spaces do not count. Nothing at all is the plan of the defaults. A name from the row `path`, in any case, is that path with the other defaults. Everything else is JSON of at most 16384 characters, which may stand in one fence: three backticks, `json` or nothing in any case, the JSON, three backticks. A missing key gets its default, and an unknown one is refused. When JSON holds a key twice, the last one counts. A plan that is saved in the graph as an object counts as its JSON text. A list there is no text and refused as in every other field.
+**Reading.** Outer spaces do not count. Nothing at all is the plan of the defaults. A name from the row `path`, in any case, is that path with the other defaults. Everything else is JSON of at most 16384 characters, which may stand in one fence: three backticks, `json` or nothing in any case, the JSON, three backticks. A missing key gets its default, and an unknown one is refused. When JSON holds a key twice, the last one counts. Numbers must be numbers, not texts. An object that is saved as the `plan` counts as its JSON text. A list, a number, `true` and `false` there are read by `motiondirector` as in [every text setting](SPEC-io.md#how-values-are-read), and refused by `animate2d`.
 
 The first of these that applies is the message:
 
 | Problem | Message |
 | --- | --- |
+| Saved in an `animate2d` step, and neither a text nor an object | Use a motion plan or a path name. |
 | Longer than 16384 characters | The motion plan is too long. Keep it under 16 KB. |
 | Not JSON | The motion plan needs valid JSON. |
 | Not an object, or an unknown key | Use a motion plan with path, x, y, size, travel, tilt, cycles, trail, effect or points. |
 | `path` | Choose drift, orbit, figure8, bounce, still or custom. |
 | `effect` | Set the motion plan effect to none, fireflies, current, stars, aurora, petals, galaxy or rain. |
-| A number, in the order of the table | Set x to a number from 0 to 100. With the name and the limits of the setting, and “a whole number” for `cycles` and `trail` |
+| A number, in the order of the table | Set x to a number from 0 to 100. With the name and the limits of the setting, and “a whole number” for `cycles` and `trail`: Set trail to a whole number from 0 to 8. |
 | `points` is no list, or not empty beside another path | Only a custom path takes a list of points. |
 | The points themselves | Use 2 to 16 [time %, x %, y %] points. Start at 0 and increase time to less than 100. The last part returns to the start. |
 
@@ -92,14 +93,15 @@ An answer of more than 16384 characters is refused. Otherwise go through these s
 Words used here:
 
 - **Spaces** are what JavaScript's `trim` takes away: tab, line ends, space, no-break space, `U+1680`, `U+2000` to `U+200A`, `U+2028`, `U+2029`, `U+202F`, `U+205F`, `U+3000` and `U+FEFF`. A **blank** line has nothing else.
-- **Mixed line ends.** A text is mixed when it holds a `\r`, and some line that starts with `diff --git `, `--- ` or `@@` ends in a `\n` with no `\r` before it. In a mixed text only `\n` ends a line, and each `\r` is a character of its line. In every other text `\r\n`, `\r` and `\n` end a line. Ask this again for each text: first the answer, then the diff, and in step 5 below a single hunk.
+- **Mixed line ends.** A text is mixed when it holds a `\r`, and `diff --git `, `--- ` or `@@` stands somewhere at its start or right behind a `\n`, `\r`, `U+2028` or `U+2029`, with a `\n` as the next line end, not a `\r`. In a mixed text only `\n` ends a line, and each `\r` is a character of its line. In every other text `\r\n`, `\r` and `\n` end a line. Ask this again for each text: first the answer, then the diff, and in step 5 below a single hunk.
 - **Dots** are a line that is `..`, `...`, `....` or `…` without outer spaces.
 
 ### The diff
 
-1. If the answer holds no three backticks and starts, after spaces, with `diff --git ` or `--- `, read it as if it stood in a block like the ones below.
+1. Take away outer spaces. If the answer then starts with `diff --git ` or `--- ` and holds no three backticks, read it as if it stood in a block like the ones below.
 2. Take out each block of thinking, the shortest that starts with `>`, spaces and `Reasoning`, goes on to `Reasoned` and ends with the next `seconds`.
-3. A line that is three backticks and `diff`, with or without spaces around either, opens a block. The first line after it that is three backticks alone closes it, with any spaces at its end, and with nothing before them or exactly what stood before the backticks that opened the block. The end of the answer closes a block too. Blocks are joined with an empty line between them.
+3. A line that is three backticks and `diff`, with or without spaces around either, opens a block. The first line after it that is three backticks alone closes it, with any spaces at its end, and with nothing before them or exactly what stood before the backticks that opened the block. The end of the answer closes a block too.
+4. The diff is the lines of each block with a `\n` behind every one, and one more `\n` between two blocks.
 
 A diff that is empty or blank is refused: “Motion director returned no diff. Ask for a specific change.”
 
@@ -118,18 +120,18 @@ Everything else is “Motion director needs a diff for motion.json alone.”
 
 ### Hunks
 
-Now read the lines of the diff by the rule of mixed line ends. Outer spaces are still there. One empty line at the end does not count.
+Now read the lines of the diff by the rule of mixed line ends. Outer spaces are still there, but one line end at the end does not count, nor a second one before it.
 
 - Cannot apply: a zero character anywhere. Below a `diff --git` line also a `\r` at the end of the `---` or the `+++` line.
 - The `diff --git` line counts as missing when spaces stand before it.
-- The plan does not change when spaces stand before the `---` line, or when the first line that is not blank is the `index` line and some line of a hunk would open a block of its own.
+- The plan does not change when spaces stand before the `---` line, or when the first line that is not blank is the `index` line and some context line, with its space in front, would open a block.
 
 A hunk starts at each line that starts with `@@`. That line is `@@` alone, or it starts with `@@ -A,B +C,D @@`, where `,B` and `,D` may be missing and then count as 1. A hunk can be applied only if:
 
 - each of the four numbers has at most 32 digits and is at most 2^53 - 1, and `A` or `C` is 0 only if its length is 0 too;
 - each of its lines is a **context** line (starts with a space), a **removed** one (`-`), an **added** one (`+`), or `\ No newline at end of file`. An empty line is none of these;
 - `\ No newline at end of file` stands right below one of the others. It gives that line an **end mark**;
-- in a diff with an `index` line in lower case below its `diff --git` line: it adds or removes something, `B` and `D`, when they are there, count its lines, and only the last of its old and of its new lines has an end mark.
+- in a diff with an `index` line without a capital letter below its `diff --git` line: it adds or removes something, `B` and `D` are the numbers of its old and new lines unless it starts with a bare `@@`, and only the last of its old and of its new lines has an end mark.
 
 The **old lines** of a hunk are its context and removed lines, the **new lines** its context and added ones, each without its first character. The **line hint** is `A` - 1, or `A` when `B` is 0, and 0 for a bare `@@`.
 
@@ -145,11 +147,11 @@ Cannot apply when a hunk adds and removes nothing, has no old lines, or has an e
 
 For each hunk from top to bottom, find the places in the file where all its old lines stand one below the other, exactly. An old line with an end mark has to be the last of the file. If a context or added line has one, the last old line has to be the last of the file.
 
-If the first and the last line of the hunk are context lines and not blank, if it has no added lines or one of them is not blank, and if its old and new lines or their end marks differ, find the places of its new lines in the same way. A hunk that stands there is applied already.
+If the first and the last line of the hunk are context lines, and its old and new lines or their end marks differ, find the places of its new lines in the same way. A hunk that stands there is applied already.
 
 - Both together give more than one place: cannot apply.
 - One place of the old lines: the hunk goes there. One place of the new lines: it changes nothing.
-- No place: the hunk is **missing**. Look for its old lines one by one, each behind the one before. Cannot apply when all are found, but not all right below each other. Then let each old line that is not blank vote. Wherever it stands in the file, it votes for the place that the hunk would have, if all of the hunk fits into the file there. A line that stands more than 32 times has no vote. If one place has the most votes, count the hunk as standing there. Cannot apply when it fits there exactly, which only an end mark can keep from being a place.
+- No place: the hunk is **missing**. Look for its old lines one by one, each behind the one before. Cannot apply when all are found, but not all right below each other. Then let each old line vote. Wherever it stands in the file, it votes for the place that the hunk would have, if all of the hunk fits into the file there. If one place has the most votes, count the hunk as standing there. Cannot apply when it fits there exactly, which only an end mark can keep from being a place.
 
 Cannot apply when a hunk with a place starts before the end of one above it. When no hunk is missing, this is the new file. Otherwise the step gives nothing.
 
@@ -163,12 +165,11 @@ This step is for a hunk that calls something otherwise than the file does. It gi
 
 Each hunk may be moved sideways as a whole, by one number of spaces. That is 0, or a number that makes one of its old lines equal to a line of the file. A line is moved to the right by putting spaces before it, and to the left by taking spaces away. A line that does not start with that many spaces cannot be moved so.
 
-For each such number, and for each line of the file from the end of the hunk above at which one of the old lines stands, and the end of the file if the hunk adds lines, go down the hunk:
+For each such number, start at each line of the file from the end of the hunk above on, and go down the hunk:
 
 - an added line is put in;
 - a removed line has to be the next line of the file, and goes;
-- a context line that is the next line of the file is kept, and any context line may be passed over as if it were not there;
-- no more lines of the file are used than the hunk has old lines.
+- a context line that is the next line of the file is kept, and any context line may be passed over as if it were not there.
 
 Of all ways through, one that is not moved sideways goes before the others. Then the one that keeps the most context lines wins, then the one that starts nearest to the line hint, then the one that starts first. If it is still a tie, take the number of spaces found first, going through the old lines and for each through the file. Within one start, take the context lines that come first in the hunk.
 
@@ -180,22 +181,22 @@ Here the context lines may be wrong. A hunk goes behind the end of the one above
 
 A hunk **with removed lines** must have all its changed lines together, with no context line between them.
 
-1. Find the places where the removed lines stand one below the other. Spaces and tabs at both ends and `;` at the end do not count. More than 32 places fail.
-2. Of several places, count for each the context lines above the change that stand, in order, between the end of the hunk above and the place, and those below it that stand, in order, behind it. No spaces count here, nor `;` at the end. Dots are left out. The place with the highest count wins. Two with the same count fail.
+1. Find the places where the removed lines stand one below the other. Spaces and tabs at both ends and `;` at the end do not count.
+2. Of several places, count for each the context lines above the change that are found between the end of the hunk above and the place, and those below it that are found behind it. Look for one after the other, each behind the last one found, and pass over those that are not there. No spaces count here, nor `;` at the end. Dots are left out. The place with the highest count wins. Two with the same count fail.
 3. Take the spaces and tabs before the first removed line and those before its line in the file, and cut off what both have in common at the end. What is left of the first is replaced by what is left of the second at the start of each added line that is not empty. The same has to give each removed line the start of its line in the file. A line that does not start with it fails.
 4. The added lines get the [names](#names) of the file. The hunk fails when an added line holds a word that would get two names.
 
 A hunk **with added lines only** goes to the lines around it.
 
-1. Go down the hunk. Look for each context line in the file, behind the one found before. The first that is 1 [alike](#alike) counts, otherwise the one that is most alike, the first of several, if that is 0.91 or more. Dots are left out. The added lines above a context line that is found go right before it. Those below the last one found go right behind it.
+1. Go down the hunk. Look for each context line in the file, behind the one found before. The one that is most [alike](#alike) counts, the first of several, if that is 0.91 or more. Dots are left out. The added lines above a context line that is found go right before it. Those below the last one found go right behind it.
 2. Go up the hunk in the same way, from the end of the file. Here the added lines go right behind the context line that is found below which they stand, and those above the topmost one found right before it.
-3. Both ways, at least one context line and at least half of them have to be found, and each added line has to go to the same place. Otherwise the hunk fails.
+3. Both ways, at least one context line and at least half of them have to be found, and each added line has to go to the same place in both. Two added lines may go to different places. Otherwise the hunk fails.
 
 #### 5. Hunk by hunk
 
-This step is only for a diff with mixed line ends and two or more hunks. It reads each hunk as a text of its own, so a hunk whose lines all end in `\r\n` loses its `\r`. A `\r` at the end of an added line is dropped in any case. The step gives nothing when an added line has one before its end, or when a line is now of none of the four kinds.
+This step is only for a diff with mixed line ends and two or more hunks. It reads each hunk, its last line end included, as a text of its own, so a hunk whose lines all end in `\r\n` loses its `\r`. A `\r` at the end of an added line is dropped in any case. The step gives nothing when an added line has one before its end, or when a line is now of none of the four kinds.
 
-Compare without outer spaces and with `'` as `"`. Each old line that holds a letter, a digit or `_` and stands somewhere in the file gives the places that the hunk would have. The step gives nothing unless exactly one place is common to all of these lines, all old lines stand there exactly, this is not before the end of the hunk above, and no context line is dots.
+Its old lines have to stand in the file exactly, one below the other and not before the end of the hunk above. Its place has to be certain from the old lines that hold a letter, a digit or `_`: exactly one place where all of these stand. Otherwise the step gives nothing.
 
 The result then has to agree with the diff as a whole, read with its mixed line ends. If step 3 finds a way for every hunk, it has to give the same file, whether names changed or not. If it finds none, make a list of the removed lines of all hunks and one of the added lines, and go down the old and the new file together. Lines of the lists are found without spaces and without `;` at the end, and with `"` as `'`. But first, a removed line that the file has exactly stays as it is, and any other one is replaced by the line of the file that it equals in this way, if there is just one.
 
@@ -204,7 +205,7 @@ The result then has to agree with the diff as a whole, read with its mixed line 
 3. If it is not there, strike the line of the old file, exactly as it is, from the removed lines and go on in the old file.
 4. If that is not there either, the step gives nothing.
 
-At the end, strike each added line that is also left among the removed ones, exactly, from both. The step gives nothing if a list still has a line.
+At the end, strike each added line that the file has and that is also left among the removed ones, exactly, from both. The step gives nothing if a list still has a line.
 
 #### Names
 

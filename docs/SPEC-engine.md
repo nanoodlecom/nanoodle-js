@@ -1996,33 +1996,7 @@ The editor's own modules draw this film too, in the same Chromium. They need no 
 
 #### Motion plans
 
-`plan` is an object, or a text that holds one as JSON, also between <code>```json</code> and <code>```</code>. A text can also be the name of a path alone, in any case. When it is blank, `path` takes its place and is read in the same way, and with neither the path is `drift`. A plan with keys but without `path` ignores the field `path`.
-
-| Key | Value | Default |
-| --- | --- | --- |
-| `path` | `drift`, `orbit`, `figure8`, `bounce`, `still`, `custom` | `drift` |
-| `x`, `y` | the middle of the path in percent, 0 to 100 | 50 |
-| `size` | the longer side of the picture in percent of the shorter side of the film, 1 to 100 | 42 |
-| `travel` | how far it moves, in percent, 0 to 45 | 18 |
-| `tilt` | degrees, -360 to 360 | 0 |
-| `cycles` | how often it goes along the path, a whole number from 1 to 6 | 1 |
-| `trail` | shadows behind it, a whole number from 0 to 8 | 0 |
-| `effect` | `none` or the id of a scene, spelled exactly | `none` |
-| `points` | only with the path `custom`: 2 to 16 lists of three numbers, `[time, x, y]`, in percent. The first time is 0, each next one is larger, and all are below 100. | none |
-
-These are checked in this order. Numbers must be numbers, not texts.
-
-| Problem | Message |
-| --- | --- |
-| The plan is neither a text nor an object | `Use a motion plan or a path name.` |
-| The text is longer than 16384 characters (UTF-16) | `The motion plan is too long. Keep it under 16 KB.` |
-| It is no JSON | `The motion plan needs valid JSON.` |
-| It holds something else than an object, or an unknown key | `Use a motion plan with path, x, y, size, travel, tilt, cycles, trail, effect or points.` |
-| `path` | `Choose drift, orbit, figure8, bounce, still or custom.` |
-| `effect` | `Set the motion plan effect to none, fireflies, current, stars, aurora, petals, galaxy or rain.` |
-| A number, in the order of the table above | `Set x to a number from 0 to 100.`, `Set trail to a whole number from 0 to 8.` |
-| `points` is no list, or has items without the path `custom` | `Only a custom path takes a list of points.` |
-| The points of a custom path | `Use 2 to 16 [time %, x %, y %] points. Start at 0 and increase time to less than 100. The last part returns to the start.` |
+What a `plan` may hold, how it is read and what is refused stands with [Motion director](SPEC-motion-diff.md#the-plan), which writes them. When `plan` is blank, the field `path` takes its place and is read in the same way. A plan with keys but without `path` ignores that field.
 
 #### Sprite sheets
 
