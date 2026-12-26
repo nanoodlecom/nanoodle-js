@@ -87,7 +87,7 @@ export function plannedSettings(node, saved, model, wires, textOf, catalog) {
 /** Throw when one of these wires, which bring the yes or no of a step, goes into a switch of this model. */
 export function refuseAnswers(type, fields, model, wires, catalog) {
   const into = settingWires(type, wires), own = { ...fields, model }, kit = into.length ? settingKit({ type, fields: own }, catalog) : null;
-  if (kit) for (const { to } of into) checkSwitchWire(to.port, kit, own);
+  if (kit) for (const { to } of into) checkSwitchWire(type, to.port, kit, own);
 }
 
 /** The steps of a graph for the estimate, with the model and the settings that such inputs give them. */

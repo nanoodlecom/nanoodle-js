@@ -61,20 +61,6 @@ export const GAME_BUILDERS = {
  */
 export const ASPECT_RATIO_MODELS = { "bria/fibo-generate-1.5/text-to-image": "1:1" };
 
-const LEVELS = ["low", "medium", "high"], GROUND = { values: ["auto", "opaque", "transparent"], default: "auto" };
-/**
- * Settings that the provider documents and its catalog leaves out, as of 2026-12-25: [ids, name → as supported_parameters has it].
- * What a catalog row declares itself comes first (image-options.mjs).
- */
-export const UNDECLARED_IMAGE_OPTIONS = [
-  [/^gpt-image-1$/, { quality: { values: LEVELS, default: "high" }, background: GROUND }],
-  [/^gpt-image-2$/, { quality: { values: LEVELS, default: "medium" } }],
-  [/^openai\/gpt-image-2\.5\//, { quality: { values: [...LEVELS, "xhigh", "max"], default: "high" }, background: GROUND }],
-  [/^ideogram\/vector$/, { vector_operation: { values: ["generate", "convert"], default: "generate" }, mode: { values: ["default", "simple"], default: "default", applies_to: ["convert"] } }],
-];
-
-/** Models that turn a picture into an SVG for another price than the one listed: it holds while the catalog lists `listed`, for any size. */
-export const CONVERSION_PRICES = { "ideogram/vector": { listed: 0.272, usd: 0.17 } };
 /** The listed price of these is for the quality they start with. A higher one costs more, and no list says how much. */
 export const QUALITY_PRICED_RE = /gpt-image/;
 /** With a LoRA these cost more than listed, and no list says how much. */

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Keeps src/page-assets identical to the website's drawing modules.
+ * Keeps src/page-assets identical to the website's drawing modules, and to its table of picture settings that the
+ * catalog leaves out: image-settings.json there, and the same for a browser in src/more-image-settings.mjs.
  *
  *   node scripts/page-assets.mjs ../nanoodle           copy them again from a checkout of the website
  *   node scripts/page-assets.mjs --check ../nanoodle   exit 1 when a copy differs from that checkout
@@ -11,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 
 const COPIES = fileURLToPath(new URL("../src/page-assets/", import.meta.url));
 const TAKEN = {
@@ -30,7 +32,19 @@ if (!site || !existsSync(join(site, "vendor/lettering"))) {
 const files = (root, wanted = () => true) => readdirSync(root, { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile() && wanted(f.name)).map((f) => join(f.parentPath, f.name).slice(root.length + 1)).sort();
 
+const script = readFileSync(join(site, "scripts/lib/image-settings.js"), "utf8");
+const table = { asOf: /^\/\/ as of (\S+)$/m.exec(script)[1], ...vm.runInNewContext(`${script}; ({ settings: MORE_IMAGE_SETTINGS, names: IMAGE_SETTING_NAMES })`) };
+const written = {
+  "src/page-assets/image-settings.json": `${JSON.stringify(table, null, 1)}\n`,
+  "src/more-image-settings.mjs": `/** Settings of picture models that the catalog leaves out: image-options.mjs. Written by scripts/page-assets.mjs. Do not edit. */\nexport const MORE = ${JSON.stringify(table, null, 1)};\n`,
+};
+
 let different = 0;
+for (const [name, text] of Object.entries(written)) {
+  const file = fileURLToPath(new URL(`../${name}`, import.meta.url));
+  if (!check) writeFileSync(file, text);
+  else if (!existsSync(file) || readFileSync(file, "utf8") !== text) { different++; console.error(`different: ${name}`); }
+}
 for (const [folder, wanted] of Object.entries(TAKEN)) {
   const from = join(site, "vendor", folder), to = join(COPIES, folder), names = files(from, wanted);
   if (!check) {
@@ -46,7 +60,7 @@ for (const [folder, wanted] of Object.entries(TAKEN)) {
   }
 }
 if (check) {
-  if (!different) console.log("src/page-assets: ok");
+  if (!different) console.log("src/page-assets and src/more-image-settings.mjs: ok");
   process.exitCode = different ? 1 : 0;
 } else {
   const { status, stdout } = spawnSync("git", ["-C", site, "rev-parse", "--short=8", "HEAD"], { encoding: "utf8" });

@@ -7,6 +7,7 @@
  */
 import { modelOpts } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { suitsStep } from "./image-options.mjs";
 import { choicesOf } from "./model-settings.mjs";
 import { OPTION_STEPS, optionKey } from "./setting-ports.mjs";
 import { shapeOf, sidesOf } from "./source-shape.mjs";
@@ -127,17 +128,17 @@ function choiceFor(text, { options, time, saved }) {
 
 /* ---- the settings of a step ---- */
 
-/** Options that have a port of their own, or that follow from what is wired in. */
+/** Options that have a port of their own, or that follow from what is wired in. In the table of image-options.mjs, such a name is something else. */
 const NO_OPTION_WIRE = /^(?:task|duration|seconds|aspect_ratio|resolution|resolution_ratio|size|orientation|fps|frames_per_second|num_frames)$|^lora(?:_|$)/;
 
 /** What a wire can put into an option of the model: its choices, a number, or on and off. null for a set, a free text and those above. */
 function optionTakes({ entry, jobKey }, key) {
   const d = Object.hasOwn(entry.params, key) ? entry.params[key] : null;
-  if (!d || typeof d !== "object" || d.hidden || NO_OPTION_WIRE.test(key) || key === entry.pricing.multiplier_parameter || key === jobKey) return null;
+  if (!d || typeof d !== "object" || d.hidden || (NO_OPTION_WIRE.test(key) && !d.more) || key === entry.pricing.multiplier_parameter || key === jobKey) return null;
   if (d.type === "number" || d.type === "integer") return { min: d.min, max: d.max, int: d.type === "integer" };
   if (d.type === "switch" || d.type === "boolean") return { onoff: true };
   const options = choicesOf(d);
-  return options.length && /^(?:select|string|text)$/.test(d.type) ? { options } : null;
+  return options.length && /^(?:select|string|text)$/.test(d.type) ? { options, numeric: d.numeric } : null;
 }
 
 /** The texts that a wire can choose from at an option of the model. A number has none, and nothing about the inputs depends on one. */
@@ -161,9 +162,9 @@ export function checkOptionWire(port, kit) {
  * Refuse a wire from the yes or no of a step into a switch, before anything is paid. It brings the text that was judged,
  * and on the other answer the step does not run at all.
  */
-export function checkSwitchWire(port, kit, fields) {
+export function checkSwitchWire(type, port, kit, fields) {
   const key = optionKey(port), d = key ? optionTakes(kit, key) : kit.settings(fields).find((own) => own.port === port);
-  if (!d?.onoff) return;
+  if (!d?.onoff || (key && !suitsStep(kit.entry.params[key], type))) return;
   const label = key ? kit.entry.params[key].label || key : d.label;
   throw refusal(`A yes or no only decides whether a step runs, so it can’t turn “${label}” on or off. Connect it to “run only if” instead.`);
 }
@@ -221,7 +222,7 @@ export function fillWiredSettings(type, saved, texts, kit) {
     const key = optionKey(port), raw = texts.get(port).replace(/\s+/g, " ").trim(), text = without(MARKS, raw).trim(), settings = kit.settings(fields);
     const takes = key ? optionTakes(kit, key) : null;
     const own = !key ? settings.find((d) => d.port === port)
-      : takes && takes.options?.length !== 1 && kit.applies(showWhenOf(key), fields) ? { port, label: entry.params[key].label || key, saved: opts[key], ...takes } : null;
+      : takes && takes.options?.length !== 1 && suitsStep(entry.params[key], type) && kit.applies(showWhenOf(key), fields) ? { port, label: entry.params[key].label || key, saved: opts[key], ...takes } : null;
     const fromSource = FROM_SOURCE.test(text);
     let d = own, step = null;
     // The shape goes by another name on some models: a wire names one, or the model was changed after the wire was drawn.
@@ -251,7 +252,7 @@ export function fillWiredSettings(type, saved, texts, kit) {
     if (value == null) throw misfit(d, raw);
     if (d.match != null && text) fields.matchSource = false;
     if (key && value === "") delete opts[key];
-    else if (key) opts[key] = value;
+    else if (key) opts[key] = d.numeric ? Number(value) : value;
     else fields[d.port] = d.onoff ? value : String(value);
     if (d.port === "language") fields.languagePicked = value; // a wired language is a choice (audio-params.mjs)
     if (step != null) fields[port] = step;

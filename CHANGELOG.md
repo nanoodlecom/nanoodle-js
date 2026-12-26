@@ -7,8 +7,13 @@
 - A text on a wire can set `scale`, `x`, `y` and `start` of that step. `30%` counts as 30 there.
 - **A 3D file that the next step cannot read is refused before anything is paid.** The kind of the file in a 3D input is read from its first bytes, its name, its type or its link, and the message says what the step takes: an STL is no use to `tripo3d/smart-segment/model`, and Render 3D opens GLB and glTF. A file of an unknown kind still goes out.
 - **A file for a Tripo model is refused before anything is paid**, because these models open only a public link.
+- **Text wires reach the settings of about 160 more picture models**, which the catalog leaves out: steps, guidance, styles, file formats, upscale factors, reasoning and more. A wired model also keeps those of the saved settings that it has. A run without such wires sends what it sent before.
+- **The estimate knows what these settings cost**: Max mode doubles the price of `flux-kontext`, HD detail makes a Midjourney picture cost half as much again. Where nobody says how much more a setting costs, the price is a guess. Bria Upscale Exact is priced by the size of its result, and version `2.7-pro` of Riverflow by its own list.
+- **A cutout that is sure to be a JPEG is refused before anything is paid**, when a Mask step goes by its see-through parts.
 
 ### Changed
+- The conversion of `ideogram/vector` counts as 0.625 of the listed price, no longer as $0.17.
+- A picture for Bria Upscale Exact is made smaller when more than its 72 megapixels would come out. The factor of an upscaler counts by the size that goes out, no longer by the saved one.
 - VP9 without a named matrix is read as BT.601 at any size, as a browser does. It used to be BT.709 from 720 lines on.
 
 ## 0.21.0 (unreleased)

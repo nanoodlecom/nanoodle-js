@@ -36,8 +36,8 @@ function forChat(fields, row) {
 /** The settings in modelOpts were chosen for the saved model, and so was the shape. */
 function forPictures(type, fields, row, { savedRow, wired }) {
   const fitted = { ...fields }, opts = modelOpts({ fields });
-  // An older graph keeps its shape among the settings.
-  if (isUnset(fields.aspect) && !isUnset(opts.aspect_ratio)) fitted.aspect = opts.aspect_ratio;
+  // An older graph keeps its shape among the settings. To a few models that is a setting of its own.
+  if (!(savedRow && Object.hasOwn(rowOptions(savedRow), "aspect_ratio")) && isUnset(fields.aspect) && !isUnset(opts.aspect_ratio)) fitted.aspect = opts.aspect_ratio;
   if (!wired.has("modelOpts")) fitted.modelOpts = fitOptions(opts, rowOptions(row), fields.size);
   // A shape that is left to the saved model is a wish: the next model may name it differently.
   const chosen = savedRow && shapeField({ fields }, savedRow);

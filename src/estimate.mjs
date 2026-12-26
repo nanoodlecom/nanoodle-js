@@ -51,12 +51,12 @@ import { model3dViews, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { songSeconds, SONG_SPLITTER, videoSoundSeconds, VIDEO_SOUND_MODEL } from "./linked-sound.mjs";
 import { lengthOf, partsNote, recordingParts, spokenTexts, stepBefore } from "./parts-forecast.mjs";
-import { imageModelOpts, rowOptions } from "./image-options.mjs";
+import { imageModelOpts, optionCost, rowOptions } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
-import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CONVERSION_PRICES, CRAFT_EFFORT, LORA_PRICED_RE, QUALITY_PRICED_RE, SONG_COUNT_RE, ruleFor } from "./model-rules.mjs";
+import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CRAFT_EFFORT, LORA_PRICED_RE, QUALITY_PRICED_RE, SONG_COUNT_RE } from "./model-rules.mjs";
 import { audioSettings, extraParams } from "./audio-params.mjs";
 import { imageSettings, videoSettings } from "./model-settings.mjs";
-import { blockPrice, blockTariffs, megapixelPrice, sourceSize } from "./area-pricing.mjs";
+import { bandPrice, blockPrice, blockTariffs, megapixelPrice, sourceSize } from "./area-pricing.mjs";
 import { takesLora } from "./lora.mjs";
 import { picturesAsked } from "./picture-sets.mjs";
 import { withKnownSettings } from "./planned-settings.mjs";
@@ -883,10 +883,12 @@ function megapixelRate(p, per) {
 }
 // count = images the request returns; refs = reference images it sends
 // (an edit's sources). A with-references price and a fee per reference beyond
-// the included ones apply per output image.
-function imageUsd(pricing, size, count, refs = 0, opts = {}) {
+// the included ones apply per output image. times, plus: what the settings do (optionCost).
+function imageUsd(pricing, size, count, refs = 0, opts = {}, { times = 1, plus = 0 } = {}) {
   const p = pricing || {};
   let per = (p.per_image && typeof p.per_image === "object") ? p.per_image : {};
+  // Riverflow: the prices of another version stand under its name.
+  if (opts.version != null && Object.hasOwn(untracked(p), opts.version)) per = p[opts.version]?.per_image ?? per;
   // Ideogram: a rendering_speed in modelOpts picks its own table; unset, per_image applies.
   const speeds = p.by_rendering_speed;
   if (speeds && typeof speeds === "object" && opts.rendering_speed != null) {
@@ -914,6 +916,9 @@ function imageUsd(pricing, size, count, refs = 0, opts = {}) {
     const byRes = p.per_image_with_references_by_resolution, flat = _num(p.per_image_with_references);
     const withRefs = byRes && typeof byRes === "object" ? imagePrice(byRes, size) ?? flat : flat;
     if (withRefs != null) v = withRefs;
+  }
+  if (times !== 1 || plus) v = Math.round((v * times + plus) * 1e6) / 1e6;
+  if (refs > 0) {
     const extraByRes = p.extra_reference_image_per_output_by_resolution;
     const extra = extraByRes && typeof extraByRes === "object" ? imagePrice(extraByRes, size) : _num(p.extra_reference_image_per_output);
     if (extra != null) v += extra * Math.max(0, refs - (_num(p.included_reference_images) ?? 0));
@@ -1310,15 +1315,16 @@ function imageRefCount(node, model, graph) {
 
 // Is the listed price the one for this quality? A model that does not declare a quality says nothing about it.
 function isListedQuality(quality, m) {
-  const { values = [], default: usual = "high" } = rowOptions(m).quality ?? {}, at = values.indexOf(String(quality));
-  return at >= 0 && (!QUALITY_PRICED_RE.test(m.id) || at <= values.indexOf(usual));
+  const { options = [], default: usual = "high" } = rowOptions(m).quality ?? {}, at = (level) => options.findIndex(({ value }) => value === String(level));
+  return at(quality) >= 0 && (!QUALITY_PRICED_RE.test(m.id) || at(quality) <= at(usual));
 }
 
 // What one picture step costs with this size.
 function imageStepUsd(node, m, graph, size) {
   const { pricing } = m, f = { ...node.fields, size };
   const count = picturesAsked({ type: node.type, fields: f }, m);
-  const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {}, job = opts.vector_operation === "convert" && ruleFor(CONVERSION_PRICES, m.id);
+  const opts = (f.modelOpts && typeof f.modelOpts === "object") ? f.modelOpts : {}, cost = optionCost(m.id, opts);
+  if (cost.more) guess("a setting in modelOpts costs more than the listed price, and no list says how much");
   if (LORA_PRICED_RE.test(m.id) && videoLoraOn(f)) guess("the run sends a LoRA, and the catalog does not say what it adds");
   // A size or quality in modelOpts is priced only where it selects a variant
   // table; an aspect ratio or a scale is no guess where every size bills alike.
@@ -1328,16 +1334,12 @@ function imageStepUsd(node, m, graph, size) {
     ...(all.per_image && typeof all.per_image === "object" ? Object.keys(all.per_image) : [])]
     .map((s) => quietly(() => imageUsd(all, s, count, refs, opts)))).size > 1;
   freeFormGuesses(imageModelOpts(f.modelOpts), "modelOpts", {
-    sizeRe: IMAGE_SIZE_KEY_RE, media: () => true, lora: () => LORA_PRICED_RE.test(m.id),
+    handled: new Set(cost.known.filter((k) => k !== "quality" || !QUALITY_PRICED_RE.test(m.id))), sizeRe: IMAGE_SIZE_KEY_RE, media: () => true, lora: () => LORA_PRICED_RE.test(m.id),
     consumed: (k, v) => (typeof v === "string" && Object.keys(all).some((t) => t !== "by_rendering_speed" && imageVariantSelected(all[t], { [k]: v }) === true))
       || (rows && k === "upscale_factor") || (k === "quality" && isListedQuality(v, m)) || (IMAGE_SHAPE_KEY_RE.test(snakeKey(k)) && !sizeMatters()),
   });
-  if (job) {
-    if (pricing?.per_image?.auto === job.listed) return job.usd * count;
-    guess("the catalog does not say what a conversion costs");
-  }
-  const usd = rows ? blockPrice(m, rows, f, sourceSize(node, graph), guess) : null;
-  return usd != null ? usd * count : imageUsd(pricing, size, count, refs, opts);
+  const usd = rows ? blockPrice(m, rows, f, sourceSize(node, graph), guess) : Array.isArray(pricing?.bands) ? bandPrice(m, f, sourceSize(node, graph), guess) : null;
+  return usd != null ? usd * count : imageUsd(pricing, size, count, refs, opts, cost);
 }
 
 // One node's USD/run from its chosen model + settings. `catItem` is the raw
@@ -1714,7 +1716,7 @@ function nodeUnitUsd(node, catItem, graph) {
 // Catalog fields that never add to a price: defaults and option lists the
 // request picks from, cached-input discounts, promotions, refundable holds,
 // price caps, and the limits a multiplier is clamped to.
-const INERT_FIELD_RE = /^(?:default|supported|cache|cached_)|^(?:promotion|rounding|reservation(?:_usd)?|maximum|max|included_reference_images|multiplier_(?:min|max)|pixels_per_megapixel)$/;
+const INERT_FIELD_RE = /^(?:default|supported|cache|cached_)|^(?:promotion|rounding|reservation(?:_usd)?|maximum|max|included_reference_images|multiplier_(?:min|max)|pixels_per_megapixel|upscale_factor)$/;
 // Words that make a field a price: rates, fees, surcharges, multipliers,
 // minimum charges and extra billed units. Other fields naming a duration, a
 // limit or a count (NOT_A_PRICE_RE) describe the request, not its price.
@@ -1759,10 +1761,10 @@ function fieldApplies(node, model, graph) {
   }
   if (kind === "image") {
     const p = model.pricing || {};
-    const usageBilled = /usage/i.test(String(p.billing || ""));
+    const usageBilled = /usage/i.test(String(p.billing || "")), versions = rowOptions(model).version?.options ?? [];
     // A variant table applies only to a request whose modelOpts selects it. A
     // LoRA price applies when modelOpts or the node's LoRA rows (loraParams) send one.
-    return (k) => imageVariantSelected(p[k], opts) ?? (/reference/i.test(k) ? node.type !== "image"
+    return (k) => (versions.some(({ value }) => value === k) ? k === String(opts.version) : imageVariantSelected(p[k], opts)) ?? (/reference/i.test(k) ? node.type !== "image"
       : /lora/i.test(k) ? optsMention(/lora/i) || videoLoraOn(f)
       : /web_search/i.test(k) ? optsMention(/search/i)
       // Usage-billed models explain their per-image estimate with token rates.

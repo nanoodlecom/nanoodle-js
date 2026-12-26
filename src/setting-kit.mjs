@@ -22,18 +22,6 @@ const MOST_SAMPLES = 16;
 const list = (values) => ({ options: values.map((v) => [v, v]) });
 const upTo = (min, max) => list(Array.from({ length: max - min + 1 }, (_, i) => String(min + i)));
 
-/** The options that a picture model declares, in the form of a video entry. */
-function pictureEntry(row) {
-  const params = {};
-  for (const [key, { values, min, max, int, default: def, only, hidden }] of Object.entries(rowOptions(row))) {
-    params[key] = {
-      label: (key[0].toUpperCase() + key.slice(1)).replaceAll("_", " "), default: def, hidden, showWhen: only && { [only[0]]: only[1] },
-      ...(values ? { type: "select", options: values.map((value) => ({ value })) } : min != null ? { type: int ? "integer" : "number", min, max } : {}),
-    };
-  }
-  return { params, defaults: {}, pricing: row.pricing || {} };
-}
-
 function pictureSettings(node, row) {
   const { sizes, shapes } = imageLists(node, row), { send } = imageSettings(node, row, modelOpts(node));
   const { fixed_image_count: fixed, max_output_images: most } = row.supported_parameters ?? {};
@@ -147,7 +135,7 @@ export function settingKit({ type, fields }, catalog) {
   if (type === "llm") return { settings: () => chatControls(model, row), entry: null };
   if (!row) return null;
   if (kind === "audio") return { settings: (own) => soundSettings({ type, fields: own }, row, catalog), entry: null };
-  const video = kind === "video", entry = video ? videoEntry(catalog, model) : pictureEntry(row);
+  const video = kind === "video", entry = video ? videoEntry(catalog, model) : { params: rowOptions(row), defaults: {}, pricing: row.pricing || {} };
   const read = video ? clipSettings : pictureSettings;
   const optionsOf = (other) => (video ? other.supported_parameters?.parameters ?? other.supported_parameters ?? {} : rowOptions(other));
   return {

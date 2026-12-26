@@ -413,7 +413,7 @@ A data URL without `;base64` is percent-encoded. A percent sign without two hexa
 | --- | --- |
 | Width and height | `supported_parameters.input_image_constraints.provider`: `max_width`, `max_height`. Else `pricing.max_input_width` and `max_input_height`, as 3D models have them. The limits under `route` do not count. |
 | Pixels | `max_total_pixels` in the same place |
-| Pixels of the result | `supported_parameters.max_output_pixels`, divided by the square of the factor of an upscaler. The factor counts when `size` is `scale`: `modelOpts.upscale_factor`, else `fixed_upscale_factor`, else the default of `upscale_factor`, else 1. |
+| Pixels of the result | `supported_parameters.max_output_pixels`, else `pricing.max_output_megapixels` times 1,000,000, divided by the square of the factor of an upscaler. The factor counts when `scale` is the size that goes out: `modelOpts.upscale_factor`, else `fixed_upscale_factor`, else the default of `upscale_factor` in the row, else [the one that the row leaves out](#settings-that-the-catalog-leaves-out), else 1. |
 | 1920 pixels on the longer and 1080 on the shorter side | `bytedance/dreamactor-v2`, also without a catalog |
 
 The longer side is the largest whole number within all limits, where a limit in pixels is first lowered by 0.2%, for rounding. The shorter side follows and is rounded, a half upwards. The copy is a JPEG with a quality of about 92, or a PNG when some of it is see-through. A picture whose size cannot be read goes out as it is. The mask of `inpaint` gets the size of the picture that goes out.
@@ -804,16 +804,24 @@ A step that is sure to run and has a wire from a higher number is then refused w
 
 ### Settings that the catalog leaves out
 
-Some picture models take settings that their rows do not declare. These count as declared, as of 2026-12-25, for [wires](#text-wires-into-settings), for [a wired model](#settings-when-a-wire-names-the-model) and for the price. What a row declares itself under the same name wins. A default is never sent.
+Many picture models take settings that their rows do not declare. They are in `image-settings.json`, beside the drawing pages in the folder `page-assets` or `page_assets` of the package, as the website had them on the day in `asOf`. A run sends `modelOpts` as it always did, whatever this table says, and a default out of it is never sent. It counts for [wires](#text-wires-into-settings), for [a wired model](#settings-when-a-wire-names-the-model), for [the largest picture](#pictures-as-the-model-takes-them), for [pictures that are known before the run](#pictures-that-are-known-before-the-run) and for the price that an estimate gives.
 
-| Model | Setting | Values |
-| --- | --- | --- |
-| `gpt-image-1` | `quality` | `low`, `medium`, `high` (default) |
-| `gpt-image-2` | `quality` | `low`, `medium` (default), `high` |
-| starts with `openai/gpt-image-2.5/` | `quality` | `low`, `medium`, `high` (default), `xhigh`, `max` |
-| `gpt-image-1` and starts with `openai/gpt-image-2.5/` | `background` | `auto` (default), `opaque`, `transparent` |
-| `ideogram/vector` | `vector_operation` | `generate` (default), `convert` |
-| `ideogram/vector` | `mode`, only with `convert` | `default` (default), `simple` |
+**Which settings a model has.** Those that its row [declares](#settings-when-a-wire-names-the-model), and those of the table under the names that `supported_parameters` does not have as `true`, a list or an object. A plain number there, such as `max_images: 1`, is a limit and declares nothing, and neither does `false` or `null`.
+
+**How the table is written.** Under `settings`, each key is a row of settings with `;` between them, and its value the ids of the models that have them, with spaces between them. No model is in two rows. One setting is `name=choices`, and may have more around that, in this order:
+
+| Part | Means |
+| --- | --- |
+| `+` or `-` in front | It counts only for `edit` and `inpaint`, or only for `image`. A wire into it from another step does nothing. A saved one is still sent. |
+| `a\|*b\|c` | A list of texts. The default is the one with the `*`, else the first. An empty one, as in `\|a\|b`, leaves it to the model: the setting has no default. |
+| `#2\|4` | The same, but a choice goes out as a number |
+| `on`, `off` | A switch, and its default |
+| `1..50/0.5@28` | A number from 1 to 50 in steps of 0.5, with the default 28. Without a step it is 1. With a whole step the setting takes whole numbers only, else any number. A default can be missing. |
+| `text` | Any text |
+| `?other=a\|b` | It counts only while the setting `other` has one of these values, by its default when it is not set. `size` is the size of the step. There can be several. |
+| `$…` | What it does to the listed price, for values with a `,` between them: `v*2` multiplies it by 2 when the value is `v`, `v+0.04` adds $0.04, and a `~` after that says that it can be more still. With nothing after the `$`, any value above the default costs more, and nobody says how much: one that comes later in the list, a larger number, or on instead of off. |
+
+In messages a setting has its name under `names`. Without one it is the key with a space before each capital letter that follows a small one, spaces for `_`, and a capital letter in front.
 
 ### Video and 3D
 
@@ -1222,7 +1230,8 @@ A text on a wire can set what a control of the editor sets: a length, a shape, a
 | `temperature`, "temperature" | 0 to 2. None for a [model with a temperature of its own](#settings-that-only-some-models-take). |
 | `showThinking`, "show thinking" | A switch. None when the row says that the model has no `reasoning`. |
 | `instrumental`, "Instrumental (no vocals)" | A switch. None for a [sound effect model](#settings-that-only-some-models-take). |
-| An option of a picture model, its key with a capital letter and spaces for `_` | One that the model [declares](#settings-when-a-wire-names-the-model) with several values or a range, unless it has `settings` |
+| An option of a picture model, its key with a capital letter and spaces for `_` | One that the model [declares](#settings-when-a-wire-names-the-model) with several values, a range or as a `boolean`, unless it has `settings` |
+| An option of a picture model that [the catalog leaves out](#settings-that-the-catalog-leaves-out), its name there | Any but a free text. Also `aspect_ratio`, which is no shape there. |
 | An option of a video model, its `label` or else its key | One of the type `select`, `string` or `text` with a list of several, of the type `number` or `integer`, or a switch: `switch` or `boolean`. Not one that is `hidden`, the number of samples, the [job](#the-extra-inputs-of-a-video-step), `task`, the names above, `num_frames`, or a name that starts with `lora`. |
 
 An option that no wire can fill, or that no model of the catalog has, is refused with `invalid-setting`: `A wire can’t set “{setting}” on this model. Remove that wire from the workflow.` One that only other models have is left out.
@@ -1235,7 +1244,7 @@ An option that no wire can fill, or that no model of the catalog has, is refused
 4. The only choice with a digit in it that is a word of the text, as it is or without the `p` at its end: `in 720p` and `720` are both `720p`. Any character but `a-z`, `0-9`, `.` and `:` ends a word.
 5. When the text has a size in pixels: the nearest of the choices `1k`, `1.5K`, `4mp` or `1080p`, by the ratio of the pixels, the smaller one on a tie. `4mp` has 4 × 2²⁰ pixels, `1080p` is 1920 × 1080, and `1k` is 1024 × 1024, or 1024 × 576 in a list with a choice such as `720p`.
 
-For a setting without a list the number in the text counts, moved into its limits, and rounded to a whole one for a seed and the type `integer` (halves up). It goes into `modelOpts` as a number, a choice as text.
+For a setting without a list the number in the text counts, moved into its limits, and rounded to a whole one for a seed and the type `integer` (halves up). It goes into `modelOpts` as a number, a choice as text, except for the choices that are numbers in [the table](#settings-that-the-catalog-leaves-out).
 
 A switch is on for `yes`, `on`, `true` and `1`, and off for `no`, `off`, `false` and `0`, in any case. It is saved as `true` or `false`. A wire from the `yes` or `no` of a step that [answers](#gates-and-routes) cannot turn one. It brings the text that was judged, and on the other answer the step does not run. So it is refused before anything is paid, also for a step that may not run: `A yes or no only decides whether a step runs, so it can’t turn “{setting}” on or off. Connect it to “run only if” instead.` When an earlier step names the model, the text is read when it comes.
 
@@ -1268,14 +1277,14 @@ A wire into `model` can name another model than the one whose settings are saved
 Left out without a warning:
 
 - `llm`: `format` when `structured_output` is `false`, `showThinking` when `reasoning` is `false`, and `temperature` when the model has [one of its own](#settings-that-only-some-models-take).
-- `image`, `edit` and `inpaint`: every key of `modelOpts` that the model does not declare in `supported_parameters`, or [here](#settings-that-the-catalog-leaves-out), with a value that it offers. A list of texts, or one under `values` or `options`, names the values. A range has `min` and `max`, or `minimum` and `maximum`. `"type": "boolean"` and `"type": "string"` take anything. These are no such settings: `resolutions`, `aspect_ratio`, `image_size`, `seed`, `loras`, `markup`, `negative_prompt`, `num_inference_steps`, `guidance_scale` and `enable_prompt_expansion`, names that start with `max_`, `min_`, `fixed_`, `target_`, `exact_`, `quote_`, `input_`, `optional_` or `prompt_`, and names that end in `_algorithms`, `_dimensions` or `_constraints`.
-- A setting with `applies_to` or `formats` needs one of those values in the choice that offers them, which can be `size`. The settings that a model lists under one value of a choice, such as `gif`, need that value. For all this the saved `size` counts.
+- `image`, `edit` and `inpaint`: every key of `modelOpts` that the model does not declare in `supported_parameters`, or [here](#settings-that-the-catalog-leaves-out), with a value that it offers. A list of texts, or one under `values` or `options`, names the values. A range has `min` and `max`, or `minimum` and `maximum`. `"type": "boolean"` and `"type": "string"` take anything. The value goes on in the form of the new model: a number for a range, for the type `integer` only a whole one (2.5 is left out, not rounded), and the text of a list, or its number where [the table](#settings-that-the-catalog-leaves-out) has numbers. In `supported_parameters` these are no such settings: `resolutions`, `aspect_ratio`, `image_size`, `seed`, `loras`, `markup`, `negative_prompt`, `num_inference_steps`, `guidance_scale` and `enable_prompt_expansion`, names that start with `max_`, `min_`, `fixed_`, `target_`, `exact_`, `quote_`, `input_`, `optional_` or `prompt_`, and names that end in `_algorithms`, `_dimensions` or `_constraints`.
+- A setting with `applies_to` or `formats`, or with a `?` in the table, needs one of those values in the choice that offers them, which can be `size`. The settings that a model lists under one value of a choice, such as `gif`, need that value. For all this the saved `size` counts.
 - `tvideo`, `ivideo`, `vedit` and `lipsync`: every key of `modelOpts` that is blank or has no entry in the parameters of the model, and every key whose [`showWhen`](#the-extra-inputs-of-a-video-step) does not hold with the options that are left, in their order. When an entry of the type `select`, `string` or `text` lists values, any other value goes too if the list has only one. Else it becomes the default, or the first in the list when the model names none, or the nearest when the default is not in the list.
 
 Different from the saved model:
 
 - An effort of `llm` that is not in `reasoning_efforts`, a list that is not empty, is left to the model, with the warning `setting-dropped`. The saved model follows [the rule for a saved effort](#settings-that-only-some-models-take).
-- A picture step without an `aspect` counts with the `aspect_ratio` in its saved `modelOpts`. The rules of the table then decide: a listed one stays, any other becomes the first.
+- A picture step without an `aspect` counts with the `aspect_ratio` in its saved `modelOpts`, unless [the table](#settings-that-the-catalog-leaves-out) has that as a setting of the saved model. The rules of the table then decide: a listed one stays, any other becomes the first.
 - `edit` and `inpaint` with an automatic shape: when the setting for the shape holds `auto`, `match_input_image` or `adaptive` for the saved model, the wired model gets the shape of the picture as with `matchSource: true`. Not when `matchSource` is `false`.
 
 `format: JSON` is left out for the saved model too when the catalog says that it has no `structured_output`: such an answer is billed and empty.
@@ -1485,6 +1494,7 @@ A `mask` that goes by transparency fails with a picture that has no see-through 
 | `qr` | always | those of the picture it lies on, or 1024 |
 | `mask` | always | those of its own picture |
 | `resize` | when its own picture is known to have none | not known |
+| `image`, `edit`, `inpaint` | when `modelOpts.output_format` is `jpeg` or `jpg`, in any case. When that is not set, by the default of the model, in its row or in [the table](#settings-that-the-catalog-leaves-out). Not while a wire still has to bring the model or the format. | not known |
 
 - The picture is the one that the run will use: saved or given with `--input`, as a `data:` URL. Its first bytes tell what it is, not its stated type. What a damaged file does not say is not known.
 - No pixel is looked at. A PNG that has a channel for opacity, but only solid pixels, fails when the step runs.

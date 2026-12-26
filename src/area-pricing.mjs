@@ -69,6 +69,15 @@ export function blockPrice(model, rows, fields, size, guess) {
   return Math.max(...prices);
 }
 
+/** The price of one picture by the size of the result, for a list of bands (Bria Upscale Exact). The least when nobody knows the size. */
+export function bandPrice(model, fields, size, guess) {
+  const { bands, starting_at: least } = model.pricing, pixels = sentPixels(model, fields, size);
+  const band = pixels == null ? null : bands.find((b) => pixels * upscaleFactor(model, fields) ** 2 / 1e6 <= b?.max_output_megapixels);
+  if (band) return above(band.usd_per_image);
+  guess("the price follows the size of the picture, which is not known: this is the least");
+  return above(least);
+}
+
 /** The price of a 3D model by the started megapixels of its picture, or null when it has another kind of price. */
 export function megapixelPrice(model, fields, sizeOf, guess) {
   // per_run_by_variant says per_run once more. It is read here, so the estimate knows that nothing is left out.

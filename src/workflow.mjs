@@ -474,7 +474,7 @@ export class Workflow {
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const isCertain = (n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip", certain = graph.nodes.filter(isCertain);
     const settled = new Map(graph.nodes.map((n) => [n.id, { node: { ...n, fields: fields.get(n.id) }, pending: pending.get(n.id) }]));
-    const pictures = { wiresTo: (id) => inbound.get(id), settled, held: (wire) => heldMedia(wire, byId, fields, pending) };
+    const pictures = { wiresTo: (id) => inbound.get(id), settled, held: (wire) => heldMedia(wire, byId, fields, pending), catalog };
     const textOf = ({ from }) => sureText(byId.get(from.node), from.port, fields.get(from.node), inbound.get(from.node).length > 0);
     for (const l of graph.links) {
       if (!isMeshLink(byId.get(l.to.node), l, () => textOf(l))) continue;

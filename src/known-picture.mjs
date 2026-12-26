@@ -3,6 +3,8 @@
  * has been paid for: { solid, short }. `solid`: it has no see-through parts. `short`: the pixels of its shorter
  * side, which a stored rotation does not change. Neither is there when it is not known.
  */
+import { catItem, modelId, modelOpts } from "./catalog.mjs";
+import { rowOptions } from "./image-options.mjs";
 import { dataUrlBytes, dataUrlType } from "./media.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 
@@ -51,15 +53,21 @@ export function pictureHead(url) {
  * @param {(id: string) => object[]} wiresTo the wires that arrive at a step
  * @param {Map<string, { node: object, pending: Set<string> }>} settled the steps with their fields as far as they are known
  * @param {(wire: object) => any} held what the input step at its start holds, undefined when that is not known
+ * @param {object} [catalog]
  */
 export function knownPicture(id, graph) {
-  const { wiresTo, settled, held } = graph, wires = wiresTo(id).filter((wire) => wire.to.port === "image");
+  const { wiresTo, settled, held, catalog } = graph, wires = wiresTo(id).filter((wire) => wire.to.port === "image");
   if (wires.length !== 1) return {}; // of several, one comes: the others may fail
   const [wire] = wires, from = wire.from.node, { node, pending } = settled.get(from), before = () => knownPicture(from, graph);
   switch (node.type) {
     case "upload": {
       const recipe = textureRecipe(held(wire));
       return recipe ? { short: recipe.size === 1024 ? 1024 : 512, solid: true } : pictureHead(held(wire));
+    }
+    case "image": case "edit": case "inpaint": {
+      if (["model", "modelOpts", "modelOpts.output_format"].some((field) => pending.has(field))) return {};
+      const id = modelId(node), format = modelOpts(node).output_format || rowOptions(catItem(catalog, "image", id) ?? { id }).output_format?.default;
+      return { solid: /^jpe?g$/i.test(format) };
     }
     case "lettering": {
       const canBe = (field, value) => pending.has(field) || node.fields[field] === value;
