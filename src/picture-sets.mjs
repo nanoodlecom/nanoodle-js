@@ -49,7 +49,10 @@ export const countsPictures = (node, wires) => PICTURE_STEPS.has(node.type)
   && (variationsOf(node) > 1 || wires.some(({ from }) => pictureNumber(node.type, from.port) > 1));
 
 /** How many pictures the list `images` will bring: 1, or 0 when it can be more. An edit can bring more than it was asked for. */
-export const plannedList = (settled, catalog) => (settled.node.type === "image" && picturesPlanned(settled, catalog) === 1 ? 1 : 0);
+export const plannedList = (settled, catalog) => (listAskedFor(settled, catalog) === 1 ? 1 : 0);
+
+/** The number that an Image step asks for, or 0. A model that takes no list is not worth a set of pictures. */
+export const listAskedFor = (settled, catalog) => (settled.node.type === "image" ? picturesPlanned(settled, catalog) : 0);
 
 /**
  * Throw for a wire that is sure to stay empty.

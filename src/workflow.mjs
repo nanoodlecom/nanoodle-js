@@ -21,7 +21,7 @@ import { isMeshLink, moveViews, needsModel3dEntry, wiredMeshes } from "./model3d
 import { checkWrittenLink, LINKED_SOUND_STEPS } from "./own-links.mjs";
 import { PaidParts } from "./paid-parts.mjs";
 import { SHORTEST_SPEECH } from "./prompt-caps.mjs";
-import { checkPicturesPlanned, countsPictures, pictureNumber, plannedList } from "./picture-sets.mjs";
+import { checkPicturesPlanned, countsPictures, listAskedFor, pictureNumber, plannedList } from "./picture-sets.mjs";
 import { textsToSpeak } from "./speech-parts.mjs";
 import { checkRequirements, meshSource, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
 import { broughtTo, lacksList, plannedModel, plannedSettings, refuseAnswers, refuseUnread, sureText } from "./planned-settings.mjs";
@@ -551,7 +551,7 @@ export class Workflow {
       const lists = new Map();
       for (const { from, to } of wires) {
         // Two sides of a Decide can share the port: then one that nobody knows leaves it open.
-        if (from.port === "images" && lists.get(to.port) !== 0) lists.set(to.port, plannedList(settled.get(from.node), catalog));
+        if (from.port === "images" && lists.get(to.port) !== 0) lists.set(to.port, (n.type === "model3d" ? listAskedFor : plannedList)(settled.get(from.node), catalog));
       }
       // The ports of a 3D step show the sides of the saved model.
       const sides = n.type === "model3d" && forNode(n.id, () => moveViews(Object.fromEntries(ports), fields.get(n.id).model, own.model, catalog));

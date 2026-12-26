@@ -17,7 +17,7 @@
 - **A sound is as long as its bytes say.** An MP3 with the silence that its encoder added, and an M4A or MP4 with a start or an end that is cut off, had a few hundredths of a second too much. So a recording of exactly 15 minutes went out in two parts, which can cost more, and a cut had silence at its end. A sound that begins later than its clip is cut at the right place.
 - The length of a bare AAC file is right. It used to be a guess from its size.
 - A sound file that is made to be slow to read no longer holds up a run.
-- A part of a recording in which nobody speaks is empty, without the warning that the names of the speakers are missing.
+- A part of a recording for which the model sends no text at all is empty, without the warning that the names of the speakers are missing.
 - The longest sound that a model takes for a portrait that talks counts in every video step that sends it one, not only in `lipsync`.
 
 ## 0.22.0 (2026-12-26)

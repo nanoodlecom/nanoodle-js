@@ -91,9 +91,9 @@ export function deriveInputs(graph, catalog = null) {
     if (lockedNode(n)) continue;
     if (n.type === "model3d") {
       const mods = model3dInputMods(catalog, n.fields.model), wired = fed(n.id, "model"); // a 3D file, or the name of a model that needs something else
-      const pictured = !!String(n.fields.image ?? "").trim() || ports(n.id).some((port) => EDIT_IMG_RE.test(port));
+      const pictureWired = ports(n.id).some((port) => EDIT_IMG_RE.test(port)), pictured = pictureWired || !!String(n.fields.image ?? "").trim();
       if (mods.image && !fed(n.id, "image") && (mods.mesh || !mods.text || catalog || n.fields.image)) {
-        entries.push(mk(n, "image", "Image", "image", mods.text || mods.mesh || wired));
+        entries.push(mk(n, "image", "Image", "image", mods.text || mods.mesh || wired || pictureWired));
       }
       if (mods.text && !fed(n.id, "prompt")) entries.push(mk(n, "prompt", "Prompt", "textarea", (mods.image && pictured) || wired));
       continue;

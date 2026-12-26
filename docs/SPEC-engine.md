@@ -1243,7 +1243,7 @@ A single picture goes out as `imageDataUrl`: the one wired to `image`, else the 
 
 A list takes the place of `images`, `image_urls`, `imageDataUrl` and `image_url` in the settings. A single picture is never sent as a list.
 
-One wire can bring a [list of pictures](#media-on-a-wire). For a model that takes several and names no sides, all of them count, and those over its limit are left out with the warning `input-dropped`. Otherwise the first one counts.
+One wire can bring a [list of pictures](#media-on-a-wire). For a model that takes several and names no sides, all of them count, and those over its limit are left out with the warning `input-dropped`. Otherwise the first one counts. The checks before the run go by the number that an `image` step asks its model for, where [that is known](#picture-sets).
 
 These are refused before anything is paid, because the result would lack a picture:
 
