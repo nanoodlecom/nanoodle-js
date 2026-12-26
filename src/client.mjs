@@ -604,9 +604,10 @@ export class NanoClient {
   // io.onRunId(runId) fires the moment a FRESH submit returns its job id — a caller
   // keeping a resume registry (play's PENDING_VIDEO) records it before any await.
   // io.resume (a runId) skips the submit — and its charge — and goes straight to
-  // polling: how a timed-out job is picked back up without paying twice.
+  // polling: how a timed-out job is picked back up without paying twice. A 3D step that
+  // only picks a job up says so in opts (ctx.resume), so no host can send it by mistake.
   async video(model, prompt, opts = {}, imageDataUrl, io = {}) {
-    const { onPoll, onRunId, resume, signal } = io;
+    const { onPoll, onRunId, resume = opts.resume, signal } = io;
     const is3d = opts.mediaKind === "model3d";
     const body = { model };
     // 3D omits an empty prompt (image-only models). Video still sends a blank prompt.

@@ -444,6 +444,18 @@ function articleMedia(value) {
 /** An option as the drawing modules spell it. */
 const word = (value) => String(value ?? "").trim().toLowerCase();
 
+/** The outputs of a finished 3D job. `returns` and `picture`: what its model gives back (model3d-result.mjs). */
+async function model3dFiles(result, ctx, returns, picture) {
+  if (typeof result === "string") return { model: result };
+  const report = returns?.includes("json");
+  const { url, assets, text } = await withKinds(result, async (link, opts) => ctx.fileKind?.(link, { json: !returns || report, ...opts }));
+  const out = { ...(url ? { model: url } : {}), ...assetOutputs(assets, url, "model3d", { picture, report }), ...(text ? { text } : {}) };
+  if (Object.keys(out).every((port) => port === "assets")) {
+    noteChanged(ctx, "output-missing", "the job returned no 3D model. The assets output lists what it did return");
+  }
+  return out;
+}
+
 const STEPS = {
   "slice-3d": slice3d,
   "sprite-stack-render": renderSpriteStack,
@@ -833,7 +845,8 @@ const STEPS = {
     const model = String((n.fields && n.fields.model) || "").trim() || MODEL3D_IMAGE_DEFAULT;
     const catalog = ctx?.catalog;
     const mods = model3dInputMods(catalog, model);
-    const { returns, picture } = model3dReturns(catalog, model);
+    const { returns, picture } = model3dReturns(catalog, model), job = { mediaKind: "model3d", wantAssets: true, returns };
+    if (ctx?.resume) return model3dFiles(await ctx.video(model, "", { ...job, resume: ctx.resume }, null), ctx, returns, picture);
     const prompt = promptOf(n, inp);
     const mesh = meshFor(model, inp.model || "");
     if (prompt && !mods.text && ctx && ctx.progress) {
@@ -861,19 +874,10 @@ const STEPS = {
     const pictures = sent.map(({ port, nth }) => ({ url: wired.get(port)[nth], what: plan.views.length ? "view image" : "source image" }));
     if (plan.reference) pictures.push({ url: inp.reference, what: "reference image" });
     const result = await sendPictures(n, pictures, { model: inlineLength(mesh), text: textLength(prompt) }, ctx, (urls) => ctx.video(model, mods.text ? prompt : "", {
+      ...job,
       extra: placePictures(settings, plan, (picture) => urls[sent.indexOf(picture)], urls[sent.length]),
-      mediaKind: "model3d",
-      wantAssets: true,
-      returns,
     }, plan.image == null ? null : urls[0]));
-    if (typeof result === "string") return { model: result };
-    const report = returns?.includes("json");
-    const { url, assets, text } = await withKinds(result, async (link, opts) => ctx.fileKind?.(link, { json: !returns || report, ...opts }));
-    const out = { ...(url ? { model: url } : {}), ...assetOutputs(assets, url, "model3d", { picture, report }), ...(text ? { text } : {}) };
-    if (Object.keys(out).every((port) => port === "assets")) {
-      noteChanged(ctx, "output-missing", "the job returned no 3D model. The assets output lists what it did return");
-    }
-    return out;
+    return model3dFiles(result, ctx, returns, picture);
   },
 
   // 🔌 Custom endpoint: POST to the graph's own URL. ctx.fetch so tests can point it at a mock.
@@ -889,6 +893,8 @@ const STEPS = {
  * Every runner checks its requirements first, so callers that drive one directly are covered too.
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
+  // A job that is only picked up was checked when it was sent, and a page that was opened again has no more than its id.
+  if (type === "model3d" && ctx?.resume) return run(n, inp, ctx);
   checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, textWired: ctx?.textWired });
   if (NODE_TYPES[type].network || type === "endpoint") {
     await checkSoundLength(n, inp, ctx?.catalog, mediaOpts(ctx));

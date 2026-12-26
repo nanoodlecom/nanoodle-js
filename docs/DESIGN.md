@@ -205,11 +205,18 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | `maskToSource(mask, source, { fetch, signal })` | PNG only | The mask at the size of the picture. |
 | `sound` | 16 kHz mono | How good a cut sound must be: a rate in Hz for mono, `"fit"` or `"full"` for the sound of the clip itself. See [the quality of a cut sound](SPEC-engine.md#the-quality-of-a-cut-sound). |
 | `video(…)` of a 3D step | the request and the wait | Returns `{ url, assets, text }`, where `url` is empty without a mesh. An output `text` of the step that is `{ url }` is a report in a file, which the page still has to read. |
-| `fileKind(link, { json, open })` | by the label of the file | What is behind a link that does not tell: `"image"`, `"model3d"`, `"text"`, `"video"`, `"audio"`, `"file"` when the file does not tell either, or `""` when it cannot be read. `json` says that a JSON file is a report. With `open: false`, a link that anybody can open is not read. |
+| `fileKind(link, { json, open })` | by the label of the file | What is behind a link that does not tell: `"image"`, `"model3d"`, `"text"`, `"video"`, `"audio"`, `"file"` when the file does not tell either, or `""` when it cannot be read. `json` says that a JSON file is a report. With `open: false`, a link that anybody can open is not read. A 3D step needs no more than the first three and `""`. |
 | `textWired` | `false` | Whether a wire takes the `text` of this step. A Document input with a PDF has none. |
-| `wantsGlb` | `false` | Whether a step that takes the 3D model opens it here, so that it is asked for as GLB. |
+| `meshReaders` | none | The steps that take the 3D model of this one and open it here: `[{ name: "Render 3D", reads: ["GLB", "GLTF"] }]`. The model is asked for [a format that they all open](SPEC-engine.md#what-a-3d-model-is-given). |
+| `resume` | none | Of a 3D step: the `runId` of its job, to pick it up. See [below](#picking-up-a-3d-job). |
 | `inParts(job)` | in memory, for this step alone | Sends the parts of a long text, see `inParts` in [`paid-parts.mjs`](../src/paid-parts.mjs). A page that gives it a store of its own keeps paid parts for the next run. |
 | `findRow()`, `promptCaps`, `openFile(link)` | the `catalog`, the measured limits, `fetchMedia` | The catalog entry of the step's model, the limits that rejections taught, and the bytes of a result. A long text needs the first to know where to cut. |
 | `audioFiles(model, input, extra)` | none, `splitsong` needs it | As `audio`, but returns `{ url, files: [{ stem, url }] }`. |
 | `cuts` | none | The inputs that a `trim` or `extractaudio` step made, as a `Set` of ports. A request gets a [smaller copy](SPEC-engine.md#sounds-that-share-a-request) of them. |
 | `trimAudio(url, start, seconds, rate)` | PCM WAV only, for a voice sample whatever the page can decode | The piece as a mono WAV data URL. |
+
+### Picking up a 3D job
+
+`RUNNERS.model3d(n, inp, ctx)` sends its request through `ctx.video(model, prompt, opts, image)` and nowhere else. When a page is opened again, a job that was paid for may still be running, and its inputs are gone. Then `ctx.resume` holds its `runId`. The step checks no input, reads nothing but its `model`, and calls `ctx.video(model, "", { …, resume }, null)`. `NanoClient.video` sends no request that can bill when it gets a `resume` there or among its hooks. It asks for the job until that has finished, and the outputs are the same as after a run.
+
+The page keeps the jobs. `runResumableMedia` writes them into any `Map`, or whatever has its `get`, `set` and `delete`: an entry when the request was accepted, gone once the result has arrived or the job has failed for good. An answer that is only late, a check that fails and a stop keep it. A `Workflow` has no list of jobs. Its [report](SPEC-report.md#the-run-report) has the `runId`, also after a stop.
