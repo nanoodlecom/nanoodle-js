@@ -535,7 +535,7 @@ export class Workflow {
     const settle = (n) => {
       // The editor looks this far ahead for a film, which may stand behind steps that cost money. The others are free,
       // and what they cannot do is certain. A blank text is certain for every step.
-      const looksAhead = ["vlettering", "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
+      const looksAhead = ["vlettering", "upload", "aupload", "vupload", "dupload", "split", "compare", "motiondirector"].includes(n.type);
       const early = fieldWires(n).filter(({ to }) => looksAhead || broughtTo(to.port, fieldWires(n), textOf)?.trim() === "");
       const brought = forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
       const model = modelOf(n), stored = fields.get(n.id), unlisted = isUnlisted(n), isWaiting = unlisted && !isLast;

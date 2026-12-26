@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.0 (unreleased)
+
+### Added
+- **Motion director** (`motiondirector`): say how a picture should move, and a chat model changes the motion plan, which comes out as text for an Animate 2D step. It is one paid request and never a second one. A plan, a prompt or a model that cannot work is refused before the run, and an answer that does not fit fails the step with its price. [How the answer is read](docs/SPEC-motion-diff.md).
+
 ## 0.23.0 (unreleased)
 
 ### Added

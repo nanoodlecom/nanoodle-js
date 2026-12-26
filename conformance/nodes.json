@@ -2053,6 +2053,51 @@
     }
    ]
   },
+  "motiondirector": {
+   "title": "Motion director",
+   "runs": "network",
+   "aliases": [],
+   "portAliases": {},
+   "inputPorts": [],
+   "inputPortFamilies": [],
+   "unsupportedInputPorts": [],
+   "wireableFields": [
+    "model",
+    "plan",
+    "prompt",
+    "timeoutMs"
+   ],
+   "runIf": true,
+   "outputs": [
+    {
+     "name": "text",
+     "type": "text"
+    }
+   ],
+   "extraOutputPorts": [],
+   "outputPortFamilies": [],
+   "required": [],
+   "needs": [],
+   "inputs": [
+    {
+     "field": "prompt",
+     "label": "How should it move?",
+     "kind": "textarea"
+    }
+   ],
+   "settings": [
+    {
+     "field": "model",
+     "label": "Model",
+     "kind": "model"
+    },
+    {
+     "field": "plan",
+     "label": "Starting plan",
+     "kind": "textarea"
+    }
+   ]
+  },
   "mupload": {
    "title": "3D input",
    "runs": "local",

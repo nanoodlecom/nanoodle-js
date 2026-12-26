@@ -3,6 +3,7 @@ import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { RUN_IF, planBranches, takesRunIf } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
+import { plansAsText, wrongMotionWire } from "./motion-wires.mjs";
 import { pictureNumber } from "./picture-sets.mjs";
 import { isSettingPort } from "./setting-ports.mjs";
 import { staticCompetingInputIssues } from "./shared-inputs.mjs";
@@ -137,6 +138,7 @@ export const NODE_TYPES = {
   mask:    { title: "Mask",            inputs: ["image"], outputs: [{ name: "image", type: "image" }], local: true },
   qr:      { title: "QR code",         inputs: ["image", "material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
   lettering: { title: "Lettering",     inputs: ["material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
+  motiondirector: { title: "Motion director", inputs: [], outputs: [{ name: "text", type: "text" }], network: true },
   vlettering: { title: "Video lettering", inputs: ["video", "background", "audio", "material"], outputs: [{ name: "video", type: "video" }], local: true },
   soundtrack: { title: "Soundtrack",   inputs: ["video", "audio"], outputs: [{ name: "video", type: "video" }], local: true },
   depthshift: { title: "Depth Shift",   inputs: ["image", "depth"], outputs: [{ name: "video", type: "video" }], local: true },
@@ -243,6 +245,8 @@ export function wireIssue({ from, to }, byId) {
   if (!target.unknown && !isTargetPort(target, to.port)) {
     return { code: "invalid-target-port", message: `${wire} uses undeclared target port "${to.port}" on ${displayName(target)}` };
   }
+  const wrong = !source.unknown && !target.unknown && wrongMotionWire({ from, to }, source, target, outputPorts(source));
+  if (wrong) return { code: "invalid-target-port", message: `${wire}: ${wrong}` };
   // Anywhere else the file would go out as megabytes of base64 in a paid prompt.
   const brings = source.type === "dupload" && from.port === "document", takes = target.type === "llm" && to.port === "document";
   if (!source.unknown && !target.unknown && (brings ? to.port !== "document" : takes)) {
@@ -351,6 +355,7 @@ export function materialize(data) {
       warn("unknown-node-type", `unknown node type "${raw.type}" (node ${n.id}) — kept, but running this workflow will fail; you may need a newer nanoodle library`, n.id);
     } else {
       scrubMediaPlaceholders(n, warn);
+      plansAsText(n);
     }
     nodes.push(n);
   }

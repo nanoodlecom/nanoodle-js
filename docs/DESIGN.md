@@ -146,6 +146,7 @@ Source, by task:
 | `vlettering` | Video lettering: passes pictures between the page and ffmpeg |
 | `qr-code` | What the code of a `qr` step holds, and its black and white look |
 | `documents`, `split-text`, `compare` | Reading and checking the file of a Document input, what a Split text step takes out of a text, and what a Compare answers |
+| `motion-step`, `motion-wires`, `motion-director`, `motion-plan` | [Motion director](SPEC-motion-diff.md): what it refuses before the run, its one request, and which wires fit it, Animate 2D and Particle backdrop. The last two are the website's own modules, taken over by `scripts/page-assets.mjs` |
 | `browser-media`, `browser-mp4` | Media in the browser |
 | `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
 | `data-url` | Files as text, for Node and for pages |
@@ -212,6 +213,7 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | `resume` | none | Of a 3D step: the `runId` of its job, to pick it up. See [below](#picking-up-a-3d-job). |
 | `inParts(job)` | in memory, for this step alone | Sends the parts of a long text, see `inParts` in [`paid-parts.mjs`](../src/paid-parts.mjs). A page that gives it a store of its own keeps paid parts for the next run. |
 | `findRow()`, `promptCaps`, `openFile(link)` | the `catalog`, the measured limits, `fetchMedia` | The catalog entry of the step's model, the limits that rejections taught, and the bytes of a result. A long text needs the first to know where to cut. |
+| `patchling()` | loads [`src/patchling`](../src/patchling/VENDORED.md) | A promise of Patchling, which applies the diffs of `motiondirector`, `game`, `draw2d` and `build3d`. A build in one file has to give it. |
 | `audioFiles(model, input, extra)` | none, `splitsong` needs it | As `audio`, but returns `{ url, files: [{ stem, url }] }`. |
 | `cuts` | none | The inputs that a `trim` or `extractaudio` step made, as a `Set` of ports. A request gets a [smaller copy](SPEC-engine.md#sounds-that-share-a-request) of them. |
 | `trimAudio(url, start, seconds, rate)` | PCM WAV only, for a voice sample whatever the page can decode | The piece as a mono WAV data URL. |

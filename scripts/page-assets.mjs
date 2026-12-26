@@ -2,6 +2,7 @@
 /**
  * Keeps src/page-assets identical to the website's drawing modules, and to its table of picture settings that the
  * catalog leaves out: image-settings.json there, and the same for a browser in src/more-image-settings.mjs.
+ * Motion director works without a page. Its two modules stand in src, where a browser build finds them.
  *
  *   node scripts/page-assets.mjs ../nanoodle           copy them again from a checkout of the website
  *   node scripts/page-assets.mjs --check ../nanoodle   exit 1 when a copy differs from that checkout
@@ -11,7 +12,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import vm from "node:vm";
 
 const COPIES = fileURLToPath(new URL("../src/page-assets/", import.meta.url));
@@ -34,7 +35,19 @@ const files = (root, wanted = () => true) => readdirSync(root, { recursive: true
 
 const script = readFileSync(join(site, "scripts/lib/image-settings.js"), "utf8");
 const table = { asOf: /^\/\/ as of (\S+)$/m.exec(script)[1], ...vm.runInNewContext(`${script}; ({ settings: MORE_IMAGE_SETTINGS, names: IMAGE_SETTING_NAMES })`) };
+/** A module of the website as it is there, but for one line: the import of a neighbour that is called or made otherwise here. */
+function moved(name, line, instead) {
+  const text = readFileSync(join(site, "vendor/motion", name), "utf8");
+  if (text.split(line).length !== 2) throw new Error(`vendor/motion/${name} has changed. This line is not there once: ${line}`);
+  return `// vendor/motion/${name} of the website, taken over by scripts/page-assets.mjs. Do not edit.\n${text.replace(line, () => instead)}`;
+}
+// A plan names its particles. Their drawings are not needed to check a name.
+const { particleScenes } = await import(pathToFileURL(join(site, "vendor/motion/particles.mjs")));
+const names = Object.fromEntries(Object.entries(particleScenes).map(([id, { label }]) => [id, label]));
+
 const written = {
+  "src/motion-plan.mjs": moved("plan.mjs", 'import { particleScenes } from "./particles.mjs";', `const particleScenes = ${JSON.stringify(names)};`),
+  "src/motion-director.mjs": moved("director.mjs", '"./plan.mjs"', '"./motion-plan.mjs"'),
   "src/page-assets/image-settings.json": `${JSON.stringify(table, null, 1)}\n`,
   "src/more-image-settings.mjs": `/** Settings of picture models that the catalog leaves out: image-options.mjs. Written by scripts/page-assets.mjs. Do not edit. */\nexport const MORE = ${JSON.stringify(table, null, 1)};\n`,
 };
@@ -60,7 +73,7 @@ for (const [folder, wanted] of Object.entries(TAKEN)) {
   }
 }
 if (check) {
-  if (!different) console.log("src/page-assets and src/more-image-settings.mjs: ok");
+  if (!different) console.log("src/page-assets and the modules in src: ok");
   process.exitCode = different ? 1 : 0;
 } else {
   const { status, stdout } = spawnSync("git", ["-C", site, "rev-parse", "--short=8", "HEAD"], { encoding: "utf8" });

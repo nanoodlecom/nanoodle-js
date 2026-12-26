@@ -14,6 +14,7 @@ export const INPUT_SPECS = {
             { f: "game", label: "Game to change", kind: "textarea", optional: true }],
   draw2d:  [{ f: "prompt", label: "Drawing", kind: "textarea" }],
   build3d: [{ f: "prompt", label: "3D model", kind: "textarea" }],
+  motiondirector: [{ f: "prompt", label: "How should it move?", kind: "textarea" }],
   image:   [{ f: "prompt", label: "Image prompt", kind: "textarea" }],
   tvideo:  [{ f: "prompt", label: "Video prompt", kind: "textarea" }],
   music:   [{ f: "prompt", label: "Style / prompt", kind: "textarea" }],
@@ -66,6 +67,10 @@ export const SETTING_SPECS = {
   ],
   draw2d: CRAFT_SETTINGS,
   build3d: CRAFT_SETTINGS,
+  motiondirector: [
+    { f: "model", label: "Model", kind: "model" },
+    { f: "plan", label: "Starting plan", kind: "textarea" },
+  ],
   vision: [
     { f: "model", label: "Model", kind: "model" },
     { f: "q", label: "Question", kind: "textarea", def: "Describe this image." },

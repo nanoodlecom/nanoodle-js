@@ -429,7 +429,7 @@ These cost nothing when they stop the run before it starts. A step behind a gate
 | `cycle` | The wires form a loop. | Remove a wire. |
 | `missing-wire-node` | A wire names a step that does not exist. | Fix the wire. |
 | `invalid-source-port` | A wire leaves a port that the step does not have. | Fix the wire. |
-| `invalid-target-port` | A wire enters a port that the step does not have, or a [document](SPEC-format.md#what-the-loader-refuses) goes where none belongs. | Fix the wire. |
+| `invalid-target-port` | A wire enters a port that the step does not have, or a [document or a picture](SPEC-format.md#what-the-loader-refuses) goes where none belongs. | Fix the wire. |
 | `unsupported-target-port` | A wire enters `onError` or `branch`, which decide how the run is planned. | Remove the wire. |
 | `competing-input-wires` | Two wires supply one input. | Remove one. |
 | `unknown-input` | No input has that name. | Use a name from the message. |

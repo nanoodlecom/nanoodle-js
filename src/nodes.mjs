@@ -53,6 +53,7 @@ import { withVoiceSample } from "./voice-sample.mjs";
 import { framePlayer } from "./game-frame.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
 import { make } from "./makers.mjs";
+import { runDirector } from "./motion-step.mjs";
 import { browserStills } from "./browser-media.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
@@ -273,6 +274,9 @@ function ownSettings(n, ctx, { send, notSent }) {
   return send;
 }
 
+/** A host that cannot import modules, such as a downloaded app, brings its own. */
+const loadPatchling = (ctx) => ctx.patchling || (() => import("./patchling/index.js"));
+
 /** The ports of these steps that bring a file. */
 const MAKER_PORTS = /^(?:image|mesh|vid)\d*$|^(?:audio|game|drawing)$/;
 
@@ -301,7 +305,7 @@ export function makerJob(type, n, inp, ctx) {
         : ctx.chat(messages, model, { ...opts, ...(effort && { reasoning_effort: effort }) }, onText)),
       progress: (message) => ctx.progress?.(message),
       live: (info) => ctx.live?.(info),
-      patchling: ctx.patchling || (() => import("./patchling/index.js")),
+      patchling: loadPatchling(ctx),
       signal: ctx.signal,
     },
   };
@@ -647,6 +651,11 @@ const STEPS = {
 
   /** A model builds an animated 3D model as code, or adds to a wired one, sees it, and improves it. */
   build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
+
+  async motiondirector(n, inp, ctx) {
+    const { prompt, plan } = n.fields;
+    return { text: await runDirector({ prompt: inp.prompt ?? prompt, plan: inp.plan ?? plan, model: mdl(n) }, { chat: ctx.chat, patchling: loadPatchling(ctx), signal: ctx.signal }) };
+  },
 
   async vision(n, inp, ctx) {
     const q = String(n.fields.q ?? "").trim() || "Describe this image.";
