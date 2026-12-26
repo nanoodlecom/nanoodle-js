@@ -230,7 +230,7 @@ test("CLI reports preflight failures as one zero-cost run summary", async (t) =>
   const cases = [
     { file: "missing.json", message: /ENOENT/, code: "file-not-found" },
     { file: "malformed.json", message: /malformed\.json is not valid JSON/, code: "invalid-json" },
-    { file: "invalid-target.json", message: /undeclared target port "promtp"/, code: "invalid-target-port" },
+    { file: "invalid-target.json", message: /has no input port "promtp"/, code: "invalid-target-port" },
     { file: "missing-source.json", message: /missing source node "source"/, code: "missing-wire-node" },
     { file: "missing-node-type.json", message: /node at position 2 has a missing or invalid type/, code: "invalid-node-record" },
     { file: "missing-node-id.json", message: /node at position 1 has a missing or invalid id/, code: "invalid-node-record" },

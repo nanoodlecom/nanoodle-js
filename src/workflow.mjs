@@ -6,7 +6,7 @@ import { canOmitOutput, COMPETING_INPUT_WIRES, conditionalNodes, linksBy } from 
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
 import { MODEL_KINDS, modelOpts } from "./catalog.mjs";
 import { NanoClient } from "./client.mjs";
-import { DEFAULT_MAX_CONCURRENCY, executeGraph, isMediaValue, noFile, TEXT_PORT } from "./engine.mjs";
+import { DEFAULT_MAX_CONCURRENCY, executeGraph, isMediaValue, noFile, TEXT_PORT, withWiredFrames } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { hasTimes } from "./lettering.mjs";
@@ -32,11 +32,12 @@ import { knownPicture } from "./known-picture.mjs";
 import { opensRunIf } from "./run-only-if.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
+import { needsEntry } from "./saved-settings.mjs";
 import { isSettingPort } from "./setting-ports.mjs";
 import { staticCompetingInputIssues } from "./shared-inputs.mjs";
 import { isAnswer, isRunIf, planBranches } from "./branches.mjs";
 import { savedFields } from "./texture-recipe.mjs";
-import { coerceInput, coerceSetting, normalizeFields, settingValueProblem, storedFieldValue, wiredFieldValue } from "./values.mjs";
+import { coerceInput, coerceSetting, mayMisread, normalizeFields, settingValueProblem, storedFieldValue, wiredFieldValue } from "./values.mjs";
 import { needsVideoList } from "./video-jobs.mjs";
 import { JSON_PORTS } from "./video-reference.mjs";
 
@@ -172,8 +173,8 @@ function broughtFields(node, wires, textOf, own, defaults) {
     const text = isSettingPort(node.type, port) ? undefined : broughtTo(port, wires, textOf);
     if (text === undefined) continue;
     brought[port] = text === null ? storedFieldValue(node, port, own[port], { defaults }) : wiredFieldValue(node, port, text);
-    if (port === "timeoutMs") normalizeTimeoutMs(brought[port], `node ${node.id} timeoutMs`);
   }
+  normalizeTimeoutMs(brought.timeoutMs, `node ${node.id} timeoutMs`); // what is wrong with the other wires is said first
   return brought;
 }
 
@@ -509,9 +510,21 @@ export class Workflow {
     };
     // Only the entry of a model says how to ask for some jobs of a video, what becomes of the prompt beside a list of shots, and
     // how a 3D model takes more than one picture.
-    const isListedJob = (n) => needsVideoList(n.type, modelOf(n), modelOpts({ fields: fields.get(n.id) }))
+    const isListedJob = (n) => needsVideoList(n.type, modelOf(n), modelOpts({ fields: plannedFields(n) }))
+      || (MODEL_KINDS[n.type] === "video" && broughtTo("modelOpts", fieldWires(n), textOf) === undefined)
       || inbound.get(n.id).some((l) => (l.to.port === "multi_prompt" || (n.type === "model3d" && needsModel3dEntry(l))) && brings(l));
-    const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(brings), catalog, countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)) || isLong(n) || isListedJob(n));
+    // Not every text is a number, a color or JSON, so a known one that is none is found before the run. The editor looks at
+    // the other fields for a film, which may stand behind steps that cost money. The other steps named here are free, and
+    // what they cannot do is certain. So is a blank text for every step.
+    const bringsEarly = (n) => {
+      const wires = fieldWires(n), looksAhead = ["vlettering", "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
+      const early = wires.filter(({ to: { port } }) => looksAhead || mayMisread(n.type, port) || broughtTo(port, wires, textOf)?.trim() === "");
+      const brought = forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
+      return Object.hasOwn(brought, "frames") ? withWiredFrames(n, brought, outbound.get(n.id)) : brought;
+    };
+    const plannedFields = (n) => { try { return { ...fields.get(n.id), ...bringsEarly(n) }; } catch { return fields.get(n.id); } }; // settle says what is wrong
+    const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(brings), catalog, countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)) || isLong(n) || isListedJob(n)
+      || needsEntry({ type: n.type, fields: plannedFields(n) }, modelOf(n), fieldWires(n), textOf));
     const isJoined = (n) => n.type === "tts" && textsToSpeak({ type: n.type, fields: { model: modelOf(n) } }, spokenText(n), { catalog }).length > 1;
     // A game can lack each of its pictures.
     const isSure = ({ from: { node, port } }) => { const source = byId.get(node); return isCertain(source) && source.type !== "game" && !canOmitOutput(source, port); };
@@ -533,12 +546,7 @@ export class Workflow {
       if (answers.length && model !== undefined) forNode(n.id, () => refuseAnswers(n.type, fields.get(n.id), model, answers, catalog));
     }
     const settle = (n) => {
-      // The editor looks this far ahead for a film, which may stand behind steps that cost money. The others are free,
-      // and what they cannot do is certain. A blank text is certain for every step.
-      const looksAhead = ["vlettering", "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
-      const early = fieldWires(n).filter(({ to }) => looksAhead || broughtTo(to.port, fieldWires(n), textOf)?.trim() === "");
-      const brought = forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
-      const model = modelOf(n), stored = fields.get(n.id), unlisted = isUnlisted(n), isWaiting = unlisted && !isLast;
+      const brought = bringsEarly(n), model = modelOf(n), stored = { ...fields.get(n.id), ...brought }, unlisted = isUnlisted(n), isWaiting = unlisted && !isLast;
       let set = { fields: stored, known: new Set() };
       if (unlisted && isLast) forNode(n.id, () => refuseUnread(n.type, fieldWires(n), bringsText));
       if (model !== undefined && !isWaiting) set = forNode(n.id, () => plannedSettings(n, stored, model, fieldWires(n), settingText, catalog));
@@ -590,7 +598,7 @@ export class Workflow {
       if (n.type === "vlettering" && !later.has("text") && hasTimes(own.text)) {
         films.push({ node: n, fields: Object.fromEntries(Object.entries(own).filter(([f]) => !later.has(f))), wired: [...ports.keys(), ...later] });
       }
-      const step = { type: n.type, fields: own }, held = later.has("model") || later.has("extraJson") ? null : heldTooLarge(step, media, catalog);
+      const step = { type: n.type, fields: own }, held = ["model", "modelOpts", "extraJson"].some((field) => later.has(field)) ? null : heldTooLarge(step, media, catalog);
       if (held) sounds.push({ node: n, step, held, catalog });
       for (const tool of neededTools(n.type, own, { ...given, shrinks: !!held })) tools.push({ node: n, tool, byLook: n.type === "qr" && !ownSides(own, (port) => ports.get(port)) });
     }

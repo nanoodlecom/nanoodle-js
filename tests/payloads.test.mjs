@@ -182,13 +182,13 @@ test("tvideo: submit payload + poll loop pending→completed + reference images"
   const polls = [];
   const result = await wf.run({}, { onProgress: (e) => { if (e.type === "poll") polls.push(e.status); } });
 
-  const submit = srv.requests[0];
+  const submit = srv.of("POST /api/generate-video")[0];
   assert.deepEqual(submit.json, {
     model: "veo-3.1-fast",
     prompt: "a fox running through snow",
     duration: "5",
     aspect_ratio: "16:9", // aspect field rides under the standard wire name
-    // resolution omitted without a catalog listing — leftover 720p must not POST
+    // resolution omitted when no list has the model — leftover 720p must not POST
     seed: 7, // fields.modelOpts merged
   });
   const pollReqs = srv.of("GET /api/video/status");
@@ -240,7 +240,7 @@ test("ivideo: source → imageDataUrl, wired endframe → last_image", async (t)
   }, mockOpts(srv));
   await wf.run({});
 
-  const body = srv.requests[0].json;
+  const body = srv.of("POST /api/generate-video")[0].json;
   assert.equal(body.imageDataUrl, "data:image/png;base64,SRC");
   assert.equal(body.last_image, "data:image/png;base64,END");
   assert.equal(body.aspect_ratio, "9:16");
@@ -643,7 +643,7 @@ test("remix: source audio param (data: inlined, https as-is) + lyrics/duration",
   }, mockOpts(srv));
   await wf.run({});
 
-  assert.deepEqual(srv.requests[0].json, {
+  assert.deepEqual(srv.of("POST /api/v1/audio/speech")[0].json, {
     model: "ace-step-cover",
     input: "make it jazz",
     lyrics: "la la",

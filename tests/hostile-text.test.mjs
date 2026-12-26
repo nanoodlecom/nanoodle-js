@@ -145,3 +145,20 @@ test("an abort while ffmpeg is being looked for is not missed", { skip: process.
   }
   assert.ok(performance.now() - since < 18_000, "one missed abort waits for a 20 s try");
 });
+
+test("lists inside each other are read up to a depth that every executor can handle", async () => {
+  const nested = (levels) => { let list = []; for (let i = 1; i < levels; i++) list = [list]; return list; };
+  const graph = (fields) => ({ nodes: [{ id: "a", type: "music", fields: { model: "m", prompt: "p", ...fields } }], links: [] });
+  for (const load of [(data) => Workflow.fromJSON(data), (data) => Workflow.fromJSON(JSON.stringify(data))]) {
+    load(graph({ other: nested(508) })); // the graph, its steps, the step and its fields are four more
+    assert.throws(() => load(graph({ other: nested(509) })), { code: "invalid-json" });
+  }
+  const deep = `{"a":${"[".repeat(1e5)}${"]".repeat(1e5)}}`;
+  await assert.rejects(Workflow.fromJSON(graph({ extraJson: deep }), { apiKey: "k" }).run(), { code: "invalid-setting" });
+  assert.equal(jsonList(`[${deep}]`), null);
+  // An answer that is paid for: what can be read of it counts.
+  const heard = async (answer) => (await Workflow.fromJSON({ nodes: [{ id: "a", type: "transcribe", fields: { model: "m", url: "https://a.example/a.mp3" } }], links: [] },
+    { apiKey: "k", quiet: true, fetch: async () => new Response(answer, { headers: { "content-type": "application/json" } }) }).run()).nodes.a.out.text;
+  assert.equal(await heard(`{"text":"Hi.","segments":[${deep}]}`), "Hi.");
+  await assert.rejects(heard(`{"text":[${deep}]}`), { code: "empty-result" });
+});

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.24.0 (unreleased)
+
+### Changed
+- **A saved setting is no longer left out because `--catalog` was not given.** A video step saved as 480p ran in the 1080p that its model uses by itself, which costs more. Now the run asks NanoGPT for its public list first, when a step has a setting that only the list can place: the resolution, shape, length, frame rate or sound switch of a video step, the shape, steps, guidance, negative prompt or “match source” of a picture step, the language, format or number of versions of a sound, how a `remix` step sends its track, times or speakers of a transcription, and the size and options of a step whose model a wire names. `kling-4.0` and `vidu-q4` always need the list, because they have to be told which job they do. The request is free, has no key and is sent at most once in a run for each kind of model. When the list does not come or lacks the model, the setting is left out with a warning, as before. `inspect` and the estimate ask for nothing. [The rule](docs/SPEC-engine.md#when-a-run-asks-for-a-list).
+- **More runs that are sure to fail are refused before anything is paid**: a text that is known before the run and is no use to a number, a color, `modelOpts`, `extraJson`, `timeoutMs` or the `url` of a sound, and a wire into an input that a video model has with none of its options, also while an earlier step still writes `modelOpts`.
+- `matchSource` of an `edit` or `inpaint` step gets the warning `setting-dropped` when the model is in no list. The shape used to be left out without a word.
+- The messages for a wire that leads to no step, output or input are those of the editor. They say which step to mend.
+
+### Fixed
+- `generateAudio` and `generate_audio` in `modelOpts` are one switch when the model lists only one of them. A clip that was saved without sound came back with it, and the estimate counted it wrong.
+- MOSS Image LoRA (`moss-image/text-to-image-lora`) gets its LoRAs in the three places that it reads. They used to be left out.
+- A workflow file with thousands of lists inside each other is refused with `invalid-json`. It used to end in `Maximum call stack size exceeded`. The same goes for such a text at `modelOpts` or `extraJson`, and for an answer of a transcription.
+- A `compare` with a number of several megabytes no longer stops with that message.
+- A text that is spoken one character at a time keeps an emoji whole.
+
 ## 0.23.0 (2026-12-26)
 
 ### Added

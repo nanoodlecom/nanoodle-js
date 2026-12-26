@@ -278,7 +278,7 @@ test("remix: extraJson song-count keys are stripped too", async (t) => {
     links: [{ id: "l1", from: { node: "n1", port: "audio" }, to: { node: "n2", port: "audio" } }],
   }, mockOpts(srv));
   await wf.run({});
-  assert.ok(!("num_songs" in srv.requests[0].json));
+  assert.ok(!("num_songs" in srv.of("POST /api/v1/audio/speech")[0].json));
 });
 
 /* ---------------- custom-civitai AIR normalization ---------------- */
@@ -407,7 +407,7 @@ test("an undeclared source port warns on load and blocks requests with a stored 
     ],
     links: [{ id: "l1", from: { node: "n1", port: "bogus" }, to: { node: "n2", port: "prompt" } }],
   }, mockOpts(srv));
-  const message = /wire n1\.bogus → n2\.prompt uses undeclared source port "bogus" on Text/;
+  const message = /Node "n1" has no output port "bogus"\. Reconnect its wire to node "n2"\./;
   assert.equal(wf.graph.links[0].id, "l1");
   assert.equal(wf.warnings.length, 1);
   assert.match(wf.warnings[0], message);

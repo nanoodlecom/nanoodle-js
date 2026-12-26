@@ -76,6 +76,11 @@ test("the text of a model may be anything, and is compared in a moment", () => {
   assert.ok(process.cpuUsage(since).user < 20e6); // a pattern that starts over at every character takes minutes
 });
 
+test("a number of millions of digits is read without running out of stack", () => {
+  for (const text of ["1,".repeat(4e6), "1.2".repeat(4e6)]) assert.throws(() => compareText({ op: "at least", value: "7" }, text), { code: "invalid-input" });
+  assert.throws(() => compareText({ op: "at least", value: "7" }, "9".repeat(8e6)), { code: "invalid-input" });
+});
+
 test("a way that every object has is no way to compare", () => {
   for (const op of ["constructor", "__proto__", "toString", null, {}]) assert.equal(compareText({ op, value: "7" }, "8").decision.branch, "yes");
 });

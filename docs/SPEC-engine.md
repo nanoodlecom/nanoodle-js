@@ -30,8 +30,8 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A name that fits no input or setting, or several | `unknown-input`, `unknown-setting`, `ambiguous-name` |
 | An input or setting that a wire supplies, or that belongs to a locked step | `wired`, `locked` |
 | A list or object where text belongs, or something that is not a file, also when a [known text](#media-on-a-wire) brings it by wire | `invalid-input` |
-| A setting that cannot be read or is out of range, `extraJson` that is not a JSON object, a LoRA link or CivitAI id that cannot work | `invalid-setting` |
-| A time limit that is not a number of milliseconds from 0 to 2147483647 | `invalid-timeout` |
+| A setting that cannot be read or is out of range, `modelOpts` or `extraJson` that is not a JSON object, a LoRA link or CivitAI id that cannot work, saved or brought by a [known text](#checks-before-a-run) | `invalid-setting` |
+| A time limit that is not a number of milliseconds from 0 to 2147483647, saved or brought by a [known text](#checks-before-a-run) | `invalid-timeout` |
 | A model step without a model | `no-model` |
 | Required text or media that is neither wired, saved nor supplied | `missing-input` |
 | A song model that needs [lyrics](#sound), and there are none | `missing-input` |
@@ -66,13 +66,13 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 
 A wire decides, also when it brings a blank. Blank is a text of nothing but white space, and white space is everywhere what JavaScript's `\s` matches, U+00A0 and U+FEFF included. So an `upload` without a file that is marked `optional` leaves the port it is wired to empty: `image` and `mask` of `inpaint` and `image` of `model3d` are then missing, although the step holds a picture of its own. That is known before the run, and the run is refused before an earlier step is paid. The same goes for a blank `text` that is marked `optional`. A wire that brings nothing is over no limit, fills no place that a model needs, and brings no lyrics.
 
-**What a wire brings** is known when it comes from a `text`, a `choice` or the `text` of a `dupload` without a wire of its own, and no other wire into its port brings something else. The `document` of such a `dupload` is known too. That counts for the `model` of every step, which is then checked as if it was saved there, [fitted](#settings-when-a-wire-names-the-model), for the [settings of a model](#text-wires-into-settings), and for [`vlettering`](#video-lettering), [`dupload`](#documents), [`split`](#split-text) and [`compare`](#compare). A text that leaves the field [alone](#wires-that-leave-a-field-alone) does not count as a wire. A blank one leaves any other field that takes text empty, so a step that needs a prompt is refused.
+**What a wire brings** is known when it comes from a `text`, a `choice` or the `text` of a `dupload` without a wire of its own, and no other wire into its port brings something else. The `document` of such a `dupload` is known too. That counts for the `model` of every step, which is then checked as if it was saved there, [fitted](#settings-when-a-wire-names-the-model), for the [settings of a model](#text-wires-into-settings), and for [`vlettering`](#video-lettering), [`dupload`](#documents), [`split`](#split-text) and [`compare`](#compare). It also counts for every field of a step that holds a number, a color or JSON, such as `width`, `maxTokens`, `modelOpts`, `extraJson` and `timeoutMs`, and for the `url` of `transcribe` and `cleanvoice`. A text that leaves the field [alone](#wires-that-leave-a-field-alone) does not count as a wire. A blank one leaves any other field that takes text empty, so a step that needs a prompt is refused.
 
 Not checked in advance, because the step may never run or the value is not known yet:
 
 - a step with `onError: "skip"`
 - a step behind a gate or on a route, or with [`runIf`](#run-only-if) unless one of these wires is sure to open it: one from an input step without a wire of its own that holds a text or a file, or from the first output of another step when that is a file. The first output of `endpoint`, `render3d`, `vframes`, `model3d`, `splitsong` and `videosound` is not sure to come, and neither is any of a step with `onError: "skip"`
-- a field that any other wire supplies
+- a field that any other wire supplies. An unknown text at `modelOpts` of a video step still leaves one thing to check: a wire that [no option of the model](#what-a-video-step-refuses) lets in is refused
 
 Such a step is checked when its turn comes. Four things are looked for in it all the same: a missing key, a `yes` or `no` wired into a switch, a wire into `runIf` from a [picture](#picture-sets) that will not be made, and two wires that compete for one input whatever is answered.
 
@@ -607,7 +607,7 @@ A blank `aspect` goes out as the first one in the list, unless `modelOpts` has a
 - A range of more than 120 steps, `(max − min) ÷ step`, is no list. The value then goes out as a number: the one that the text starts with, held to the range, moved to the nearest step from `min`, with as many decimals as `step` has. Text that starts with no number is the default, or `min` without one. The default goes out as a number too.
 - A parameter with neither a list nor a range takes any value as it was saved, and its default as it is in the catalog.
 
-**Pictures and video without a row**, because there is no catalog or the model is not in it. Only this goes out:
+**Pictures and video without a row**, because the model is not in the catalog and not in the [public list](#when-a-run-asks-for-a-list), or the list did not come. Only this goes out:
 
 - the aspect and length of `tvideo` and `ivideo`, as they were saved
 - the aspect of `bria/fibo-generate-1.5/text-to-image`, `1:1` when blank
@@ -618,7 +618,7 @@ A blank `aspect` goes out as the first one in the list, unless `modelOpts` has a
 
 | Case | Warning |
 | --- | --- |
-| No row and no rule above says that the model takes the setting, and it is not blank | Yes |
+| No row and no rule above says that the model takes the setting, and it is not blank. The run has [asked for the list](#when-a-run-asks-for-a-list) by then. `matchSource` counts too. | Yes |
 | The value is not offered, so another one goes out or the model uses its default. A number that was rounded or moved into its range counts too. | Yes. It has both values, when the default is known. |
 | A value in `modelOpts` gives way to another one that the step sends under the same key | Yes. It has both values. |
 | The language of speech is one that nobody picked | [See below](#the-language-of-speech) |
@@ -863,7 +863,7 @@ A step that is sure to run and has a wire from a higher number is then refused w
 
 **After the run** a step that waits for a picture that was not made fails with `missing-input` and sends nothing: `There is no picture 3: Cats made 2. Wire another picture or remove the wire.` That holds also when another wire fills the same input, but not for `runIf`, which [stays closed](#run-only-if) then. For a picture that was made and lost the code is `download`.
 
-**Without a row** a run asks NanoGPT for the list of image models before its first other request, as for [a wire into a setting](#text-wires-into-settings), when `variations` is above 1 or `picture2` or a later one is wired. When the list does not come or does not have the model, the run goes on by rule 1.
+**Without a row** a run asks NanoGPT for the list of image models before its first other request, [as it does for a setting](#when-a-run-asks-for-a-list), when `variations` is above 1 or `picture2` or a later one is wired. When the list does not come or does not have the model, the run goes on by rule 1.
 
 ### Settings that the catalog leaves out
 
@@ -964,6 +964,8 @@ More wires than that are [refused](#what-a-video-step-refuses). The wires count,
 
 **A switch that belongs to a sound.** When the text of a key for a sound has `Enable` in front of the name of another key that the entry lists, that one goes out as `true` with the wired sound, whatever is saved: `Enable generate_audio` sets `generate_audio`. This search does not ignore letter case.
 
+**A switch with two names.** Models call the switch for their own sound `generate_audio` or `generateAudio`. When the entry lists one of the two, as a `switch` or a `boolean`, and `modelOpts` has the other, the value goes out under the listed name, and the estimate counts it the same way. A value that is saved under the listed name wins. When the entry lists both, they are two settings.
+
 **A saved task.** `task` set to `edit` or `extend` belongs to `vedit`. The other steps leave it out and make a new clip.
 
 **A mode of another step.** `generation_mode` or `mode` in `modelOpts` can be `talking-avatar`, `lipsync`, `edit`, `extend`, `video-edit`, `video-extend`, `motion-control`, `hdr` or `layout-to-render`. When the options of the key have that value and it is not possible on this step, the run is refused with `invalid-setting`: `This step can’t do “{label}”. Use the {title} step, or pick another mode or model.` `{label}` is the label of the option. `{title}` is Avatar / lipsync for `talking-avatar`, and Video edit for a model with `video` among its inputs when `vedit` can do it. Without such a step the message is `This step can’t do “{label}”. Pick another mode or model.` The model would make a plain clip instead. The table below says what is possible. Any other mode gives way, as follows.
@@ -1051,7 +1053,7 @@ In these messages `endframe` is called end frame, `ref1` ref 1, `refvideo1` ref 
 
 #### Models without an entry
 
-A few steps cannot do without the entry: a `lipsync` with one of the models in the list below, or whose model a wire still has to name; any of the four with `talking-avatar` or `lipsync` saved as `generation_mode` or `mode`, or with the `mode` `layout-to-render`. They [ask for the list](#text-wires-into-settings). When it does not come, the run is refused with `unsupported-model-input`: `The video model list is unavailable. Check your connection and try again once it loads.` When it comes without the model, the message is `The video model list has no “{model}”, so nothing says how to ask it for this. Pick another model.` A step with a wired list of shots asks for the list too, but then runs as below.
+A few steps cannot do without the entry: a `lipsync` with one of the models in the list below, or whose model a wire still has to name; any of the four with `talking-avatar` or `lipsync` saved as `generation_mode` or `mode`, or with the `mode` `layout-to-render`. They [ask for the list](#when-a-run-asks-for-a-list). When it does not come, the run is refused with `unsupported-model-input`: `The video model list is unavailable. Check your connection and try again once it loads.` When it comes without the model, the message is `The video model list has no “{model}”, so nothing says how to ask it for this. Pick another model.` A step with a wired list of shots asks for the list too, but then runs as below.
 
 The models are `bytedance/seedance-2.6`, `bytedance/seedance-2.6-flash`, `alibaba/happy-wan`, `alibaba/happy-wan/prime`, `pruna-ai/p-video-2-pro` and `pruna-ai/p-video-2-pro/text-to-video`.
 
@@ -1128,7 +1130,7 @@ An entry that fits nothing gets a guess from its numbers. Limits and counts, suc
 
 `music` has the ports `image` and `video`. The file goes out as `image_url` or `video_url`, and only a model whose row lists that key as an object takes one. What the description of the model says does not count.
 
-- Without a row the run [asks for the list](#text-wires-into-settings) first, when a wire brings a file. When the model is not in it, the wire is refused with the message for unknown settings there.
+- Without a row the run [asks for the list](#when-a-run-asks-for-a-list) first, when a wire brings a file. When the model is not in it, the wire is refused with the message for unknown settings there.
 - A file for a model that lists no such key is refused with `unsupported-model-input`: `nanoodle can’t send “image” to {model}. Remove that wire or pick another model.` `{model}` is the `name` of the row, else its `id`. When both ports have such a file, the picture is named.
 - NanoGPT opens the file itself, so only an `https` link will do. It goes out as it came, and nothing here opens it. Anything else is refused with `invalid-input`. For a picture: `This model takes a picture by public link only. Paste a link into an Image input. A file from your device or a picture made here has none.` For a video: `This model takes a video by public link only. Paste a link into a Video input, or connect a step that makes a video. A file from your device has none.`
 - [What is known before the run](#inputs-that-take-only-a-link) is refused there: a file, a link without `https`, the picture of an [`image`, `edit` or `inpaint` step](#inputs-that-take-only-a-link), and a text that is known and, without the blanks around it, no `https` link. The rest is looked at when it arrives, before the request.
@@ -1149,7 +1151,7 @@ A recording at the port `audio` of `tts` is the voice to copy. The first line th
 | `f5-tts` | `ref_audio_url` | a link. It has no other voice. |
 | Any other with a row | — | refused with `unsupported-model-input`: `{model} can’t use a voice sample. Pick another model.` |
 
-- `{model}` is the `name` in the row, else the id. Without a row the run [asks for the list](#text-wires-into-settings) first. When the model is not in it, a wired sample is refused with the message for unknown settings there.
+- `{model}` is the `name` in the row, else the id. Without a row the run [asks for the list](#when-a-run-asks-for-a-list) first. When the model is not in it, a wired sample is refused with the message for unknown settings there.
 - *A link* is the `https` link as it is. Anything else is refused with `unsupported-model-input`: `{model} only takes a voice sample by public link. Give the Audio input a link instead of a file, or pick another model.` A link to [your own computer or network](#links-to-this-computer-or-its-network) is one that NanoGPT cannot open.
 - *The file* is its base64 alone, without `data:` in front. A link is downloaded for it, without the key. An MP3 or a WAV of at most 30.5 seconds goes out as it is when its data URL has at most 4,482,662 characters. Everything else becomes a WAV: the first 30 seconds, mono, 16 bits, 24,000 a second. When that leaves something out, the step has the warning `audio-trimmed`. AAC in a bare stream is no MP3, although it starts with the same bits: its layer bits are 0.
 - A sample takes the place of the `voice`, which then does not go out. So does one that `extraJson` has under the key of the table, for these models. The wire wins over `extraJson`.
@@ -1168,7 +1170,7 @@ Characters are UTF-16 units, as JavaScript counts them. While the rest is longer
 | 2 | after `,`, `;` or `:` when a space follows; after a `—` or `–` between spaces; after `、`, `，`, `；` or `：` |
 | 3 | after a space |
 
-Of each kind the last place within the limit counts, and of the kinds the first whose place leaves a part of at least 40% of the limit. The character behind the limit may be the space that has to follow. Without a place the part is as long as the limit, or one shorter when that would split a surrogate pair. Spaces at both ends of a part are left out.
+Of each kind the last place within the limit counts, and of the kinds the first whose place leaves a part of at least 40% of the limit. The character behind the limit may be the space that has to follow. Without a place the part is as long as the limit, or one shorter when that would split a surrogate pair. With a limit of 1 such a pair is a part of its own. Spaces at both ends of a part are left out.
 
 The sounds of the parts become one:
 
@@ -1300,7 +1302,7 @@ These are refused before anything is paid, because the result would lack a pictu
 | Any picture at `image2` or later, for a model that takes only a 3D file. One at `image` alone is left out with the warning `input-dropped`, because it is often left from another model. | `unsupported-model-input` |
 | A 3D file and several pictures, unless the key is `multiview_image_urls` | `unsupported-model-input` |
 
-**Without a catalog entry** the key is not known, and it is not guessed. So the run [asks for the list](#text-wires-into-settings) at `/api/v1/3d-models` when a wire that brings something goes to `image2` or later or to `reference`, or comes from the port `images`. When it does not come, the run is refused with `unsupported-model-input`: `The 3D model list is unavailable. Check your connection and try again once it loads.` When it comes without the model, the message is `The 3D model list has no “{model}”, so nothing says how to ask it for this. Pick another model.` One picture at `image` goes out without a list.
+**Without a catalog entry** the key is not known, and it is not guessed. So the run [asks for the list](#when-a-run-asks-for-a-list) at `/api/v1/3d-models` when a wire that brings something goes to `image2` or later or to `reference`, or comes from the port `images`. When it does not come, the run is refused with `unsupported-model-input`: `The 3D model list is unavailable. Check your connection and try again once it loads.` When it comes without the model, the message is `The 3D model list has no “{model}”, so nothing says how to ask it for this. Pick another model.` One picture at `image` goes out without a list.
 
 **A model from a wire.** The ports still show the sides of the model that is chosen in the step. When both that model and the one that runs name their sides, each picture goes to the port with its side on the one that runs. A side that this one lacks stops the step with `unsupported-model-input`.
 
@@ -1422,13 +1424,13 @@ A switch is on for `yes`, `on`, `true` and `1`, and off for `no`, `off`, `false`
 
 **What fits nothing** stops the step with `invalid-setting`: `{Setting} got “{value}” from its wire. Use one of these: {choices}.` The value is the text, cut after 60 UTF-16 units, but not inside a character, with `…` behind it. Up to 24 choices are named, with ` …` when there are more. For a list of more than 8 numbers with the same distance, and for limits, the end is `Use one number from {min} to {max}.`, without limits `Use one number.`, for a switch `Use yes or no.`
 
-**Without the model in the catalog** nobody can say what a text means, except for `llm`. So the run asks NanoGPT for the list before its first other request: `/api/v1/image-models`, `/api/v1/video-models`, `/api/v1/audio-models` or `/api/v1/3d-models`, without the key, once for each run and only for the kinds that are missing. It is a list that costs nothing. The rows that were given come first. When it has no such model either, or does not come within 30 seconds (an answer that is no JSON is not asked for again), the wire is refused with `invalid-setting`: `This model’s settings are not known, so the value from the wire can’t be used. Check your connection or pick another model.` A graph without such a wire asks for no list, except for a [set of pictures](#picture-sets), for a video step that [cannot do without its entry](#models-without-an-entry) or has a list of shots, and for a 3D model with [more than one picture](#what-a-3d-model-is-given).
+**Without the model in the catalog** nobody can say what a text means, except for `llm`. So the run [asks for the list](#when-a-run-asks-for-a-list). When it has no such model either, or does not come, the wire is refused with `invalid-setting`: `This model’s settings are not known, so the value from the wire can’t be used. Check your connection or pick another model.`
 
 **Before the run** every wire into an option is checked, and every text that is [known](#checks-before-a-run) by then. The file or link that an input step holds is known too, and is read like a text. A model that no list has is refused then too, unless all these wires may bring nothing. When its list is asked for, the other checks of the step wait for it, and still come before the first request that costs money.
 
 ### Settings when a wire names the model
 
-A wire into `model` can name another model than the one whose settings are saved in the step. The step is then fitted to the row of this model in the catalog, before its [settings](#settings-that-only-some-models-take) are worked out. Without a row, or when the wire names the saved model, nothing is changed here.
+A wire into `model` can name another model than the one whose settings are saved in the step. The step is then fitted to the row of this model in the catalog, before its [settings](#settings-that-only-some-models-take) are worked out. When the model is in no list, not even in [the one that the run asks for](#when-a-run-asks-for-a-list), or when the wire names the saved model, nothing is changed here.
 
 Left out without a warning:
 
@@ -1463,7 +1465,7 @@ Some picture, video and sound models limit the length of a prompt. The executors
 
 ## Catalogs
 
-A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. The executors fetch one only for a [text wire into a setting](#text-wires-into-settings), a [voice sample](#a-voice-sample), a [set of pictures](#picture-sets), a [long text to speak](#a-long-text-to-speak), a [large recording](#a-recording-in-parts) or a [job of a video model](#models-without-an-entry) that only its entry explains, when the model is not in it. Without it nothing that depends on a model is checked, and [some settings](#settings-that-only-some-models-take) are left out with a warning. A model that is not in it is treated as unknown.
+A catalog is a saved list of what the models support. You supply it with `--catalog FILE`. A run also [asks for one](#when-a-run-asks-for-a-list) where it cannot do without. Without a list nothing that depends on a model is checked, and [some settings](#settings-that-only-some-models-take) are left out with a warning. A model that is not in it is treated as unknown.
 
 The file is one of these:
 
@@ -1471,6 +1473,33 @@ The file is one of these:
 - a saved answer of `/api/v1/video-models`, or its `data` list.
 
 A file that is not JSON has the code `invalid-json`, one with another shape `invalid-input`.
+
+### When a run asks for a list
+
+Some things only the row of a model can tell. So a run asks NanoGPT for its public list before its first other request, when no given list has the model of a step that has one of these:
+
+- a [text wire into a setting](#text-wires-into-settings), a [voice sample](#a-voice-sample), or a [picture or a video for `music`](#a-picture-or-a-video-for-music)
+- a [set of pictures](#picture-sets)
+- a [long text to speak](#a-long-text-to-speak) or a [large recording](#a-recording-in-parts)
+- a [job of a video model](#models-without-an-entry) that only its entry explains, or a wire into `modelOpts` of a video step whose text is not known yet
+- a list of shots, or [more than one picture for a 3D model](#what-a-3d-model-is-given)
+- a wire that names another model than the saved one, or whose text is not known yet, when `modelOpts` of a picture, video or 3D step holds a value, or a picture step has a `size`: they are [fitted](#settings-when-a-wire-names-the-model) to the row
+- one of the settings below. Without the row nothing says whether the model takes it, or under which key, and the model would use its own default instead, such as 1080p for a saved 480p. That can cost more.
+
+| Step | Settings that need the row |
+| --- | --- |
+| `tvideo`, `ivideo`, `vedit`, `lipsync` | `resolution`, `size`, `aspect`, `duration`, `fps`, `num_samples` (not for `mirelo-ai/sfx2…`), and `generate_audio` or `generateAudio` in `modelOpts` |
+| the same with `kling-4.0` or `vidu-q4` | none has to be saved: these models make a clip from a picture unless [another job](#the-extra-inputs-of-a-video-step) is named |
+| `image`, `edit`, `inpaint` | `aspect` (not for `bria/fibo-generate-1.5/text-to-image`), `steps`, `guidance`, `negativePrompt` (not for a model named by an AIR), `promptExpansion`, and for `edit` and `inpaint` `matchSource`, but not for a model with [a mask of its own](#a-mask-with-a-name-of-its-own) |
+| `music`, `tts`, `remix` | `num_samples` of `music` (not for `mirelo-ai/sfx2…`), a `language` that somebody picked and that the id does not settle, `music_mode`, `strength`, `repainting_start` and `repainting_end`, and a `response_format` other than `mp3` that is not in `extraJson` (not for `mirelo-ai/sfx2…`) |
+| `transcribe` | `output`: `times` or `speakers` |
+| `remix` | every step, because its track goes out as `audio` or as `audio_url`. Not for `minimax/music-cover` |
+
+A blank setting is none, and neither is 0, except for `steps`, `guidance`, `strength` and the repainting range. A setting that a [known text](#checks-before-a-run) brings counts with that text, and one that an earlier step still has to write counts as filled in. A step counts also when it may not run, or may fail without failing the run. `llm`, `vision` and `decide` never ask.
+
+The lists are `/api/v1/image-models`, `/api/v1/video-models`, `/api/v1/audio-models` and `/api/v1/3d-models`. They cost nothing, and the request has no key. Each is asked for at most once in a run, and only when a step of its kind needs it. The rows that were given come first. The checks of such a step that need its model wait for the list, and still come before the first request that costs money. A list that does not come within 30 seconds is done without, and so is one without the model. An answer that is no JSON is not asked for again. Then each part of this specification says what happens. A saved setting is left out with the warning [`setting-dropped`](#settings-that-only-some-models-take), as described there.
+
+`inspect` and an estimate ask for nothing.
 
 For chat models these `capabilities` are read: `vision` (pictures), `audio_input`, `video_input` and `structured_output`. A row without `capabilities` says nothing, and a row with them denies every one that is missing or false.
 
@@ -1956,7 +1985,7 @@ Both stop the run before it starts when the text is known by then.
 
 Four light squares are left free on every side. A code with this border has n squares a side: 4 × version + 25.
 
-**Looks.** `look` is `snow` unless it is set, also when an unknown one was saved or wired. `plain` is black and white, and every executor draws it by itself. The others are drawn by the editor's own module in a local headless Chromium, like [Lettering](#lettering-and-texture-maker-recipes). One takes half a minute or so on a computer without a graphics card. A `seed` in the fields, a whole number from 0, changes their details. It is 1 otherwise. The module reads its drawing back, and a code that would not scan is `media-failed`.
+**Looks.** `look` is `snow` unless it is set, also when an unknown one was saved or wired. `plain` is black and white, and every executor draws it by itself. The others are drawn by the editor's own module in a local headless Chromium, like [Lettering](#lettering-and-texture-maker-recipes). One takes half a minute or so on a computer without a graphics card. A `seed` in the fields, a whole number from 0, changes their details. An emptied one, which is blank or `null`, is 0. Without one it is 1, and so is anything else. The module reads its drawing back, and a code that would not scan is `media-failed`.
 
 **Sides of its own.** Either side of the look can be another material. The code itself takes the first of these that is there, and what is behind it the same from the names in brackets:
 
