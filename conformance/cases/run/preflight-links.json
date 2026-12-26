@@ -663,6 +663,23 @@
     "expect": {"exit": 1, "errors": [{"nodeId": "n", "code": "http"}], "requests": [{"body": {"audio": "https://cdn.example/a.mp3"}}]}
   },
   {
+    "name": "file-that-a-text-brings-to-an-input",
+    "note": "a text that is known before the run fills the input step, so what the step hands on is known too",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "s", "type": "text", "name": "File", "fields": {"text": "data:audio/mpeg;base64,SUQzBAAAAAAA"}},
+        {"id": "a", "type": "aupload", "fields": {"audio": "https://cdn.example/a.mp3"}},
+        {"id": "n", "type": "cleanvoice", "fields": {}}
+      ],
+      "links": [
+        {"id": "1", "from": {"node": "s", "port": "text"}, "to": {"node": "a", "port": "audio"}},
+        {"id": "2", "from": {"node": "a", "port": "audio"}, "to": {"node": "n", "port": "audio"}}
+      ]
+    },
+    "expect": {"exit": 1, "runError": {"code": "invalid-input", "message": {"$contains": "Clean voice needs a hosted file"}}, "refused": "n"}
+  },
+  {
     "name": "made-by-trim",
     "note": "what this step makes is a file, so it can't go where only a link will do",
     "graph": {

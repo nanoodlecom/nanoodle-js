@@ -38,10 +38,12 @@ test("a file is certain only when every way to it brings one", () => {
   assert.equal(at({ a: ["vupload", { video: FILE }] }, ["a>n.video"], ["a.video"]), undefined);
   assert.equal(at({ a: ["vupload", { video: FILE }], b: ["vupload", { video: LINK }] }, ["a>n.video", "b>n.video"]), "https", "the best of several counts");
   assert.equal(at({ a: ["vupload", { video: FILE }], b: ["combine"] }, ["a>n.video", "b>n.video"]), "file");
-  const cut = (video, start, ...more) => at({ a: ["vupload", { video }], t: ["trimvideo", { start }] }, ["a>t.video", "t>n.video", ...more]);
+  const cut = (video, start, more = [], pending) => at({ a: ["vupload", { video }], t: ["trimvideo", { start }] }, ["a>t.video", "t>n.video", ...more], pending);
   assert.equal(cut(LINK, "0.009"), undefined);
   assert.equal(cut(LINK, "0.01"), "file");
-  assert.equal(cut(LINK, "2", "w>t.start"), undefined);
+  assert.equal(cut(LINK, "2", ["w>t.start"], ["t.start"]), undefined, "a wire still has to say it");
+  assert.equal(cut(LINK, "2", ["w>t.start"]), "file", "the text of the wire is known");
+  assert.equal(cut(LINK, "2", [], ["t.start"]), "file", "the wire brings nothing");
   assert.equal(cut(FILE, ""), "file");
   assert.equal(at({ a: ["vupload", { video: OWN }] }, ["a>n.video"]), "file", "a paid step gets the file behind it");
   assert.equal(at({ a: ["tts"] }, ["a>n.video"]), "file", "the parts of a long text are joined here");
