@@ -9,7 +9,8 @@ import { SOUND_EFFECT_RE, TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
 import { choicesOf, imageLists, imageSettings, rangeOf, rangeValues, sampleRule, videoSettings } from "./model-settings.mjs";
 import { videoLoraOn } from "./price-tables.mjs";
 import { sourceShape } from "./source-shape.mjs";
-import { showWhenOK, videoEntry, videoMode } from "./video-reference.mjs";
+import { paramsOf, showWhenOK, videoJobRow } from "./video-jobs.mjs";
+import { videoEntry, videoMode } from "./video-reference.mjs";
 
 /** The sizes offered for a picture model that lists none. Such a model gets any other size as well. */
 const PICTURE_SIZES = [["1024x1024", "square"], ["1024x1536", "portrait"], ["1536x1024", "landscape"], ["auto", "auto"]];
@@ -21,18 +22,6 @@ const MOST_SAMPLES = 16;
 
 const list = (values) => ({ options: values.map(String).map((v) => [v, v]) });
 const upTo = (min, max) => list(Array.from({ length: max - min + 1 }, (_, i) => String(min + i)));
-
-/** The options that a picture model declares, in the form of a video entry. */
-function pictureEntry(row) {
-  const params = {};
-  for (const [key, { values, min, max, int, onoff, default: def, only, hidden }] of Object.entries(rowOptions(row))) {
-    params[key] = {
-      label: (key[0].toUpperCase() + key.slice(1)).replaceAll("_", " "), default: def, hidden, showWhen: only && { [only[0]]: only[1] },
-      ...(values ? { type: "select", options: values.map((value) => ({ value })) } : min != null ? { type: int ? "integer" : "number", min, max } : onoff ? { type: "boolean" } : {}),
-    };
-  }
-  return { params, defaults: {}, pricing: row.pricing || {} };
-}
 
 function pictureSettings(node, row) {
   const { sizes, shapes } = imageLists(node, row), { send } = imageSettings(node, row, modelOpts(node));
@@ -47,8 +36,8 @@ function pictureSettings(node, row) {
   return out;
 }
 
-function clipSettings(node, row, { params }) {
-  const { send } = videoSettings(node, row), out = [], makesClip = node.type === "tvideo" || node.type === "ivideo";
+function clipSettings(node, listed) {
+  const row = videoJobRow(node.type, listed, modelOpts(node)), params = paramsOf(row), { send } = videoSettings(node, row), out = [], makesClip = node.type === "tvideo" || node.type === "ivideo";
   const add = (port, key, takes) => out.push({ port, label: port, saved: send[key], ...takes });
   // A resolution that says it is for LoRAs does nothing without one.
   const forLora = node.type !== "vedit" && /\blora\b/i.test(params.resolution?.label ?? "") && !videoLoraOn(node.fields);
@@ -122,14 +111,18 @@ function chatControls(model, row) {
 }
 
 const PIECE = [{ port: "start", label: "start (sec)", min: 0, time: true }, { port: "length", label: "length (sec)", min: 0, time: true }];
+const SPOT = [{ port: "x", label: "Left to right (%)", min: 0, max: 100, percent: true }, { port: "y", label: "Top to bottom (%)", min: 0, max: 100, percent: true }];
+const PLACED = [{ port: "scale", label: "Size (%)", min: 1, max: 400, percent: true }, ...SPOT, { port: "start", label: "Start (s)", min: 0, time: true }];
 const SIDES = [{ port: "width", label: "width (px)", min: 1, int: true }, { port: "height", label: "height (px)", min: 1, int: true }];
+/** Of the steps without a model. The others cut a piece. */
+const LOCAL = { resize: SIDES, overlayvideo: PLACED, lettering: SPOT, vlettering: SPOT };
 
 /**
  * The settings of a step with its fields (its model among them): null when no list has the model, so that no text can be
  * read. Else
  * - settings(fields): the plain ones that the model has: [{ port, label, options: [[value, label], …] or min and max, time,
- *   int, onoff, saved, match, free, own, locked }]. One can change which choices another has. `time`: a length. `onoff`: a
- *   switch. `saved`: what goes out for the value in the fields. `match`: an edit can take the shape of its picture, "" or the choice that says so.
+ *   int, percent, onoff, saved, match, free, own, locked }]. One can change which choices another has. `time`: a length.
+ *   `percent`: "30%" is the number 30. `onoff`: a switch. `saved`: what goes out for the value in the fields. `match`: an edit can take the shape of its picture, "" or the choice that says so.
  *   `free`: any text will do, `own(text)`: this one will. `locked`: the model leaves no choice.
  * - entry: its options and their defaults, as in videoEntry, or null for a step without ports for them. jobKey: the one that
  *   follows from what is wired in
@@ -138,16 +131,16 @@ const SIDES = [{ port: "width", label: "width (px)", min: 1, int: true }, { port
  */
 export function settingKit({ type, fields }, catalog) {
   const kind = MODEL_KINDS[type];
-  if (!kind) return { settings: () => (type === "resize" ? SIDES : PIECE), entry: null };
+  if (!kind) return { settings: () => LOCAL[type] ?? PIECE, entry: null };
   const model = modelId({ fields }), row = catItem(catalog, kind, model);
   if (type === "llm") return { settings: () => chatControls(model, row), entry: null };
   if (!row) return null;
   if (kind === "audio") return { settings: (own) => soundSettings({ type, fields: own }, row, catalog), entry: null };
-  const video = kind === "video", entry = video ? videoEntry(catalog, model) : pictureEntry(row);
+  const video = kind === "video", entry = video ? videoEntry(catalog, model) : { params: rowOptions(row), defaults: {}, pricing: row.pricing || {} };
   const read = video ? clipSettings : pictureSettings;
   const optionsOf = (other) => (video ? other.supported_parameters?.parameters ?? other.supported_parameters ?? {} : rowOptions(other));
   return {
-    settings: (own) => read({ type, fields: own }, row, entry), entry, jobKey: video ? videoMode(type, entry)?.key : null,
+    settings: (own) => read({ type, fields: own }, row), entry, jobKey: video ? videoMode(type, entry)?.key : null,
     applies: (showWhen, own) => showWhenOK(showWhen, video ? modelOpts({ fields: own })
       : { size: imageSettings({ type, fields: own }, row).send.size, ...modelOpts({ fields: own }) }, entry),
     elsewhere: (key) => catalog[kind].some((other) => other && Object.hasOwn(optionsOf(other), key)),

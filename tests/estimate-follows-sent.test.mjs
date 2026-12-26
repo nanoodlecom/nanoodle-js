@@ -888,6 +888,7 @@ const FOLLOWS = {
     { id: "a/flat", supported_parameters: {}, pricing: { per_generation: 0.05 } },
     { id: "a/silent", pricing: { per_generation: 0.05 } },
     { id: "a/ranged", supported_parameters: { min_duration: 3, max_duration: 60 }, pricing: { per_generation: 0.05 } },
+    { id: "a/scored", supported_parameters: { min_duration: 3, max_duration: 60, video_url: {} }, pricing: { per_generation: 0.05 } },
     { id: "a/clean", pricing: { per_second: 0.002 } },
   ],
   video: [
@@ -930,6 +931,7 @@ test("strict mode trusts the length of the step before only when that step surel
     [{ type: "music", fields: { model: "a/ranged", prompt: "x", duration: "5" } }, "transcribe", "a/clean", wired("duration")],
     [{ type: "music", fields: { model: "a/ranged", prompt: "x", duration: "5", extraJson: "{\"duration\":50}" } }, "transcribe", "a/clean"],
     [{ type: "music", fields: { model: "a/unlisted", prompt: "x", duration: "5" } }, "cleanvoice", "a/clean"],
+    [{ type: "music", fields: { model: "a/scored", prompt: "x", duration: "5" } }, "transcribe", "a/clean", wired("video")],   // it ends with the video
     [{ type: "render3d", fields: { duration: "2" } }, "vedit", "v/edit", wired("duration")],
     [{ type: "render3d", fields: { duration: "2" } }, "vedit", "v/bysource", wired("duration")],
     [video("tvideo", "v/fixed8"), "vedit", "v/edit"],

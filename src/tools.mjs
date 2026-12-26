@@ -8,7 +8,7 @@ import { textureRecipe } from "./texture-recipe.mjs";
 import { dropsSeam } from "./video-ops.mjs";
 import { needsConverting } from "./voice-sample.mjs";
 
-const H264 = "an H.264 encoder", CHROMIUM = "chromium";
+const H264 = "an H.264 encoder", CHROMIUM = "chromium", SANDBOX = "chromium with its sandbox";
 
 /** Step type → the programs it cannot do without. A step not listed may still use one for unusual files. */
 const NEEDS = {
@@ -17,6 +17,7 @@ const NEEDS = {
   mixaudio: () => ["ffmpeg"],
   vframes: () => ["ffmpeg", "ffprobe"],
   trimvideo: () => ["ffmpeg", "ffprobe", H264],
+  overlayvideo: () => ["ffmpeg", "ffprobe", H264],
   depthshift: () => ["ffmpeg", H264],
   // Without it there is still the video.
   videosound: (f, { taken }) => (taken?.has("audio") ? ["ffmpeg"] : []),
@@ -28,9 +29,9 @@ const NEEDS = {
   qr: (f, { known, ports }) => ((known("look") && f.look !== "plain") || ownSides(f, (port) => ports.get(port)) ? [CHROMIUM] : []),
   upload: (f, { known }) => (known("image") && textureRecipe(f.image) ? [CHROMIUM] : []),
   // The model and the playtest see still pictures of a video.
-  game: (f, { ports }) => [CHROMIUM, ...([...ports.keys()].some((port) => VID_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : [])],
-  draw2d: () => [CHROMIUM],
-  build3d: () => [CHROMIUM],
+  game: (f, { ports }) => [SANDBOX, ...([...ports.keys()].some((port) => VID_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : [])],
+  draw2d: () => [SANDBOX],
+  build3d: () => [SANDBOX],
   // Pictures are made smaller for the decision model.
   decide: (f, { ports }) => ([...ports].some(([port, ok]) => ok && IMG_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : []),
   tts: (f, { known, media, catalog }) => (known("model") && needsConverting(modelId({ fields: f }), media?.get("audio"), catalog) ? ["ffmpeg"] : []),
@@ -39,7 +40,7 @@ const NEEDS = {
 /** Step type → the ports whose pictures it draws, also those behind a link. For an SVG that takes Chromium. */
 const DRAWS = { resize: /^image$/, mask: /^image$/, qr: /^image$/, inpaint: /^(?:image|mask)$/, composite: EDIT_IMG_RE, depthshift: /^(?:image|depth)$/, decide: IMG_PORT_RE };
 /** The picture ports of the other steps at the provider. They draw an SVG that they have as a file, and send a link on. */
-const SENDS = /^(?:image|img|ref)\d*$|^(?:endframe|keyframe|reference|(?:presenter|guest)_image)$/;
+const SENDS = /^(?:image|img|ref|keyframe|middle)\d*$|^(?:endframe|look|reference|(?:presenter|guest)_image)$/;
 /** Step type → the fields that can hold a picture instead of the port. */
 const PICTURE_FIELDS = { inpaint: ["image", "mask"], model3d: ["image"] };
 
@@ -57,12 +58,16 @@ export function neededTools(type, fields, { ports, pending = new Set(), svg = ne
   return saved || [...svg].some(drawn) ? [...tools, CHROMIUM] : tools;
 }
 
-/** The error a step would end in without this tool, or null when it is there. */
-export async function missingTool(tool, { signal } = {}) {
-  if (tool !== H264 && tool !== CHROMIUM) return (await findProgram(tool)) ? null : missingProgram(tool);
+/** The error that a step with the name `step` would end in without this tool, or null when it is there. */
+export async function missingTool(tool, { signal, step } = {}) {
+  if (![H264, CHROMIUM, SANDBOX].includes(tool)) return (await findProgram(tool)) ? null : missingProgram(tool);
   try {
     if (tool === CHROMIUM) return (await headless(() => import("./chromium.mjs"))).missingChromium();
-    await h264Args({}, { signal });
+    if (tool === SANDBOX) {
+      // Only a start tells whether this computer allows the sandbox.
+      const { openGameHost } = await headless(() => import("./game-host.mjs"));
+      await (await openGameHost({ signal, step })).close();
+    } else await h264Args({}, { signal });
     return null;
   } catch (e) {
     if (e.code === "missing-tool") return e;

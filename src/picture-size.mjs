@@ -3,8 +3,10 @@
  * nothing is decoded and nothing else is needed.
  */
 import { catItem, modelId } from "./catalog.mjs";
+import { rowOptions } from "./image-options.mjs";
 import { sniffMime } from "./media.mjs";
 import { PICTURE_SIDES, ruleFor } from "./model-rules.mjs";
+import { imageSettings } from "./model-settings.mjs";
 import { pngOrientation, takeJpegOrientation } from "./sprite-orientation.mjs";
 
 /** Upright size of a PNG, JPEG, WebP or GIF: { w, h }. null for anything else, or a damaged start. */
@@ -56,7 +58,7 @@ const LISTS = { llm: "chat", vision: "chat", game: "chat", draw2d: "chat", build
 export function upscaleFactor(item, { size, modelOpts }) {
   if (size !== "scale") return 1;
   const { fixed_upscale_factor: fixed, upscale_factor: chosen } = item?.supported_parameters || {};
-  return Number(modelOpts?.upscale_factor) || fixed || chosen?.default || 1;
+  return Number(modelOpts?.upscale_factor) || fixed || (chosen ?? rowOptions(item).upscale_factor)?.default || 1;
 }
 
 /**
@@ -64,8 +66,9 @@ export function upscaleFactor(item, { size, modelOpts }) {
  * size that fits, never a larger one, which keeps the shape. null when it says nothing.
  */
 export function pictureLimit(catalog, type, fields) {
-  const id = modelId({ fields });
-  return sizeLimit(catItem(catalog, LISTS[type] ?? "video", id) ?? { id }, fields);
+  const id = modelId({ fields }), list = LISTS[type] ?? "video", row = catItem(catalog, list, id) ?? { id };
+  // An upscaler that lists only "scale" gets that, whatever is saved.
+  return sizeLimit(row, list === "image" ? { ...fields, size: imageSettings({ type, fields }, row).send.size } : fields);
 }
 
 /** The same for one row of the catalog. */
@@ -74,7 +77,7 @@ export function sizeLimit(item, fields) {
   const [long, short] = ruleFor(PICTURE_SIDES, item.id) ?? [Infinity, Infinity];
   const width = own.max_width || price.max_input_width || Infinity, height = own.max_height || price.max_input_height || Infinity;
   // What an upscaler makes has a limit too, so its factor counts twice: once for each side.
-  const pixels = Math.min(own.max_total_pixels || Infinity, (params.max_output_pixels || Infinity) / upscaleFactor(item, fields) ** 2);
+  const pixels = Math.min(own.max_total_pixels || Infinity, (params.max_output_pixels || price.max_output_megapixels * 1e6 || Infinity) / upscaleFactor(item, fields) ** 2);
   if (Math.min(long, short, width, height, pixels) === Infinity) return null;
   return ({ w, h }) => {
     const side = Math.max(w, h);

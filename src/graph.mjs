@@ -16,6 +16,8 @@ export const CLIP_PORT_RE = /^clip\d*$/;    // combine clips
 export const REF_PORT_RE = /^ref\d*$/;      // reference pictures of the video steps
 export const REF_VIDEO_PORT_RE = /^refvideo\d*$/;
 export const REF_AUDIO_PORT_RE = /^refaudio\d*$/;
+export const KEYFRAME_PORT_RE = /^keyframe\d*$/;  // pictures of a Video edit step, each for one moment of the clip
+export const MIDDLE_PORT_RE = /^middle\d*$/;  // pictures of an Image to video step between the first and the last one
 export const SOUND_PORT_RE = /^audio\d*$/;  // mixaudio sounds
 export const FRAME_PORT_RE = /^frame[1-9]\d*$/;  // vframes outputs
 export const MAX_FRAMES = 48;
@@ -26,8 +28,11 @@ export function portIdx(port) {
   return m ? +m[1] : 1;
 }
 
+const inOrder = (family) => (names) => names.filter((name) => family.test(name)).sort((a, b) => portIdx(a) - portIdx(b) || a.length - b.length);
 /** The ports of a Mix audio step among these names, in the order their sounds play. */
-export const soundPorts = (names) => names.filter((name) => SOUND_PORT_RE.test(name)).sort((a, b) => portIdx(a) - portIdx(b) || a.length - b.length);
+export const soundPorts = inOrder(SOUND_PORT_RE);
+/** The keyframes of a Video edit step among these names, in the order of their numbers. */
+export const keyframePorts = inOrder(KEYFRAME_PORT_RE);
 
 const REFERENCES = [REF_PORT_RE, REF_VIDEO_PORT_RE, REF_AUDIO_PORT_RE];
 const DYNAMIC_INPUTS = new Map([
@@ -40,8 +45,8 @@ const DYNAMIC_INPUTS = new Map([
   ["build3d", [EDIT_IMG_RE]],
   ["model3d", [/^image(?:[2-9]|[1-9][0-9]+)$/]],
   ["tvideo", REFERENCES],
-  ["ivideo", REFERENCES],
-  ["vedit", REFERENCES],
+  ["ivideo", [...REFERENCES, MIDDLE_PORT_RE]],
+  ["vedit", [...REFERENCES, KEYFRAME_PORT_RE]],
   ["combine", [VID_PORT_RE, CLIP_PORT_RE]],
   ["mixaudio", [SOUND_PORT_RE]],
 ]);
@@ -120,10 +125,10 @@ export const NODE_TYPES = {
   resize:  { title: "Resize / crop",   inputs: ["image"], outputs: [{ name: "image", type: "image" }], local: true },
   vision:  { title: "Vision",          inputs: ["image"], outputs: [{ name: "text", type: "text" }], network: true },
   decide:  { title: "Decide",          inputs: ["text"], outputs: [{ name: "text", type: "text" }, { name: "image", type: "image" }], extraSourcePorts: ["yes", "no", "decision"], network: true }, // img1… candidates (IMG_PORT_RE)
-  tvideo:  { title: "Text→Video",      inputs: ["presenter_image", "presenter_audio", "guest_image", "guest_audio", "multi_prompt", "keyframes"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
+  tvideo:  { title: "Text→Video",      inputs: ["presenter_image", "presenter_audio", "guest_image", "guest_audio", "background_music", "multi_prompt", "keyframes"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
   ivideo:  { title: "Image→Video",     inputs: ["image", "endframe", "multi_prompt", "element_list", "keyframes"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
   model3d: { title: "3D model",        inputs: ["image", "model", "reference"], outputs: [{ name: "model", type: "model3d" }, { name: "depth", type: "image" }, { name: "normals", type: "image" }, { name: "mask", type: "image" }, { name: "points", type: "model3d" }, { name: "text", type: "text" }, { name: "assets", type: "text" }], network: true, defaultModel: true },
-  vedit:   { title: "Video edit",      inputs: ["video", "image", "keyframe", "background", "endframe", "audio", "presenter_image", "presenter_audio", "guest_image", "guest_audio"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
+  vedit:   { title: "Video edit",      inputs: ["video", "image", "background", "endframe", "audio", "look", "presenter_image", "presenter_audio", "guest_image", "guest_audio", "background_music"], outputs: [{ name: "video", type: "video" }, { name: "matte", type: "video" }, { name: "cutout", type: "video" }, { name: "assets", type: "text" }], network: true },
   vframes: { title: "Video → frames",  inputs: ["video"], outputs: [{ name: "frame1", type: "image" }], local: true, framesOut: true }, // dynamic frame1..N
   render3d: { title: "Render 3D",      inputs: ["model"], outputs: [{ name: "image", type: "image" }, { name: "video", type: "video" }], local: true },
   combine: { title: "Combine videos",  inputs: [], outputs: [{ name: "video", type: "video" }], local: true },
@@ -135,12 +140,13 @@ export const NODE_TYPES = {
   soundtrack: { title: "Soundtrack",   inputs: ["video", "audio"], outputs: [{ name: "video", type: "video" }], local: true },
   depthshift: { title: "Depth Shift",   inputs: ["image", "depth"], outputs: [{ name: "video", type: "video" }], local: true },
   lipsync: { title: "Avatar / lipsync", inputs: ["image", "audio", "audio2"], outputs: [{ name: "video", type: "video" }], network: true },
-  music:   { title: "Music",           inputs: [], outputs: [{ name: "audio", type: "audio" }], network: true },
+  music:   { title: "Music",           inputs: ["image", "video"], outputs: [{ name: "audio", type: "audio" }], network: true },
   remix:   { title: "Remix audio",     inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], network: true },
   tts:     { title: "Speech",          inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], network: true },
   trim:    { title: "Trim audio",      inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], local: true },
   mixaudio: { title: "Mix audio",      inputs: [], outputs: [{ name: "audio", type: "audio" }], local: true }, // audio, audio2, … (SOUND_PORT_RE)
   trimvideo: { title: "Trim video",    inputs: ["video"], outputs: [{ name: "video", type: "video" }], local: true },
+  overlayvideo: { title: "Overlay video", inputs: ["video", "top"], outputs: [{ name: "video", type: "video" }], local: true },
   extractaudio: { title: "Extract audio", inputs: ["video"], outputs: [{ name: "audio", type: "audio" }], local: true },
   transcribe: { title: "Transcribe",   inputs: ["audio"], outputs: [{ name: "text", type: "text" }], network: true },
   cleanvoice: { title: "Clean voice", inputs: ["audio", "video"], outputs: [{ name: "audio", type: "audio" }], network: true, defaultModel: true },

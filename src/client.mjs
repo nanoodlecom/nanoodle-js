@@ -17,6 +17,7 @@ import {
 } from "./media.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, FIXED_SAMPLING_MODELS, ruleFor } from "./model-rules.mjs";
 import { stringifyInOrder } from "./ordered-json.mjs";
+import { nameMask, ownMask } from "./own-mask.mjs";
 import { inParts, withPart } from "./paid-parts.mjs";
 import { transcriptJob, transcriptText } from "./transcript.mjs";
 import { isUnset } from "./unset.mjs";
@@ -574,11 +575,12 @@ export class NanoClient {
    * carries any. Items with neither b64_json nor url drop out of both arrays. */
   async image({ prompt, model, size, imageDataUrl, maskDataUrl, extra, n = 1, multi = false, items = false }, io = {}) {
     // A blank or zero size (isUnset: " ", "0") is no size: the default goes out, as the estimate prices it.
-    const body = { model, size: isUnset(size) ? "1024x1024" : size, n, response_format: "b64_json" };
+    let body = { model, size: isUnset(size) ? "1024x1024" : size, n, response_format: "b64_json" };
     if (prompt) body.prompt = prompt; // omit when blank — upscalers run with no instruction
     if (imageDataUrl) body.imageDataUrl = imageDataUrl; // string OR array (edit multi-reference)
-    if (maskDataUrl) body.maskDataUrl = maskDataUrl; // white = repaint
+    if (maskDataUrl) body.maskDataUrl = maskDataUrl; // white = repaint, or black where own-mask.mjs says so
     Object.assign(body, imageModelOpts(extra));
+    if (maskDataUrl && ownMask(model)) body = nameMask(body);
     const j = await this._postJson("/v1/images/generations", body, io, (r, call) => this._billedJson(r, call));
     // One unusable item does not lose the others, which are billed all the same.
     const pairs = (Array.isArray(j.data) ? j.data : []).filter(isRecord)

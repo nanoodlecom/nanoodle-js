@@ -46,7 +46,7 @@ export interface NodeType {
   framesOut?: true;
 }
 
-/** Raw model lists as the public NanoGPT catalog endpoints return them (`.data`). A run asks for one only when a text wire into a setting, or a voice sample, needs it. */
+/** Raw model lists as the public NanoGPT catalog endpoints return them (`.data`). A run asks for one only when a step cannot do without it, such as a text wire into a setting. */
 export interface Catalog {
   chat?: any[];
   image?: any[];
@@ -433,6 +433,10 @@ export class NanoClient {
   /** The answer alone. `options.onThinking(text)` is called with the model's thoughts when the reply has them. */
   chat(messages: any[], model: string, options?: Record<string, any>, hooks?: CallHooks): Promise<string>;
   decide(body: Record<string, any>, hooks?: CallHooks): Promise<any>;
+  /**
+   * White in `maskDataUrl` marks what to change. For ideogram/v4.5/edit and ideogram/v4.6 black does. An inpaint step
+   * turns its mask round for them, this method does not.
+   */
   image(request: {
     prompt?: string; model: string; size?: string; imageDataUrl?: string | string[]; maskDataUrl?: string;
     extra?: Record<string, any>; n?: number; multi?: boolean; items?: boolean;

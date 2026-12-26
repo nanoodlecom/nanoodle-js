@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { Workflow } from "../src/index.mjs";
 import { findChromium, withChromium } from "../src/chromium.mjs";
 import { NO_WORDS, TOO_MANY_LETTERS, checkWords } from "../src/lettering.mjs";
-import { drawTexture } from "../src/page-drawing.mjs";
+import { drawLettering, drawTexture } from "../src/page-drawing.mjs";
 import { linesFor } from "../src/page-assets/lettering/lettering.mjs";
 import { textureRecipe } from "../src/texture-recipe.mjs";
 
@@ -62,6 +62,12 @@ test("words are refused early only when the drawing would refuse them, and with 
     if (drawing(words) === null) assert.equal(early(words), null, `U+${c.toString(16)}`);
   }
   assert.ok(composed > 1000);
+});
+
+test("words in the middle, or without a place, are the same picture to the byte", async (t) => {
+  if (!(await findChromium())) return t.skip("no chromium discoverable");
+  const [plain, ...others] = await Promise.all([{}, { x: "", y: null }, { x: 50, y: "50" }, { x: 50, y: 51 }].map((place) => drawLettering({ text: "I", ...place }, {})));
+  assert.deepEqual(others.map((picture) => picture === plain), [true, true, false]);
 });
 
 /** A program that stands in for Chromium: it writes its process id to `log`, a line for each start. */

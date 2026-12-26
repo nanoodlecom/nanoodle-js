@@ -17,9 +17,9 @@ import { endOf, probeClip, readPictures, SLACK } from "./video-ops.mjs";
 /** A request holds about 4.4 MB of text, and a file grows by a third in it. This leaves room for pictures and a prompt. */
 const SEND_BYTES = 3_000_000;
 const SIDES = [1920, 1280, 1024, 854, 640, 480, 360];
-const LONGEST = 10 * 60;
+export const LONGEST = 10 * 60;
 const TOO_LONG = "This part is too long to fit in 3 MB. Choose a shorter length, or another size.";
-const TICKS = 90000; // a second in the result
+export const TICKS = 90000; // a second in the result
 const ENCODE_MS = 15 * 60_000;
 
 const failed = (message, cause) => new NanoodleError(message, { code: "media-failed", ...(cause ? { cause } : {}) });
@@ -74,7 +74,7 @@ const weight = (track) => (track ? track.samples.reduce((sum, s) => sum + s.size
  * The AAC packets that are heard between two times, unchanged, or null when they have to be encoded. The
  * track says how far into the first one it begins. `samples` is empty when the sound ends before the part.
  */
-function keptSound(bytes, from, to) {
+export function keptSound(bytes, from, to) {
   const track = soundTrack(bytes);
   if (!track?.codecCfg || track.edit?.complex) return null;
   const box = String.fromCharCode(...track.codecCfg.subarray(4, 8));
@@ -96,8 +96,8 @@ function keptSound(bytes, from, to) {
   return { kind: "audio", timescale, stsdRaw, samples, start: Math.round(first - begins), bytes };
 }
 
-/** The sound between two times as AAC, or null when there is none left. */
-async function encodedSound(file, from, seconds, bitrate, dir, signal) {
+/** The sound between two times as AAC, or null when there is none left. A sound that begins late has silence in front. */
+export async function encodedSound(file, from, seconds, bitrate, dir, signal) {
   const out = `${dir}/sound.m4a`;
   await ffmpeg([...seekTo(from), "-t", seconds.toFixed(6), "-i", file, "-map", "0:a:0",
     "-af", `aresample=48000:async=1:first_pts=0,aformat=channel_layouts=${bitrate < 48000 ? "mono" : "mono|stereo"}`,
@@ -122,44 +122,60 @@ async function partOfSound({ bytes, file, clip }, { from, to }, most, dir, signa
 
 /* ---------- pictures ---------- */
 
+/**
+ * How the scale filter keeps the colours of a clip, and the filter that names them all in the result: at another height a
+ * browser would take it for something else. The scale filter also drops the name of the matrix when it changes a full range.
+ */
+export function keptColors({ usual, matrix, primaries, transfer }) {
+  return {
+    scale: `out_range=tv${matrix ? "" : `:in_color_matrix=${usual}:out_color_matrix=${usual}`}`,
+    label: `setparams=colorspace=${matrix ?? usual}${primaries ? "" : `:color_primaries=${usual}`}${transfer ? "" : `:color_trc=${usual}`}`,
+  };
+}
+
+/**
+ * Pictures as H.264 in an MP4 track of their own, at most 60 from one that can be shown by itself to the next.
+ * `given`: the inputs, filters and maps for ffmpeg. `rate`: as for h264Args.
+ */
+export async function encodeFilm(given, rate, threads, dir, { signal, timeoutMs = ENCODE_MS }) {
+  const out = `${dir}/pictures.mp4`, encoder = await h264Args(rate, { signal });
+  await ffmpeg([...given, "-fps_mode", "passthrough", "-enc_time_base", `1/${TICKS}`, ...encoder, "-g", "60", "-threads", threads,
+    // The messages (SEI) in the stream hold the name and the settings of libx264.
+    "-bsf:v", "filter_units=remove_types=6", "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact",
+    "-video_track_timescale", String(TICKS), out], { signal, timeoutMs });
+  const bytes = await readOutput(out);
+  let track;
+  try { [track] = MP4CAT.parseMp4(bytes).tracks; }
+  catch (e) { throw failed("Couldn’t read this video.", e); }
+  if (!track?.samples.length) throw failed("Couldn’t read this video.");
+  track.stsdRaw.fill(0, 66, 98); // the name of the encoder
+  return { ...track, start: track.edit?.start || 0, bytes };
+}
+
 /** The pictures of the part as H.264 in an MP4 track of their own. */
 async function encodePictures({ file, clip }, { from, to }, { width, height, most, bitrate }, send, dir, signal) {
-  const out = `${dir}/pictures.mp4`, seconds = to - from;
+  const seconds = to - from;
   // The picture that is on screen at the start is the first one, also when it began earlier.
   const shown = (clip.pictures.findLast((p) => p.at <= from + 0.001) ?? clip.pictures[0])?.at ?? from;
   if (Math.max(shown, from) >= to - 0.001) throw failed("There is no picture in this part of the video. Choose another start or a longer part.");
   const seek = Math.max(0, shown - SLACK), begins = Math.max(0, from - seek).toFixed(6);
   // At 60 pictures a second, times in whole milliseconds are 16 or 17 ms apart.
   const apart = (0.97 / most - SLACK).toFixed(6);
-  // The colours stay what they are, and the result names them all: at another height a browser would take it for
-  // something else. The scale filter also drops the name of the matrix when it changes a full range.
-  const { usual, matrix, primaries, transfer } = clip.colors;
-  const label = `setparams=colorspace=${matrix ?? usual}${primaries ? "" : `:color_primaries=${usual}`}${transfer ? "" : `:color_trc=${usual}`}`;
   // Under a limit, libx264 with several threads gives other bytes every time. What fits in a request is soon done with one.
   const [preset, threads] = send ? ["medium", "1"] : ["veryfast", "4"];
-  const encoder = await h264Args({ preset, bitrate, fps: Math.min(most, clip.fps), ...(send ? { seconds } : {}) }, { signal });
-  await ffmpeg(["-ss", seek.toFixed(6), "-t", (to - 0.001 - seek).toFixed(6), "-i", file, "-map", "0:V:0",
-    "-vf", `select=isnan(prev_selected_t)+gte(t-max(prev_selected_t\\,${begins})\\,${apart}),` +
-      `scale=${width}:${height}:out_range=tv${matrix ? "" : `:in_color_matrix=${usual}:out_color_matrix=${usual}`},setsar=1,format=yuv420p,${label}`,
-    "-fps_mode", "passthrough", "-enc_time_base", `1/${TICKS}`, ...encoder, "-g", "60", "-threads", threads,
-    // The messages (SEI) in the stream hold the name and the settings of libx264.
-    "-bsf:v", "filter_units=remove_types=6", "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact",
-    "-video_track_timescale", String(TICKS), out], { signal, timeoutMs: ENCODE_MS });
-  const bytes = await readOutput(out);
-  let track;
-  try { [track] = MP4CAT.parseMp4(bytes).tracks; }
-  catch (e) { throw failed("Couldn’t read this video.", e); }
-  if (!track?.samples.length) throw failed("Couldn’t read this video.");
-  const { samples, stsdRaw } = track, last = samples.at(-1);
-  stsdRaw.fill(0, 66, 98); // the name of the encoder
+  const { scale, label } = keptColors(clip.colors);
+  const track = await encodeFilm(["-ss", seek.toFixed(6), "-t", (to - 0.001 - seek).toFixed(6), "-i", file, "-map", "0:V:0",
+    "-vf", `select=isnan(prev_selected_t)+gte(t-max(prev_selected_t\\,${begins})\\,${apart}),scale=${width}:${height}:${scale},setsar=1,format=yuv420p,${label}`,
+  ], { preset, bitrate, fps: Math.min(most, clip.fps), ...(send ? { seconds } : {}) }, threads, dir, { signal });
+  const { samples } = track, last = samples.at(-1);
   // The first picture counts from the start of the part, and the last one stays until its end.
   samples[0].dur = Math.max(1, samples[0].dur - Math.round((from - shown) * TICKS));
   last.dur = Math.max(TICKS / 1000, Math.round(seconds * TICKS) - samples.reduce((sum, s) => sum + s.dur, -last.dur));
-  return { ...track, start: track.edit?.start || 0, bytes };
+  return track;
 }
 
 /** Write tracks whose packets lie in files of their own into one MP4. */
-function writeMp4(tracks) {
+export function writeMp4(tracks) {
   return MP4CAT.writer.writeMp4(tracks.map((t) => t.bytes),
     tracks.map((t, i) => ({ ...t, samples: t.samples.map((s) => ({ ...s, bufIdx: i })) })), true);
 }

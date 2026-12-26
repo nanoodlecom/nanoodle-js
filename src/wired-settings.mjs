@@ -7,6 +7,7 @@
  */
 import { modelOpts } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { suitsStep } from "./image-options.mjs";
 import { choicesOf } from "./model-settings.mjs";
 import { OPTION_STEPS, optionKey } from "./setting-ports.mjs";
 import { shapeOf, sidesOf } from "./source-shape.mjs";
@@ -19,9 +20,9 @@ export const unread = () => refusal("This model’s settings are not known, so t
 
 /**
  * The one number in a text: "8", "8 seconds", "about 8s", ".5". With `time`, minutes count too ("1:30", "2 min").
- * null when there is none, more than one, or one of something else: "3 shots" is no length.
+ * null when there is none, more than one, or one of something else: "3 shots" is no length. "30%" counts with `percent` only.
  */
-export function numberIn(text, time) {
+export function numberIn(text, time, percent) {
   const s = text.toLowerCase(), clock = time && /^\s?(\d{1,2})(?::([0-5]\d)|\s?m(?:in[a-z]*)?\.?\s?(\d+)\s?s?(?:ec[a-z]*)?\.?)\s?$/.exec(s);
   if (clock) return clock[1] * 60 + +(clock[2] ?? clock[3]);
   const [found, second] = s.matchAll(/\d+(?:[.,]\d+)*/g);
@@ -31,7 +32,8 @@ export function numberIn(text, time) {
   const before = s.slice(Math.max(0, found.index - 3), found.index), head = before.replace(/(^|[^\w.,])[.,]$/, "$1");
   const size = +(head !== before ? `.${digits}` : /^\d{1,3}(?:,\d{3})+$/.test(digits) ? digits.replaceAll(",", "") : digits.replace(",", "."));
   const x = /(?:^|[^\w.])[-−–]$/.test(head) ? -size : size;
-  if (!Number.isFinite(x) || /^\s?%/.test(rest)) return null;
+  if (!Number.isFinite(x)) return null;
+  if (/^\s?%/.test(rest)) return percent ? x : null;
   const unit = (time && /^\s?-?([a-zà-ÿ秒分]+)/.exec(rest)?.[1]) || "s";
   if (/^(?:s|se[ckg].*|秒.*)$/.test(unit)) return x;
   if (/^(?:m|min.*|分.*)$/.test(unit)) return x * 60;
@@ -126,17 +128,17 @@ function choiceFor(text, { options, time, saved }) {
 
 /* ---- the settings of a step ---- */
 
-/** Options that have a port of their own, or that follow from what is wired in. */
+/** Options that have a port of their own, or that follow from what is wired in. In the table of image-options.mjs, such a name is something else. */
 const NO_OPTION_WIRE = /^(?:task|duration|seconds|aspect_ratio|resolution|resolution_ratio|size|orientation|fps|frames_per_second|num_frames)$|^lora(?:_|$)/;
 
 /** What a wire can put into an option of the model: its choices, a number, or on and off. null for a set, a free text and those above. */
 function optionTakes({ entry, jobKey }, key) {
   const d = Object.hasOwn(entry.params, key) ? entry.params[key] : null;
-  if (!d || typeof d !== "object" || d.hidden || NO_OPTION_WIRE.test(key) || key === entry.pricing.multiplier_parameter || key === jobKey) return null;
+  if (!d || typeof d !== "object" || d.hidden || (NO_OPTION_WIRE.test(key) && !d.more) || key === entry.pricing.multiplier_parameter || key === jobKey) return null;
   if (d.type === "number" || d.type === "integer") return { min: d.min, max: d.max, int: d.type === "integer" };
   if (d.type === "switch" || d.type === "boolean") return { onoff: true };
   const options = choicesOf(d);
-  return options.length && /^(?:select|string|text)$/.test(d.type) ? { options } : null;
+  return options.length && /^(?:select|string|text)$/.test(d.type) ? { options, numeric: d.numeric } : null;
 }
 
 /** The texts that a wire can choose from at an option of the model. A number has none, and nothing about the inputs depends on one. */
@@ -160,9 +162,9 @@ export function checkOptionWire(port, kit) {
  * Refuse a wire from the yes or no of a step into a switch, before anything is paid. It brings the text that was judged,
  * and on the other answer the step does not run at all.
  */
-export function checkSwitchWire(port, kit, fields) {
+export function checkSwitchWire(type, port, kit, fields) {
   const key = optionKey(port), d = key ? optionTakes(kit, key) : kit.settings(fields).find((own) => own.port === port);
-  if (!d?.onoff) return;
+  if (!d?.onoff || (key && !suitsStep(kit.entry.params[key], type))) return;
   const label = key ? kit.entry.params[key].label || key : d.label;
   throw refusal(`A yes or no only decides whether a step runs, so it can’t turn “${label}” on or off. Connect it to “run only if” instead.`);
 }
@@ -220,7 +222,7 @@ export function fillWiredSettings(type, saved, texts, kit) {
     const key = optionKey(port), raw = texts.get(port).replace(/\s+/g, " ").trim(), text = without(MARKS, raw).trim(), settings = kit.settings(fields);
     const takes = key ? optionTakes(kit, key) : null;
     const own = !key ? settings.find((d) => d.port === port)
-      : takes && takes.options?.length !== 1 && kit.applies(showWhenOf(key), fields) ? { port, label: entry.params[key].label || key, saved: opts[key], ...takes } : null;
+      : takes && takes.options?.length !== 1 && suitsStep(entry.params[key], type) && kit.applies(showWhenOf(key), fields) ? { port, label: entry.params[key].label || key, saved: opts[key], ...takes } : null;
     const fromSource = FROM_SOURCE.test(text);
     let d = own, step = null;
     // The shape goes by another name on some models: a wire names one, or the model was changed after the wire was drawn.
@@ -244,13 +246,13 @@ export function fillWiredSettings(type, saved, texts, kit) {
       value = d.options.some(([v]) => v === raw) ? raw : choiceFor(text, d);
       if (value == null && (d.free || d.own?.(text))) value = text;
     } else if (text) {
-      value = numberIn(text, d.time);
+      value = numberIn(text, d.time, d.percent);
       if (value != null) value = withinLimits(value, d);
     }
     if (value == null) throw misfit(d, raw);
     if (d.match != null && text) fields.matchSource = false;
     if (key && value === "") delete opts[key];
-    else if (key) opts[key] = value;
+    else if (key) opts[key] = d.numeric ? Number(value) : value;
     else fields[d.port] = d.onoff ? value : String(value);
     if (d.port === "language") fields.languagePicked = value; // a wired language is a choice (audio-params.mjs)
     if (step != null) fields[port] = step;

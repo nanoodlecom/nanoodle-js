@@ -13,6 +13,7 @@ import { isSettingPort, optionKey } from "./setting-ports.mjs";
 import { chosenOption, scalarText, storedFieldValue } from "./values.mjs";
 import { checkOptionWire, checkSwitchWire, fillWiredSettings, unread } from "./wired-settings.mjs";
 import { fitWiredModel } from "./wired-model.mjs";
+import { bringsMusicFile } from "./music-files.mjs";
 import { isUnknownSampler } from "./voice-sample.mjs";
 
 /**
@@ -56,12 +57,12 @@ const settingWires = (type, wires) => wires.filter(({ to }) => isSettingPort(typ
 
 /**
  * Does this step wait for the list with its model? Without it nothing says how to read a text for a setting, or whether
- * the model takes a voice sample. The settings of a chat model are always the same. `counts`: something else of the list
+ * the model takes a voice sample, a picture or a video. The settings of a chat model are always the same. `counts`: something else of the list
  * matters: how many pictures the model makes (picture-sets.mjs), or how long the parts of a text or a recording may be.
  */
 export function lacksList(type, model, wires, catalog, counts) {
   const kind = MODEL_KINDS[type], hasSample = type === "tts" && wires.some(({ to }) => to.port === "audio");
-  if (!kind || type === "llm" || !(counts || settingWires(type, wires).length || (hasSample && isUnknownSampler(model, catalog)))) return false;
+  if (!kind || type === "llm" || !(counts || settingWires(type, wires).length || (hasSample && isUnknownSampler(model, catalog)) || bringsMusicFile(type, wires))) return false;
   return model === undefined ? !catalog?.[kind]?.length : model !== "" && !catItem(catalog, kind, model);
 }
 
@@ -87,7 +88,7 @@ export function plannedSettings(node, saved, model, wires, textOf, catalog) {
 /** Throw when one of these wires, which bring the yes or no of a step, goes into a switch of this model. */
 export function refuseAnswers(type, fields, model, wires, catalog) {
   const into = settingWires(type, wires), own = { ...fields, model }, kit = into.length ? settingKit({ type, fields: own }, catalog) : null;
-  if (kit) for (const { to } of into) checkSwitchWire(to.port, kit, own);
+  if (kit) for (const { to } of into) checkSwitchWire(type, to.port, kit, own);
 }
 
 /** The steps of a graph for the estimate, with the model and the settings that such inputs give them. */

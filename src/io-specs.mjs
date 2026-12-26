@@ -47,7 +47,8 @@ const CRAFT_SETTINGS = [
 
 /**
  * Per-node knobs that are not part of the IO shape (mirrors play.html SETTING_SPECS).
- * `when: [field, value]`: it counts only while that field has that value. A form can hide it otherwise.
+ * `when: [field, value]`: it counts only while that field has that value. A form can hide it otherwise. `always`: with a wire into this port it counts anyway.
+ * `onlySet`: listed only when the workflow holds a value. `unlessSet`: not listed when each of those fields holds one or is wired.
  */
 export const SETTING_SPECS = {
   llm: [
@@ -278,6 +279,9 @@ export const SETTING_SPECS = {
   lettering: [
     { f: "font", label: "Font", kind: "select", options: ["rounded", "varsity", "slab", "serif", "script", "western", "blackletter", "retro"], def: "rounded" },
     { f: "finish", label: "Finish", kind: "select", options: ["patch", "thread", "inlay"], def: "patch" },
+    // The middle of the words. Out of range is moved into it, so there are no limits to refuse by. A see-through picture is cut to its words.
+    { f: "x", label: "Left to right (%)", kind: "number", def: "50", when: ["backing", "color"], always: "background" },
+    { f: "y", label: "Top to bottom (%)", kind: "number", def: "50", when: ["backing", "color"], always: "background" },
     { f: "color", label: "Letter color (when no material is wired)", kind: "color", def: "#efe6d2" },
     { f: "backing", label: "Background (when none is wired)", kind: "select", options: ["color", "transparent"], def: "color" },
     { f: "backgroundColor", label: "Background color (when no background is wired)", kind: "color", def: "#27456b", when: ["backing", "color"] },
@@ -288,10 +292,12 @@ export const SETTING_SPECS = {
     { f: "finish", label: "Finish", kind: "select", open: true, options: ["patch", "thread", "inlay", "neon", "marquee", "lightpen", "fireflies", "fire", "fireworks",
       "stardust", "aurora", "cloud", "snow", "koi", "petals", "train", "candycane", "swings", "tiles", "chrome", "gold", "glitch"], def: "patch" },
     { f: "font", label: "Font", kind: "select", options: ["rounded", "varsity", "slab", "serif", "script", "western", "blackletter", "retro"], def: "" },
-    { f: "place", label: "Place", kind: "select", options: ["top", "middle", "bottom"], def: "middle" },
+    { f: "place", label: "Place", kind: "select", options: ["top", "middle", "bottom"], def: "middle", unlessSet: ["y"] },
     { f: "ending", label: "At the end", kind: "select", options: ["leave", "stay", "loop"], def: "leave" },
     { f: "size", label: "Letter size", kind: "select", options: ["large", "medium", "small"], def: "medium" },
     { f: "start", label: "Start", kind: "select", options: ["arrive", "there"], def: "arrive" },
+    { f: "x", label: "Left to right (%)", kind: "number", def: "50" },
+    { f: "y", label: "Top to bottom (%)", kind: "number" }, // takes over from the place
     { f: "aspect", label: "Shape", kind: "select", options: ["16:9", "9:16", "1:1", "4:5"], def: "" },
     { f: "duration", label: "Length (s, when no video is wired)", kind: "number" },
     { f: "color", label: "Letter color (cloth finishes, when no material is wired)", kind: "color", def: "#efe6d2" },
@@ -317,6 +323,16 @@ export const SETTING_SPECS = {
     { f: "length", label: "Length (s)", kind: "number" },
     { f: "size", label: "Size", kind: "select", options: ["send", "keep", "1920", "1280", "854", "640"], def: "send" },
   ],
+  overlayvideo: [
+    // An exact position takes over from the place. Out of range is moved into it, so there are no limits to refuse by.
+    { f: "place", label: "Place", kind: "select", options: ["top left", "top", "top right", "left", "middle", "right", "bottom left", "bottom", "bottom right"], def: "bottom right", unlessSet: ["x", "y"] },
+    { f: "x", label: "Left to right (%)", kind: "number", onlySet: true },
+    { f: "y", label: "Top to bottom (%)", kind: "number", onlySet: true },
+    { f: "scale", label: "Size (%)", kind: "number", def: "30" },
+    { f: "start", label: "Start (s)", kind: "number", def: "0" },
+    { f: "ending", label: "When it ends", kind: "select", options: ["stay", "loop", "leave"], def: "stay" },
+    { f: "sound", label: "Sound", kind: "select", options: ["below", "top", "both"], def: "below" },
+  ],
   trim: [
     { f: "start", label: "Start (s)", kind: "number", def: "0" },
     { f: "length", label: "Length (s)", kind: "number", def: "30" },
@@ -326,6 +342,12 @@ export const SETTING_SPECS = {
     { f: "length", label: "Length (s)", kind: "number" },
   ],
 };
+
+/** The time of a keyframe of a Video edit step. The first one starts at 0, the others need one. */
+export function keyframeSetting(port) {
+  const i = +port.slice("keyframe".length), n = i > 1 ? i : "";
+  return { f: `keyframeTime${n}`, label: `Keyframe ${n || 1} at (s)`, kind: "number", ...(n ? {} : { def: "0" }) };
+}
 
 /** The settings of a Mix audio step for the sound on one port. The number of the port is in their names. */
 export function mixSettings(port) {

@@ -49,7 +49,7 @@ Hello — reader!
 | --- | --- | --- |
 | `apiKey` | the variable `NANOGPT_API_KEY` | Provider key. `null` means no key, and the variable is not read. |
 | `baseUrl` | `https://nano-gpt.com` | Provider address. The library does not read `NANOGPT_BASE_URL`; the command line does. |
-| `catalog` | none | `{ chat, image, video, audio, model3d, decision }`, lists of [models](SPEC-engine.md#catalogs). Downloaded only for a [text wire into a setting](SPEC-engine.md#text-wires-into-settings) or a [voice sample](SPEC-engine.md#a-voice-sample) of a model that is not in it. |
+| `catalog` | none | `{ chat, image, video, audio, model3d, decision }`, lists of [models](SPEC-engine.md#catalogs). Downloaded only when a step needs the entry of a model that is not in it, for the [reasons in the spec](SPEC-engine.md#catalogs). |
 | `payment` | none | Function that gets an invoice, for [paying per run](../README.md#no-account-at-all-pay-per-run-in-nano-x402). |
 | `fetch` | the built-in one | Your own `fetch`, for tests or proxies. |
 | `timeouts` | `submit` 1800000, `video` none, `audio` 300000, `model3d` 1500000, `transcribe` 1800000 | Milliseconds. `submit` is for one request that can bill, the others for a whole job. |
@@ -128,16 +128,16 @@ Source, by task:
 | `graph`, `input-wires`, `quiet-wires`, `share`, `content-url` | Load graphs and links, check wires, decide which wires leave a field alone and which links may be fetched with the key |
 | `io`, `io-specs`, `values`, `unset` | Inputs, outputs, settings and how values are read |
 | `nodes`, `requirements`, `known-picture`, `model-settings`, `source-shape`, `wired-model`, `picture-size`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
-| `video-reference` | What a video model takes besides its picture or clip, and which job it does. The website has the same functions in `scripts/lib/video-reference.js` |
+| `video-reference`, `video-jobs`, `shot-list` | What a video model takes besides its picture or clip, and which job it does: how a portrait that talks, new lips and a film from a layout are asked for and priced, and a list of shots in place of the prompt. The website has the same functions in `scripts/lib/video-reference.js` |
 | `model-needs`, `link-only`, `own-links`, `open-options` | What stops a step before anything is paid: an input that the model needs and the step has no port for, more files than it takes, a file where only a public link will do, a text with a link to the user's own network, and all of this while an earlier step still writes an option of the model |
 | `setting-ports`, `setting-kit`, `wired-settings`, `planned-settings`, `model-lists` | Text wires into settings: which ports take one, what the model offers there, how a text is read, what is known before the run, and the lists of models that it takes. The website has the reading in `scripts/lib/wired-settings.js` |
-| `decide`, `endpoint`, `cleanvoice`, `audio-params`, `voice-sample`, `model3d-request`, `air`, `lora`, `image-options` | Request details of single steps |
+| `decide`, `endpoint`, `cleanvoice`, `audio-params`, `voice-sample`, `music-files`, `own-mask`, `model3d-request`, `air`, `lora`, `image-options`, `more-image-settings` | Request details of single steps |
 | `transcript`, `model3d-result`, `result-files`, `missing-outputs`, `picture-sets` | What comes back: lines, subtitles and speakers of a transcription, the outputs of a 3D job, files that have to be opened to know what they are, and outputs that a next step waits for in vain |
 | `paid-parts`, `parts-folder` | [Paid parts](SPEC-engine.md#paid-parts): sends them one after another, and keeps them in memory or in a folder until the step has its result |
 | `speech-parts`, `long-recording`, `fitted-sound`, `sound-files`, `linked-sound`, `sound-limit` | Where a long text and a long recording are cut and how the answers become one, smaller copies of sounds that share a request, what the bytes of a sound file tell, the steps `splitsong` and `videosound`, and the longest sound that a video model takes |
 | `client`, `http`, `job-status`, `resumable-media`, `cost`, `x402`, `qr`, `errors` | Talk to the provider: requests, polling, prices, payments |
 | `estimate`, `parts-forecast`, `video-price`, `area-pricing`, `price-tables` | [Price forecast](ESTIMATE.md). `parts-forecast` says how many requests a long text or recording takes. `video-price` has the rates of edits, longer clips and references, as the website's `scripts/lib/video-reference.js` does. `area-pricing` has prices by the pixels of the source |
-| `media`, `local-media`, `image-ops`, `mask`, `image-fit`, `audio-ops`, `audio-mix`, `video-ops`, `video-trim`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
+| `media`, `local-media`, `image-ops`, `mask`, `image-fit`, `audio-ops`, `audio-mix`, `video-ops`, `video-trim`, `video-overlay`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*`, `mesh-file` | Local 3D. `mesh-file` tells the kinds of 3D files apart |
 | `chromium` | Opens one of our pages in a local Chromium, for `render3d`, `page-drawing` and `vlettering` |
 | `public-link`, `local-link` | The `url` of an Image, Audio or Video input, and which links lead to this computer or its network |
@@ -153,7 +153,7 @@ Source, by task:
 
 [`model-rules.mjs`](../src/model-rules.mjs) holds data only. Python and Rust carry the same tables.
 
-[`src/page-assets`](../src/page-assets/README.md) holds copies from the website, and `makers`, see below. `node scripts/page-assets.mjs ../nanoodle` takes them again, and `--check` compares them. The modules that start Chromium are loaded with `headless()` from [`ffmpeg.mjs`](../src/ffmpeg.mjs), so that a browser build leaves them out.
+[`src/page-assets`](../src/page-assets/README.md) holds copies from the website, and `makers`, see below. `node scripts/page-assets.mjs ../nanoodle` takes them again, and `--check` compares them. The same script makes `image-settings.json` there and `src/more-image-settings.mjs`, which holds the same for a browser. The modules that start Chromium are loaded with `headless()` from [`ffmpeg.mjs`](../src/ffmpeg.mjs), so that a browser build leaves them out.
 
 ## Game, Draw 2D and Build 3D
 

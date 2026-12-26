@@ -63,6 +63,16 @@ export async function maskOf({ w, h, rgba }, { from, level = 50, grow = 0, inver
   return on;
 }
 
+/** A mask with black and white turned round, for a model that changes the black part. */
+export async function turnedMask(url, { fetch, signal } = {}) {
+  const breathe = breather(signal), { w, h, rgba } = await loadPixels(url, { fetch, signal }, breathe);
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (i % 262144 === 0) await breathe();
+    for (let c = i; c < i + 3; c++) rgba[c] = 255 - rgba[c];
+  }
+  return bytesToDataUrl(await encodePngRgba(w, h, rgba), "image/png");
+}
+
 /** The mask of a picture as a PNG data URL of the same size. */
 export async function maskImage(url, options, { fetch, signal } = {}) {
   throwIfAborted(signal);

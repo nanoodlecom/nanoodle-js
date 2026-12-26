@@ -5,13 +5,15 @@
 const PICTURE = ["size", "aspect", "variations", "seed"];
 const VIDEO = ["resolution", "aspect", "size", "duration", "fps", "num_samples"];
 const PIECE = ["start", "length"];
+const SPOT = ["x", "y"];
 const SETTING_PORTS = {
   image: PICTURE, edit: PICTURE, inpaint: PICTURE,
   tvideo: VIDEO, ivideo: VIDEO, vedit: VIDEO, lipsync: VIDEO,
   music: ["duration", "num_samples", "seed", "response_format", "instrumental"],
   remix: ["duration", "response_format", "music_mode", "strength", "repainting_start", "repainting_end"],
   tts: ["voice", "language", "speed", "response_format"], transcribe: ["language"],
-  trim: PIECE, extractaudio: PIECE, trimvideo: PIECE,
+  trim: PIECE, extractaudio: PIECE, trimvideo: PIECE, overlayvideo: ["scale", ...SPOT, "start"],
+  lettering: SPOT, vlettering: SPOT,
   llm: ["temperature", "showThinking"], resize: ["width", "height"],
 };
 

@@ -21,6 +21,17 @@ export function sourceSize(node, graph) {
   try { return headerSize(dataUrlBytes(url).bytes); } catch { return null; }
 }
 
+/** Ideogram 4.6 gives an edit the size of its picture, and a picture of more pixels than this costs what the largest listed size does. */
+const SOURCE_SIZED = "ideogram/v4.6", SOURCE_PIXELS = 2048 * 2048, LARGEST = "4096x4096";
+
+/** The size in the price list that counts for a picture sent with `size`. sizeOf(): the size { w, h } of its source, null when it is not known. */
+export function pricedSize({ id }, type, size, sizeOf, guess) {
+  if (id !== SOURCE_SIZED || type === "image" || size !== "auto") return size;
+  const source = sizeOf();
+  if (!source) guess("the price follows the size of the picture, which is not known: this is the least");
+  return source && source.w * source.h > SOURCE_PIXELS ? LARGEST : size;
+}
+
 /** The pixels of the source as it goes out: within the model's limit. null when they are not known. */
 function sentPixels(model, fields, size) {
   if (!size) return null;
@@ -67,6 +78,15 @@ export function blockPrice(model, rows, fields, size, guess) {
   if (target == null && pixels == null) guess("the price follows the size of the picture, which is not known: this is the least");
   if (new Set(prices).size > 1) guess(algorithm ? `the catalog lists no price for the algorithm "${algorithm}"` : "the step names no algorithm, and they have different prices");
   return Math.max(...prices);
+}
+
+/** The price of one picture by the size of the result, for a list of bands (Bria Upscale Exact). The least when nobody knows the size. */
+export function bandPrice(model, fields, size, guess) {
+  const { bands, starting_at: least } = model.pricing, pixels = sentPixels(model, fields, size);
+  const band = pixels == null ? null : bands.find((b) => pixels * upscaleFactor(model, fields) ** 2 / 1e6 <= b?.max_output_megapixels);
+  if (band) return above(band.usd_per_image);
+  guess("the price follows the size of the picture, which is not known: this is the least");
+  return above(least);
 }
 
 /** The price of a 3D model by the started megapixels of its picture, or null when it has another kind of price. */

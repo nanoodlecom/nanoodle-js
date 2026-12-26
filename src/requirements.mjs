@@ -18,11 +18,12 @@ import { NO_CLIP, NO_SONG, NO_WISH } from "./linked-sound.mjs";
 import { checkHeldRecording } from "./long-recording.mjs";
 import { loraParams } from "./lora.mjs";
 import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
-import { checkLinks, checkVideoLinks } from "./link-only.mjs";
+import { checkLinks, checkVideoLinks, textKind } from "./link-only.mjs";
 import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
-import { checkJsonSettings, checkPaintModel, placePictures, planPictures } from "./model3d-request.mjs";
+import { checkJsonSettings, checkMeshes, checkPaintModel, placePictures, planPictures } from "./model3d-request.mjs";
 import { checkNeeds, checkPortCap } from "./model-needs.mjs";
 import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, PROMPT_OPTIONAL_RE, ruleFor } from "./model-rules.mjs";
+import { checkMusicFiles } from "./music-files.mjs";
 import { checkMaskSource } from "./mask.mjs";
 import { checkEachOption } from "./open-options.mjs";
 import { inputMedia } from "./public-link.mjs";
@@ -36,9 +37,12 @@ import { checkSpeechTexts, textsToSpeak } from "./speech-parts.mjs";
 import { checkNames, splitText } from "./split-text.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
 import { transcriptFields, transcriptSource } from "./transcript.mjs";
+import { savedDrawing } from "./saved-drawing.mjs";
 import { choiceOptions, jsNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
-import { checkQuote, checkVideoPorts, checkVideoWires, videoEntry } from "./video-reference.mjs";
+import { needsVideoList, noVideoList } from "./video-jobs.mjs";
+import { checkOverlayStart, NO_LOWER, NO_UPPER } from "./video-overlay.mjs";
+import { checkQuote, checkVideoPorts, checkVideoWires, shotsForPrompt, videoEntry } from "./video-reference.mjs";
 import { checkVoiceSample } from "./voice-sample.mjs";
 
 const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio input";
@@ -52,6 +56,7 @@ const REQUIRED_PORTS = {
   vedit: { video: VIDEO },
   vframes: { video: VIDEO },
   trimvideo: { video: VIDEO },
+  overlayvideo: { video: NO_LOWER, top: NO_UPPER },
   extractaudio: { video: VIDEO },
   soundtrack: { video: VIDEO, audio: AUDIO },
   trim: { audio: AUDIO },
@@ -78,6 +83,7 @@ const NO_PROMPT = {
   game: "no game idea — describe the game to build, or the change to make",
   draw2d: "nothing to draw — describe the drawing, or the change to make",
   build3d: "nothing to build — describe the 3D model, or the change to make",
+  tvideo: "no prompt — describe the video to generate",
   inpaint: "no prompt — say what to paint into the masked area",
   music: "no prompt — describe the track",
   tts: "no text — give the Speech node something to say",
@@ -87,7 +93,7 @@ const NO_PROMPT = {
 const VIDEO_STEPS = new Set(["tvideo", "ivideo", "vedit", "lipsync"]);
 const IMAGE_STEPS = new Set(["image", "edit", "inpaint"]);
 const EXTRA_JSON_STEPS = new Set(["music", "tts", "remix"]);
-const PROMPT_STEPS = new Set(["llm", "game", "image", "tvideo", ...Object.keys(NO_PROMPT)]);
+const PROMPT_STEPS = new Set(["llm", "game", "image", ...Object.keys(NO_PROMPT)]);
 
 /** Local steps that can tell from their settings alone that they will fail: the fields, and the check. */
 const SETTINGS_CHECK = {
@@ -174,9 +180,10 @@ export function deliveredLists(inp) {
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, picture?: () => object, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, meshes?: (port: string) => string[], picture?: () => object, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean }} given
  *   media: what a port will carry, where the graph already holds it.
- *   link: whether a port brings a "file", an "http" or an "https" link, where that is known.
+ *   link: whether a port brings a "file", a "drawn" picture, an "http" or an "https" link or "words", where that is known (link-only.mjs).
+ *   meshes: the kinds of 3D file that input steps bring to a port, "" where nobody knows.
  *   picture: what is known of the picture on the port `image` (known-picture.mjs).
  *   spoken: the text of a Speech step that is known although a wire brings it.
  *   textWired: whether a wire takes the text of a Document input.
@@ -184,7 +191,7 @@ export function deliveredLists(inp) {
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, picture = () => ({}), spoken, pending = new Set(), catalog = null, textWired = false }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, meshes = () => [], picture = () => ({}), spoken, pending = new Set(), catalog = null, textWired = false }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -211,23 +218,29 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (type === "game" && known("game") && !has("game") && filled(f.game) && !/^\s*(?:<|data:|https?:)/i.test(f.game)) {
     throw new NanoodleError("the saved game is neither a page nor a link to one — choose the .html file again", { code: "invalid-input" });
   }
+  if (type === "draw2d" && isDataUrl(media.get("drawing"))) savedDrawing(media.get("drawing"));
 
   if (type === "lipsync" && known("model") && avatarNeedsPortrait(catalog, f.model) && !has("image")) throw missing(IMAGE);
   const row = known("model") && (IMAGE_STEPS.has(type) || VIDEO_STEPS.has(type)) ? catItem(catalog, VIDEO_STEPS.has(type) ? "video" : "image", modelId(node)) : null;
   if (row && type === "image") checkNeeds(type, row);
   if (type === "edit") checkEditImages(node, { known, has, ports, lists, pending, catalog, row });
   for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
+  let shots = type === "tvideo" && has("multi_prompt"); // some models take them in place of the prompt
   if (VIDEO_STEPS.has(type) && known("model", "modelOpts")) {
     const entry = videoEntry(catalog, modelId(node)), wired = [...ports.keys()].filter(has);
+    shots &&= shotsForPrompt(type, entry, modelOpts(node), wired);
     checkEachOption(node, pending, catalog, (opts) => {
+      if (!row && needsVideoList(type, modelId(node), opts)) throw noVideoList(catalog, modelId(node));
       checkVideoPorts(type, entry, opts, wired);
       if (row) checkNeeds(type, row);
       checkQuote(entry, opts);
-      checkVideoWires(type, entry, opts, wired, media);
+      checkVideoWires(type, entry, opts, wired, { values: media, fields: f, hasPrompt: hasPortOrField("prompt") });
       checkVideoLinks(type, entry, opts, wired, link);
     });
   }
   checkLinks(type, node, { has, known, link, catalog });
+  if (type === "music" && known("model")) checkMusicFiles(node, { has, known, link: (port) => link(port) ?? textKind(media.get(port)), catalog });
+  if (type !== "model3d" || known("model")) checkMeshes({ type, name: node.name }, modelId({ type, fields: f }), { ports: ports.keys(), meshes, link, catalog });
   if (type === "tts" && known("model")) {
     const text = spoken ?? (known("prompt") ? f.prompt : null);
     checkSpeechTexts(textsToSpeak({ ...node, type }, String(text ?? ""), { catalog }));
@@ -262,7 +275,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (type === "mask" && known("from")) checkMaskSource(picture(), f.from);
   if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), lists, limits: decideLimits(catalog, modelId({ type, fields: f })) });
   if (type === "model3d" && known("model")) checkModel3d(f, { known, has, ports, count, hasPortOrField, catalog });
-  const alone = type === "inpaint" && known("model") && takesNoPrompt(catalog, f.model);
+  const alone = shots || (type === "inpaint" && known("model") && takesNoPrompt(catalog, f.model));
   if (PROMPT_STEPS.has(type) && !alone && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
 
   const step = { ...node, type, fields: f };
@@ -317,6 +330,7 @@ function checkHeldMedia(type, f, { media, ports, known, catalog }) {
     const typed = (field) => (known(field) ? String(f[field] ?? "").trim() : "");
     checkKnownRequest(held("document"), typed("prompt"), [typed("system"), ...["audio", "video"].map((port) => held(port).slice(held(port).indexOf(",") + 1))]);
   }
+  if (type === "overlayvideo" && known("start")) checkOverlayStart(f.start, held("video"));
   if (known("model")) checkHeldLength({ type, fields: f }, media, catalog);
   if (type === "transcribe" && known("model")) checkHeldRecording(held("audio"), { model: modelId({ fields: f }), row: catItem(catalog, "audio", f.model) });
   // Other steps make a picture smaller. This one's has to keep the size of its mask.
@@ -412,7 +426,7 @@ function checkModel3d(f, { known, has, ports, count, hasPortOrField, catalog }) 
   }
   if (has("model")) return;
   const fromScratch = MESH_MODE_MODELS.has(model) && !(known("modelOpts") && opts.input_mode === "mesh");
-  if (takes.mesh && !fromScratch) throw missing("Connect a model first.");
+  if (takes.mesh && !fromScratch) throw missing("Connect a 3D file first.");
   const image = takes.image && wired.length > 0, prompt = takes.text && hasPortOrField("prompt");
   if (!image && !prompt) {
     throw missing(!takes.text ? "Connect an image first." : !takes.image ? "Add a prompt first." : "Add a prompt or connect an image first.");

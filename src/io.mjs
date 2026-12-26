@@ -1,11 +1,12 @@
 import { isAnswer, isRunIf } from "./branches.mjs";
-import { model3dInputMods, takesNoPrompt } from "./catalog.mjs";
+import { model3dInputMods, modelId, modelOpts, takesNoPrompt } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { displayName, lockedNode, nodeName, optionalNode, outputPorts, topoSort, wiredFramesFloor, MAX_FRAMES, soundPorts } from "./graph.mjs";
+import { displayName, lockedNode, nodeName, optionalNode, outputPorts, topoSort, wiredFramesFloor, MAX_FRAMES, keyframePorts, soundPorts } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
-import { INPUT_SPECS, SETTING_SPECS, mixSettings } from "./io-specs.mjs";
+import { INPUT_SPECS, SETTING_SPECS, keyframeSetting, mixSettings } from "./io-specs.mjs";
 import { savedFields } from "./texture-recipe.mjs";
+import { shotsForPrompt, videoEntry } from "./video-reference.mjs";
 import { MEDIA_INPUT_KINDS, choiceOptions, fieldValue, scalarText, wholeNumber } from "./values.mjs";
 
 export { INPUT_SPECS, SETTING_SPECS, MEDIA_INPUT_KINDS };
@@ -89,11 +90,11 @@ export function deriveInputs(graph, catalog = null) {
     // so runs use the stored values.
     if (lockedNode(n)) continue;
     if (n.type === "model3d") {
-      const mods = model3dInputMods(catalog, n.fields.model);
+      const mods = model3dInputMods(catalog, n.fields.model), wired = fed(n.id, "model"); // a wire may name a model that needs something else
       if (mods.image && !fed(n.id, "image") && (mods.mesh || !mods.text || catalog || n.fields.image)) {
-        entries.push(mk(n, "image", "Image", "image", mods.text || mods.mesh));
+        entries.push(mk(n, "image", "Image", "image", mods.text || mods.mesh || wired));
       }
-      if (mods.text && !fed(n.id, "prompt")) entries.push(mk(n, "prompt", "Prompt", "textarea", mods.image));
+      if (mods.text && !fed(n.id, "prompt")) entries.push(mk(n, "prompt", "Prompt", "textarea", mods.image || wired));
       continue;
     }
     if (n.type === "inpaint") {
@@ -124,7 +125,9 @@ export function deriveInputs(graph, catalog = null) {
     if (!specs) continue;
     for (const s of specs) {
       if (fed(n.id, s.f)) continue;
-      const optional = s.optional || (n.type === "endpoint" && s.f === "prompt" && ["text", "image", "audio", "video"].some((port) => fed(n.id, port)));
+      // A list of shots takes the place of the prompt at some models.
+      const shots = n.type === "tvideo" && !fed(n.id, "model") && fed(n.id, "multi_prompt") && shotsForPrompt(n.type, videoEntry(catalog, modelId(n)), modelOpts(n), ["multi_prompt"]);
+      const optional = s.optional || shots || (n.type === "endpoint" && s.f === "prompt" && ["text", "image", "audio", "video"].some((port) => fed(n.id, port)));
       // The public link of a 3D input stands in for the file.
       const def = n.type === "mupload" ? String(n.fields.url ?? "").trim() || undefined : s.def;
       entries.push(mk(n, s.f, s.label, s.kind, optional, def));
@@ -338,10 +341,13 @@ export function deriveSettings(graph) {
     if (n.unknown) continue;
     let specs = SETTING_SPECS[n.type];
     if (!specs) continue;
+    if (n.type === "vedit") specs = [...specs, ...keyframePorts(wires.ports(n.id)).map(keyframeSetting)];
     if (n.type === "mixaudio") specs = [...specs, ...soundPorts(wires.ports(n.id)).flatMap(mixSettings)];
     const preset = n.type === "slice-3d" && fieldValue(n, "preset") === "character" ? CHARACTER_SLICE_DEFAULTS : {};
     for (const s of specs) {
       if (wires.fed(n.id, s.f)) continue; // wired knob is decided upstream
+      const isSet = (field) => String(n.fields[field] ?? "") !== "";
+      if ((s.onlySet && !isSet(s.f)) || s.unlessSet?.every((field) => isSet(field) || wires.fed(n.id, field))) continue;
       const cur = n.fields[s.f];
       const fallback = s.kind === "number" && preset[s.f] != null ? String(preset[s.f]) : preset[s.f] ?? s.def;
       // vframes frames is shape-affecting — never offer a floor below the highest wired frameK
@@ -355,7 +361,7 @@ export function deriveSettings(graph) {
         ...(s.open ? { open: true } : {}),
         ...(min != null ? { min } : {}),
         ...(s.max != null ? { max: s.max } : {}),
-        ...(s.when ? { when: [...s.when] } : {}),
+        ...(s.when && !(s.always && wires.fed(n.id, s.always)) ? { when: [...s.when] } : {}),
         title: displayName(n),
         ...(lockedNode(n) ? { locked: true } : {}), // listed for reading; run() refuses to override it
       });

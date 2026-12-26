@@ -175,7 +175,7 @@ test("the node tables in SPEC-format.md are conformance/nodes.json", () => {
       for (const common of ["timeoutMs", "optional"]) known.delete(common);
       if (node.wireableFieldFamilies?.some((p) => new RegExp(p).test("modelOpts.quality"))) known.add("modelOpts.<key>");
       // Fields that only the file can set, so that nodes.json does not list them.
-      for (const fixed of { decide: ["branch"], vedit: ["keyframeTime"], edit: ["matchSource"], inpaint: ["matchSource"], split: ["names"] }[type] ?? []) known.add(fixed);
+      for (const fixed of { decide: ["branch"], edit: ["matchSource"], inpaint: ["matchSource"], split: ["names"] }[type] ?? []) known.add(fixed);
       assert.deepEqual(names(fields).sort(), [...known].sort(), type + " fields");
     }
   }
@@ -187,7 +187,8 @@ test("the settings table in SPEC-io.md is conformance/nodes.json", () => {
   const show = (v) => (v == null ? "—" : v === "" ? "blank" : "`" + String(v).replaceAll("\n", "\\n") + "`");
   const allowed = (s) => (s.options ? (s.open ? "suggested: " : "") + s.options.map((o) => o || "blank").join(", ")
     : s.min != null ? (s.max != null ? `${s.min} to ${s.max}` : `${s.min} or more`)
-    : s.kind === "boolean" ? "true, false" : "—") + (s.when ? ` (when ${[s.when].flat().join(" is ")})` : "");
+    : s.kind === "boolean" ? "true, false" : "—") + (s.when ? ` (when ${[s.when].flat().join(" is ")}${s.always ? ` or ${s.always} is wired` : ""})` : "")
+    + (s.onlySet ? " (when the workflow sets it)" : s.unlessSet ? ` (unless ${s.unlessSet.join(" and ")} ${s.unlessSet.length > 1 ? "are" : "is"} set)` : "");
   const expected = Object.entries(NODES).flatMap(([type, node]) => [...node.settings, ...(node.conditionalSettings ?? [])]
     .filter((s) => s.field !== "model" || s.default)
     .map((s) => `| \`${type}\` | ${s.field} | ${s.kind} | ${show(s.default)} | ${allowed(s)} |`));

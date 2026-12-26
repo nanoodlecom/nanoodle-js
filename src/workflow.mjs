@@ -1,9 +1,9 @@
 import { NanoodleError, RunError, UnsupportedNodeError, fileErrorCode } from "./errors.mjs";
 import { enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline } from "./deadline.mjs";
 import { NODE_TYPES, assertNodeRecord, displayName, isFieldWire, lockedNode, materialize, optionalNode, topoSort, wireIssue } from "./graph.mjs";
-import { COMPETING_INPUT_WIRES, conditionalNodes, linksBy, staticCompetingInputIssues } from "./input-wires.mjs";
+import { canOmitOutput, COMPETING_INPUT_WIRES, conditionalNodes, linksBy, staticCompetingInputIssues } from "./input-wires.mjs";
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
-import { MODEL_KINDS } from "./catalog.mjs";
+import { MODEL_KINDS, modelOpts } from "./catalog.mjs";
 import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph, TEXT_PORT } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
@@ -17,7 +17,7 @@ import { limitsMatter } from "./long-recording.mjs";
 import { checkStillRender, isStillRender } from "./missing-outputs.mjs";
 import { withModelLists } from "./model-lists.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
-import { isMeshLink, moveViews } from "./model3d-request.mjs";
+import { isMeshLink, moveViews, wiredMeshes } from "./model3d-request.mjs";
 import { checkWrittenLink, LINKED_SOUND_STEPS } from "./own-links.mjs";
 import { PaidParts } from "./paid-parts.mjs";
 import { SHORTEST_SPEECH } from "./prompt-caps.mjs";
@@ -30,9 +30,11 @@ import { knownPicture } from "./known-picture.mjs";
 import { opensRunIf } from "./run-only-if.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
+import { isSettingPort } from "./setting-ports.mjs";
 import { isAnswer, isRunIf, planBranches } from "./branches.mjs";
 import { savedFields } from "./texture-recipe.mjs";
 import { coerceInput, coerceSetting, normalizeFields, settingValueProblem, storedFieldValue, wiredFieldValue } from "./values.mjs";
+import { needsVideoList } from "./video-jobs.mjs";
 import { JSON_PORTS } from "./video-reference.mjs";
 
 export { RunResult };
@@ -110,7 +112,7 @@ const CHECKED_LATER = {
     audio: ["trim", "mixaudio", "tts", "vlettering", "lipsync", "game", "transcribe", "remix", "vedit"],
     refaudio: ["tvideo", "ivideo", "vedit"], presenter_audio: ["tvideo", "vedit"], guest_audio: ["tvideo", "vedit"],
   },
-  vupload: { video: ["trimvideo", "extractaudio", "vframes", "vlettering"], vid: ["game"] },
+  vupload: { video: ["trimvideo", "overlayvideo", "extractaudio", "vframes", "vlettering"], top: ["overlayvideo"], vid: ["game"] },
   mupload: { mesh: ["game", "build3d"] },
 };
 
@@ -160,11 +162,11 @@ function svgFrom(link, byId, fields, pending) {
   return makes && SVG_MODELS.has(String(fields.get(node).model ?? "").trim()) ? "result" : null;
 }
 
-/** What the wires into the fields of this step are sure to bring. */
+/** What the wires into the fields of this step are sure to bring. The settings that plannedSettings reads are not among them. */
 function broughtFields(node, wires, textOf, own, defaults) {
   const brought = {};
   for (const { to: { port } } of wires) {
-    const text = broughtTo(port, wires, textOf);
+    const text = isSettingPort(node.type, port) ? undefined : broughtTo(port, wires, textOf);
     if (text === undefined) continue;
     brought[port] = text === null ? storedFieldValue(node, port, own[port], { defaults }) : wiredFieldValue(node, port, text);
     if (port === "timeoutMs") normalizeTimeoutMs(brought[port], `node ${node.id} timeoutMs`);
@@ -202,7 +204,7 @@ async function checkTools(tools, signal) {
   for (const { node, tool, byLook } of tools) {
     if (signal.aborted) return;
     if (!answers.has(tool)) {
-      try { answers.set(tool, await missingTool(tool, { signal })); }
+      try { answers.set(tool, await missingTool(tool, { signal, step: displayName(node) })); }
       catch (e) {
         if (signal.aborted) return;
         throw e;
@@ -453,8 +455,9 @@ export class Workflow {
     for (const n of graph.nodes) {
       if (n.type !== "mupload" || pending.get(n.id).has("model")) continue;
       const own = fields.get(n.id), source = forNode(n.id, () => meshSource(own));
-      // An empty value given for this run also takes the link away.
-      if (!suppliedInputs.some(({ entry }) => entry.nodeId === n.id)) own.model = source;
+      // An empty value given for this run also takes the link away. A file has another name than the saved one.
+      if (suppliedInputs.some(({ entry }) => entry.nodeId === n.id)) delete own.modelFile;
+      else own.model = source;
       own.url = "";
     }
     const blank = this._fillInputs(fields, new Set(suppliedInputs.map(({ entry }) => entry)), defaults);
@@ -464,7 +467,9 @@ export class Workflow {
       const known = { stepOf: (id) => byId.get(id), fieldsOf: (id) => fields.get(id), isFilled: (id) => inbound.get(id).length > 0 };
       checkJoins((link) => opensRunIf(link, known));
     }
-    const lacking = blank.find(({ nodeId }) => !conditional.has(nodeId));
+    // A list of shots can take the place of the prompt. Whether it does, the entry of the model says (requirements.mjs).
+    const hasShots = (id) => inbound.get(id).some(({ to }) => to.port === "multi_prompt");
+    const lacking = blank.find(({ nodeId, field }) => !conditional.has(nodeId) && !(field === "prompt" && hasShots(nodeId)));
     if (lacking) throw new NanoodleError(`missing required input "${lacking.key}" (${lacking.nodeId}.${lacking.field})`, { code: "missing-input", nodeId: lacking.nodeId });
 
     // A wired timeout is read when it arrives.
@@ -473,7 +478,7 @@ export class Workflow {
     // Steps the run is sure to reach, and whose failure is sure to fail it.
     const isCertain = (n) => !conditional.has(n.id) && fields.get(n.id).onError !== "skip", certain = graph.nodes.filter(isCertain);
     const settled = new Map(graph.nodes.map((n) => [n.id, { node: { ...n, fields: fields.get(n.id) }, pending: pending.get(n.id) }]));
-    const pictures = { wiresTo: (id) => inbound.get(id), settled, held: (wire) => heldMedia(wire, byId, fields, pending) };
+    const pictures = { wiresTo: (id) => inbound.get(id), settled, held: (wire) => heldMedia(wire, byId, fields, pending), catalog };
     const textOf = ({ from }) => sureText(byId.get(from.node), from.port, fields.get(from.node), inbound.get(from.node).length > 0);
     for (const l of graph.links) {
       if (!isMeshLink(byId.get(l.to.node), l, () => textOf(l))) continue;
@@ -498,9 +503,12 @@ export class Workflow {
       const heard = n.type === "transcribe" && inbound.get(n.id).filter((l) => l.to.port === "audio").map((l) => heldMedia(l, byId, fields, pending)).find(isDataUrl);
       return !!heard && limitsMatter(modelOf(n) ?? "", heard.length * 3 / 4);
     };
-    const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(brings), catalog, countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)) || isLong(n));
+    // Only the entry of a model says how to ask for some jobs of a video, and what becomes of the prompt beside a list of shots.
+    const isListedJob = (n) => needsVideoList(n.type, modelOf(n), modelOpts({ fields: fields.get(n.id) })) || inbound.get(n.id).some((l) => l.to.port === "multi_prompt" && brings(l));
+    const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(brings), catalog, countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)) || isLong(n) || isListedJob(n));
     const isJoined = (n) => n.type === "tts" && textsToSpeak({ type: n.type, fields: { model: modelOf(n) } }, spokenText(n), { catalog }).length > 1;
-    const linkAt = sureLinks(order, { ...planned, isOpened: (link) => !opensAll && isLocalLink(link), isJoined });
+    // A game can lack each of its pictures.
+    const isSure = ({ from: { node, port } }) => { const source = byId.get(node); return isCertain(source) && source.type !== "game" && !canOmitOutput(source, port); };
     // A Decide or Compare can pass on nothing but its answer, an optional text can be blank, and an endpoint can return something else.
     const bringsText = (wire) => {
       const source = byId.get(wire.from.node), text = textOf(wire);
@@ -516,7 +524,7 @@ export class Workflow {
     for (const n of certain) {
       // The editor looks this far ahead for a film, which may stand behind steps that cost money. The others are free,
       // and what they cannot do is certain.
-      const looksAhead = ["vlettering", "dupload", "split", "compare"].includes(n.type);
+      const looksAhead = ["vlettering", "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
       const brought = looksAhead ? forNode(n.id, () => broughtFields(n, fieldWires(n), textOf, fields.get(n.id), defaults)) : {};
       const model = modelOf(n), stored = fields.get(n.id), unlisted = isUnlisted(n), isWaiting = unlisted && !isLast;
       let set = { fields: stored, known: new Set() };
@@ -526,13 +534,16 @@ export class Workflow {
       if (isWaiting) later.add("model"); // its list is asked for next, and then all this is checked again
       settled.set(n.id, { node: { ...n, fields: { ...set.fields, ...brought } }, pending: later });
     }
+    const linkAt = sureLinks(order, { fieldsOf: (id) => settled.get(id).node.fields, isPending: (id, field) => settled.get(id).pending.has(field), wiresTo: planned.wiresTo,
+      isOpened: (link) => !opensAll && isLocalLink(link), isJoined, isSure });
     const tools = [], films = [], sounds = [];
     const stillOf = (id) => (isStillRender(id, planned) ? byId.get(id).type : undefined);
     for (const n of certain) {
       const { node, pending: later } = settled.get(n.id), own = node.fields;
       const wires = inbound.get(n.id).filter((l) => !isField(n, l));
       const ports = new Map(wires.map((l) => [l.to.port, brings(l)]));
-      const media = new Map(wires.map((l) => [l.to.port, ["split", "compare"].includes(n.type) ? textOf(l) : heldMedia(l, byId, fields, pending)]));
+      const heldBy = { split: textOf, compare: textOf, music: (l) => broughtTo(l.to.port, wires, textOf) }[n.type] ?? ((l) => heldMedia(l, byId, fields, pending));
+      const media = new Map(wires.map((l) => [l.to.port, heldBy(l)]));
       const svg = new Map(wires.map((l) => [l.to.port, svgFrom(l, byId, fields, pending)]).filter(([, from]) => from));
       const lists = new Map();
       for (const { from, to } of wires) {
@@ -541,7 +552,8 @@ export class Workflow {
       }
       // The ports of a 3D step show the sides of the saved model.
       const sides = n.type === "model3d" && forNode(n.id, () => moveViews(Object.fromEntries(ports), fields.get(n.id).model, own.model, catalog));
-      const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, link: (port) => linkAt(n.id, port), picture: () => knownPicture(n.id, pictures), pending: later, catalog,
+      const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, link: (port) => linkAt(n.id, port),
+        meshes: (port) => wiredMeshes(wires.filter((l) => l.to.port === port && brings(l)), (id) => byId.get(id), (id) => (inbound.get(id).length ? null : fields.get(id))), picture: () => knownPicture(n.id, pictures), pending: later, catalog,
         spoken: spokenBy(n), taken: new Set(outbound.get(n.id).map((l) => l.from.port)), textWired: outbound.get(n.id).some((l) => l.from.port === "text") };
       try {
         if (NODE_TYPES[n.type].network && !opensAll) {

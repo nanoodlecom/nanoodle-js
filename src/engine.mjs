@@ -14,7 +14,7 @@ import { isLocalLink } from "./local-link.mjs";
 import { soundFor } from "./local-media.mjs";
 import { readFileOfKind, redactUrl } from "./media.mjs";
 import { checkMissingFiles, checkStillRender } from "./missing-outputs.mjs";
-import { isMeshLink, meshReaders, moveViews } from "./model3d-request.mjs";
+import { isMeshLink, meshReaders, moveViews, wiredMeshes } from "./model3d-request.mjs";
 import { withModelLists } from "./model-lists.mjs";
 import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
@@ -37,7 +37,7 @@ export const DEFAULT_MAX_CONCURRENCY = 32;
 /** The data inputs that take text, with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
 export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list)$/;
 /** What a file has to be for a port that takes one: the first part of its type. */
-const kindOfPort = (port) => (/audio/.test(port) ? "audio" : /vid/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
+const kindOfPort = (port) => (/audio|music/.test(port) ? "audio" : /vid|^top$/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
 /** The ports that take a whole list of pictures. */
 const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d", "game"]);
@@ -653,6 +653,7 @@ class GraphRun {
       sound: soundFor(this.outbound.get(n.id).filter((link) => !isRunIf(link)).map((link) => this.byId.get(link.to.node)?.type)),
       textWired: this.outbound.get(n.id).some((link) => link.from.port === "text"),
       meshReaders: meshReaders(this.outbound.get(n.id), (id) => this.byId.get(id)),
+      heldMeshes: (port) => wiredMeshes(this.inbound.get(n.id).filter(({ to }) => to.port === port), (id) => this.byId.get(id), (id) => (this.inbound.get(id).length ? null : this.fields.get(id))),
       // The inputs whose sound was cut here. A request gets a smaller copy of it.
       cuts: new Set(this.inbound.get(n.id).filter(({ from }) => /^(?:trim|extractaudio)$/.test(this.byId.get(from.node).type)).map(({ to }) => to.port)),
       progress,

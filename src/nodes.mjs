@@ -18,7 +18,7 @@ import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, requestTooLarge
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
-  compositeImages, depthShiftVideo, mixSounds, trimVideo, videoStills,
+  compositeImages, depthShiftVideo, mixSounds, overlayVideo, trimVideo, videoStills,
 } from "./local-media.mjs";
 import { modelImage, pictureSize } from "./image-fit.mjs";
 import { throwIfAborted } from "./deadline.mjs";
@@ -39,13 +39,16 @@ import { runEndpoint } from "./endpoint.mjs";
 import { checkDocumentFits, documentText, documentTooMuch, withDocument } from "./documents.mjs";
 import { splitText } from "./split-text.mjs";
 import { headless } from "./ffmpeg.mjs";
-import { maskImage } from "./mask.mjs";
+import { maskImage, turnedMask } from "./mask.mjs";
+import { withMusicFiles } from "./music-files.mjs";
+import { ownMask } from "./own-mask.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { orPlain, ownSides, plainQr } from "./qr-code.mjs";
 import { picturesAsked } from "./picture-sets.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { transcriptFields, transcriptSource, transcriptText } from "./transcript.mjs";
-import { portName, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withVideoWires } from "./video-reference.mjs";
+import { jobOptions, soundJobOpts, videoJobRow } from "./video-jobs.mjs";
+import { portName, shotsForPrompt, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withShotSecs, withVideoWires } from "./video-reference.mjs";
 import { withVoiceSample } from "./voice-sample.mjs";
 import { framePlayer } from "./game-frame.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
@@ -333,7 +336,7 @@ async function imageRequest(n, ctx, source) {
   return { size, n: picturesAsked(n, row), extra: Object.assign(e, own) };
 }
 
-/** The request keys of a Music, Speech or Remix step. */
+/** The request keys of a Speech or Remix step. */
 function soundParams(n, ctx) {
   return ownSettings(n, ctx, audioParams(n, catItem(ctx?.catalog, "audio", mdl(n))));
 }
@@ -402,32 +405,33 @@ function videoJob(n, inp, ctx) {
  * over what is saved. The client copies `extra` into the request as it is.
  */
 function videoOpts(n, inp, ctx) {
-  const row = catItem(ctx?.catalog, "video", mdl(n)), { saved } = videoJob(n, inp, ctx);
-  const own = ownSettings(n, ctx, videoSettings(n, row, saved));
+  const row = catItem(ctx?.catalog, "video", mdl(n)), { entry, saved } = videoJob(n, inp, ctx), job = videoJobRow(n.type, row, saved);
+  const kept = jobOptions(row, job, saved);
+  const own = ownSettings(n, ctx, videoSettings(withShotSecs(n, entry, saved, inp.multi_prompt), job, kept));
   // An avatar has no ports for the files that can come with a video.
-  return { ...own, lora: loraParams(n, row), extra: { ...saved, ...own }, wantAssets: n.type !== "lipsync" };
+  return { ...own, lora: loraParams(n, row), extra: { ...kept, ...own }, wantAssets: n.type !== "lipsync" };
 }
 
 /** The wires that only some models take, as this one takes them. Says what is left out. */
 function extraWires(n, inp, ctx) {
   const { entry, saved } = videoJob(n, inp, ctx);
-  return videoWires(n.type, entry, saved, inp, (message) => noteDropped(ctx, message));
+  return videoWires(n.type, entry, saved, inp, { fields: n.fields, note: (message) => noteDropped(ctx, message) });
 }
 
 /**
  * Post a video request with its extra wires. All its pictures are made to fit beside its clips and sounds.
  * @param {{ url: string, what: string }} [pictures.image] the picture the step always sends
- * @param {{ url: string, what: string }} [pictures.keyframe] a still for one moment of a clip
  */
-async function sendVideo(n, inp, ctx, opts, { image, keyframe, wires = extraWires(n, inp, ctx) } = {}) {
-  const none = { url: null, what: "" }, prompt = promptOf(n, inp);
+async function sendVideo(n, inp, ctx, opts, { image, wires = extraWires(n, inp, ctx) } = {}) {
+  const none = { url: null, what: "" }, { entry, saved } = videoJob(n, inp, ctx);
+  const prompt = shotsForPrompt(n.type, entry, saved, videoFilled(inp)) ? undefined : promptOf(n, inp);
   const stills = wires.filter((wire) => wire.kind === "image"), others = wires.filter((wire) => wire.kind !== "image");
-  const pictures = [image ?? none, keyframe ?? none, ...stills.map(({ port, value }) => ({ url: value, what: portName(port) }))];
+  const pictures = [image ?? none, ...stills.map(({ port, value }) => ({ url: value, what: portName(port) }))];
   const beside = { video: inlineLength(opts.videoDataUrl), audio: 0, text: textLength(prompt) };
   for (const { kind, value } of others) beside[kind] += inlineLength(value);
-  return videoOut(await sendPictures(n, pictures, beside, ctx, ([first, still, ...rest]) => {
-    const sent = withVideoWires(opts, [...others, ...stills.map((wire, i) => ({ ...wire, value: rest[i] }))]);
-    return ctx.video(mdl(n), prompt, still ? { ...sent, keyframes: [{ time: keyframeTimeOf(n), image_url: still }] } : sent, first);
+  return videoOut(await sendPictures(n, pictures, beside, ctx, ([first, ...rest]) => {
+    const sent = withVideoWires(entry, opts, [...others, ...stills.map((wire, i) => ({ ...wire, value: rest[i] }))]);
+    return ctx.video(mdl(n), prompt, sent, first);
   }));
 }
 
@@ -524,8 +528,8 @@ const STEPS = {
 
   async lettering(n, inp, ctx) {
     const { drawLettering } = await headless(() => import("./page-drawing.mjs"));
-    const { text, font, finish, color, backing, backgroundColor, shape } = n.fields, { material, background } = inp;
-    const settings = { text, font: word(font), finish: word(finish), color, backing: word(backing), backgroundColor, shape: word(shape) };
+    const { text, font, finish, x, y, color, backing, backgroundColor, shape } = n.fields, { material, background } = inp;
+    const settings = { text, font: word(font), finish: word(finish), x, y, color, backing: word(backing), backgroundColor, shape: word(shape) };
     return { image: await drawLettering(settings, { material, background }, mediaOpts(ctx)) };
   },
 
@@ -590,6 +594,10 @@ const STEPS = {
   async trimvideo(n, inp, ctx) {
     const { start, length, size } = n.fields;
     return { video: await trimVideo(inp.video, { start, length, size }, { ...mediaOpts(ctx), onProgress: ctx && ctx.progress }) };
+  },
+
+  async overlayvideo(n, inp, ctx) {
+    return { video: await overlayVideo(inp.video, inp.top, n.fields, { ...mediaOpts(ctx), onProgress: ctx && ctx.progress }) };
   },
 
   async extractaudio(n, inp, ctx) {
@@ -681,7 +689,10 @@ const STEPS = {
     // Match play.html maskToSource: composite mask onto black at the source's pixel size.
     // ctx.maskToSource lets a browser host inject its canvas compositor (handles JPEG/WebP
     // sources the pure-PNG path can't, where ffmpeg isn't an option).
-    const maskFor = (picture) => (ctx.maskToSource || maskToSource)(rawMask, picture, mediaOpts(ctx));
+    const maskFor = async (picture) => {
+      const mask = await (ctx.maskToSource || maskToSource)(rawMask, picture, mediaOpts(ctx));
+      return ownMask(mdl(n))?.black ? turnedMask(mask, mediaOpts(ctx)) : mask;
+    };
     const mask = await maskFor(source);
     const paint = (image, over) => ctx.image({ prompt, model: mdl(n), imageDataUrl: image, maskDataUrl: over, ...request, multi: true, items: true });
     if (source === original) return multiOut(await paint(source, mask), n.fields);
@@ -707,15 +718,12 @@ const STEPS = {
     const sp = item?.supported_parameters || {};
     if (inp.background) extra.background_image = inp.background;
     else if (item && !(sp.parameters || sp).background_image) delete extra.background_image;
-    // A model the catalog KNOWS lacks the keyframes param never receives one —
-    // neither the wire (below) nor a stored modelOpts copy from an earlier
-    // keyframes model. Catalog miss: unknowable, the blob rides as authored.
+    // A model the catalog KNOWS lacks the keyframes param never receives a
+    // stored modelOpts copy from an earlier keyframes model. Catalog miss:
+    // unknowable, the blob rides as authored.
     if (catItem(ctx && ctx.catalog, "video", n.fields.model) && !vEditTakesKeyframes(ctx && ctx.catalog, n.fields.model)) delete extra.keyframes;
-    // checkRequirements refuses a picture or a keyframe that the model does not take. client.video puts the keyframe
-    // over a copy in modelOpts.
-    const image = inp.image ? { url: inp.image, what: "character image" } : undefined;
-    const keyframe = inp.keyframe ? { url: inp.keyframe, what: "keyframe image" } : undefined;
-    return sendVideo(n, inp, ctx, opts, { image, keyframe });
+    // checkRequirements refuses a picture that the model does not take.
+    return sendVideo(n, inp, ctx, opts, inp.image ? { image: { url: inp.image, what: "character image" } } : {});
   },
 
   async lipsync(n, inp, ctx) {
@@ -736,11 +744,11 @@ const STEPS = {
     // Inline sound and picture share one request. The picture gives way; the sound is never cut to
     // make it fit, because the video would end in the middle of a sentence and be paid for.
     const picture = needsPortrait ? inp.image : null;
-    const own = videoOpts(n, inp, ctx), wires = extraWires(n, inp, ctx);
+    const own = videoOpts(n, inp, ctx), wires = extraWires(n, inp, ctx), { entry } = videoJob(n, inp, ctx);
     // Two people: each voice goes out under its own name, and neither is cut.
     if (wires.length) return sendVideo(n, inp, ctx, own, { image: { url: picture, what: "portrait image" }, wires });
     let portrait; // as it went out last
-    const post = (sound) => ctx.video(mdl(n), prompt, { [soundKey(sound)]: sound, ...own }, portrait);
+    const post = (sound) => ctx.video(mdl(n), prompt, soundJobOpts(entry, { [soundKey(sound)]: sound, ...own }), portrait);
     const submit = (sound, refused) => sendPictures(n, [{ url: picture, what: "portrait image" }], { audio: inlineLength(sound), text: textLength(prompt) }, ctx, ([image]) => {
       portrait = image;
       return post(sound);
@@ -765,8 +773,8 @@ const STEPS = {
   },
 
   async music(n, inp, ctx) {
-    const text = promptOf(n, inp);
-    return { audio: await ctx.audio(mdl(n), text, soundParams(n, ctx)) };
+    const text = promptOf(n, inp), row = catItem(ctx?.catalog, "audio", mdl(n));
+    return { audio: await ctx.audio(mdl(n), text, ownSettings(n, ctx, withMusicFiles(inp, audioParams(n, row), row))) };
   },
 
   async tts(n, inp, ctx) {
@@ -883,7 +891,7 @@ const STEPS = {
  * Every runner checks its requirements first, so callers that drive one directly are covered too.
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
-  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), catalog: ctx?.catalog, textWired: ctx?.textWired });
+  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, textWired: ctx?.textWired });
   if (NODE_TYPES[type].network || type === "endpoint") {
     await checkSoundLength(n, inp, ctx?.catalog, mediaOpts(ctx));
     return run(n, await withFittedSounds(n, inp, ctx, (message) => noteChanged(ctx, "sound-reduced", message)), ctx);
@@ -898,10 +906,10 @@ export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]
 }]));
 
 /**
- * Does this video-edit model take a wired keyframe still? True when its catalog entry
+ * Does this video-edit model take keyframes? True when its catalog entry
  * declares a `keyframes` array param (LTX-2.5 Shot Edit — the param is REQUIRED there:
- * 1–10 {time, image_url} objects, one per edited frame). Catalog miss → true (the
- * long-standing stance for wired media on this node: the wire was authored deliberately).
+ * 1–10 {time, image_url} objects, one per edited frame). Catalog miss → true (a
+ * saved list was authored deliberately).
  */
 export function vEditTakesKeyframes(catalog, model) {
   const m = catItem(catalog, "video", model);
@@ -910,10 +918,4 @@ export function vEditTakesKeyframes(catalog, model) {
   const pp = sp.parameters || sp;
   const kf = pp.keyframes;
   return !!(kf && kf.type === "array");
-}
-
-/** The node's keyframe timestamp in seconds (fields.keyframeTime; default 0). */
-export function keyframeTimeOf(n) {
-  const t = Number(n && n.fields && n.fields.keyframeTime);
-  return Number.isFinite(t) && t > 0 ? t : 0;
 }

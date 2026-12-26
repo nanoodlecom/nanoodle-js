@@ -61,20 +61,6 @@ export const GAME_BUILDERS = {
  */
 export const ASPECT_RATIO_MODELS = { "bria/fibo-generate-1.5/text-to-image": "1:1" };
 
-const LEVELS = ["low", "medium", "high"], GROUND = { values: ["auto", "opaque", "transparent"], default: "auto" };
-/**
- * Settings that the provider documents and its catalog leaves out, as of 2026-12-25: [ids, name → as supported_parameters has it].
- * What a catalog row declares itself comes first (image-options.mjs).
- */
-export const UNDECLARED_IMAGE_OPTIONS = [
-  [/^gpt-image-1$/, { quality: { values: LEVELS, default: "high" }, background: GROUND }],
-  [/^gpt-image-2$/, { quality: { values: LEVELS, default: "medium" } }],
-  [/^openai\/gpt-image-2\.5\//, { quality: { values: [...LEVELS, "xhigh", "max"], default: "high" }, background: GROUND }],
-  [/^ideogram\/vector$/, { vector_operation: { values: ["generate", "convert"], default: "generate" }, mode: { values: ["default", "simple"], default: "default", applies_to: ["convert"] } }],
-];
-
-/** Models that turn a picture into an SVG for another price than the one listed: it holds while the catalog lists `listed`, for any size. */
-export const CONVERSION_PRICES = { "ideogram/vector": { listed: 0.272, usd: 0.17 } };
 /** The listed price of these is for the quality they start with. A higher one costs more, and no list says how much. */
 export const QUALITY_PRICED_RE = /gpt-image/;
 /** With a LoRA these cost more than listed, and no list says how much. */
@@ -120,6 +106,11 @@ export const SVG_MODELS = new Set(["ideogram/vector", "recraft-ai/recraft-vector
 export const MESH_MODE_MODELS = new Set(["hyper3d/lowpoly"]);
 /** Models that make one kind of file, which is no GLB. */
 export const ONE_MESH_FORMAT = { "meshy/print/multi-color": "3MF", "tripo3d/splat": "SPLAT", "speridlabs/idol": "PLY" };
+/** The kinds of 3D file that a model reads, by the text of its inputs. Any file goes to one that says nothing. */
+export const MESH_KINDS = [
+  [/^tripo3d\/smart-segment\/model$/, ["GLB"]], [/^tripo3d\/smart-uv$/, ["GLB", "GLTF", "OBJ", "STL"]],
+  [/^(?:tripo3d\/(?:texture|convert|rig)$|meshy\/)/, ["GLB", "GLTF", "FBX", "OBJ", "STL"]], [/^hyper3d\/(?:lowpoly|rigging)$/, ["GLB", "FBX", "OBJ", "STL", "USDZ"]],
+];
 /** Models that make an FBX when their switch `quad` is on. */
 export const QUAD_FBX_RE = /^tripo3d\/(?:v2\.5|h3\.0|p2|convert)$/;
 

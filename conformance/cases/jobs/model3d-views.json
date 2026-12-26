@@ -1361,7 +1361,7 @@
       ],
       "links": []
     },
-    "expect": { "exit": 1, "runError": { "code": "missing-input", "message": { "$re": "model" } }, "refused": "v" }
+    "expect": { "exit": 1, "runError": { "code": "missing-input", "message": { "$re": "^Connect a 3D file first\\." } }, "refused": "v" }
   },
   {
     "name": "model-from-a-wire",

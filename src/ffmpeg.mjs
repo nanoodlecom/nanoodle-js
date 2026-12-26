@@ -56,6 +56,13 @@ export async function writeInput(dir, name, bytes, url = "") {
   return file;
 }
 
+/** Write a list of our own files for ffmpeg's concat demuxer, each with the seconds until the next one begins, and return its path. */
+export async function writeList(dir, parts) {
+  const list = path.join(dir, "list.txt");
+  await fsp.writeFile(list, `ffconcat version 1.0\n${parts.map(({ file, seconds }) => `file ${path.basename(file)}\nduration ${seconds.toFixed(6)}\n`).join("")}`);
+  return list;
+}
+
 /** Read what a program wrote. */
 export const readOutput = (file) => fsp.readFile(file);
 

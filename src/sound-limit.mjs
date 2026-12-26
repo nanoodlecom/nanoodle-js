@@ -1,12 +1,13 @@
 /** The longest sound that a video model takes. A longer one is refused by the provider, so it is not sent. */
 import { soundSeconds } from "./audio-ops.mjs";
-import { catItem, modelId } from "./catalog.mjs";
+import { catItem, modelId, modelOpts } from "./catalog.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { soundPorts } from "./fitted-sound.mjs";
 import { linkedSeconds } from "./linked-sound.mjs";
 import { dataUrlBytes, isDataUrl } from "./media.mjs";
 import { statedSeconds } from "./sound-files.mjs";
+import { isSoundJob, paramsOf, videoJobRow } from "./video-jobs.mjs";
 
 /** Encoders round a length up a little. */
 const SPARE_SECONDS = 0.2;
@@ -15,10 +16,14 @@ const SPARE_SECONDS = 0.2;
 const lengthsIn = (text) => [...String(text || "").matchAll(/(?:up to|at most|\d\s*[–-]|\bto)\s*(\d+)\s*(second|minute)s?\b/gi)]
   .map(([, count, unit]) => count * (/^m/i.test(unit) ? 60 : 1));
 
-/** The limit in seconds that a catalog row states, or null. maximum_billable_duration is none: a longer sound runs and costs no more. */
-function longestSound(row) {
+/**
+ * The limit in seconds that a catalog row states, or null. maximum_billable_duration is none for a plain avatar: a longer
+ * sound runs and costs no more. A model that also makes plain clips refuses it.
+ */
+function longestSound(type, row) {
   if (!row?.capabilities?.audio_input) return null;
-  const listed = row.supported_parameters || {}, params = listed.parameters || listed;
+  const listed = row.supported_parameters || {}, params = paramsOf(row), job = videoJobRow(type, row);
+  if (type === "lipsync" && job !== row && job.pricing.maximum_billable_duration > 0) return +job.pricing.maximum_billable_duration;
   for (const [key, value] of [row.pricing, listed].flatMap((list) => Object.entries(list || {}))) {
     if (/^max(?:imum)?_.*audio.*(?:seconds|duration)$/i.test(key) && +value > 0) return +value;
   }
@@ -28,9 +33,13 @@ function longestSound(row) {
   return lengthsIn(description)[0] ?? about.flatMap(lengthsIn).reduce((most, one) => Math.max(most, one), null);
 }
 
-/** The limit for this step, and the sounds that it holds for: the voices of an avatar and the sound of a video, but no references. */
+/**
+ * The limit for this step, and the sounds that it holds for: the voices of an avatar and the sound of a video, but no
+ * references. New lips for a clip end with the shorter of the two, so their sound can be longer.
+ */
 function limited(n, inp, catalog) {
-  const max = /^(?:tvideo|ivideo|vedit|lipsync)$/.test(n.type) ? longestSound(catItem(catalog, "video", modelId(n))) : null;
+  const row = /^(?:tvideo|ivideo|vedit|lipsync)$/.test(n.type) ? catItem(catalog, "video", modelId(n)) : null;
+  const max = row && !(n.type === "vedit" && isSoundJob(modelOpts(n), { params: paramsOf(row) })) ? longestSound(n.type, row) : null;
   if (!max) return { sounds: [] };
   const ports = new Set([...(n.type === "lipsync" ? ["audio"] : []), ...soundPorts(n, inp, catalog)]);
   return { max, sounds: [...ports].filter((port) => /^audio2?$/.test(port) && inp[port]).map((port) => inp[port]) };

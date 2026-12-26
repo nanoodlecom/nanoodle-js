@@ -14,6 +14,7 @@
 import { isAirModel } from "./air.mjs";
 import { modelId, modelOpts } from "./catalog.mjs";
 import { ASPECT_RATIO_MODELS, EXTRA_IMAGE_SIZES, SAMPLE_COUNT_MODELS, ruleFor } from "./model-rules.mjs";
+import { lostToMask, ownMask } from "./own-mask.mjs";
 import { shapeOf, sidesOf, sourceShape } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber, yesNo } from "./values.mjs";
@@ -124,12 +125,14 @@ export function chatSettings(node, row) {
 /* ---- pictures ---- */
 
 const texts = (list) => (Array.isArray(list) ? list : []).filter((s) => typeof s === "string" && !isUnset(s));
+const ownMaskOf = (node) => (node.type === "inpaint" ? ownMask(modelId(node)) : null);
 
 /**
  * What a picture model lists: its sizes, and the shapes it takes as aspect_ratio beside them, or null.
  * A list that only repeats the sizes is none: then the size carries the shape.
  */
 export function imageLists(node, row) {
+  if (ownMaskOf(node)) return { sizes: ["auto"], shapes: null };
   const sizes = texts(row?.supported_parameters?.resolutions), ratios = texts(row?.supported_parameters?.aspect_ratio);
   const shapes = ratios.length > 1 && ratios.some((s) => !sizes.includes(s)) ? ratios : null;
   if (sizes.length) sizes.push(...(ruleFor(EXTRA_IMAGE_SIZES, modelId(node)) ?? []));
@@ -164,14 +167,14 @@ export function imageSettings(node, row, taken = {}, source) {
   }
 
   const copied = isUnset(f.aspect) && !isUnset(taken.aspect_ratio);
-  const own = sp ? undefined : ruleFor(ASPECT_RATIO_MODELS, modelId(node));
+  const own = sp ? undefined : ruleFor(ASPECT_RATIO_MODELS, modelId(node)), mask = ownMaskOf(node);
   if (shapes && !copied) {
     // Older graphs keep their shape among the settings.
     const def = shapes.includes(taken.aspect_ratio) ? taken.aspect_ratio : shapes[0];
     const used = send.aspect_ratio = isUnset(f.aspect) ? def : fromList(String(f.aspect), shapes, def);
     if (!isUnset(f.aspect) && !isSame(f.aspect, used)) notSent.push({ field: "aspect", value: f.aspect, used });
   } else if (own && !copied) send.aspect_ratio = isUnset(f.aspect) ? own : String(f.aspect);
-  else if (!sp && !own && !isUnset(f.aspect) && isUnset(taken.aspect_ratio)) notSent.push({ field: "aspect", value: f.aspect });
+  else if (!sp && !own && !mask && !isUnset(f.aspect) && isUnset(taken.aspect_ratio)) notSent.push({ field: "aspect", value: f.aspect });
 
   const [field, key, listed] = shapes ? ["aspect", "aspect_ratio", shapes] : ["size", "size", sizes];
   const match = f.matchSource === true && node.type !== "image" ? sourceShape(listed, send[key] ?? taken[key], source) : null;
@@ -180,6 +183,7 @@ export function imageSettings(node, row, taken = {}, source) {
     notSent = notSent.filter((entry) => entry.field !== field);
   }
   notSent.push(...overruled(taken, send));
+  if (mask) notSent.push(...lostToMask(mask, isUnset(f.aspect) ? taken : { ...taken, aspect_ratio: f.aspect }));
 
   for (const [field, key, read, offer] of IMAGE_KNOBS) {
     const value = read(f[field]);
