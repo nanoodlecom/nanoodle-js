@@ -137,5 +137,6 @@
       "links": [{"id": "l", "from": {"node": "m", "port": "text"}, "to": {"node": "v", "port": "model"}}]
     },
     "expect": { "exit": 1, "runError": {"code": "missing-input", "message": {"$re": "^Connect an image first\\."}}, "refused": "v" }
-  }
+  },
+  {"name": "a-wire-may-name-a-model-without-words", "note": "the same for the prompt of a model that works from words alone", "command": "inspect", "catalog": {"model3d": [{"id": "words", "architecture": {"input_modalities": ["text"]}}]}, "graph": {"nodes": [{"id": "t", "type": "text", "fields": {"text": "words"}}, {"id": "a", "type": "model3d", "fields": {"model": "words"}}, {"id": "b", "type": "model3d", "fields": {"model": "words"}}], "links": [{"id": "1", "from": {"node": "t", "port": "text"}, "to": {"node": "b", "port": "model"}}]}, "expect": {"report": {"inputs": {"$contains": [{"nodeId": "a", "field": "prompt", "optional": false}, {"nodeId": "b", "field": "prompt", "optional": true}]}}}}
 ]

@@ -68,10 +68,7 @@ const talkRates = (all) => all.talking_avatar?.per_second_by_resolution || all.t
 /** What a talking portrait costs: its own rates, else those of a plain clip, for the length of the sound. */
 function talkPricing(all) {
   const { billing, max_duration: longest } = all.talking_avatar || {}, rates = talkRates(all);
-  if (!rates) {
-    const { lipsync, ...plain } = all; // new lips for a clip are another job
-    return { ...plain, minimum_billable_duration: null, maximum_billable_duration: null };
-  }
+  if (!rates) return { ...all, minimum_billable_duration: null, maximum_billable_duration: null };
   return {
     per_second_by_resolution: rates, default_resolution: all.default_resolution,
     minimum_billable_duration: +/\bmax\((\d+)/.exec(billing || "")?.[1] || all.minimum_billable_duration,

@@ -37,6 +37,7 @@ import { checkSpeechTexts, textsToSpeak } from "./speech-parts.mjs";
 import { checkNames, splitText } from "./split-text.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
 import { transcriptFields, transcriptSource } from "./transcript.mjs";
+import { savedDrawing } from "./saved-drawing.mjs";
 import { choiceOptions, jsNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
 import { needsVideoList, noVideoList } from "./video-jobs.mjs";
@@ -179,10 +180,10 @@ export function deliveredLists(inp) {
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, mesh?: (port: string) => string, picture?: () => object, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, meshes?: (port: string) => string[], picture?: () => object, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean }} given
  *   media: what a port will carry, where the graph already holds it.
  *   link: whether a port brings a "file", a "drawn" picture, an "http" or an "https" link or "words", where that is known (link-only.mjs).
- *   mesh: the kind of 3D file that an input step brings to a port, "" when nobody knows.
+ *   meshes: the kinds of 3D file that input steps bring to a port, "" where nobody knows.
  *   picture: what is known of the picture on the port `image` (known-picture.mjs).
  *   spoken: the text of a Speech step that is known although a wire brings it.
  *   textWired: whether a wire takes the text of a Document input.
@@ -190,7 +191,7 @@ export function deliveredLists(inp) {
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, mesh = () => "", picture = () => ({}), spoken, pending = new Set(), catalog = null, textWired = false }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, meshes = () => [], picture = () => ({}), spoken, pending = new Set(), catalog = null, textWired = false }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -217,6 +218,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (type === "game" && known("game") && !has("game") && filled(f.game) && !/^\s*(?:<|data:|https?:)/i.test(f.game)) {
     throw new NanoodleError("the saved game is neither a page nor a link to one — choose the .html file again", { code: "invalid-input" });
   }
+  if (type === "draw2d" && isDataUrl(media.get("drawing"))) savedDrawing(media.get("drawing"));
 
   if (type === "lipsync" && known("model") && avatarNeedsPortrait(catalog, f.model) && !has("image")) throw missing(IMAGE);
   const row = known("model") && (IMAGE_STEPS.has(type) || VIDEO_STEPS.has(type)) ? catItem(catalog, VIDEO_STEPS.has(type) ? "video" : "image", modelId(node)) : null;
@@ -238,7 +240,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   }
   checkLinks(type, node, { has, known, link, catalog });
   if (type === "music" && known("model")) checkMusicFiles(node, { has, known, link: (port) => link(port) ?? textKind(media.get(port)), catalog });
-  if (type !== "model3d" || known("model")) checkMeshes({ type, name: node.name }, modelId({ type, fields: f }), { ports: ports.keys(), mesh, link, catalog });
+  if (type !== "model3d" || known("model")) checkMeshes({ type, name: node.name }, modelId({ type, fields: f }), { ports: ports.keys(), meshes, link, catalog });
   if (type === "tts" && known("model")) {
     const text = spoken ?? (known("prompt") ? f.prompt : null);
     checkSpeechTexts(textsToSpeak({ ...node, type }, String(text ?? ""), { catalog }));

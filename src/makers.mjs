@@ -32,7 +32,7 @@ import { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } from "./game.mjs
 import { gamePage, modelNames, unpackGame, videoNames } from "./game-kit.mjs";
 import { unpackGlb } from "./gltf-scene.mjs";
 import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS } from "./model-rules.mjs";
-import { readNote, writeNote } from "./png-note.mjs";
+import { savedDrawing, withDrawing } from "./saved-drawing.mjs";
 import { isUnset } from "./unset.mjs";
 
 /** Bytes of wired files that one page can carry. */
@@ -162,9 +162,9 @@ async function makeCraft(job, host) {
   const { type, prompt, sees, ports } = job, three = type === "build3d", art = {};
   let start, about = "", base = false;
   if (!three && ports.includes("drawing")) {
-    const kept = readNote(dataUrlBytes([await host.file("drawing")].flat()[0]).bytes, "nanoodle");
-    try { ({ code: start } = JSON.parse(kept)); Object.assign(art, filesIn(JSON.parse(kept).art)); } catch { /* said below */ }
-    if (typeof start !== "string") throw new NanoodleError("the wired drawing holds no code to change. Wire the image of a Draw 2D step here, and any other picture into image", { code: "invalid-input" });
+    const kept = savedDrawing([await host.file("drawing")].flat()[0]);
+    start = kept.code;
+    Object.assign(art, filesIn(kept.art));
   }
   if (three && ports.includes("mesh")) {
     const [file] = await meshes(["mesh"], host);
@@ -192,7 +192,7 @@ async function makeCraft(job, host) {
     const report = reportOf(craftFinished(result), craftReport(result, type), stopped);
     if (three) return { model: "data:model/gltf-binary;base64," + result.model, image: result.image, sheet: result.sheet, report };
     const used = Object.fromEntries(Object.entries(art).filter(([name]) => new RegExp(`\\b${name}\\b`).test(code)));
-    const image = "data:image/png;base64," + bytesToBase64(writeNote(dataUrlBytes(result.image).bytes, "nanoodle", JSON.stringify({ code, ...(Object.keys(used).length && { art: used }) })));
+    const image = "data:image/png;base64," + bytesToBase64(withDrawing(dataUrlBytes(result.image).bytes, { code, ...(Object.keys(used).length && { art: used }) }));
     return { image, sheet: result.sheet, layout: JSON.stringify(result.layout), report };
   } finally { hush(); await close(); }
 }

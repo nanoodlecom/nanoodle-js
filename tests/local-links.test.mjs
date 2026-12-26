@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { Workflow } from "../src/index.mjs";
 import { readFileOfKind, soundFormat } from "../src/media.mjs";
 
+process.env.NANOODLE_CHROME_NO_SANDBOX ??= "1"; // no page of a model runs here
+
 const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
 const PNG_URL = "data:image/png;base64," + Buffer.from(PNG).toString("base64");
 
@@ -27,7 +29,8 @@ async function look(link, { baseUrl, from = { type: "upload", port: "image", fie
 }
 
 test("a file on the user's own network is read as what its port takes", async (t) => {
-  // A program that is there and is no Chromium: the steps end after the file was read, on every computer.
+  // A program that is there and is no Chromium: the steps end after the file was read, on every computer. A step whose
+  // failure is skipped looks for its tools no earlier.
   const chrome = process.env.NANOODLE_CHROME;
   process.env.NANOODLE_CHROME = process.execPath;
   t.after(() => { if (chrome === undefined) delete process.env.NANOODLE_CHROME; else process.env.NANOODLE_CHROME = chrome; });
@@ -35,9 +38,9 @@ test("a file on the user's own network is read as what its port takes", async (t
   for (const [type, port, input, out, mime] of [["game", "image", "upload", "image", "image/png"], ["game", "audio", "aupload", "audio", "audio/mpeg"], ["game", "vid1", "vupload", "video", "video/mp4"],
     ["game", "mesh", "mupload", "model", "model/gltf-binary"], ["build3d", "mesh", "mupload", "model", "model/gltf-binary"], ["game", "game", "text", "text", "text/html"]]) {
     const asked = [];
-    const wf = Workflow.fromJSON({ nodes: [{ id: "f", type: input, fields: { [out]: link } }, { id: "g", type, fields: { model: "m", prompt: "p" } }], links: [{ id: "1", from: { node: "f", port: out }, to: { node: "g", port } }] },
+    const wf = Workflow.fromJSON({ nodes: [{ id: "f", type: input, fields: { [out]: link } }, { id: "g", type, fields: { model: "m", prompt: "p", onError: "skip" } }], links: [{ id: "1", from: { node: "f", port: out }, to: { node: "g", port } }] },
       { apiKey: "k", fetch: async (url, { method = "GET" } = {}) => { asked.push(`${method} ${url}`); return new Response(START[mime], { headers: { "content-type": mime } }); } });
-    const error = await wf.run().then(() => null, (e) => e), { code } = error.result?.errors[0] ?? error;
+    const { errors: [{ code }] } = await wf.run().catch((e) => e.result);
     // Only an input step may hold such a link, so one in a text is not opened.
     if (input === "text") assert.deepEqual([asked, code], [[], "download"]);
     else assert.ok(asked[0] === "GET " + link && code !== "download", `${type}.${port}: ${asked} ${code}`);

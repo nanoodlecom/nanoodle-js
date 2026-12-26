@@ -34,7 +34,8 @@ export const SQUARE = "scale=round(iw*max(sar\\,1)):round(ih/min(sar\\,1)),setsa
  * does not say) and how far apart the pictures are. `even`: they are all that far apart, for sure.
  * `begins`: seconds from the start of the file to the first picture. `colors`: how they are stored, null for
  * what the file does not name. A browser then takes it as `usual`, which goes by the height it is stored with, but not for VP9.
- * `soundBegins`: the same for its first sound, NaN without one. `mono`: whether that sound has one channel.
+ * `soundBegins`: the same for its first sound, NaN without one.
+ * `mono`: whether its first sound has one channel.
  * `clear`: null when no part of a picture can be see-through, else what ffmpeg needs before the file to read those parts.
  */
 export async function probeClip(file, signal) {
@@ -42,9 +43,8 @@ export async function probeClip(file, signal) {
     "stream=codec_type,codec_name,pix_fmt,width,height,sample_aspect_ratio,color_space,color_primaries,color_transfer,start_time,duration,avg_frame_rate,r_frame_rate,channels:stream_disposition=attached_pic:" +
     "stream_tags:stream_side_data_list:format=start_time,duration", // before 5.1 "stream_side_data=rotation" is an error
   ], file, { signal });
-  const v = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
+  const v = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic), sound = streams.find((s) => s.codec_type === "audio");
   if (!v?.width || !v.height) throw failed("clip has no video track");
-  const sound = streams.find((s) => s.codec_type === "audio");
   const [across, down] = String(v.sample_aspect_ratio).split(":").map(Number);
   const shape = across > 0 && down > 0 ? across / down : 1;
   const size = [Math.round(v.width * Math.max(shape, 1)), Math.round(v.height / Math.min(shape, 1))];
@@ -440,7 +440,7 @@ async function encodeJoin(files, dedup, dir, signal) {
         // A silent clip must still occupy its place on the audio timeline.
         const src = c.audio
           ? `[${i}:a:0]${skip ? "atrim=start=" + c.first.toFixed(6) + "," : ""}asetpts=PTS-STARTPTS,` +
-            // ffmpeg takes 3 dB off one channel that becomes two. A browser does not.
+            // One channel goes to both sides as loud as it is. By itself ffmpeg takes 3 dB off.
             `aresample=48000,${c.mono ? "pan=stereo|c0=c0|c1=c0" : "aformat=channel_layouts=stereo"},apad`
           : "anullsrc=r=48000:cl=stereo";
         filters.push(`${src},atrim=duration=${length}[a${i}]`);
