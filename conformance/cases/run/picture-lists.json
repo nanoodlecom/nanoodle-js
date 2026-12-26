@@ -143,5 +143,6 @@
       "costExact": true,
       "requests": []
     }
-  }
+  },
+  {"name": "endpoint-gets-a-list-of-one", "note": "it stays a list with a single picture in it, so that the server does not have to tell two kinds of value apart", "catalog": {"image": [{"id": "m1", "supported_parameters": {"max_output_images": 8}}]}, "graph": {"nodes": [{"id": "i", "type": "image", "fields": {"model": "m1", "prompt": "p", "variations": 1}}, {"id": "e", "type": "endpoint", "name": "Out", "fields": {"url": "{{other}}/x", "prompt": "p", "mode": "json"}}], "links": [{"id": "1", "from": {"node": "i", "port": "images"}, "to": {"node": "e", "port": "image"}}]}, "routes": [{"path": "^/v1/images/generations$", "json": {"data": [{"url": "https://cdn.example/p1.png"}], "cost": 0.1}, "record": false}, {"origin": "other", "path": "^/x$", "json": {"text": "ok"}}], "expect": {"requests": [{"origin": "other", "body": {"image": ["https://cdn.example/p1.png"]}}]}}
 ]

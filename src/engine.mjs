@@ -8,7 +8,7 @@ import { catItem, modelId, MODEL_KINDS } from "./catalog.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { endpointResolveTarget } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
+import { NODE_TYPES, MAX_FRAMES, displayName, isFieldWire, wiredFramesFloor } from "./graph.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
 import { isLocalLink } from "./local-link.mjs";
 import { soundFor } from "./local-media.mjs";
@@ -20,6 +20,7 @@ import { notSentMessage } from "./model-settings.mjs";
 import { RUNNERS } from "./nodes.mjs";
 import { closedLink, isUsersLink, LINKED_SOUND_STEPS, writtenLink } from "./own-links.mjs";
 import { inParts, withPart } from "./paid-parts.mjs";
+import { takesList } from "./picture-lists.mjs";
 import { outputOf } from "./picture-sets.mjs";
 import { storedSettings } from "./planned-settings.mjs";
 import { learnPromptCap, withFittedPrompt } from "./prompt-caps.mjs";
@@ -38,8 +39,6 @@ export const DEFAULT_MAX_CONCURRENCY = 32;
 export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list)$/;
 /** What a file has to be for a port that takes one: the first part of its type. */
 const kindOfPort = (port) => (/audio|music/.test(port) ? "audio" : /vid|^top$/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
-/** The ports that take a whole list of pictures. */
-const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d", "game"]);
 
 export function mediaOutputKeys(node, out) {
@@ -404,7 +403,7 @@ class GraphRun {
     let inp = {};
     for (const { link, value } of supplied) {
       const { port } = link.to;
-      if (isInput(n, link, this.byId.get(link.from.node), value)) inp[port] = TEXT_PORT.test(port) ? wiredText(value) : await this.wiredMedia(n, link, isMeshLink(n, link, () => value) ? value.trim() : value, signal);
+      if (isInput(n, link, this.byId.get(link.from.node), value)) inp[port] = TEXT_PORT.test(port) ? wiredText(value) : await this.wiredMedia({ ...n, fields }, link, isMeshLink(n, link, () => value) ? value.trim() : value, signal);
     }
     const saved = this.fields.get(n.id).model;
     if (n.type === "model3d" && fields.model !== saved) inp = moveViews(inp, saved, fields.model, this.catalog);
@@ -420,8 +419,8 @@ class GraphRun {
   }
 
   /**
-   * The media a wire brings. A list of pictures (`images`) goes on whole to the steps that take
-   * several pictures; the others get the first.
+   * The media a wire brings. A list of pictures (`images`) goes on whole to the inputs that take
+   * several (picture-lists.mjs); the others get the first.
    */
   async wiredMedia(n, link, value, signal) {
     const read = async (item) => {
@@ -435,8 +434,8 @@ class GraphRun {
     };
     if (!Array.isArray(value)) return read(value);
     const list = value.filter((item) => !isBlank(item));
-    const takesList = n.type === "endpoint" || LIST_PORTS[n.type]?.test(link.to.port);
-    if (!takesList || list.length < 2) return read(list[0]);
+    const isWhole = n.type === "endpoint" ? list.length > 0 : list.length > 1; // a server of its own always gets the list as one
+    if (!isWhole || !takesList(n, link.to.port, this.catalog)) return read(list[0]);
     const media = [];
     for (const item of list) media.push(await read(item));
     return media;

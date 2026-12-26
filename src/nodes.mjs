@@ -7,7 +7,7 @@ import { audioParams, filledText, remixTrack } from "./audio-params.mjs";
 import { catItem, chatModelCan, modelId as mdl, modelOpts, model3dInputMods, model3dReturns, MODEL3D_IMAGE_DEFAULT, takesNoPrompt } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { MESH_MODE_MODELS } from "./model-rules.mjs";
-import { checkJsonSettings, glbSetting, meshFor, placePictures, planPictures, unopenedMesh } from "./model3d-request.mjs";
+import { checkJsonSettings, glbSetting, meshFor, placePictures, planPictures, spreadPictures, unopenedMesh } from "./model3d-request.mjs";
 import { withKinds } from "./model3d-result.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx, soundPorts } from "./graph.mjs";
@@ -44,7 +44,8 @@ import { withMusicFiles } from "./music-files.mjs";
 import { ownMask } from "./own-mask.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { orPlain, ownSides, plainQr } from "./qr-code.mjs";
-import { picturesAsked } from "./picture-sets.mjs";
+import { takesList } from "./picture-lists.mjs";
+import { firstOfEach, picturesAsked } from "./picture-sets.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { transcriptFields, transcriptSource, transcriptText } from "./transcript.mjs";
 import { jobOptions, soundJobOpts, videoJobRow } from "./video-jobs.mjs";
@@ -662,7 +663,7 @@ const STEPS = {
   },
 
   async edit(n, inp, ctx) {
-    let imgs = collectPorts(inp, EDIT_IMG_RE);
+    let imgs = collectPorts(takesList(n, "image", ctx.catalog) ? inp : firstOfEach(inp), EDIT_IMG_RE);
     // cap to the model's max_input_images (item present but silent → 1; absent → no cap):
     // a baked graph can carry more refs than a later-swapped model composites
     const m = catItem(ctx.catalog, "image", mdl(n));
@@ -841,9 +842,10 @@ const STEPS = {
       ctx.progress("This model takes an image only — the prompt stays, but this run ignores it.");
     }
     if (inp.image && !mods.image) noteDropped(ctx, "This model takes a 3D file only — the image wire stays, but this run ignores it.");
-    const wired = { image: n.fields.image, ...inp }; // a blank wire counts as no picture
+    // A blank wire counts as no picture.
+    const wired = spreadPictures({ image: n.fields.image, ...inp }, catItem(catalog, "model3d", model), (message) => noteDropped(ctx, message));
     const ports = Object.keys(wired).filter((port) => EDIT_IMG_RE.test(port) && filledText(wired[port])).map(portIdx).sort((a, b) => a - b);
-    const plan = planPictures({ catalog, model, wired: ports, mesh: !!mesh, reference: !!inp.reference });
+    const plan = planPictures({ catalog, model, wired: ports, mesh: !!mesh, reference: !!wired.reference });
     if (plan.left) noteDropped(ctx, `${plan.left} view image(s) left out — without a model catalog nanoodle cannot tell how this model takes them`);
     const settings = { ...modelOpts(n) };
     if (mesh) {
@@ -861,7 +863,7 @@ const STEPS = {
     // The wired pictures go out in this order: the single one or the views, then the reference.
     const sent = [...new Set([...(plan.image == null ? [] : [plan.image]), ...plan.views.map((v) => v.port)])];
     const pictures = sent.map((port) => ({ url: wired[port === 1 ? "image" : "image" + port], what: plan.views.length ? "view image" : "source image" }));
-    if (plan.reference) pictures.push({ url: inp.reference, what: "reference image" });
+    if (plan.reference) pictures.push({ url: wired.reference, what: "reference image" });
     const result = await sendPictures(n, pictures, { model: inlineLength(mesh), text: textLength(prompt) }, ctx, (urls) => ctx.video(model, mods.text ? prompt : "", {
       extra: placePictures(settings, plan, (port) => urls[sent.indexOf(port)], urls[sent.length]),
       mediaKind: "model3d",

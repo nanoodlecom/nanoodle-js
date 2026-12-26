@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.23.0 (unreleased)
+
+### Changed
+- **More graphs that are sure to fail are refused before anything is paid.** Two wires that always bring two values into one input are now found also when a text that nobody knows yet opens both steps at `runIf`, when other parts of the workflow hold more than 8 yes-or-no answers, and when there are more than 8 before the step itself and the two wires always bring something.
+- **A picture that Image, Edit or Inpaint makes is refused as the `background` of `vedit`** before anything is paid, because it has no public link. Models of Recraft can answer with a link, so they start. The same now goes for `music`, which used to refuse them too, also while a wire still has to name the model that draws.
+- **All pictures of a step go to more steps.** A wire from `images` brings the whole list to `composite`, `game`, `draw2d`, `build3d`, to the references and the middle pictures of a video step, and to a `model3d` model that takes several pictures in any order. So one wire is enough for a `composite`. What is over the limit of the model is left out with a warning. The estimate counts all of them.
+- A model with a place for each picture, such as `google/virtual-try-on`, takes the first picture of such a list in each place. The run used to stop after the pictures were paid for.
+- A custom endpoint gets a wire from `images` as a list also when there is one picture in it. It used to get the picture alone.
+- `composite` with fewer than two pictures says “Connect at least two pictures.”
+
+### Fixed
+- **No old picture goes out beside a new character.** A picture that is wired to `image` of a `vedit` that puts it into the clip now replaces every picture saved in `modelOpts`, whichever of the five names it has.
+- A wire from `picture3` of a step that is sure to make two pictures is refused before anything is paid also when a known text sets the number and a failure of that step skips it.
+- A graph is no longer refused because the `text` of a branching Decide at `runIf` was taken for empty.
+
 ## 0.22.0 (2026-12-26)
 
 ### Added

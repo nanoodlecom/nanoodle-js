@@ -4,9 +4,10 @@
  */
 import { catItem, model3dInputMods } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { displayName } from "./graph.mjs";
+import { displayName, EDIT_IMG_RE, portIdx } from "./graph.mjs";
 import { heldMesh, written } from "./mesh-file.mjs";
 import { MESH_KINDS, ONE_MESH_FORMAT, QUAD_FBX_RE, ruleFor } from "./model-rules.mjs";
+import { countPictures, firstOfEach } from "./picture-sets.mjs";
 import { paramsOf } from "./video-jobs.mjs";
 import { isLinkOnly } from "./video-reference.mjs";
 
@@ -37,6 +38,33 @@ export function model3dViews(row) {
     : /\bfront(, (back|left|right|top|bottom))+/.exec(String(description || "").toLowerCase())?.[0].split(", ") ?? null;
   const max = named ? sides.length : Number.isSafeInteger(maxItems) ? maxItems : 4;
   return { key, min: named || !Number.isSafeInteger(minItems) ? 1 : minItems, max, named, sides };
+}
+
+/**
+ * The wired pictures with one at each port. Of a list, a port with a side of its own takes the first picture. Where the
+ * views have no fixed sides all pictures go out one after the other, and `note` is told of those over the limit.
+ */
+export function spreadPictures(inp, row, note) {
+  if (!Object.values(inp).some(Array.isArray)) return inp;
+  const views = model3dViews(row), one = firstOfEach(inp);
+  if (!views || views.sides) return one;
+  const ports = Object.keys(inp).filter((port) => EDIT_IMG_RE.test(port)).sort((a, b) => portIdx(a) - portIdx(b));
+  const all = ports.flatMap((port) => inp[port]).filter(Boolean);
+  if (all.length > views.max) note(`dropped ${all.length - views.max} reference image(s) over this model's limit of ${views.max}`);
+  for (const port of ports) delete one[port];
+  return Object.assign(one, Object.fromEntries(all.slice(0, views.max).map((url, i) => [i ? `image${i + 1}` : "image", url])));
+}
+
+/**
+ * The same before a run, for the numbers of the ports: as many as there are pictures for sure. A list that nobody has
+ * counted yet can bring those that are still missing for the least number. `lists`: see countPictures.
+ */
+export function spreadPorts(wired, row, lists) {
+  const views = model3dViews(row), several = new Map([...lists].filter(([port]) => EDIT_IMG_RE.test(port)));
+  if (!several.size || !views || views.sides || wired.length > views.max) return wired;
+  const { least } = countPictures(wired.length, several);
+  const count = least > 1 && [...several.values()].includes(0) ? Math.max(least, views.min) : least;
+  return Array.from({ length: Math.min(views.max, count) }, (_, i) => i + 1);
 }
 
 const view = (side) => `${side.replaceAll("_", " ")} view`;

@@ -47,6 +47,8 @@ export function planBranches(graph, order) {
   const skipped = new Map();
   return {
     isRouted: id => selectors.has(id),
+    /** The sets of wires of a step that each need an open one. */
+    selectorsOf: id => selectors.get(id) ?? [],
     // Of a step that activeLinks passed over: was it "run only if" that said no, and not its branch?
     byRunIf: id => skipped.get(id) === true,
     // Call after this node's upstreams have settled. A failed router is left

@@ -17,8 +17,10 @@ const HOLDS = { upload: "image", aupload: "audio", vupload: "video", mupload: "m
 /** Steps that always make a new file here. What a model makes can be a link or a file, which shows only when it has run. */
 const MAKES_FILE = new Set(["trim", "extractaudio", "mixaudio", "soundtrack", "combine", "overlayvideo", "vlettering", "vframes", "resize", "mask", "composite", "lettering", "qr",
   "draw2d", "build3d", "game", "render3d", "slice-3d", "sprite-stack-render", "depthshift", "videosound"]);
-/** Steps whose model mostly answers with the picture itself. A few send a link. */
+/** Steps whose model answers with the picture itself. */
 const DRAWS = new Set(["image", "edit", "inpaint"]);
+/** Some of these models answer with a link. */
+const LINKS_RE = /^recraft-ai\//i;
 /** What a wire can bring. An input that takes one of these takes every later one too. undefined: only the run can tell. */
 const KINDS = ["file", "http", "drawn", "https", undefined];
 /** The best that one of several wires brings. */
@@ -59,7 +61,7 @@ export function sureLinks(order, { fieldsOf, isPending, wiresTo, isOpened, isJoi
   for (const step of order) {
     const { id, type } = step, fields = fieldsOf(id), field = HOLDS[type];
     if (MAKES_FILE.has(type) || isJoined(step)) made.set(id, "file");
-    else if (DRAWS.has(type)) made.set(id, "drawn");
+    else if (DRAWS.has(type)) made.set(id, isPending(id, "model") || LINKS_RE.test(modelId({ type, fields })) ? undefined : "drawn");
     else if (type === "decide") made.set(id, best(handedOn(id)));
     // A small MP4 that needs no cut goes on as it came, link included.
     else if (type === "trimvideo") {
@@ -89,7 +91,7 @@ export function checkLinks(type, node, { has, known, link, catalog }) {
 export function checkVideoLinks(type, it, opts, wired, link) {
   if (type === "vedit" && wired.includes("background")) {
     if ((opts.output_format || "mp4") !== "mp4") throw refusal("Choose MP4 to use a background image.", "invalid-setting");
-    if (/^(?:file|http)$/.test(link("background"))) throw refusal("Use the sample background or connect an image with a public HTTPS URL.");
+    if (/^(?:file|http|drawn)$/.test(link("background"))) throw refusal("Use the sample background or connect an image with a public HTTPS URL.");
   }
   const name = videoPortWithFile(type, it, opts, wired, (port) => link(port) === "file");
   if (name) throw refusal(`“${name}” only takes a file with a public web link. Connect one made by another step, or pick another model.`);
