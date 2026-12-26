@@ -1363,6 +1363,19 @@
     "expect": {"exit": 1, "runError": "invalid-input", "refused": "n"}
   },
   {
+    "name": "words-that-begin-like-a-file",
+    "note": "a file has no white space before its first comma",
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "t", "type": "text", "fields": {"text": "Data: a fox, in snow"}},
+        {"id": "n", "type": "vision", "fields": {"model": "c1"}}
+      ],
+      "links": [{"from": {"node": "t", "port": "text"}, "to": {"node": "n", "port": "image"}}]
+    },
+    "expect": {"exit": 1, "runError": "invalid-input", "refused": "n"}
+  },
+  {
     "name": "a-blank-text-where-a-picture-belongs",
     "note": "it brings nothing, so the step has no picture",
     "graph": {

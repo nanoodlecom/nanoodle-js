@@ -32,6 +32,9 @@ export function isDataUrl(value) {
   return typeof value === "string" && /^data:/i.test(value);
 }
 
+/** Is this text a file in an address, and not words such as "Data: 7, roughly"? */
+export const holdsFile = (text) => /^data:[^\s,;]*(?:;[^,]*)?,/i.test(text);
+
 /** The bytes of a percent-encoded text. As in a browser, a percent sign that starts no escape stands for itself: width="50%". */
 function percentBytes(text) {
   const bytes = new TextEncoder().encode(text);

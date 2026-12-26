@@ -5,6 +5,7 @@
  */
 import { answersYesNo, isRunIf } from "./branches.mjs";
 import { catItem, modelId, MODEL_KINDS } from "./catalog.mjs";
+import { holdsFile } from "./data-url.mjs";
 import { abortReason, enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline, throwIfAborted } from "./deadline.mjs";
 import { endpointResolveTarget } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
@@ -139,7 +140,7 @@ const strangersLink = (url) => new NanoodleError(`${redactUrl(url)} is on your o
 
 /** Text such as "http://" starts like a link and is none. */
 const isAddress = (value) => { try { return !!new URL(value).host; } catch { return false; } };
-export const isMediaValue = (value) => /^(?:data|blob):/i.test(value) || (/^https?:/i.test(value) && isAddress(value));
+export const isMediaValue = (value) => holdsFile(value) || /^blob:\S/i.test(value) || (/^https?:/i.test(value) && isAddress(value));
 
 /**
  * Does this wire bring an input, and not a value for a field? The url and mode of a custom endpoint are inputs too:

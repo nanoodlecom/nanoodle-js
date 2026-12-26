@@ -505,7 +505,7 @@ A length, size, shape, frame rate, number of samples or token limit is empty whe
 | `tvideo`, `ivideo`, `vedit` | `ref1…`, `refvideo1…`, `refaudio1…`, `middle1…` | Left out, with the warning `input-dropped` |
 | `endpoint` | every one. It always gets a list, also when that holds one picture | — |
 
-- A value on a media port that is neither a link with a host nor a data URL is refused with `invalid-input` before the request, and before the run when it is a [known text](#checks-before-a-run). A blank text brings nothing. Only `endpoint` gets any other text as it came, because its server can know a file by a name.
+- A value on a media port that is neither a link with a host nor a data URL is refused with `invalid-input` before the request, and before the run when it is a [known text](#checks-before-a-run). A data URL is `data:`, no white space up to the first `;` or `,`, and a comma: "Data: 7, roughly" is a text. A blank text brings nothing. Only `endpoint` gets any other text as it came, because its server can know a file by a name.
 - A hosted file that has to be read before the request, such as a sound for `llm` or `transcribe`, is read without a key. An error status or a page fails the step with `download`, and nothing is paid.
 - A link to this computer or its network has [rules of its own](#links-to-this-computer-or-its-network).
 
@@ -1400,7 +1400,7 @@ An option that no wire can fill, or that no model of the catalog has, is refused
 
 For a setting without a list the number in the text counts, moved into its limits, and rounded to a whole one for a seed and the type `integer` (halves up). It goes into `modelOpts` as a number, a choice as text, except for the choices that are numbers in [the table](#settings-that-the-catalog-leaves-out).
 
-A `data:` address (`data:` and a comma without white space between them) fits nothing: it is a file, and its base64 can name a value by chance.
+A [data URL](#media-on-a-wire) fits nothing: it is a file, and its base64 can name a value by chance.
 
 A switch is on for `yes`, `on`, `true` and `1`, and off for `no`, `off`, `false` and `0`, in any case. It is saved as `true` or `false`. A wire from the `yes` or `no` of a step that [answers](#gates-and-routes) cannot turn one. It brings the text that was judged, and on the other answer the step does not run. So it is refused before anything is paid, also for a step that may not run: `A yes or no only decides whether a step runs, so it can’t turn “{setting}” on or off. Connect it to “run only if” instead.` When an earlier step names the model, the text is read when it comes.
 
