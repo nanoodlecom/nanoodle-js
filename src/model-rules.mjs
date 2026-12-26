@@ -120,6 +120,11 @@ export const SVG_MODELS = new Set(["ideogram/vector", "recraft-ai/recraft-vector
 export const MESH_MODE_MODELS = new Set(["hyper3d/lowpoly"]);
 /** Models that make one kind of file, which is no GLB. */
 export const ONE_MESH_FORMAT = { "meshy/print/multi-color": "3MF", "tripo3d/splat": "SPLAT", "speridlabs/idol": "PLY" };
+/** The kinds of 3D file that a model reads, by the text of its inputs. Any file goes to one that says nothing. */
+export const MESH_KINDS = [
+  [/^tripo3d\/smart-segment\/model$/, ["GLB"]], [/^tripo3d\/smart-uv$/, ["GLB", "GLTF", "OBJ", "STL"]],
+  [/^(?:tripo3d\/(?:texture|convert|rig)$|meshy\/)/, ["GLB", "GLTF", "FBX", "OBJ", "STL"]], [/^hyper3d\/(?:lowpoly|rigging)$/, ["GLB", "FBX", "OBJ", "STL", "USDZ"]],
+];
 /** Models that make an FBX when their switch `quad` is on. */
 export const QUAD_FBX_RE = /^tripo3d\/(?:v2\.5|h3\.0|p2|convert)$/;
 

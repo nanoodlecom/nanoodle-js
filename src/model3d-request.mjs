@@ -5,7 +5,9 @@
 import { catItem, model3dInputMods } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { displayName } from "./graph.mjs";
-import { ONE_MESH_FORMAT, QUAD_FBX_RE, ruleFor } from "./model-rules.mjs";
+import { heldMesh, written } from "./mesh-file.mjs";
+import { MESH_KINDS, ONE_MESH_FORMAT, QUAD_FBX_RE, ruleFor } from "./model-rules.mjs";
+import { isLinkOnly } from "./video-reference.mjs";
 
 const VIEW_KEYS = ["images", "image_urls", "view_images", "multiview_image_urls"];
 const REFERENCE_KEYS = ["texture_image", "texture_image_url", "style_image", "ref_image"];
@@ -141,6 +143,31 @@ export function checkPaintModel(settings, pictured, catalog, model) {
 
 /** The steps that open a 3D file here: the port for it, and the kinds of file they read. */
 const READS_MESH = { render3d: [/^model$/, ["GLB", "GLTF"]], "slice-3d": [/^model$/, ["GLB", "GLTF", "PLY"]], game: [/^mesh\d*$/, ["GLB"]], build3d: [/^mesh$/, ["GLB"]] };
+
+/** What the 3D input on these wires holds (mesh-file.mjs), or "" when nobody knows. `fieldsOf(id)`: null when a wire brings the file into the input step. */
+export function wiredMesh(wires, stepOf, fieldsOf) {
+  const kinds = new Set(wires.map(({ from }) => (stepOf(from.node).type === "mupload" ? heldMesh(fieldsOf(from.node) ?? {}) : "")));
+  return kinds.size === 1 ? [...kinds][0] : "";
+}
+
+/**
+ * Refuse a 3D file that this step or its model cannot open. A paid step would send it for nothing.
+ * @param {string} model the model of a 3D step, or undefined when it is not known yet
+ * @param {{ ports: Iterable<string>, mesh: (port: string) => string, link: (port: string) => string|undefined, catalog?: object }} given
+ *   mesh: the kind of file on a port, "" when nobody knows. link: "file" when it has no public link
+ */
+export function checkMeshes({ type, name }, model, { ports, mesh, link, catalog }) {
+  if (type === "model3d" && link("model") === "file" && isLinkOnly({ params: paramsOf(catItem(catalog, "model3d", model)) }, "model_url")) {
+    throw new NanoodleError("“model” only takes a file with a public web link. Connect one made by another step, or pick another model.", { code: "invalid-input" });
+  }
+  const [port, reads] = type === "model3d" ? [/^model$/, MESH_KINDS.find(([id]) => id.test(model))?.[1]] : READS_MESH[type] ?? [];
+  for (const own of reads ? ports : []) {
+    const kind = port.test(own) ? mesh(own) : "";
+    if (!kind || reads.includes(kind.toUpperCase())) continue;
+    throw new NanoodleError(`This 3D file is ${written(kind)}, and ${displayName({ type, name })} takes ${reads.map((k) => written(k.toLowerCase())).join(", ")}. `
+      + "Save it as GLB, or convert it with a 3D model step first.", { code: type === "model3d" ? "unsupported-model-input" : "media-failed" });
+  }
+}
 
 /** Those that take the 3D file of a step on these wires: [{ name, reads }]. */
 export function meshReaders(links, stepOf) {

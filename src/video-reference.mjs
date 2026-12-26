@@ -386,8 +386,8 @@ export const soundKey = (sound) => (/^https?:/i.test(sound) ? "audioUrl" : "audi
 /** The place of an avatar's own sound when it speaks with two voices. */
 const LEFT_VOICE = { key: "left_audio" };
 
-/** The provider opens some sounds and clips itself. Their entry asks for a public link, and mentions no data in the request. */
-function isLinkOnly(it, key) {
+/** The provider opens some sounds, clips and 3D files itself. Their entry asks for a public link, and mentions no data in the request. */
+export function isLinkOnly(it, key) {
   const { label, description } = it.params?.[key] || {}, text = `${label || ""} ${description || ""}`;
   return /\b(https|public)\b/i.test(text) && !/data[ -]ur[il]/i.test(text);
 }

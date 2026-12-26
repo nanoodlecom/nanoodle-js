@@ -48,6 +48,7 @@ These stop the run with exit code 1, no request and a cost of 0. When one step i
 | A Choice without options, a pick with fewer than two pictures, fewer than two labels or levels | `missing-input` |
 | A picture, sound, clip or document wired to a model that the [catalog](#catalogs) says cannot take it, or [more of them](#how-many-pictures-an-edit-takes) than it takes | `unsupported-model-input` |
 | A picture or video model that [needs an input](#what-a-model-needs) which the step has no port for | `unsupported-model-input` |
+| A 3D input whose [kind of file](#files-in-3d) the next step or its model does not read | `media-failed`, `unsupported-model-input` |
 | A file for an input that [takes only a link](#inputs-that-take-only-a-link) | `invalid-input`, `unsupported-model-input` |
 | A [link to the user's own network](#links-to-this-computer-or-its-network) that a known text brings to a step at the provider | `download` |
 | A wire from the video of a render that is [set to make a picture](#files-in-3d) | `missing-input` |
@@ -764,11 +765,12 @@ The provider opens some files itself, so these inputs take a public link and no 
 | `video` of `videosound` | always | `invalid-input`, `Sound for video needs a public link to the video. A file from your device has none, and neither has a video that was cut or joined here. Paste a link into the Video input, or connect a step that makes a video.` |
 | `background` of `vedit` | always, and only an `https` link | `invalid-input`, `Use the sample background or connect an image with a public HTTPS URL.` |
 | a clip or a sound of a video step | the `label` or the text of its key has the word `https` or `public`, and does not mention a data URL | `invalid-input`, `“{port}” only takes a file with a public web link. Connect one made by another step, or pick another model.` |
+| `model` of `model3d` | the same goes for the text of `model_url` in the row, as for the Tripo models | `invalid-input`, `“model” only takes a file with a public web link. Connect one made by another step, or pick another model.` |
 | `audio` of `tts` | [some models](#a-voice-sample) | `unsupported-model-input` |
 
 Which wires are sure to bring a file is known before the run. Such a run is refused before it starts:
 
-- An `upload`, `aupload` or `vupload` that holds a file, a texture recipe or a link to the user's own network. One that holds another link in the place of the file, or no file and a [`url`](SPEC-format.md#public-links), brings a link.
+- An `upload`, `aupload`, `vupload` or `mupload` that holds a file, a texture recipe or a link to the user's own network. One that holds another link in the place of the file, or no file and a [`url`](SPEC-format.md#public-links), brings a link.
 - These steps always make a file: `trim`, `extractaudio`, `mixaudio`, `soundtrack`, `combine`, `overlayvideo`, `vlettering`, `vframes`, `resize`, `mask`, `composite`, `lettering`, `qr`, `draw2d`, `build3d`, `game`, `render3d`, `slice-3d`, `sprite-stack-render`, `depthshift` and `videosound`.
 - `trimvideo` hands on a link as it came when nothing has to be cut. It is sure to make a file when its saved `start` is 0.01 or more and no wire decides it, or when its own clip is sure to be a file.
 - `tts` makes a file when its text is [known](#checks-before-a-run) before the run and goes out [in more than one part](#a-long-text-to-speak), because the sounds are joined here.
@@ -1367,7 +1369,24 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 ### Files in 3D
 
 - `mupload` gives its `model`, else its `url`, which must start with `https://`. Another address is refused with `invalid-input` before the run. The link is handed on as it is and never fetched by this step.
-- `render3d` opens GLB and self-contained glTF, `slice-3d` also a Gaussian PLY. For any other file they fail with `media-failed`, and the message names the kind of file and what the step opens. The kind is read from the first bytes: GLB, FBX, PLY, BLEND, USDZ, 3MF, ZIP, glTF, STL (also a binary one, by its size) or OBJ. When those do not tell and the file cannot be opened, the ending of the link does.
+- What a `mupload` holds is known before the run, by the first of these that tells:
+  1. The first 400 bytes of a file: GLB (`glTF`), FBX (`Kaydara FBX` or `; FBX`), PLY, BLEND (`BLENDER`), a zip (`PK`), which is USDZ with a name in `.usd…` and 3MF with `[Content_Types]` or `3D/` in it, glTF (white space and `{`), STL (`solid`) or OBJ (`mtllib`, `o`, `g` or `v`, also after lines with `#`). Then a binary STL, when the size of the file is 84 + 50 × the 32-bit number (little endian) at byte 80.
+  2. The ending of the saved name, `modelFile.name`, unless the file was given for this run. It is one of `glb`, `gltf`, `ply`, `fbx`, `obj`, `stl`, `usdz`, `3mf` and `blend`.
+  3. The type in the data URL: `model/` or `application/`, with or without `x-`, and then `gltf-binary` for GLB, `gltf`, `ply`, `fbx`, `obj` or `stl`.
+  4. The ending of the link, without its query.
+- When every wire into the port brings the same known kind and the step does not read it, the run is refused: `This 3D file is {kind}, and {step} takes {kinds}. Save it as GLB, or convert it with a 3D model step first.` The code is `unsupported-model-input` for `model3d` and `media-failed` for the others. An unknown kind is never refused. A step whose failure would be skipped, or that may not run, looks when it starts, before its request.
+
+  | Step | Reads |
+  | --- | --- |
+  | `render3d` | GLB, glTF |
+  | `slice-3d` | GLB, glTF, PLY |
+  | `game`, `build3d` | GLB |
+  | `model3d` with `tripo3d/smart-segment/model` | GLB |
+  | `model3d` with `tripo3d/smart-uv` | GLB, glTF, OBJ, STL |
+  | `model3d` with `tripo3d/texture`, `tripo3d/convert`, `tripo3d/rig` or any `meshy/…` | GLB, glTF, FBX, OBJ, STL |
+  | `model3d` with `hyper3d/lowpoly` or `hyper3d/rigging` | GLB, FBX, OBJ, STL, USDZ |
+  | `model3d` with any other model | not known, so nothing is refused |
+- `render3d` opens GLB and self-contained glTF, `slice-3d` also a Gaussian PLY. For any other file, such as one that a model made, they fail with `media-failed`, and the message names the kind of file and what the step opens. The kind is read from the first bytes: GLB, FBX, PLY, BLEND, USDZ, 3MF, ZIP, glTF, STL (also a binary one, by its size) or OBJ. When those do not tell and the file cannot be opened, the ending of the link does.
 - `render3d` makes a picture or a video, and `sprite-stack-render` a video only with `turntable` or a strip of several poses. A step that is wired to the video of one that made a picture fails with `missing-input`. That is known before the run when no wire decides the `mode`, or the `turntable` and the `frames` of the `slice-3d` that makes the strip. A strip from anywhere else can have poses, so that run starts. The message says what to change: `Render 3D is set to Still image. Set its Output to Video to use its video.` or `Sprite stack render made a still picture. Turn on “Record turntable” to use its video.` It does run when the picture of the same render, or another wire to the same port, goes to it too.
 - A linked 3D file that cannot be downloaded has the code `download`. The message says that the file behind the link cannot be read and should be uploaded.
 

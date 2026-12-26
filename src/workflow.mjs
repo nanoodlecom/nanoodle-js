@@ -17,7 +17,7 @@ import { limitsMatter } from "./long-recording.mjs";
 import { checkStillRender, isStillRender } from "./missing-outputs.mjs";
 import { withModelLists } from "./model-lists.mjs";
 import { SVG_MODELS } from "./model-rules.mjs";
-import { isMeshLink, moveViews } from "./model3d-request.mjs";
+import { isMeshLink, moveViews, wiredMesh } from "./model3d-request.mjs";
 import { checkWrittenLink, LINKED_SOUND_STEPS } from "./own-links.mjs";
 import { PaidParts } from "./paid-parts.mjs";
 import { SHORTEST_SPEECH } from "./prompt-caps.mjs";
@@ -453,8 +453,9 @@ export class Workflow {
     for (const n of graph.nodes) {
       if (n.type !== "mupload" || pending.get(n.id).has("model")) continue;
       const own = fields.get(n.id), source = forNode(n.id, () => meshSource(own));
-      // An empty value given for this run also takes the link away.
-      if (!suppliedInputs.some(({ entry }) => entry.nodeId === n.id)) own.model = source;
+      // An empty value given for this run also takes the link away. A file has another name than the saved one.
+      if (suppliedInputs.some(({ entry }) => entry.nodeId === n.id)) delete own.modelFile;
+      else own.model = source;
       own.url = "";
     }
     const blank = this._fillInputs(fields, new Set(suppliedInputs.map(({ entry }) => entry)), defaults);
@@ -541,7 +542,8 @@ export class Workflow {
       }
       // The ports of a 3D step show the sides of the saved model.
       const sides = n.type === "model3d" && forNode(n.id, () => moveViews(Object.fromEntries(ports), fields.get(n.id).model, own.model, catalog));
-      const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, link: (port) => linkAt(n.id, port), picture: () => knownPicture(n.id, pictures), pending: later, catalog,
+      const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, link: (port) => linkAt(n.id, port),
+        mesh: (port) => wiredMesh(wires.filter((l) => l.to.port === port && brings(l)), (id) => byId.get(id), (id) => (inbound.get(id).length ? null : fields.get(id))), picture: () => knownPicture(n.id, pictures), pending: later, catalog,
         spoken: spokenBy(n), taken: new Set(outbound.get(n.id).map((l) => l.from.port)), textWired: outbound.get(n.id).some((l) => l.from.port === "text") };
       try {
         if (NODE_TYPES[n.type].network && !opensAll) {

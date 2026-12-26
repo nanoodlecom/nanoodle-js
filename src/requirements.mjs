@@ -20,7 +20,7 @@ import { loraParams } from "./lora.mjs";
 import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
 import { checkLinks, checkVideoLinks } from "./link-only.mjs";
 import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
-import { checkJsonSettings, checkPaintModel, placePictures, planPictures } from "./model3d-request.mjs";
+import { checkJsonSettings, checkMeshes, checkPaintModel, placePictures, planPictures } from "./model3d-request.mjs";
 import { checkNeeds, checkPortCap } from "./model-needs.mjs";
 import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, PROMPT_OPTIONAL_RE, ruleFor } from "./model-rules.mjs";
 import { checkMaskSource } from "./mask.mjs";
@@ -176,9 +176,10 @@ export function deliveredLists(inp) {
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, picture?: () => object, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, mesh?: (port: string) => string, picture?: () => object, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean }} given
  *   media: what a port will carry, where the graph already holds it.
  *   link: whether a port brings a "file", an "http" or an "https" link, where that is known.
+ *   mesh: the kind of 3D file that an input step brings to a port, "" when nobody knows.
  *   picture: what is known of the picture on the port `image` (known-picture.mjs).
  *   spoken: the text of a Speech step that is known although a wire brings it.
  *   textWired: whether a wire takes the text of a Document input.
@@ -186,7 +187,7 @@ export function deliveredLists(inp) {
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, picture = () => ({}), spoken, pending = new Set(), catalog = null, textWired = false }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, mesh = () => "", picture = () => ({}), spoken, pending = new Set(), catalog = null, textWired = false }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -230,6 +231,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     });
   }
   checkLinks(type, node, { has, known, link, catalog });
+  if (type !== "model3d" || known("model")) checkMeshes({ type, name: node.name }, modelId({ type, fields: f }), { ports: ports.keys(), mesh, link, catalog });
   if (type === "tts" && known("model")) {
     const text = spoken ?? (known("prompt") ? f.prompt : null);
     checkSpeechTexts(textsToSpeak({ ...node, type }, String(text ?? ""), { catalog }));
