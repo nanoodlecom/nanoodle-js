@@ -109,8 +109,11 @@ export async function encodePngRgba(w, h, rgba, breathe = breather()) {
 /** The ffmpeg filters that turn a stored picture upright, by orientation tag. */
 const UPRIGHT = [[], [], ["hflip"], ["hflip", "vflip"], ["vflip"], ["transpose=0"], ["transpose=1"], ["transpose=3"], ["transpose=2"]];
 
-/** The ffmpeg filters that lay a picture on black, before it is scaled. Its opacity is kept beside it. */
-const ON_BLACK = ["format=gbrap", "premultiply=inplace=1"];
+/**
+ * The ffmpeg filters that lay a picture on black, before it is scaled. Its opacity is kept beside it.
+ * With 8 bits a colour, ffmpeg 8 makes 254 of a white 255.
+ */
+const ON_BLACK = ["format=gbrap16le", "premultiply=inplace=1"];
 /** The pixel formats of ffmpeg that can have see-through parts. */
 const WITH_ALPHA = /^(?:rgba|bgra|argb|abgr|gbrap|yuva|ya\d|ayuv|vuya|pal8)/;
 
@@ -368,7 +371,7 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
       return readOutput(out);
     };
     if (alpha) {
-      const png = await draw(".out.png", [...ON_BLACK, ...scale, "format=gbrap", "unpremultiply=inplace=1"], "-pix_fmt", "rgba");
+      const png = await draw(".out.png", [...ON_BLACK, ...scale, "format=gbrap16le", "unpremultiply=inplace=1"], "-pix_fmt", "rgba");
       if (seeThrough(await decodePng(png, false, breather(signal)))) return bytesToDataUrl(png, PNG);
     }
     return bytesToDataUrl(await draw(".out.jpg", scale, "-q:v", "2"), JPEG);
@@ -452,7 +455,7 @@ export async function maskToSource(maskUrl, sourceUrl, { fetch, signal } = {}) {
   }
   return withTemp((dir) => reading("the mask", async () => {
     const { file, turn } = await writePicture(dir, "mask", mask, String(maskUrl), signal), out = file + ".out.png";
-    await ffmpeg(["-i", file, "-vf", [...turn, ...ON_BLACK, `scale=${w}:${h}:flags=bilinear`, "format=rgb24"].join(","), "-frames:v", "1", out], { signal });
+    await ffmpeg(["-i", file, "-vf", [...turn, ...ON_BLACK, `scale=${w}:${h}:flags=bilinear`, "format=rgb24"].join(","), "-frames:v", "1", "-pix_fmt", "rgb24", "-pred", "none", out], { signal });
     return bytesToDataUrl(await readOutput(out), PNG);
   }));
 }
