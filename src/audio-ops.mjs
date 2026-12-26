@@ -9,6 +9,7 @@ import { ffmpeg, ffprobe, fileSize, isFinal, openOutput, readOutput, seekTo, wit
 import { isNode } from "./http.mjs";
 import { INLINE_IMAGE_BUDGET } from "./image-fit.mjs";
 import { bytesToDataUrl, dataUrlBytes, mediaBytes, sniffMime } from "./media.mjs";
+import { parseWav, statedSeconds } from "./sound-length.mjs";
 import { jsNumber } from "./values.mjs";
 
 const DEFAULT_TRIM_SECONDS = 30;
@@ -78,42 +79,6 @@ export function encodeWavMono(samples, sampleRate, channels = 1) {
   return wav.bytes;
 }
 
-/** Sample readers by "format/bits": 1 is integer PCM, 3 is floating point. */
-const SAMPLES = {
-  "1/8": { bytes: 1, read: (dv, at) => (dv.getUint8(at) - 128) / 128 },
-  "1/16": { bytes: 2, read: (dv, at) => dv.getInt16(at, true) / 0x8000 },
-  "1/32": { bytes: 4, read: (dv, at) => dv.getInt32(at, true) / 0x80000000 },
-  "3/32": { bytes: 4, read: (dv, at) => dv.getFloat32(at, true) },
-  "3/64": { bytes: 8, read: (dv, at) => dv.getFloat64(at, true) },
-};
-
-/**
- * Find the sound in a WAV → { sampleRate, channels, count, sample(i, c): sample i of channel c }, or null
- * when ffmpeg must read it. Samples are read when they are asked for, so a long file costs nothing extra.
- */
-export function parseWav(u8) {
-  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
-  const id = (at) => String.fromCharCode(...u8.subarray(at, at + 4));
-  let sampleRate = 0, channels = 0, format = null;
-  for (let p = 12; p + 8 <= u8.length;) {
-    const size = dv.getUint32(p + 4, true), body = p + 8;
-    if (id(p) === "fmt ") {
-      if (size < 16 || body + 16 > u8.length) return null;
-      channels = dv.getUint16(body + 2, true);
-      sampleRate = dv.getUint32(body + 4, true);
-      format = SAMPLES[`${dv.getUint16(body, true)}/${dv.getUint16(body + 14, true)}`];
-    } else if (id(p) === "data") {
-      if (!format || !(sampleRate > 0) || !(channels > 0)) return null;
-      // A header may claim more than the file holds.
-      const width = format.bytes * channels;
-      const sample = (i, c) => format.read(dv, body + i * width + c * format.bytes);
-      return { sampleRate, channels, count: Math.floor(Math.min(size, u8.length - body) / width), sample };
-    }
-    p = body + size + (size & 1); // word-align
-  }
-  return null;
-}
-
 /**
  * Which part to take: { start, seconds }. A start before 0 is 0. Without a length above 0 it is
  * `fallback` seconds, or all the rest when that is null; `seconds` is then null while the clip's
@@ -159,14 +124,17 @@ export async function cutWav({ sampleRate, channels, count, sample }, start, len
   return encodeWavMono(out, rate, width);
 }
 
-/** How long a file says it is, in seconds. NaN without ffprobe, and for one that does not say. */
-async function secondsOf(file, signal) {
+/**
+ * What ffprobe says about a file: { seconds, late: how long after the picture the sound begins }. Without ffprobe, and
+ * for a file that does not say, `seconds` is NaN and `late` is 0.
+ */
+async function probed(file, signal) {
   try {
-    const { format } = await ffprobe(["-show_entries", "format=duration"], file, { signal });
-    return parseFloat(format?.duration);
+    const { format, streams: [sound] } = await ffprobe(["-select_streams", "a:0", "-show_entries", "format=duration,start_time:stream=start_time"], file, { signal });
+    return { seconds: parseFloat(format?.duration), late: Math.max(0, parseFloat(sound?.start_time) - parseFloat(format?.start_time)) || 0 };
   } catch (e) {
     if (isFinal(e) && e.code !== "missing-tool") throw e;
-    return NaN;
+    return { seconds: NaN, late: 0 };
   }
 }
 
@@ -182,10 +150,11 @@ async function wavHead(file) {
 async function cutWithFfmpeg(bytes, url, start, length, sound, fallback, { signal, onReduced }) {
   return withTemp(async (dir) => {
     const file = await writeInput(dir, "sound", bytes, url);
-    const duration = await secondsOf(file, signal); // unknown: ffmpeg still cuts what there is
-    const { start: at, seconds } = slice(start, length, duration, fallback);
-    const out = file + ".out.wav", early = Math.min(at, RUN_UP);
-    const write = (quality, most = Infinity) => ffmpeg([...seekTo(at - early), "-i", file, "-ss", early.toFixed(6), ...(seconds == null ? [] : ["-t", String(seconds)]),
+    const probe = await probed(file, signal), whole = statedSeconds(bytes, { onlySound: true }) ?? probe.seconds; // unknown: ffmpeg still cuts what there is
+    const { start: at, seconds } = slice(start, length, whole, fallback);
+    // A place in the sound, which can begin later than the picture.
+    const out = file + ".out.wav", place = at + probe.late, early = Math.min(at, RUN_UP);
+    const write = (quality, most = Infinity) => ffmpeg([...seekTo(place - early), "-i", file, "-ss", early.toFixed(6), ...(seconds == null ? [] : ["-t", String(seconds)]),
       "-vn", ...quality, ...(most < Infinity ? ["-fs", String(most + WAV_HEADER_ROOM)] : []), "-c:a", "pcm_s16le", "-f", "wav", out], { signal, timeoutMs: CUT_MS });
     const mono = (rate, most) => write(["-ac", "1", "-ar", String(rate)], most);
     try {
@@ -253,10 +222,10 @@ const SPARE_SECONDS = 0.5;
 
 /** The length of a sound in seconds, NaN when nothing here can tell. */
 export async function soundSeconds(bytes, url, signal) {
-  const wav = sniffMime(bytes) === "audio/wav" ? parseWav(bytes) : null;
-  if (wav) return wav.count / wav.sampleRate;
+  const stated = statedSeconds(bytes);
+  if (stated != null) return stated;
   if (!isNode()) return (await cleanVoiceMediaSeconds(url, false)) ?? NaN;
-  return withTemp(async (dir) => secondsOf(await writeInput(dir, "sound", bytes, url), signal));
+  return withTemp(async (dir) => (await probed(await writeInput(dir, "sound", bytes, url), signal)).seconds);
 }
 
 /** AAC in a bare stream starts almost like an MP3, but names no layer. */

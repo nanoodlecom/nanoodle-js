@@ -8,7 +8,7 @@ import { checkCount, goesInParts, partsOf } from "./long-recording.mjs";
 import { dataUrlBytes, isDataUrl, sniffMime, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { MOST_PARTS } from "./paid-parts.mjs";
 import { sureText } from "./planned-settings.mjs";
-import { statedSeconds } from "./sound-files.mjs";
+import { statedSeconds } from "./sound-length.mjs";
 import { checkSpeechTexts, textsToSpeak } from "./speech-parts.mjs";
 import { isUnset } from "./unset.mjs";
 

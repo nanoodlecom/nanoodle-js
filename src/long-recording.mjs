@@ -2,14 +2,14 @@
  * A recording that cannot go to a Transcribe model in one request goes in parts, cut where it is quiet, one paid request
  * each: 15 minutes of Opus in an OGG file for the models that read it, else under two minutes of 16 kHz WAV.
  */
-import { cutWav, emptyWav, parseWav, soundSeconds, SPEECH_RATE } from "./audio-ops.mjs";
+import { cutWav, emptyWav, soundSeconds, SPEECH_RATE } from "./audio-ops.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, findProgram, isFinal, openOutput, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
 import { isNode } from "./http.mjs";
 import { dataUrlBytes, isDataUrl, sniffMime, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { mark, MOST_PARTS } from "./paid-parts.mjs";
-import { statedSeconds } from "./sound-files.mjs";
+import { parseWav, statedSeconds } from "./sound-length.mjs";
 
 /** Models that were tried with Opus in an OGG file and read it. */
 const READS_OGG = /^(?:nvidia\/parakeet-tdt|gemini-transcribe-1$|voxtral-mini-transcribe|qwen\/qwen3-asr-|elevenlabs\/scribe-v3$|Whisper-Large-V3$|whisper-1$|microsoft\/mai-transcribe-2\.5$)/;
@@ -91,7 +91,7 @@ async function decodedByFfmpeg(bytes, url, dir, signal) {
   catch (e) { throw isFinal(e) ? e : unread(e); }
   const handle = await openOutput(raw), { size } = await handle.stat();
   return {
-    seconds: size / 2 / SPEECH_RATE,
+    seconds: Math.min(size / 2 / SPEECH_RATE, statedSeconds(bytes, { onlySound: true }) ?? Infinity), // without the silence that fills the last packet
     async read(from, count) {
       const { bytesRead, buffer } = await handle.read(new Uint8Array(count * 2), 0, count * 2, from * 2);
       return new Int16Array(buffer.buffer, 0, bytesRead >> 1);

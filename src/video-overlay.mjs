@@ -11,7 +11,7 @@ import { NanoodleError } from "./errors.mjs";
 import { isFinal, withTemp, writeInput, writeList } from "./ffmpeg.mjs";
 import { bytesToDataUrl, dataUrlBytes, mediaBytes } from "./media.mjs";
 import { MP4CAT } from "./mp4cat.mjs";
-import { statedSeconds } from "./sound-files.mjs";
+import { statedSeconds } from "./sound-length.mjs";
 import { jsNumber } from "./values.mjs";
 import { endOf, isWebm, noClearReader, probeClip, readPictures, SLACK, SQUARE } from "./video-ops.mjs";
 import { encodedSound, encodeFilm, keptColors, keptSound, LONGEST, TICKS, trimPlan, writeMp4 } from "./video-trim.mjs";

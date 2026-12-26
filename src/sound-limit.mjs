@@ -6,7 +6,7 @@ import { NanoodleError } from "./errors.mjs";
 import { soundPorts } from "./fitted-sound.mjs";
 import { linkedSeconds } from "./linked-sound.mjs";
 import { dataUrlBytes, isDataUrl } from "./media.mjs";
-import { statedSeconds } from "./sound-files.mjs";
+import { statedSeconds } from "./sound-length.mjs";
 import { isSoundJob, paramsOf, videoJobRow } from "./video-jobs.mjs";
 
 /** Encoders round a length up a little. */
@@ -20,10 +20,10 @@ const lengthsIn = (text) => [...String(text || "").matchAll(/(?:up to|at most|\d
  * The limit in seconds that a catalog row states, or null. maximum_billable_duration is none for a plain avatar: a longer
  * sound runs and costs no more. A model that also makes plain clips refuses it.
  */
-function longestSound(type, row) {
+function longestSound(row) {
   if (!row?.capabilities?.audio_input) return null;
-  const listed = row.supported_parameters || {}, params = paramsOf(row), job = videoJobRow(type, row);
-  if (type === "lipsync" && job !== row && job.pricing.maximum_billable_duration > 0) return +job.pricing.maximum_billable_duration;
+  const listed = row.supported_parameters || {}, params = paramsOf(row), job = videoJobRow("lipsync", row);
+  if (job !== row && job.pricing.maximum_billable_duration > 0) return +job.pricing.maximum_billable_duration;
   for (const [key, value] of [row.pricing, listed].flatMap((list) => Object.entries(list || {}))) {
     if (/^max(?:imum)?_.*audio.*(?:seconds|duration)$/i.test(key) && +value > 0) return +value;
   }
@@ -39,7 +39,7 @@ function longestSound(type, row) {
  */
 function limited(n, inp, catalog) {
   const row = /^(?:tvideo|ivideo|vedit|lipsync)$/.test(n.type) ? catItem(catalog, "video", modelId(n)) : null;
-  const max = row && !(n.type === "vedit" && isSoundJob(modelOpts(n), { params: paramsOf(row) })) ? longestSound(n.type, row) : null;
+  const max = row && !(n.type === "vedit" && isSoundJob(modelOpts(n), { params: paramsOf(row) })) ? longestSound(row) : null;
   if (!max) return { sounds: [] };
   const ports = new Set([...(n.type === "lipsync" ? ["audio"] : []), ...soundPorts(n, inp, catalog)]);
   return { max, sounds: [...ports].filter((port) => /^audio2?$/.test(port) && inp[port]).map((port) => inp[port]) };
@@ -59,8 +59,7 @@ export function checkHeldLength(n, media, catalog) {
 
 async function secondsOf(url, io) {
   if (!isDataUrl(url)) return linkedSeconds(url, false, "", io);
-  const { bytes } = dataUrlBytes(url);
-  return statedSeconds(bytes) || soundSeconds(bytes, url, io.signal);
+  return soundSeconds(dataUrlBytes(url).bytes, url, io.signal);
 }
 
 /** In the step: all of them. One that cannot be measured goes out, and the provider decides. */

@@ -8,6 +8,7 @@ import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, isFinal, openOutput, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
 import { bytesToDataUrl, mediaBytes } from "./media.mjs";
 import { MP4CAT } from "./mp4cat.mjs";
+import { statedSeconds } from "./sound-length.mjs";
 import { jsNumber } from "./values.mjs";
 
 /** Most seconds a mix can last. */
@@ -34,14 +35,8 @@ export function soundTrack(bytes) {
   catch { return null; }
 }
 
-/** How many seconds an MP4 says that its sound lasts. ffmpeg also decodes the silence that fills the last packet. */
-function statedLength(bytes) {
-  const track = soundTrack(bytes);
-  if (!track || track.edit?.complex) return Infinity;
-  const ticks = track.samples.reduce((sum, s) => sum + s.dur, 0);
-  const seconds = (Math.min(ticks, track.edit?.end ?? Infinity) - (track.edit?.start ?? 0)) / track.timescale;
-  return seconds > 0 ? seconds : Infinity;
-}
+/** The seconds of a file that are sound. ffmpeg also decodes the silence that fills the last packet. */
+const heardSeconds = (bytes) => statedSeconds(bytes, { onlySound: true }) ?? Infinity;
 
 /**
  * The first sound in a file as 32-bit samples: { channels, frames, read(first, count) }. One channel
@@ -139,7 +134,7 @@ export async function mixSounds(sounds, sequence, { fetch, onProgress, signal } 
       const file = await writeInput(dir, `sound${i + 1}`, bytes, String(url?.url ?? url));
       let sound;
       try {
-        sound = await decode(file, { rate: MIX_RATE, seconds: Math.min(LONGEST_MIX + 1, statedLength(bytes)) }, opened, signal);
+        sound = await decode(file, { rate: MIX_RATE, seconds: Math.min(LONGEST_MIX + 1, heardSeconds(bytes)) }, opened, signal);
         if (!sound.frames) throw failed("the file is empty");
       } catch (e) { throw isFinal(e) ? e : failed("Couldn’t read one of the sounds. Use an MP3 or WAV file.", e); }
       const from = sequence ? frames : Math.round(start * MIX_RATE);
@@ -171,7 +166,7 @@ export async function mixSoundtrack(video, audio, { seconds, loop, volumes }, di
       if (!silent(e)) throw failed("Couldn’t read the video’s own sound. Turn off “keep the video’s own sound”, or use an MP4 file.", e);
     }
     const frames = Math.max(1, Math.round(seconds * VIDEO_RATE)), noSound = (cause) => failed("the audio input has no sound in it", cause);
-    const added = await decode(audio, { rate: VIDEO_RATE, seconds: Math.min(seconds, statedLength(await readOutput(audio))) }, opened, signal).catch((e) => {
+    const added = await decode(audio, { rate: VIDEO_RATE, seconds: Math.min(seconds, heardSeconds(await readOutput(audio))) }, opened, signal).catch((e) => {
       throw !isFinal(e) && silent(e) ? noSound(e) : e;
     });
     if (!added.frames) throw noSound();

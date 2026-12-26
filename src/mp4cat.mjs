@@ -37,14 +37,11 @@ function scanForBox(u8, type){
   return null;
 }
 
-// The part of a track that plays, in its own ticks: { start, end }, null without an edit list, or
+// The part of a track that plays, in its own ticks: { start, end }, null without an edit list (`list`), or
 // { complex: true } for edits this file does not carry over (a pause before the track, cuts, speed).
-function readEdit(dv, trakBoxes, moovBoxes, timescale){
-  const edts = find(trakBoxes, "edts");
-  const list = edts && find(walk(dv, edts.body, edts.end), "elst");
+function readEdit(dv, list, mvhd, timescale){
   if(!list) return null;
   const v = dv.getUint8(list.body);
-  const mvhd = find(moovBoxes, "mvhd");
   const movieScale = mvhd && dv.getUint32(mvhd.body + (dv.getUint8(mvhd.body) === 1 ? 20 : 12));
   if(v > 1 || dv.getUint32(list.body + 4) !== 1 || !movieScale) return { complex: true };
   const duration = v ? Number(dv.getBigUint64(list.body + 8)) : dv.getUint32(list.body + 8);
@@ -177,7 +174,8 @@ function parseMp4(u8, indexed){
     if(samples.length !== sampleCount) throw new Error("sample count mismatch " + samples.length + "/" + sampleCount);
     tracks.push({ kind, timescale, stsdRaw, codecCfg, samples, width, height, channels, sampleRate, transformed });
     const track = tracks.at(-1);
-    track.edit = readEdit(dv, tb, moovBoxes, timescale);
+    const edts = find(tb, "edts");
+    track.edit = readEdit(dv, edts && find(walk(dv, edts.body, edts.end), "elst"), find(moovBoxes, "mvhd"), timescale);
     if(indexed){
       const { start, end } = simpleEdit(track);
       track.editStart = start; track.editEnd = end;
@@ -399,7 +397,7 @@ function muxAvc(samples, width, height, seconds, sps, pps) {
   return muxTracks(buffers, [{kind:"video", width, height, timescale,
     stsdRaw:fullbox("stsd", 0, 0, u32(1), avc1), samples:entries}], true);
 }
-  return { concatMp4, isMp4, mp4ParamsMatch, parseMp4, muxAvc,
+  return { concatMp4, isMp4, mp4ParamsMatch, parseMp4, readEdit, muxAvc,
     writer:{ box, fullbox, u16, u32, writeMp4:muxTracks } };
 })();
 

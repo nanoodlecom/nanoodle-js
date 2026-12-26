@@ -252,6 +252,37 @@
     }
   },
   {
+    "name": "longest-sound-of-a-portrait",
+    "note": "the longest sound that the entry has for this job comes before the one that its description names, and it holds in every step that sends the model a sound",
+    "graph": {
+      "nodes": [
+        {"id": "pic", "type": "text", "fields": {"text": "https://cdn.example/pic.png"}},
+        {"id": "voice", "type": "aupload", "fields": {"audio": "{{data:wav}}"}},
+        {"id": "a", "type": "lipsync", "name": "Fits", "fields": {"model": "long"}},
+        {"id": "clip", "type": "text", "fields": {"text": "https://cdn.example/clip.mp4"}},
+        {"id": "b", "type": "vedit", "fields": {"model": "short", "prompt": "p"}}
+      ],
+      "links": [
+        {"id": "l1", "from": {"node": "pic", "port": "text"}, "to": {"node": "a", "port": "image"}},
+        {"id": "l2", "from": {"node": "voice", "port": "audio"}, "to": {"node": "a", "port": "audio"}},
+        {"id": "l3", "from": {"node": "clip", "port": "text"}, "to": {"node": "b", "port": "video"}},
+        {"id": "l4", "from": {"node": "voice", "port": "audio"}, "to": {"node": "b", "port": "audio"}}
+      ]
+    },
+    "assets": {"wav": {"wav": {"seconds": 3}}},
+    "catalog": {
+      "video": [
+        {"id": "long", "description": "Makes clips with a voice of up to 2 seconds.", "supported_parameters": {"parameters": {"mode": {"type": "select", "default": "auto", "options": [{"value": "auto"}, {"value": "talking-avatar"}]}, "audio": {"type": "audio"}}}, "capabilities": {"image_to_video": true, "audio_input": true}, "pricing": {"talking_avatar": {"per_second_by_resolution": {"720p": 0.1}, "max_duration": 3}}},
+        {"id": "short", "supported_parameters": {"parameters": {"mode": {"type": "select", "default": "auto", "options": [{"value": "auto"}, {"value": "talking-avatar"}]}, "audio": {"type": "audio"}}}, "capabilities": {"image_to_video": true, "audio_input": true}, "pricing": {"talking_avatar": {"per_second_by_resolution": {"720p": 0.1}, "max_duration": 2}}}
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": "unsupported-model-input",
+      "refused": "b"
+    }
+  },
+  {
     "name": "new-lips-for-a-clip",
     "note": "P-Video 2 Pro reads videoUrl and audioUrl as references. New lips go out as video and audio, without a length and a size, which only its other jobs have",
     "graph": {

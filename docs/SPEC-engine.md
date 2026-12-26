@@ -425,7 +425,7 @@ The longer side is the largest whole number within all limits, where a limit in 
 
 Only an entry with the capability `audio_input` has a limit. It is the first of these:
 
-1. A number above 0 in `pricing`, or else in `supported_parameters`, whose key begins with `max_` or `maximum_`, has `audio` in it and ends in `seconds` or `duration`. `maximum_billable_duration` has no `audio` in it and is no limit: a longer sound works and costs no more. For [a portrait that talks](#a-portrait-that-talks) it is different: when the entry has rates of its own for that job, their longest sound comes first.
+1. A number above 0 in `pricing`, or else in `supported_parameters`, whose key begins with `max_` or `maximum_`, has `audio` in it and ends in `seconds` or `duration`. `maximum_billable_duration` has no `audio` in it and is no limit: a longer sound works and costs no more. It is different when the entry has rates of its own for [a portrait that talks](#a-portrait-that-talks). Then `pricing.talking_avatar.max_duration`, else `maximum_billable_duration`, comes before all of this, in every step.
 2. The first length that the description of the parameter `audio`, else `audio_url`, else `audioUrl`, names.
 3. The greatest length that the sentences with `audio` or `voice` in the description of the model name. The website takes the first, which can be that of a clip.
 
@@ -1156,17 +1156,20 @@ Both send a public link and tell how many whole seconds it plays, because that i
 
 #### How long a file plays
 
-Whole seconds are billed, so a tenth of a second too much can cost one more. An encoder puts silence in front of a sound and behind it, and players leave that out. These files tell their length themselves:
+Whole seconds are billed, so a tenth of a second too much can cost one more. An encoder puts silence in front of a sound and behind it, and players leave that out. `ffprobe` counts it for an MP3, and `ffmpeg` decodes the end of it for an MP4, so a recording of exactly 900 seconds would seem to be longer. These files tell their length themselves:
 
 | File | Seconds |
 | --- | --- |
-| WAV | its samples ÷ its rate. A header may claim more samples than the file has. |
-| MP3 | its frames × 1152 (576 for MPEG 2 and 2.5) ÷ its rate. A first frame with `Xing`, `Info` or `VBRI` does not count. Behind its fields, an `Xing` or `Info` frame can name the encoder with nine letters that begin with `LAME`, `Lavf` or `Lavc`. 21 bytes after the first of them are two numbers of 12 bits, the samples in front and behind. Both are taken off. |
-| MP4, M4A | its longest track, less what the edit list leaves out |
-| OGG with Opus or Vorbis | the number in its last page, less the *pre-skip* of Opus, ÷ 48,000 or the rate of Vorbis |
+| WAV | its samples ÷ its rate. A header may claim more samples than the file has, and a size of 0 means all that follows. |
+| MP3 | its frames × 1152 (576 for MPEG 2 and 2.5) ÷ its rate. A first frame with `Xing`, `Info` or `VBRI` does not count. Behind its fields, an `Xing` or `Info` frame can name the encoder with nine letters that begin with `LAME`, `Lavf` or `Lavc`. 21 bytes after the first of them are two numbers of 12 bits, the samples in front and behind. Both are taken off. A file with 65,536 bytes or more behind the last frame does not count as one of these. |
+| AAC without a container | 1024 × the blocks of all frames ÷ its rate. A frame has the last two bits of its seventh byte + 1 blocks. |
+| MP4, M4A | its longest track: the sum of `stts` ÷ the timescale of the track, less what the edit list leaves out. A list with several entries, a pause or another speed leaves out nothing. A file with a `moof` box does not count as one of these. |
+| OGG with Opus or Vorbis | the number in its last page, less the *pre-skip* of Opus, ÷ 48,000 or the rate of Vorbis. That page begins in the last 65,307 bytes. |
 | FLAC | the number of samples in its first block ÷ its rate |
 
-Any other file plays as long as `ffprobe` says.
+Any other file plays as long as `ffprobe` says. A stranger can have made the file, so the parts of it are counted one by one and never put into a list: an MP4 of one megabyte can claim 300 million samples.
+
+This length is what counts for a [limit](#a-sound-that-is-too-long-for-an-avatar), for the seconds that are billed and for [parts](#a-recording-in-parts). `trim`, `extractaudio`, `mixaudio` and parts go by the sound alone: of an MP4 that is its first sound track, however long the picture is. The `start` of a cut counts from the first sample, also when the sound begins later than the picture. A cut is at least 0.05 seconds long: when less is left behind `start`, it begins that much before the end.
 
 ### A sound to transcribe
 
@@ -1214,7 +1217,9 @@ When the model is not in the catalog, and the file has more than 400,000 bytes o
 | --- | --- |
 | `text` | without the spaces around each and without empty ones, joined with a space. Not after a Japanese or Chinese character or `。`, `！`, `？`. |
 | `times`, `srt` | the lines of all parts, each moved by the start of its part. A part without times is one line at its start. When no part has times, it is the plain text with the warning `output-missing`. |
-| `speakers` | The model tells the speakers apart in each part on its own. So each has a heading, `[Part 2, from 14:32]` (`1:02:07` from one hour on, cut to the second), and an empty line stands between two. |
+| `speakers` | The model tells the speakers apart in each part on its own. So each has a heading, `[Part 2, from 14:32]` (`1:02:07` from one hour on, cut to the second), and an empty line stands between two. A part without speakers gives its plain text, with the warning `output-missing`. |
+
+An answer without a text is an empty part, without a warning. When no part has a text, the step fails with `empty-result`.
 
 One part alone, as for a kind of file that the model refuses, gives its text like that too, without a heading.
 
