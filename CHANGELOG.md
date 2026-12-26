@@ -79,6 +79,7 @@
 ### Fixed
 - A text that a branching Decide or a Split text step brings to the `model` of a 3D step picks the model. It used to be taken for a mesh, and the step failed after the Decide was paid for.
 - A graph file with a very long damaged `data:` URL no longer keeps the check before the run busy for minutes.
+- Odd values in a list of models, such as a default that is a number, no longer end a run with an error of the language. An answer that is no list is asked for once, not three times.
 - **A time limit that a Text brings to `split`, `dupload` or `vlettering` is checked before anything is paid.**
 - A saved setting of these steps below a wire that brings nothing is read as it is without the wire, so `Empty` counts as `empty`.
 
@@ -269,7 +270,9 @@ This version is on GitHub only. npm goes from 0.17.2 to 0.18.1.
 - `costExact` stays `true` whenever no byte of the request left: also after a TLS or proxy failure, and when the run was stopped while it was connecting. It is `false` after a 401, 402, 403 or 404 that followed a redirect. A price that came with a redirect counts when the final answer names none.
 - An x402 payment is waited for until the invoice ends, whatever passing errors come. `maxPollFailures` no longer cuts that short. An invoice with an unusable `completeUrl` is refused before the wallet is asked.
 - A finished result is downloaded with `Authorization` only, without `x-api-key`.
-- Text on a media port that is no link and no file is an `invalid-input` error before the request.
+- Text on a media port that is no link and no file is an `invalid-input` error before the request. So is text that only starts like a link, such as `http://`.
+- A file whose base64 text cannot be read is an error. An input step used to save it as an empty file.
+- An error answer that states your balance and says something else is no longer reported as "out of balance".
 - `NanoClient` and `Workflow` trim the key and the base URL. A base URL that is not http(s) or holds a login is refused with `invalid-setting` before the run, and is not quoted.
 - A Decide answer without a usable value is an `empty-result`. A missing probability used to count as "no".
 

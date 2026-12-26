@@ -172,12 +172,12 @@ export const shortText = (text) => (text.length > 60 ? text.slice(0, 60).replace
 
 /** What stops the step when the text of a wire fits nothing. */
 function misfit({ label, options = [], min, max, onoff }, text) {
-  const says = (what) => refusal(`${label[0].toUpperCase()}${label.slice(1)} got “${shortText(text)}” from its wire. Use ${what}.`);
+  const says = (what) => refusal(`${String(label).replace(/^./u, (c) => c.toUpperCase())} got “${shortText(text)}” from its wire. Use ${what}.`);
   if (onoff) return says("yes or no");
   const values = options.map(([v]) => v).filter(Boolean), numbers = values.map(Number);
   const isRow = values.length > 8 && numbers.every((x, i) => Number.isFinite(x) && (!i || x - numbers[i - 1] === numbers[1] - numbers[0]));
   if (values.length && !isRow) return says(`one of these: ${values.slice(0, 24).join(", ")}${values.length > 24 ? " …" : ""}`);
-  const [from, to] = isRow ? [numbers[0], numbers.at(-1)] : [min, max];
+  const [from, to] = isRow ? [numbers[0], numbers.at(-1)] : [jsNumber(min), jsNumber(max)];
   return says(from != null && to != null ? `one number from ${from} to ${to}` : "one number");
 }
 
