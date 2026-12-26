@@ -14,6 +14,7 @@
 import { isAirModel } from "./air.mjs";
 import { modelId, modelOpts } from "./catalog.mjs";
 import { ASPECT_RATIO_MODELS, EXTRA_IMAGE_SIZES, SAMPLE_COUNT_MODELS, ruleFor } from "./model-rules.mjs";
+import { lostToMask, ownMask } from "./own-mask.mjs";
 import { shapeOf, sidesOf, sourceShape } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber, yesNo } from "./values.mjs";
@@ -124,12 +125,14 @@ export function chatSettings(node, row) {
 /* ---- pictures ---- */
 
 const texts = (list) => (Array.isArray(list) ? list : []).filter((s) => typeof s === "string" && !isUnset(s));
+const ownMaskOf = (node) => (node.type === "inpaint" ? ownMask(modelId(node)) : null);
 
 /**
  * What a picture model lists: its sizes, and the shapes it takes as aspect_ratio beside them, or null.
  * A list that only repeats the sizes is none: then the size carries the shape.
  */
 export function imageLists(node, row) {
+  if (ownMaskOf(node)) return { sizes: ["auto"], shapes: null };
   const sizes = texts(row?.supported_parameters?.resolutions), ratios = texts(row?.supported_parameters?.aspect_ratio);
   const shapes = ratios.length > 1 && ratios.some((s) => !sizes.includes(s)) ? ratios : null;
   if (sizes.length) sizes.push(...(ruleFor(EXTRA_IMAGE_SIZES, modelId(node)) ?? []));
@@ -180,6 +183,8 @@ export function imageSettings(node, row, taken = {}, source) {
     notSent = notSent.filter((entry) => entry.field !== field);
   }
   notSent.push(...overruled(taken, send));
+  const mask = ownMaskOf(node);
+  if (mask) notSent.push(...lostToMask(mask, isUnset(f.aspect) ? taken : { ...taken, aspect_ratio: f.aspect }));
 
   for (const [field, key, read, offer] of IMAGE_KNOBS) {
     const value = read(f[field]);

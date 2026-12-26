@@ -6,6 +6,8 @@ import { filledText, opensTrack, trackLink } from "./audio-params.mjs";
 import { CLEANVOICE_FILE } from "./cleanvoice.mjs";
 import { catItem, modelId } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { decideMode } from "./decide.mjs";
+import { IMG_PORT_RE, portIdx } from "./graph.mjs";
 import { CLIP_FILE, SONG_FILE } from "./linked-sound.mjs";
 import { jsNumber } from "./values.mjs";
 import { videoPortWithFile } from "./video-reference.mjs";
@@ -15,6 +17,12 @@ const HOLDS = { upload: "image", aupload: "audio", vupload: "video", mupload: "m
 /** Steps that always make a new file here. What a model makes can be a link or a file, which shows only when it has run. */
 const MAKES_FILE = new Set(["trim", "extractaudio", "mixaudio", "soundtrack", "combine", "overlayvideo", "vlettering", "vframes", "resize", "mask", "composite", "lettering", "qr",
   "draw2d", "build3d", "game", "render3d", "slice-3d", "sprite-stack-render", "depthshift", "videosound"]);
+/** Steps whose model mostly answers with the picture itself. A few send a link. */
+const DRAWS = new Set(["image", "edit", "inpaint"]);
+/** What a wire can bring. An input that takes one of these takes every later one too. undefined: only the run can tell. */
+const KINDS = ["file", "http", "drawn", "https", undefined];
+/** The best that one of several wires brings. */
+const bestOf = (kinds) => KINDS[Math.max(...kinds.map((kind) => KINDS.indexOf(kind)))];
 
 /** "https", "http" or "file" for what a wire brings, undefined when it says neither. */
 export function linkKind(value) {
@@ -22,28 +30,39 @@ export function linkKind(value) {
   return scheme && !scheme.startsWith("http") ? "file" : scheme;
 }
 
+/** The same for a text that is known before the run, and "words" for one that is neither. The run trims it too. */
+export const textKind = (text) => (text ? linkKind(text.trim()) ?? "words" : undefined);
+
 /**
- * What the wires of a graph are sure to bring, as a function of a step and one of its ports: "file", "http" or "https",
- * and undefined when only the run can tell or its wires differ.
+ * What the wires of a graph are sure to bring, as a function of a step and one of its ports: "file", "drawn" (the picture
+ * of a model, see DRAWS), "http" or "https", and undefined when only the run can tell. Of several wires the best counts.
  * @param {object[]} order the steps, each after those it takes something from
- * @param {{ fieldsOf: (id: string) => object, isPending: (id: string, field: string) => boolean, wiresTo: (id: string) => object[], isOpened: (link: string) => boolean, isJoined: (step: object) => boolean }} graph
+ * @param {{ fieldsOf: (id: string) => object, isPending: (id: string, field: string) => boolean, wiresTo: (id: string) => object[], isOpened: (link: string) => boolean, isJoined: (step: object) => boolean, isSure: (wire: object) => boolean }} graph
  *   isPending: whether a wire decides the field. wiresTo: the wires into a step that bring something. isOpened: whether a paid
  *   step gets the file behind this link, because it leads to the user's own network. isJoined: whether a Speech step joins the
- *   sounds of a long text
+ *   sounds of a long text. isSure: whether this wire is not left without a value by a run that goes on
  */
-export function sureLinks(order, { fieldsOf, isPending, wiresTo, isOpened, isJoined }) {
+export function sureLinks(order, { fieldsOf, isPending, wiresTo, isOpened, isJoined, isSure }) {
   const made = new Map(), kindOf = (held) => ((held && typeof held === "object") || isOpened(held) ? "file" : linkKind(held)); // an object is a texture recipe
+  const best = (wires) => bestOf(wires.map(({ from }) => (/^(?:text|yes|no)$/.test(from.port) ? undefined : made.get(from.node))));
   const at = (id, port) => {
     if (port === "url") return isPending(id, port) ? undefined : kindOf(fieldsOf(id).url);
-    const kinds = new Set(wiresTo(id).filter(({ to }) => to.port === port).map(({ from }) => made.get(from.node)));
-    return kinds.size === 1 ? [...kinds][0] : undefined;
+    return best(wiresTo(id).filter(({ to }) => to.port === port));
+  };
+  /** The pictures that a Decide can hand on: any one to pick from, else the first that comes. */
+  const handedOn = (id) => {
+    const pictures = wiresTo(id).filter(({ to }) => IMG_PORT_RE.test(to.port)).sort((a, b) => portIdx(a.to.port) - portIdx(b.to.port));
+    const first = pictures.findIndex(isSure), picks = isPending(id, "mode") || decideMode(fieldsOf(id)) === "pick";
+    return picks || first < 0 ? pictures : pictures.slice(0, first + 1);
   };
   for (const step of order) {
     const { id, type } = step, fields = fieldsOf(id), field = HOLDS[type];
     if (MAKES_FILE.has(type) || isJoined(step)) made.set(id, "file");
+    else if (DRAWS.has(type)) made.set(id, "drawn");
+    else if (type === "decide") made.set(id, best(handedOn(id)));
     // A small MP4 that needs no cut goes on as it came, link included.
     else if (type === "trimvideo") {
-      const isCut = !isPending(id, "start") && jsNumber(fields.start) >= 0.01;
+      const isCut = !wiresTo(id).some(({ to }) => to.port === "start") && jsNumber(fields.start) >= 0.01;
       made.set(id, isCut || at(id, "video") === "file" ? "file" : undefined);
     } else if (field && !isPending(id, field)) made.set(id, kindOf(fields[field]));
   }
@@ -53,7 +72,7 @@ export function sureLinks(order, { fieldsOf, isPending, wiresTo, isOpened, isJoi
 const refusal = (message, code = "invalid-input") => new NanoodleError(message, { code });
 
 /**
- * Throw when a file comes where this step takes only a link. A voice sample: voice-sample.mjs.
+ * Throw when a file comes where this step takes only a link. A voice sample: voice-sample.mjs. Music: music-files.mjs.
  * @param {{ has: (port: string) => boolean, known: (...fields: string[]) => boolean, link: (port: string) => string|undefined, catalog?: object }} given
  */
 export function checkLinks(type, node, { has, known, link, catalog }) {

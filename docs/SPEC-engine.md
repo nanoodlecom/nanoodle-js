@@ -709,12 +709,27 @@ The prompts, the checks and the repairs are the same code in every executor. nan
 
 - `image` sends model, prompt, size and the number of pictures. `edit` and `inpaint` send the same and their pictures. The number has [rules of its own](#picture-sets).
 - `edit` sends its pictures in port order. The order can carry meaning. These models need both of the first two pictures: `flux-pro/v1/vto`, `google/virtual-try-on` and `bria/virtual-try-on` a person and a garment, `bria/product-holding` a person and a product. When one is missing, the step is refused before it is paid for (`missing-input`). So is a list of several pictures in one of these places (`invalid-input`).
-- `inpaint` [draws](#how-pictures-are-drawn) the mask on black at the size of the picture. White is repainted. A mask that is a [cutout](#cutouts-as-a-mask) becomes white first.
+- `inpaint` [draws](#how-pictures-are-drawn) the mask on black at the size of the picture. White is repainted. A mask that is a [cutout](#cutouts-as-a-mask) becomes white first. For three models it goes out [in another way](#a-mask-with-a-name-of-its-own).
 - All three send the [settings that the model takes](#settings-that-only-some-models-take).
 - `matchSource: true` in `edit` and `inpaint` asks for [the shape of the first picture](#the-shape-of-the-source-picture).
 - A model with `prompt_length.status` `not_applicable` in the catalog works from the picture alone, such as one that removes the background. `edit` and `inpaint` need no instruction for it, and send none, also when the step holds one. When the row has no status, or there is no row, that holds for these ids: `bria/upscale-exact`, `bria/rmbg-3`, `google/virtual-try-on`, `recraft-ai/recraft-creative-upscale`, `recraft-ai/recraft-crisp-upscale`, `topaz/restore/image`, `topaz-transparent-upscale`, `topaz-denoise-max`, `topaz-super-focus`, `birefnet/v2`, `marigold-v2`, `Cropper`, `ideogram-v3-remove-text`, `vosr2/image`, `seedvr2-image`, `clarity-ai-crystal-upscaler`, `clarity-ai-pro-upscaler`, `clarity-ai-flux-upscaler`, `clarity-ai-creative-upscaler`, `flux-pro/v1/erase`, `bria/fibo-edit-1.5/eraser`, `Upscaler`, `ghiblify` and `background-remover`.
 - Some `edit` models read an instruction at most as a hint. A blank one is then no reason to stop, and the request has no `prompt`. One that is typed is sent. These are `bria/remove-background-guided`, `bria/fibo-edit-1.5/expand`, `bytedance/seedream-v5.5/layer-decomposition`, `bytedance/seedream/v5/flash/layerize`, `kandinsky/image-sr-2.0`, `depth-pro-2/image`, every id with `upscal` in any letter case, and `ideogram/vector` when `modelOpts` has `vector_operation` set to `convert`. Any other model without an instruction is refused with `missing-input`.
 - `modelOpts` adds the model's own keys. It cannot replace the model, prompt, size, count, picture or mask.
+
+### A mask with a name of its own
+
+These models read the mask of an `inpaint` step only as `mask_url`, so it goes out there and not as `maskDataUrl`. It is the same picture as a data URL.
+
+| Model | Its mask | Also goes out | Left out |
+| --- | --- | --- | --- |
+| `ideogram/v4.5/edit` | black marks what to change | — | `aspect_ratio` |
+| `ideogram/v4.6` | black marks what to change | — | `aspect_ratio`, `background` |
+| `bria/fibo-2` | white, as for all others | `fibo2_mode: "edit"`, `fibo2_masked_edit: true` | `aspect_ratio`, `fibo2_mode` of the step |
+
+- Where black marks the change, the mask is turned round after it was drawn at the size of the picture: every colour value `v` becomes `255 − v`, and the picture stays opaque.
+- The result has the size of the picture that goes in. So `size` is always `auto`, and the only choice of a text wired into it. There is no `aspect` to choose.
+- A saved size, shape or setting that is not used gives the warning `setting-dropped`, as [everywhere](#settings-that-only-some-models-take). A text wire into `modelOpts.background` or `modelOpts.fibo2_mode` is left out as for a model that lacks the setting.
+- The id alone decides, also without a catalog and when a wire names the model. `image` and `edit` with these models send what they always do.
 
 ### How many pictures an edit takes
 
@@ -767,15 +782,17 @@ The provider opens some files itself, so these inputs take a public link and no 
 | a clip or a sound of a video step | the `label` or the text of its key has the word `https` or `public`, and does not mention a data URL | `invalid-input`, `“{port}” only takes a file with a public web link. Connect one made by another step, or pick another model.` |
 | `model` of `model3d` | the same goes for the text of `model_url` in the row, as for the Tripo models | `invalid-input`, `“model” only takes a file with a public web link. Connect one made by another step, or pick another model.` |
 | `audio` of `tts` | [some models](#a-voice-sample) | `unsupported-model-input` |
+| `image` or `video` of `music` | [always, and only an `https` link](#a-picture-or-a-video-for-music) | `invalid-input` |
 
 Which wires are sure to bring a file is known before the run. Such a run is refused before it starts:
 
 - An `upload`, `aupload`, `vupload` or `mupload` that holds a file, a texture recipe or a link to the user's own network. One that holds another link in the place of the file, or no file and a [`url`](SPEC-format.md#public-links), brings a link.
 - These steps always make a file: `trim`, `extractaudio`, `mixaudio`, `soundtrack`, `combine`, `overlayvideo`, `vlettering`, `vframes`, `resize`, `mask`, `composite`, `lettering`, `qr`, `draw2d`, `build3d`, `game`, `render3d`, `slice-3d`, `sprite-stack-render`, `depthshift` and `videosound`.
-- `trimvideo` hands on a link as it came when nothing has to be cut. It is sure to make a file when its saved `start` is 0.01 or more and no wire decides it, or when its own clip is sure to be a file.
+- `trimvideo` hands on a link as it came when nothing has to be cut. It is sure to make a file when its saved `start` is 0.01 or more and no wire decides it, or when its own clip is sure to be a file. An optional `text` that is blank decides nothing.
+- The port `image` of `decide` hands on one of its pictures: in the mode `pick` any of them, in the other modes the first by number that arrives. A picture is sure to arrive when its step is sure to run and to stop the run when it fails, unless the step can finish without it: `endpoint`, `vframes`, `render3d`, `game`, the pictures beside the model of `model3d`, and the `layers` of `edit` and `inpaint`. So the port is sure to bring a file when all pictures up to the first sure one are files. For a `pick`, and while a wire still has to say the mode, all have to be.
 - `tts` makes a file when its text is [known](#checks-before-a-run) before the run and goes out [in more than one part](#a-long-text-to-speak), because the sounds are joined here.
 
-When several wires reach the port and not all of them are sure to bring a file, the run starts. What a model makes can be a link or a file. All of this is looked at once more when the step has its inputs, before its request.
+When several wires reach the port, or several pictures a `decide`, the one that serves best counts, in this order: not known, an `https` link, a picture of `image`, `edit` or `inpaint`, an `http` link, a file. The run starts unless even that one will not do. What a model makes can be a link or a file, so it is not known. Only `music` takes the picture of an `image`, `edit` or `inpaint` step for a file, because nearly all of them send the picture itself. All of this is looked at once more when the step has its inputs, before its request.
 
 ### Picture sets
 
@@ -1055,10 +1072,25 @@ An entry that fits nothing gets a guess from its numbers. Limits and counts, suc
 - `music`, `remix` and `tts` send the settings that are filled in and [that the model takes](#settings-that-only-some-models-take). `speed` 1 is not sent, and `instrumental` only when it is a yes. `extraJson` is added last and can replace any of them, `model` too. Keys that order several songs are removed, because the step keeps one.
 - `remix` sends its source track as `audio`, a link or the file itself. When the catalog entry lists `audio_url`, and for `minimax/music-cover`, [only a link will do](#inputs-that-take-only-a-link), and it goes out under that name. An `audio_url` in `extraJson` wins over the wire.
 - Models with an id that ends in `/generate-song`, `/extend-song`, `yue2-3b/text-to-music` or `yue2-3b/music-to-music`, in any case, need lyrics, in a `music`, a `remix` and a `tts` step. When `extraJson` has the key `lyrics`, that value counts, else the field. A blank is refused with `missing-input` before anything is sent. Lyrics that arrive by wire are judged when they arrive, unless it is known that the wire brings nothing.
+- `music` can work from [a picture or a video](#a-picture-or-a-video-for-music) beside the text.
 - `tts` can copy the voice of a recording. [More below](#a-voice-sample). A long text is [spoken in parts](#a-long-text-to-speak).
 - `cleanvoice` needs a public `http(s)` link. The provider cannot read an inline file.
 - `transcribe` sends a sound and gives its text. [More below](#a-sound-to-transcribe).
 - `splitsong` takes a song apart, and `videosound` makes the sound of a video. [More below](#split-song-and-sound-for-video).
+
+### A picture or a video for Music
+
+`music` has the ports `image` and `video`. The file goes out as `image_url` or `video_url`, and only a model whose row lists that key as an object takes one. What the description of the model says does not count.
+
+- Without a row the run [asks for the list](#text-wires-into-settings) first, when a wire brings a file. When the model is not in it, the wire is refused with the message for unknown settings there.
+- A file for a model that lists no such key is refused with `unsupported-model-input`: `nanoodle can’t send “image” to {model}. Remove that wire or pick another model.`
+- NanoGPT opens the file itself, so only an `https` link will do. It goes out as it came, and nothing here opens it. Anything else is refused with `invalid-input`. For a picture: `This model takes a picture by public link only. Paste a link into an Image input. A file from your device or a picture made here has none.` For a video: `This model takes a video by public link only. Paste a link into a Video input, or connect a step that makes a video. A file from your device has none.`
+- [What is known before the run](#inputs-that-take-only-a-link) is refused there: a file, a link without `https`, the picture of an `image`, `edit` or `inpaint` step, and a text that is known and, without the blanks around it, no `https` link. The rest is looked at when it arrives, before the request.
+- When the key is `required` in the row, and neither a wire nor `extraJson` brings it, the step is refused with `missing-input`: `This model needs “image”. Connect it or pick another model.`
+- The wire wins over the same key in `extraJson`.
+- A sound for a video has a shortest length of its own. With a `video_url`, from the wire or from `extraJson`, a `duration` below `video_min_duration` in the row goes out as that number, with one warning `setting-dropped`. A model that takes no video keeps what `extraJson` says.
+
+**Its price** where the entry has a price for the length: a sound for a wired video is as long as `duration`, else `default_video_duration`, else `default_text_duration` of the row. It ends with the video, and at least `video_min_duration` is billed. While the length of the video is not known, a price above that least one is a guess.
 
 ### A voice sample
 

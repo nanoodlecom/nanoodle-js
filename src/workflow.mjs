@@ -1,7 +1,7 @@
 import { NanoodleError, RunError, UnsupportedNodeError, fileErrorCode } from "./errors.mjs";
 import { enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline } from "./deadline.mjs";
 import { NODE_TYPES, assertNodeRecord, displayName, isFieldWire, lockedNode, materialize, optionalNode, topoSort, wireIssue } from "./graph.mjs";
-import { COMPETING_INPUT_WIRES, conditionalNodes, linksBy, staticCompetingInputIssues } from "./input-wires.mjs";
+import { canOmitOutput, COMPETING_INPUT_WIRES, conditionalNodes, linksBy, staticCompetingInputIssues } from "./input-wires.mjs";
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
 import { MODEL_KINDS, modelOpts } from "./catalog.mjs";
 import { NanoClient } from "./client.mjs";
@@ -506,7 +506,9 @@ export class Workflow {
     const isListedJob = (n) => needsVideoList(n.type, modelOf(n), modelOpts({ fields: fields.get(n.id) })) || inbound.get(n.id).some((l) => l.to.port === "multi_prompt" && brings(l));
     const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(brings), catalog, countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)) || isLong(n) || isListedJob(n));
     const isJoined = (n) => n.type === "tts" && textsToSpeak({ type: n.type, fields: { model: modelOf(n) } }, spokenText(n), { catalog }).length > 1;
-    const linkAt = sureLinks(order, { ...planned, isOpened: (link) => !opensAll && isLocalLink(link), isJoined });
+    // A game can lack each of its pictures.
+    const isSure = ({ from: { node, port } }) => { const source = byId.get(node); return isCertain(source) && source.type !== "game" && !canOmitOutput(source, port); };
+    const linkAt = sureLinks(order, { ...planned, isOpened: (link) => !opensAll && isLocalLink(link), isJoined, isSure });
     // A Decide or Compare can pass on nothing but its answer, an optional text can be blank, and an endpoint can return something else.
     const bringsText = (wire) => {
       const source = byId.get(wire.from.node), text = textOf(wire);
@@ -538,7 +540,8 @@ export class Workflow {
       const { node, pending: later } = settled.get(n.id), own = node.fields;
       const wires = inbound.get(n.id).filter((l) => !isField(n, l));
       const ports = new Map(wires.map((l) => [l.to.port, brings(l)]));
-      const media = new Map(wires.map((l) => [l.to.port, ["split", "compare"].includes(n.type) ? textOf(l) : heldMedia(l, byId, fields, pending)]));
+      const heldBy = { split: textOf, compare: textOf, music: (l) => broughtTo(l.to.port, wires, textOf) }[n.type] ?? ((l) => heldMedia(l, byId, fields, pending));
+      const media = new Map(wires.map((l) => [l.to.port, heldBy(l)]));
       const svg = new Map(wires.map((l) => [l.to.port, svgFrom(l, byId, fields, pending)]).filter(([, from]) => from));
       const lists = new Map();
       for (const { from, to } of wires) {

@@ -21,6 +21,17 @@ export function sourceSize(node, graph) {
   try { return headerSize(dataUrlBytes(url).bytes); } catch { return null; }
 }
 
+/** Ideogram 4.6 gives an edit the size of its picture, and a picture of more pixels than this costs what the largest listed size does. */
+const SOURCE_SIZED = "ideogram/v4.6", SOURCE_PIXELS = 2048 * 2048, LARGEST = "4096x4096";
+
+/** The size in the price list that counts for a picture sent with `size`. sizeOf(): the size { w, h } of its source, null when it is not known. */
+export function pricedSize({ id }, type, size, sizeOf, guess) {
+  if (id !== SOURCE_SIZED || type === "image" || size !== "auto") return size;
+  const source = sizeOf();
+  if (!source) guess("the price follows the size of the picture, which is not known: this is the least");
+  return source && source.w * source.h > SOURCE_PIXELS ? LARGEST : size;
+}
+
 /** The pixels of the source as it goes out: within the model's limit. null when they are not known. */
 function sentPixels(model, fields, size) {
   if (!size) return null;

@@ -18,11 +18,12 @@ import { NO_CLIP, NO_SONG, NO_WISH } from "./linked-sound.mjs";
 import { checkHeldRecording } from "./long-recording.mjs";
 import { loraParams } from "./lora.mjs";
 import { INLINE_IMAGE_BUDGET, smallestInline } from "./image-fit.mjs";
-import { checkLinks, checkVideoLinks } from "./link-only.mjs";
+import { checkLinks, checkVideoLinks, textKind } from "./link-only.mjs";
 import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
 import { checkJsonSettings, checkMeshes, checkPaintModel, placePictures, planPictures } from "./model3d-request.mjs";
 import { checkNeeds, checkPortCap } from "./model-needs.mjs";
 import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, PROMPT_OPTIONAL_RE, ruleFor } from "./model-rules.mjs";
+import { checkMusicFiles } from "./music-files.mjs";
 import { checkMaskSource } from "./mask.mjs";
 import { checkEachOption } from "./open-options.mjs";
 import { inputMedia } from "./public-link.mjs";
@@ -180,7 +181,7 @@ export function deliveredLists(inp) {
  * @param {object} node its `fields` as they will run
  * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, mesh?: (port: string) => string, picture?: () => object, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean }} given
  *   media: what a port will carry, where the graph already holds it.
- *   link: whether a port brings a "file", an "http" or an "https" link, where that is known.
+ *   link: whether a port brings a "file", a "drawn" picture, an "http" or an "https" link or "words", where that is known (link-only.mjs).
  *   mesh: the kind of 3D file that an input step brings to a port, "" when nobody knows.
  *   picture: what is known of the picture on the port `image` (known-picture.mjs).
  *   spoken: the text of a Speech step that is known although a wire brings it.
@@ -236,6 +237,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     });
   }
   checkLinks(type, node, { has, known, link, catalog });
+  if (type === "music" && known("model")) checkMusicFiles(node, { has, known, link: (port) => link(port) ?? textKind(media.get(port)), catalog });
   if (type !== "model3d" || known("model")) checkMeshes({ type, name: node.name }, modelId({ type, fields: f }), { ports: ports.keys(), mesh, link, catalog });
   if (type === "tts" && known("model")) {
     const text = spoken ?? (known("prompt") ? f.prompt : null);

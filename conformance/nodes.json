@@ -2080,7 +2080,10 @@
    "portAliases": {
     "text": "prompt"
    },
-   "inputPorts": [],
+   "inputPorts": [
+    "image",
+    "video"
+   ],
    "inputPortFamilies": [],
    "unsupportedInputPorts": [],
    "wireableFields": [

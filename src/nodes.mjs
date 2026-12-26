@@ -39,7 +39,9 @@ import { runEndpoint } from "./endpoint.mjs";
 import { checkDocumentFits, documentText, documentTooMuch, withDocument } from "./documents.mjs";
 import { splitText } from "./split-text.mjs";
 import { headless } from "./ffmpeg.mjs";
-import { maskImage } from "./mask.mjs";
+import { maskImage, turnedMask } from "./mask.mjs";
+import { withMusicFiles } from "./music-files.mjs";
+import { ownMask } from "./own-mask.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { orPlain, ownSides, plainQr } from "./qr-code.mjs";
 import { picturesAsked } from "./picture-sets.mjs";
@@ -334,7 +336,7 @@ async function imageRequest(n, ctx, source) {
   return { size, n: picturesAsked(n, row), extra: Object.assign(e, own) };
 }
 
-/** The request keys of a Music, Speech or Remix step. */
+/** The request keys of a Speech or Remix step. */
 function soundParams(n, ctx) {
   return ownSettings(n, ctx, audioParams(n, catItem(ctx?.catalog, "audio", mdl(n))));
 }
@@ -687,7 +689,10 @@ const STEPS = {
     // Match play.html maskToSource: composite mask onto black at the source's pixel size.
     // ctx.maskToSource lets a browser host inject its canvas compositor (handles JPEG/WebP
     // sources the pure-PNG path can't, where ffmpeg isn't an option).
-    const maskFor = (picture) => (ctx.maskToSource || maskToSource)(rawMask, picture, mediaOpts(ctx));
+    const maskFor = async (picture) => {
+      const mask = await (ctx.maskToSource || maskToSource)(rawMask, picture, mediaOpts(ctx));
+      return ownMask(mdl(n))?.black ? turnedMask(mask, mediaOpts(ctx)) : mask;
+    };
     const mask = await maskFor(source);
     const paint = (image, over) => ctx.image({ prompt, model: mdl(n), imageDataUrl: image, maskDataUrl: over, ...request, multi: true, items: true });
     if (source === original) return multiOut(await paint(source, mask), n.fields);
@@ -768,8 +773,8 @@ const STEPS = {
   },
 
   async music(n, inp, ctx) {
-    const text = promptOf(n, inp);
-    return { audio: await ctx.audio(mdl(n), text, soundParams(n, ctx)) };
+    const text = promptOf(n, inp), row = catItem(ctx?.catalog, "audio", mdl(n));
+    return { audio: await ctx.audio(mdl(n), text, ownSettings(n, ctx, withMusicFiles(inp, audioParams(n, row), row))) };
   },
 
   async tts(n, inp, ctx) {

@@ -55,8 +55,9 @@ import { imageModelOpts, optionCost, rowOptions } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CRAFT_EFFORT, LORA_PRICED_RE, QUALITY_PRICED_RE, SONG_COUNT_RE } from "./model-rules.mjs";
 import { audioSettings, extraParams } from "./audio-params.mjs";
+import { leastForVideo, musicFileKey } from "./music-files.mjs";
 import { imageSettings, videoSettings } from "./model-settings.mjs";
-import { bandPrice, blockPrice, blockTariffs, megapixelPrice, sourceSize } from "./area-pricing.mjs";
+import { bandPrice, blockPrice, blockTariffs, megapixelPrice, pricedSize, sourceSize } from "./area-pricing.mjs";
 import { takesLora } from "./lora.mjs";
 import { picturesAsked } from "./picture-sets.mjs";
 import { sureText, withKnownSettings } from "./planned-settings.mjs";
@@ -1132,6 +1133,8 @@ function lipsyncAudioSeconds(node, graph, port = "audio") {
 // The length of the sound or clip that the step before hands on: { seconds, known }, `seconds` being null when
 // that step has none. Of several ports the first one with a wire counts, as in the run.
 const sourceSeconds = (node, graph, ...ports) => lengthOf(stepBefore(node, graph, ...ports), graph);
+// The step whose video a Music step makes a sound for, when its model takes one.
+const scoredClip = (node, row, graph) => (node.type === "music" && musicFileKey(row, "video") ? stepBefore(node, graph, "video") : undefined);
 // Whether what a step hands on is sure to be as long as its `duration` says: an upload, a render3d, or a step
 // that sends the length (`sent`) to a model whose row takes one. An avatar can last as long as its voice instead.
 function keepsLength(node, row, sent, graph) {
@@ -1139,7 +1142,7 @@ function keepsLength(node, row, sent, graph) {
   const f = node.fields || {}, sp = row?.supported_parameters;
   switch (MODEL_KINDS[node.type]) {
     case undefined: return ["aupload", "vupload", "render3d"].includes(node.type);
-    case "audio": return !!sp && sent != null && emptyFreeForm(f.extraJson, true);
+    case "audio": return !!sp && sent != null && emptyFreeForm(f.extraJson, true) && !scoredClip(node, row, graph);
     case "video": return node.type !== "lipsync" && sent != null
       && !!(sp?.parameters?.duration || sp?.parameters?.seconds || (row.pricing?.supported_durations || []).map?.(_num).includes(_num(sent)))
       && !Object.keys(f.modelOpts || {}).some((k) => isLengthKey(k) || snakeKey(k) === "model");
@@ -1375,7 +1378,7 @@ function nodeUnitUsd(node, catItem, graph) {
     let sent = imageSettings(step, m);
     // An edit can follow the shape of its picture, which only the run may know.
     if (sent.open) sent = imageSettings(step, m, {}, sourceSize(node, graph));
-    const sizes = sent.open?.key === "size" ? sent.open.values : [sent.send.size];
+    const sizes = sent.open?.key === "size" ? sent.open.values : [pricedSize(m, node.type, sent.send.size, () => sourceSize(node, graph), guess)];
     const prices = sizes.map((size) => imageStepUsd(node, m, graph, size)).filter((v) => v != null);
     if (new Set(prices).size > 1) guess("the shape of the picture decides the size, and the sizes have different prices");
     return prices.length ? Math.max(...prices) : null;
@@ -1675,14 +1678,16 @@ function nodeUnitUsd(node, catItem, graph) {
     // catalog states it, that is priced; else EST.audioSeconds (null here), as a
     // guess wherever the price depends on the length (the twin of
     // assumedClipSeconds for video).
-    const stated = _num(raw.default_duration) ?? _num((sp || {}).default_duration);
+    // A sound for a video ends with it, and has a default and a least length of its own.
+    const clip = scoredClip(node, m, graph), film = clip ? lengthOf(clip, graph) : null;
+    const stated = _num((clip && (sp.default_video_duration ?? sp.default_text_duration)) ?? raw.default_duration) ?? _num((sp || {}).default_duration);
     const dflt = stated > 0 ? stated : null;
     // A sent length is billed within the catalog's min/max_duration.
     const ranged = !!sp && sp.min_duration != null && sp.max_duration != null;
     const lo = ranged ? _num(sp.min_duration) : null, hi = ranged ? _num(sp.max_duration) : null;
     const billed = (d) => {
-      const s = typeof d === "number" && isFinite(d) ? Math.min(hi ?? d, Math.max(lo ?? d, d)) : NaN;
-      return s > 0 ? s : dflt;
+      const s = typeof d === "number" && isFinite(d) ? Math.min(hi ?? d, Math.max(lo ?? d, d)) : NaN, asked = s > 0 ? s : dflt;
+      return clip && asked != null ? Math.max(leastForVideo(m), film.known ? Math.min(asked, film.seconds) : asked) : asked;
     };
     // The length matters where any two lengths in play bill differently: a
     // short and a long clip, the catalog's default, the estimate's own (null,
@@ -1725,6 +1730,7 @@ function nodeUnitUsd(node, catItem, graph) {
         ? `the run sends no length and the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`
         : `the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`);
     }
+    if (clip && !film.known && quietly(() => audioUnitUsd(raw, chars, leastForVideo(m), true)) !== u) guess("the sound ends with the video, and its length is not known");
     // Music models that take the text as prompt, or as style, never get an
     // input (nor, taking style, a prompt): the client deletes those keys
     // before sending (client.audio), so they cannot change the price.

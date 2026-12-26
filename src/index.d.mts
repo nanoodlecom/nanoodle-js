@@ -433,6 +433,10 @@ export class NanoClient {
   /** The answer alone. `options.onThinking(text)` is called with the model's thoughts when the reply has them. */
   chat(messages: any[], model: string, options?: Record<string, any>, hooks?: CallHooks): Promise<string>;
   decide(body: Record<string, any>, hooks?: CallHooks): Promise<any>;
+  /**
+   * White in `maskDataUrl` marks what to change. For ideogram/v4.5/edit and ideogram/v4.6 black does. An inpaint step
+   * turns its mask round for them, this method does not.
+   */
   image(request: {
     prompt?: string; model: string; size?: string; imageDataUrl?: string | string[]; maskDataUrl?: string;
     extra?: Record<string, any>; n?: number; multi?: boolean; items?: boolean;

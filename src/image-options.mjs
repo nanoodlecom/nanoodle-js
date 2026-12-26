@@ -1,4 +1,5 @@
 import { MORE } from "./more-image-settings.mjs";
+import { ownMask } from "./own-mask.mjs";
 import { jsNumber } from "./values.mjs";
 
 // Model knobs may tune generation, but cannot replace node-owned request fields
@@ -91,17 +92,18 @@ function readOption(text) {
   return [key, d];
 }
 
-/** All settings of the model of a catalog row. What the row declares wins, but a plain number there is a limit and no setting. */
+/** All settings of the model of a catalog row. What the row declares wins, but a plain number there is a limit and no setting. `noMask`: not for Inpaint. */
 export function rowOptions({ id, supported_parameters: declared }) {
   const out = declaredOptions(declared);
   for (const [name, d] of Object.entries(moreOptions(id))) {
     if (!Object.hasOwn(out, name) && declared?.[name] !== true && (declared?.[name] == null || typeof declared[name] !== "object")) out[name] = d;
   }
+  for (const name of ownMask(id)?.without ?? []) if (Object.hasOwn(out, name)) out[name] = { ...out[name], noMask: true };
   return out;
 }
 
 /** Can a step of this type use the setting? */
-export const suitsStep = ({ scope }, type) => !scope || (scope === "+") === (type !== "image");
+export const suitsStep = ({ scope, noMask }, type) => (!scope || (scope === "+") === (type !== "image")) && !(noMask && type === "inpaint");
 
 /** The value as this setting takes it, or undefined when it does not. */
 function valueFor(d, value) {

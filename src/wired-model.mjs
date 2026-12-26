@@ -41,7 +41,7 @@ function forPictures(type, fields, row, { savedRow, wired }) {
   if (!(savedRow && Object.hasOwn(rowOptions(savedRow), "aspect_ratio")) && isUnset(fields.aspect) && !isUnset(opts.aspect_ratio)) fitted.aspect = opts.aspect_ratio;
   if (!wired.has("modelOpts")) fitted.modelOpts = fitOptions(opts, rowOptions(row), fields.size);
   // A shape that is left to the saved model is a wish: the next model may name it differently.
-  const chosen = savedRow && shapeField({ fields }, savedRow);
+  const chosen = savedRow && shapeField({ type, fields }, savedRow);
   if (type !== "image" && fields.matchSource !== false && isAutomatic(fields[chosen])) fitted.matchSource = true;
   return fitted;
 }

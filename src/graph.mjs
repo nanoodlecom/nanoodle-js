@@ -140,7 +140,7 @@ export const NODE_TYPES = {
   soundtrack: { title: "Soundtrack",   inputs: ["video", "audio"], outputs: [{ name: "video", type: "video" }], local: true },
   depthshift: { title: "Depth Shift",   inputs: ["image", "depth"], outputs: [{ name: "video", type: "video" }], local: true },
   lipsync: { title: "Avatar / lipsync", inputs: ["image", "audio", "audio2"], outputs: [{ name: "video", type: "video" }], network: true },
-  music:   { title: "Music",           inputs: [], outputs: [{ name: "audio", type: "audio" }], network: true },
+  music:   { title: "Music",           inputs: ["image", "video"], outputs: [{ name: "audio", type: "audio" }], network: true },
   remix:   { title: "Remix audio",     inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], network: true },
   tts:     { title: "Speech",          inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], network: true },
   trim:    { title: "Trim audio",      inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], local: true },
