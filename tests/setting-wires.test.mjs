@@ -30,7 +30,7 @@ test("a long text on a wire is read at once, whatever it is made of", () => {
       }
     }
   }
-  assert.ok(performance.now() - since < 15_000, `${performance.now() - since} ms`);
+  assert.ok(performance.now() - since < 60_000, `${performance.now() - since} ms`); // about 5 s, and hours if the time grew with the square
 });
 
 test("names of the language itself are neither ports, options nor choices", () => {

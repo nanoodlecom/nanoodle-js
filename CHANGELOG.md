@@ -44,7 +44,7 @@
 - The estimate of an animated GIF is a guess. It used to be shown as the price of one still picture.
 - `game`, `draw2d` and `build3d` are refused before anything is paid when Chromium cannot start its sandbox, as on a new Ubuntu. The steps in front of them used to be paid for nothing. The same goes for a picture in the graph on `drawing` that no `draw2d` step made.
 
-## 0.21.0 (unreleased)
+## 0.21.0 (2026-12-26)
 
 ### Added
 - **"Run only if".** Almost every step has a new input port, `runIf`. A wire into it decides whether the step runs, and nothing else. The `yes` or `no` of a branching Decide or a Compare opens it for that answer. Any other wire opens it when something comes: a text that is not blank, or a file. Several wires are fine, and one open one is enough. A step that does not run costs nothing and is `skipped` with the reason `branch`. The progress event then has `byRunIf: true`.
