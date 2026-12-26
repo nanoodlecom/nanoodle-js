@@ -59,7 +59,7 @@ test("an empty Choice and a locked empty upload are refused before anything bill
 });
 
 test("a 3D step is checked against what its model takes", async () => {
-  await refusesFree([paid, ["m", "model3d", { model: "hyper3d/rigging" }]], ["a.text > m.prompt"], "missing-input", /Connect a model first/);
+  await refusesFree([paid, ["m", "model3d", { model: "hyper3d/rigging" }]], ["a.text > m.prompt"], "missing-input", /Connect a 3D file first/);
   await refusesFree([paid, ["m", "model3d", {}]], ["a.text > m.prompt"], "missing-input", /image/i);
 });
 

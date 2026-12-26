@@ -126,7 +126,7 @@ test("rigging: no mesh wired fails before any request", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
   const nodes = [{ id: "r", type: "model3d", fields: { model: "hyper3d/rigging" } }];
-  await assert.rejects(one(srv, nodes, [], { catalog: CATALOG }).run({}), /Connect a model first/);
+  await assert.rejects(one(srv, nodes, [], { catalog: CATALOG }).run({}), /Connect a 3D file first/);
   assert.equal(srv.requests.length, 0);
 });
 

@@ -417,7 +417,7 @@ function checkModel3d(f, { known, has, ports, count, hasPortOrField, catalog }) 
   }
   if (has("model")) return;
   const fromScratch = MESH_MODE_MODELS.has(model) && !(known("modelOpts") && opts.input_mode === "mesh");
-  if (takes.mesh && !fromScratch) throw missing("Connect a model first.");
+  if (takes.mesh && !fromScratch) throw missing("Connect a 3D file first.");
   const image = takes.image && wired.length > 0, prompt = takes.text && hasPortOrField("prompt");
   if (!image && !prompt) {
     throw missing(!takes.text ? "Connect an image first." : !takes.image ? "Add a prompt first." : "Add a prompt or connect an image first.");
