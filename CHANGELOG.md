@@ -40,6 +40,7 @@
 - The same text wired twice into one setting is checked before anything is paid.
 - A recording that is served without a real type, such as `application/octet-stream`, is sent under the type that its first bytes show, and the estimate counts its parts like the run.
 - The report names the job of an earlier run that a step went on with: `runId` used to be `null`.
+- A step that gets a PNG with damaged pixels fails with the code `media-failed`. It used to pass on a message of zlib without a code of its own.
 - Chromium no longer keeps running when the command that started it is killed.
 - A step that draws in Chromium no longer fails when a network of the computer comes or goes at that moment, such as that of a container.
 

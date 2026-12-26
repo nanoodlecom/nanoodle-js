@@ -164,8 +164,8 @@ export async function decodePngPixels(bytes, { maxDim, allowSpriteStrip, firstAn
       at += chunk.length;
     }
   }
-  const raw = await inflate(compressed, expected);
-  check(raw.length === expected, "unexpected decompressed length");
+  const raw = await inflate(compressed, expected).catch(() => null);
+  check(raw?.length === expected, "damaged image data");
   const rgba = new Uint8ClampedArray(w * h * 4);
   const max = (1 << depth) - 1;
   // Like browsers, keep the high byte of 16 bits.
