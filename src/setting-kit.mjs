@@ -9,7 +9,8 @@ import { SOUND_EFFECT_RE, TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
 import { choicesOf, imageLists, imageSettings, rangeOf, rangeValues, sampleRule, videoSettings } from "./model-settings.mjs";
 import { videoLoraOn } from "./price-tables.mjs";
 import { sourceShape } from "./source-shape.mjs";
-import { showWhenOK, videoEntry, videoMode } from "./video-reference.mjs";
+import { paramsOf, showWhenOK, videoJobRow } from "./video-jobs.mjs";
+import { videoEntry, videoMode } from "./video-reference.mjs";
 
 /** The sizes offered for a picture model that lists none. Such a model gets any other size as well. */
 const PICTURE_SIZES = [["1024x1024", "square"], ["1024x1536", "portrait"], ["1536x1024", "landscape"], ["auto", "auto"]];
@@ -47,8 +48,8 @@ function pictureSettings(node, row) {
   return out;
 }
 
-function clipSettings(node, row, { params }) {
-  const { send } = videoSettings(node, row), out = [], makesClip = node.type === "tvideo" || node.type === "ivideo";
+function clipSettings(node, listed) {
+  const row = videoJobRow(node.type, listed, modelOpts(node)), params = paramsOf(row), { send } = videoSettings(node, row), out = [], makesClip = node.type === "tvideo" || node.type === "ivideo";
   const add = (port, key, takes) => out.push({ port, label: port, saved: send[key], ...takes });
   // A resolution that says it is for LoRAs does nothing without one.
   const forLora = node.type !== "vedit" && /\blora\b/i.test(params.resolution?.label ?? "") && !videoLoraOn(node.fields);
@@ -147,7 +148,7 @@ export function settingKit({ type, fields }, catalog) {
   const read = video ? clipSettings : pictureSettings;
   const optionsOf = (other) => (video ? other.supported_parameters?.parameters ?? other.supported_parameters ?? {} : rowOptions(other));
   return {
-    settings: (own) => read({ type, fields: own }, row, entry), entry, jobKey: video ? videoMode(type, entry)?.key : null,
+    settings: (own) => read({ type, fields: own }, row), entry, jobKey: video ? videoMode(type, entry)?.key : null,
     applies: (showWhen, own) => showWhenOK(showWhen, video ? modelOpts({ fields: own })
       : { size: imageSettings({ type, fields: own }, row).send.size, ...modelOpts({ fields: own }) }, entry),
     elsewhere: (key) => catalog[kind].some((other) => other && Object.hasOwn(optionsOf(other), key)),

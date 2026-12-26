@@ -37,7 +37,7 @@ export const DEFAULT_MAX_CONCURRENCY = 32;
 /** The data inputs that take text, with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
 export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list)$/;
 /** What a file has to be for a port that takes one: the first part of its type. */
-const kindOfPort = (port) => (/audio/.test(port) ? "audio" : /vid/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
+const kindOfPort = (port) => (/audio|music/.test(port) ? "audio" : /vid/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
 /** The ports that take a whole list of pictures. */
 const LIST_PORTS = { edit: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d", "game"]);

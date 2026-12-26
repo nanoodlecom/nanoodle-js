@@ -327,6 +327,12 @@ export const SETTING_SPECS = {
   ],
 };
 
+/** The time of a keyframe of a Video edit step. The first one starts at 0, the others need one. */
+export function keyframeSetting(port) {
+  const i = +port.slice("keyframe".length), n = i > 1 ? i : "";
+  return { f: `keyframeTime${n}`, label: `Keyframe ${n || 1} at (s)`, kind: "number", ...(n ? {} : { def: "0" }) };
+}
+
 /** The settings of a Mix audio step for the sound on one port. The number of the port is in their names. */
 export function mixSettings(port) {
   const n = port.slice("audio".length);

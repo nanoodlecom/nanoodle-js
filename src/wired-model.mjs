@@ -9,7 +9,8 @@ import { TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
 import { chatSettings, choicesOf, fromList, shapeField } from "./model-settings.mjs";
 import { isAutomatic } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
-import { showWhenOK, videoEntry } from "./video-reference.mjs";
+import { showWhenOK } from "./video-jobs.mjs";
+import { videoEntry } from "./video-reference.mjs";
 
 /**
  * The fields for the model that a wire named: { fields, notSent }, where notSent is as in model-settings.mjs.

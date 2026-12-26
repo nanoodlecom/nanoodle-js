@@ -38,7 +38,8 @@ import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite
 import { transcriptFields, transcriptSource } from "./transcript.mjs";
 import { choiceOptions, jsNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
-import { checkQuote, checkVideoPorts, checkVideoWires, videoEntry } from "./video-reference.mjs";
+import { needsVideoList, noVideoList } from "./video-jobs.mjs";
+import { checkQuote, checkVideoPorts, checkVideoWires, shotsForPrompt, videoEntry } from "./video-reference.mjs";
 import { checkVoiceSample } from "./voice-sample.mjs";
 
 const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio input";
@@ -78,6 +79,7 @@ const NO_PROMPT = {
   game: "no game idea — describe the game to build, or the change to make",
   draw2d: "nothing to draw — describe the drawing, or the change to make",
   build3d: "nothing to build — describe the 3D model, or the change to make",
+  tvideo: "no prompt — describe the video to generate",
   inpaint: "no prompt — say what to paint into the masked area",
   music: "no prompt — describe the track",
   tts: "no text — give the Speech node something to say",
@@ -87,7 +89,7 @@ const NO_PROMPT = {
 const VIDEO_STEPS = new Set(["tvideo", "ivideo", "vedit", "lipsync"]);
 const IMAGE_STEPS = new Set(["image", "edit", "inpaint"]);
 const EXTRA_JSON_STEPS = new Set(["music", "tts", "remix"]);
-const PROMPT_STEPS = new Set(["llm", "game", "image", "tvideo", ...Object.keys(NO_PROMPT)]);
+const PROMPT_STEPS = new Set(["llm", "game", "image", ...Object.keys(NO_PROMPT)]);
 
 /** Local steps that can tell from their settings alone that they will fail: the fields, and the check. */
 const SETTINGS_CHECK = {
@@ -217,13 +219,16 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (row && type === "image") checkNeeds(type, row);
   if (type === "edit") checkEditImages(node, { known, has, ports, lists, pending, catalog, row });
   for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
+  let shots = type === "tvideo" && has("multi_prompt"); // some models take them in place of the prompt
   if (VIDEO_STEPS.has(type) && known("model", "modelOpts")) {
     const entry = videoEntry(catalog, modelId(node)), wired = [...ports.keys()].filter(has);
+    shots &&= shotsForPrompt(type, entry, modelOpts(node), wired);
     checkEachOption(node, pending, catalog, (opts) => {
+      if (!row && needsVideoList(type, modelId(node), opts)) throw noVideoList(catalog, modelId(node));
       checkVideoPorts(type, entry, opts, wired);
       if (row) checkNeeds(type, row);
       checkQuote(entry, opts);
-      checkVideoWires(type, entry, opts, wired, media);
+      checkVideoWires(type, entry, opts, wired, { values: media, fields: f, hasPrompt: hasPortOrField("prompt") });
       checkVideoLinks(type, entry, opts, wired, link);
     });
   }
@@ -262,7 +267,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (type === "mask" && known("from")) checkMaskSource(picture(), f.from);
   if (type === "decide") checkDecide(f, { known, has, images: count(IMG_PORT_RE), lists, limits: decideLimits(catalog, modelId({ type, fields: f })) });
   if (type === "model3d" && known("model")) checkModel3d(f, { known, has, ports, count, hasPortOrField, catalog });
-  const alone = type === "inpaint" && known("model") && takesNoPrompt(catalog, f.model);
+  const alone = shots || (type === "inpaint" && known("model") && takesNoPrompt(catalog, f.model));
   if (PROMPT_STEPS.has(type) && !alone && !hasPortOrField("prompt")) throw missing(NO_PROMPT[type] || "no prompt");
 
   const step = { ...node, type, fields: f };

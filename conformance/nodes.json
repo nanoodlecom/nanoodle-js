@@ -1347,6 +1347,7 @@
     "multi_prompt"
    ],
    "inputPortFamilies": [
+    "^middle\\d*$",
     "^ref\\d*$",
     "^refaudio\\d*$",
     "^refvideo\\d*$"
@@ -3372,6 +3373,7 @@
    "aliases": [],
    "portAliases": {},
    "inputPorts": [
+    "background_music",
     "guest_audio",
     "guest_image",
     "keyframes",
@@ -3548,16 +3550,18 @@
    "inputPorts": [
     "audio",
     "background",
+    "background_music",
     "endframe",
     "guest_audio",
     "guest_image",
     "image",
-    "keyframe",
+    "look",
     "presenter_audio",
     "presenter_image",
     "video"
    ],
    "inputPortFamilies": [
+    "^keyframe\\d*$",
     "^ref\\d*$",
     "^refaudio\\d*$",
     "^refvideo\\d*$"
@@ -3644,6 +3648,15 @@
      "field": "num_samples",
      "label": "Samples",
      "kind": "number"
+    }
+   ],
+   "conditionalSettings": [
+    {
+     "field": "keyframeTime*",
+     "label": "Keyframe * at (s)",
+     "kind": "number",
+     "default": "0",
+     "when": "the keyframe port with that number is wired. Only the first one has the default"
     }
    ]
   },
