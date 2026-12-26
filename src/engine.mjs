@@ -142,7 +142,8 @@ const isInput = (n, link) => !isFieldWire(n, link) || (n.type === "endpoint" && 
 const isBlank = (value) => value == null || (typeof value === "string" && value.trim() === "");
 
 function foreignLink(value) {
-  if (isMediaValue(value)) return value;
+  const link = value.trim();
+  if (isMediaValue(link)) return link;
   throw new NanoodleError("a custom endpoint's answer is wired in as media, but it is not a web link or a file", { code: "invalid-input" });
 }
 
