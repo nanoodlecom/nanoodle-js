@@ -30,6 +30,7 @@ import { knownPicture } from "./known-picture.mjs";
 import { opensRunIf } from "./run-only-if.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
+import { isSettingPort } from "./setting-ports.mjs";
 import { isAnswer, isRunIf, planBranches } from "./branches.mjs";
 import { savedFields } from "./texture-recipe.mjs";
 import { coerceInput, coerceSetting, normalizeFields, settingValueProblem, storedFieldValue, wiredFieldValue } from "./values.mjs";
@@ -161,11 +162,11 @@ function svgFrom(link, byId, fields, pending) {
   return makes && SVG_MODELS.has(String(fields.get(node).model ?? "").trim()) ? "result" : null;
 }
 
-/** What the wires into the fields of this step are sure to bring. */
+/** What the wires into the fields of this step are sure to bring. The settings that plannedSettings reads are not among them. */
 function broughtFields(node, wires, textOf, own, defaults) {
   const brought = {};
   for (const { to: { port } } of wires) {
-    const text = broughtTo(port, wires, textOf);
+    const text = isSettingPort(node.type, port) ? undefined : broughtTo(port, wires, textOf);
     if (text === undefined) continue;
     brought[port] = text === null ? storedFieldValue(node, port, own[port], { defaults }) : wiredFieldValue(node, port, text);
     if (port === "timeoutMs") normalizeTimeoutMs(brought[port], `node ${node.id} timeoutMs`);

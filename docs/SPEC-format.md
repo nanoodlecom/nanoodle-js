@@ -231,8 +231,8 @@ These run on your computer and cost nothing. Some need [another program](SPEC-en
 | `composite` | Composite images | image, image2… | image | layout, scale, x, y, gap, background | two pictures |
 | `mask` | Mask | image | image | from, level, grow, invert | image |
 | `qr` | QR code | image, material, background | image | text, look, codeTexture, codeColor, backTexture, backColor, place | text |
-| `lettering` | Lettering | material, background | image | text, font, finish, color, backing, backgroundColor, shape | text |
-| `vlettering` | Video lettering | video, background, audio, material | video | text, finish, font, color, backgroundColor, size, place, start, ending, aspect, duration | text |
+| `lettering` | Lettering | material, background | image | text, font, finish, x, y, color, backing, backgroundColor, shape | text |
+| `vlettering` | Video lettering | video, background, audio, material | video | text, finish, font, color, backgroundColor, size, place, x, y, start, ending, aspect, duration | text |
 | `depthshift` | Depth Shift | image, depth | video | shiftX, shiftY, frames, fps | image, depth |
 | `comment` | Comment | — | — | — | — |
 

@@ -361,7 +361,7 @@ export function deriveSettings(graph) {
         ...(s.open ? { open: true } : {}),
         ...(min != null ? { min } : {}),
         ...(s.max != null ? { max: s.max } : {}),
-        ...(s.when ? { when: [...s.when] } : {}),
+        ...(s.when && !(s.always && wires.fed(n.id, s.always)) ? { when: [...s.when] } : {}),
         title: displayName(n),
         ...(lockedNode(n) ? { locked: true } : {}), // listed for reading; run() refuses to override it
       });

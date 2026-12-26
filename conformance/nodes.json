@@ -1517,7 +1517,9 @@
     "font",
     "shape",
     "text",
-    "timeoutMs"
+    "timeoutMs",
+    "x",
+    "y"
    ],
    "runIf": true,
    "outputs": [
@@ -1575,6 +1577,28 @@
       "inlay"
      ],
      "default": "patch"
+    },
+    {
+     "field": "x",
+     "label": "Left to right (%)",
+     "kind": "number",
+     "when": [
+      "backing",
+      "color"
+     ],
+     "always": "background",
+     "default": "50"
+    },
+    {
+     "field": "y",
+     "label": "Top to bottom (%)",
+     "kind": "number",
+     "when": [
+      "backing",
+      "color"
+     ],
+     "always": "background",
+     "default": "50"
     },
     {
      "field": "color",
@@ -3998,7 +4022,9 @@
     "size",
     "start",
     "text",
-    "timeoutMs"
+    "timeoutMs",
+    "x",
+    "y"
    ],
    "runIf": true,
    "outputs": [
@@ -4087,6 +4113,9 @@
       "middle",
       "bottom"
      ],
+     "unlessSet": [
+      "y"
+     ],
      "default": "middle"
     },
     {
@@ -4120,6 +4149,17 @@
       "there"
      ],
      "default": "arrive"
+    },
+    {
+     "field": "x",
+     "label": "Left to right (%)",
+     "kind": "number",
+     "default": "50"
+    },
+    {
+     "field": "y",
+     "label": "Top to bottom (%)",
+     "kind": "number"
     },
     {
      "field": "aspect",

@@ -111,11 +111,11 @@ function chatControls(model, row) {
 }
 
 const PIECE = [{ port: "start", label: "start (sec)", min: 0, time: true }, { port: "length", label: "length (sec)", min: 0, time: true }];
-const PLACED = [
-  { port: "scale", label: "Size (%)", min: 1, max: 400, percent: true }, { port: "x", label: "Left to right (%)", min: 0, max: 100, percent: true },
-  { port: "y", label: "Top to bottom (%)", min: 0, max: 100, percent: true }, { port: "start", label: "Start (s)", min: 0, time: true },
-];
+const SPOT = [{ port: "x", label: "Left to right (%)", min: 0, max: 100, percent: true }, { port: "y", label: "Top to bottom (%)", min: 0, max: 100, percent: true }];
+const PLACED = [{ port: "scale", label: "Size (%)", min: 1, max: 400, percent: true }, ...SPOT, { port: "start", label: "Start (s)", min: 0, time: true }];
 const SIDES = [{ port: "width", label: "width (px)", min: 1, int: true }, { port: "height", label: "height (px)", min: 1, int: true }];
+/** Of the steps without a model. The others cut a piece. */
+const LOCAL = { resize: SIDES, overlayvideo: PLACED, lettering: SPOT, vlettering: SPOT };
 
 /**
  * The settings of a step with its fields (its model among them): null when no list has the model, so that no text can be
@@ -131,7 +131,7 @@ const SIDES = [{ port: "width", label: "width (px)", min: 1, int: true }, { port
  */
 export function settingKit({ type, fields }, catalog) {
   const kind = MODEL_KINDS[type];
-  if (!kind) return { settings: () => (type === "resize" ? SIDES : type === "overlayvideo" ? PLACED : PIECE), entry: null };
+  if (!kind) return { settings: () => LOCAL[type] ?? PIECE, entry: null };
   const model = modelId({ fields }), row = catItem(catalog, kind, model);
   if (type === "llm") return { settings: () => chatControls(model, row), entry: null };
   if (!row) return null;
