@@ -8,7 +8,7 @@ import { glbSetting } from "../src/model3d-request.mjs";
 import { checkNeeds, checkPortCap } from "../src/model-needs.mjs";
 import { checkEachOption } from "../src/open-options.mjs";
 
-const FILE = "data:video/mp4;base64,AAAA", LINK = "https://cdn.example/v.mp4";
+const FILE = "data:video/mp4;base64,AAAA", LINK = "https://cdn.example/v.mp4", OWN = "http://192.168.1.2/v.mp4";
 /** A graph as the checks see it: steps { id: [type, fields] }, wires "from>to.port", and the fields that a wire decides. */
 const graphOf = (steps, wires = [], pending = []) => ({
   order: Object.entries(steps).map(([id, [type]]) => ({ id, type })),
@@ -16,6 +16,8 @@ const graphOf = (steps, wires = [], pending = []) => ({
   fieldsOf: (id) => steps[id][1] ?? {},
   isPending: (id, field) => pending.includes(`${id}.${field}`),
   wiresTo: (id) => wires.map((wire) => wire.split(/[>.]/)).filter(([, to]) => to === id).map(([from, to, port]) => ({ from: { node: from }, to: { node: to, port } })),
+  isOpened: (link) => link === OWN,
+  isJoined: ({ type }) => type === "tts",
 });
 
 test("every step that makes a file here is known to make one", () => {
@@ -41,6 +43,8 @@ test("a file is certain only when every way to it brings one", () => {
   assert.equal(cut(LINK, "0.01"), "file");
   assert.equal(cut(LINK, "2", ["t.start"]), undefined);
   assert.equal(cut(FILE, ""), "file");
+  assert.equal(at({ a: ["vupload", { video: OWN }] }, ["a>n.video"]), "file", "a paid step gets the file behind it");
+  assert.equal(at({ a: ["tts"] }, ["a>n.video"]), "file", "the parts of a long text are joined here");
 });
 
 test("a stack is a still picture only when it is sure to have one pose", () => {
