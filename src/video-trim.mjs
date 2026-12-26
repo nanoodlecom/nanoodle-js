@@ -149,6 +149,7 @@ async function encodePictures({ file, clip }, { from, to }, { width, height, mos
   let track;
   try { [track] = MP4CAT.parseMp4(bytes).tracks; }
   catch (e) { throw failed("Couldn’t read this video.", e); }
+  if (!track?.samples.length) throw failed("Couldn’t read this video.");
   const { samples, stsdRaw } = track, last = samples.at(-1);
   stsdRaw.fill(0, 66, 98); // the name of the encoder
   // The first picture counts from the start of the part, and the last one stays until its end.
