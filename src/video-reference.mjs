@@ -263,9 +263,11 @@ export const videoFilled = (inp) => Object.keys(inp).filter((port) => isSet(inp[
 
 /** Does Video edit take a picture of whoever takes over the clip? Models do that read a picture and a clip but no text. */
 const videoTakesPicture = (it) => it.mods.includes("image") && it.mods.includes("video") && !it.mods.includes("text");
+/** The names under which a saved picture can stand in for it. */
+const SAVED_PICTURES = ["image", "images", "imageUrl", "image_url", "imageDataUrl"];
 /** They cannot do without it, except when they change an object, or take their references as they come. */
 const videoNeedsPicture = (it, opts) => videoTakesPicture(it) && !/reference-to-video/i.test(it.id) && String(opts?.swap_type ?? "") !== "object"
-  && !["image", "images", "imageUrl", "image_url", "imageDataUrl"].some((key) => opts?.[key]);
+  && !SAVED_PICTURES.some((key) => opts?.[key]);
 
 /** How many ports of this kind the model takes, for those that come and go with it. */
 function videoPortCap(type, it, opts, port) {
@@ -278,7 +280,7 @@ function videoPortCap(type, it, opts, port) {
 /**
  * The model options to send. They name the job when the catalog's default is one this step cannot feed, or when
  * wired references need another one. A task that was saved on Video edit is left out on the other steps, which make
- * a new clip. Otherwise they are the saved options, untouched.
+ * a new clip, and so is a saved picture where a wire brings the character. Otherwise they are the saved options, untouched.
  * @param {string[]} wired the ports that bring something
  */
 export function videoJobOpts(type, it, opts, wired) {
@@ -290,6 +292,9 @@ export function videoJobOpts(type, it, opts, wired) {
     if (!it.params || !isOtherTalk(it, key, opts?.[key])) continue;
     const { [key]: another, ...rest } = opts;
     opts = rest;
+  }
+  if (type === "vedit" && it.params && videoTakesPicture(it) && wired.includes("image")) {
+    opts = Object.fromEntries(Object.entries(opts ?? {}).filter(([key]) => !SAVED_PICTURES.includes(key)));
   }
   const jobOpts = (refs) => {
     const job = videoMode(type, it, opts, refs);

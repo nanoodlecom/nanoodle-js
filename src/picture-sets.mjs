@@ -10,6 +10,8 @@ import { wholeNumber } from "./values.mjs";
 
 const PICTURE_STEPS = new Set(["image", "edit", "inpaint"]);
 const PICTURE_PORT_RE = /^picture([1-9]\d?)$/;
+/** The most pictures in a set. */
+export const MAX_PICTURES = 99;
 
 /** Which picture of the set this output is: 1 to 99, or 0 for another output. */
 export const pictureNumber = (type, port) => (PICTURE_STEPS.has(type) ? Number(PICTURE_PORT_RE.exec(port)?.[1] ?? 0) : 0);
@@ -35,7 +37,7 @@ const DECIDES = ["vector_operation", "nano_banana_3_mode"];
  * a picture into layers or makes a set of its own size, and while a wire still has to bring what decides it.
  * @param {{ node: object, pending: Set<string> }} settled pending: the fields that a wire will decide later
  */
-function picturesPlanned({ node, pending }, catalog) {
+export function picturesPlanned({ node, pending }, catalog) {
   const model = modelId(node), row = pending.has("model") ? null : catItem(catalog, "image", model);
   if (!row || pending.has("modelOpts") || [...pending].some((port) => DECIDES.includes(optionKey(port)))) return 0;
   if (/layer/i.test(model) || modelOpts(node).nano_banana_3_mode === "layer-decomposition") return 0;
@@ -53,6 +55,18 @@ export const plannedList = (settled, catalog) => (listAskedFor(settled, catalog)
 
 /** The number that an Image step asks for, or 0. A model that takes no list is not worth a set of pictures. */
 export const listAskedFor = (settled, catalog) => (settled.node.type === "image" ? picturesPlanned(settled, catalog) : 0);
+
+/** The inputs with one value each: the first of a list. */
+export const firstOfEach = (inp) => Object.fromEntries(Object.entries(inp).map(([port, value]) => [port, [value].flat()[0]]));
+
+/**
+ * How many pictures these ports bring when some of them bring a list. `lists`: port → how many, 0 as long as nobody knows.
+ * @returns {{ least: number, likely: number }} likely: a list that nobody has counted yet can be enough for two
+ */
+export function countPictures(ports, lists) {
+  const counts = [...lists.values()], least = counts.reduce((sum, count) => sum + Math.max(1, count) - 1, ports);
+  return { least, likely: counts.includes(0) ? Math.max(2, least) : least };
+}
 
 /**
  * Throw for a wire that is sure to stay empty.

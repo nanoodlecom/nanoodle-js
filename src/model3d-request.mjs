@@ -40,6 +40,9 @@ export function model3dViews(row) {
   return { key, min: named || !Number.isSafeInteger(minItems) ? 1 : minItems, max, named, sides };
 }
 
+/** Do all pictures of a list go to this model, one after the other? Without its entry nobody knows, and planPictures refuses them. */
+export const inAnyOrder = (row) => !row || model3dViews(row)?.sides === null;
+
 const view = (side) => `${side.replaceAll("_", " ")} view`;
 
 /** Can only the entry of its model say how to send what this wire brings to a 3D step? A single picture at `image` has one name everywhere. */
@@ -70,7 +73,7 @@ export function planPictures({ catalog, model, counts, mesh, reference }) {
   }
   if (ports.length && ports[0] !== 1 && spec?.sides) throw missing(`connect the ${view(spec.sides[0])} to the image port too — the other views cannot be sent without it`);
   // Of a list, only the first picture goes to a port that stands for one side, or for the only picture.
-  const pictures = ports.flatMap((port) => Array.from({ length: spec && !spec.sides ? counts.get(port) || 1 : 1 }, (_, nth) => ({ port, nth })));
+  const pictures = ports.flatMap((port) => Array.from({ length: inAnyOrder(row) ? counts.get(port) || 1 : 1 }, (_, nth) => ({ port, nth })));
   if (pictures.length < 2) return plan;
   if (mesh && spec?.key !== "multiview_image_urls") throw unsupported("this model takes a 3D file or several pictures, not both — remove one of them");
   if (!spec) throw unsupported(`this 3D model takes one picture, and ${ports.length} are wired — remove the others, or pick a model that takes several`);

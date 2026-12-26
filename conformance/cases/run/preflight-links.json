@@ -509,59 +509,8 @@
     "routes": [{"path": "/chat/completions$", "status": 400, "json": {"error": {"message": "no"}}}],
     "expect": {"exit": 1, "statuses": {"w": "error"}, "requests": [{"path": "/api/v1/chat/completions"}]}
   },
-  {
-    "name": "background-drawn-by-a-model",
-    "note": "a model can answer with a link, so the run starts",
-    "catalog": {
-      "video": [
-        {"id": "bg", "supported_parameters": {"parameters": {"background_image": {"type": "string"}, "output_format": {"type": "select", "default": "mp4", "options": [{"value": "mp4"}, {"value": "webm"}]}}}}
-      ]
-    },
-    "graph": {
-      "nodes": [
-        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
-        {"id": "v", "type": "vupload", "fields": {"video": "https://files.example/v.mp4"}},
-        {"id": "i", "type": "image", "fields": {"model": "m1"}},
-        {"id": "n", "type": "vedit", "fields": {"model": "bg", "prompt": "p"}}
-      ],
-      "links": [
-        {"id": "1", "from": {"node": "v", "port": "video"}, "to": {"node": "n", "port": "video"}},
-        {"id": "2", "from": {"node": "w", "port": "text"}, "to": {"node": "i", "port": "prompt"}},
-        {"id": "3", "from": {"node": "i", "port": "image"}, "to": {"node": "n", "port": "background"}}
-      ]
-    },
-    "routes": [{"path": "/chat/completions$", "status": 400, "json": {"error": {"message": "no"}}}],
-    "expect": {"exit": 1, "statuses": {"w": "error"}, "requests": [{"path": "/api/v1/chat/completions"}]}
-  },
-  {
-    "name": "background-picked-from-a-link-or-a-drawing",
-    "note": "a picture of a model serves better than a link without https",
-    "catalog": {
-      "video": [
-        {"id": "bg", "supported_parameters": {"parameters": {"background_image": {"type": "string"}, "output_format": {"type": "select", "default": "mp4", "options": [{"value": "mp4"}, {"value": "webm"}]}}}}
-      ]
-    },
-    "graph": {
-      "nodes": [
-        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
-        {"id": "v", "type": "vupload", "fields": {"video": "https://files.example/v.mp4"}},
-        {"id": "a", "type": "upload", "fields": {"image": "http://files.example/p.png"}},
-        {"id": "b", "type": "image", "fields": {"model": "m1"}},
-        {"id": "d", "type": "decide", "fields": {"model": "j1", "mode": "pick"}},
-        {"id": "n", "type": "vedit", "fields": {"model": "bg", "prompt": "p"}}
-      ],
-      "links": [
-        {"id": "1", "from": {"node": "v", "port": "video"}, "to": {"node": "n", "port": "video"}},
-        {"id": "2", "from": {"node": "w", "port": "text"}, "to": {"node": "b", "port": "prompt"}},
-        {"id": "3", "from": {"node": "w", "port": "text"}, "to": {"node": "d", "port": "text"}},
-        {"id": "4", "from": {"node": "a", "port": "image"}, "to": {"node": "d", "port": "img1"}},
-        {"id": "5", "from": {"node": "b", "port": "image"}, "to": {"node": "d", "port": "img2"}},
-        {"id": "6", "from": {"node": "d", "port": "image"}, "to": {"node": "n", "port": "background"}}
-      ]
-    },
-    "routes": [{"path": "/chat/completions$", "status": 400, "json": {"error": {"message": "no"}}}],
-    "expect": {"exit": 1, "statuses": {"w": "error"}, "requests": [{"path": "/api/v1/chat/completions"}]}
-  },
+  {"name": "background-drawn-by-a-model", "note": "these models answer with the picture itself, so the run is refused before the prompt is paid for", "catalog": {"video": [{"id": "bg", "supported_parameters": {"parameters": {"background_image": {"type": "string"}, "output_format": {"type": "select", "default": "mp4", "options": [{"value": "mp4"}, {"value": "webm"}]}}}}]}, "graph": {"nodes": [{"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}}, {"id": "v", "type": "vupload", "fields": {"video": "https://files.example/v.mp4"}}, {"id": "i", "type": "image", "fields": {"model": "m1"}}, {"id": "n", "type": "vedit", "fields": {"model": "bg", "prompt": "p"}}], "links": [{"id": "1", "from": {"node": "v", "port": "video"}, "to": {"node": "n", "port": "video"}}, {"id": "2", "from": {"node": "w", "port": "text"}, "to": {"node": "i", "port": "prompt"}}, {"id": "3", "from": {"node": "i", "port": "image"}, "to": {"node": "n", "port": "background"}}]}, "expect": {"exit": 1, "runError": {"code": "invalid-input", "message": {"$contains": "Use the sample background or connect an image with a public HTTPS URL."}}, "refused": "n"}},
+  {"name": "background-picked-from-a-link-or-a-drawing", "note": "a Decide picks from a link without https and a drawn picture, and neither can be a background", "catalog": {"video": [{"id": "bg", "supported_parameters": {"parameters": {"background_image": {"type": "string"}, "output_format": {"type": "select", "default": "mp4", "options": [{"value": "mp4"}, {"value": "webm"}]}}}}]}, "graph": {"nodes": [{"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}}, {"id": "v", "type": "vupload", "fields": {"video": "https://files.example/v.mp4"}}, {"id": "a", "type": "upload", "fields": {"image": "http://files.example/p.png"}}, {"id": "b", "type": "image", "fields": {"model": "m1"}}, {"id": "d", "type": "decide", "fields": {"model": "j1", "mode": "pick"}}, {"id": "n", "type": "vedit", "fields": {"model": "bg", "prompt": "p"}}], "links": [{"id": "1", "from": {"node": "v", "port": "video"}, "to": {"node": "n", "port": "video"}}, {"id": "2", "from": {"node": "w", "port": "text"}, "to": {"node": "b", "port": "prompt"}}, {"id": "3", "from": {"node": "w", "port": "text"}, "to": {"node": "d", "port": "text"}}, {"id": "4", "from": {"node": "a", "port": "image"}, "to": {"node": "d", "port": "img1"}}, {"id": "5", "from": {"node": "b", "port": "image"}, "to": {"node": "d", "port": "img2"}}, {"id": "6", "from": {"node": "d", "port": "image"}, "to": {"node": "n", "port": "background"}}]}, "expect": {"exit": 1, "runError": {"code": "invalid-input", "message": {"$contains": "Use the sample background or connect an image with a public HTTPS URL."}}, "refused": "n"}},
   {
     "name": "background-picked-from-a-file-and-the-unknown",
     "note": "one of the two is not known before the run",
@@ -1382,5 +1331,9 @@
       {"method": "POST", "path": "^/api/v1/audio/speech$", "status": 404, "json": {"error": "no"}}
     ],
     "expect": {"exit": 1, "errors": [{"nodeId": "n", "code": "http"}], "requests": [{"path": "/api/v1/chat/completions"}, {"body": {"video_url": "http://files.example/in.mp4"}}]}
-  }
+  },
+  {"name": "background-drawn-by-an-edit", "note": "a changed picture has no link either, whatever it was made from", "catalog": {"video": [{"id": "bg", "supported_parameters": {"parameters": {"background_image": {"type": "string"}, "output_format": {"type": "select", "default": "mp4", "options": [{"value": "mp4"}, {"value": "webm"}]}}}}]}, "graph": {"nodes": [{"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}}, {"id": "v", "type": "vupload", "fields": {"video": "https://files.example/v.mp4"}}, {"id": "u", "type": "text", "fields": {"text": "https://cdn.example/own.png"}}, {"id": "i", "type": "edit", "fields": {"model": "m1"}}, {"id": "n", "type": "vedit", "fields": {"model": "bg", "prompt": "p"}}], "links": [{"id": "1", "from": {"node": "v", "port": "video"}, "to": {"node": "n", "port": "video"}}, {"id": "2", "from": {"node": "w", "port": "text"}, "to": {"node": "i", "port": "prompt"}}, {"id": "3", "from": {"node": "u", "port": "text"}, "to": {"node": "i", "port": "image"}}, {"id": "4", "from": {"node": "i", "port": "picture1"}, "to": {"node": "n", "port": "background"}}]}, "expect": {"exit": 1, "runError": {"code": "invalid-input", "message": {"$contains": "Use the sample background or connect an image with a public HTTPS URL."}}, "refused": "n"}},
+  {"name": "background-drawn-by-recraft", "note": "Recraft models can answer with a link, so the run starts", "catalog": {"video": [{"id": "bg", "supported_parameters": {"parameters": {"background_image": {"type": "string"}, "output_format": {"type": "select", "default": "mp4", "options": [{"value": "mp4"}, {"value": "webm"}]}}}}]}, "routes": [{"path": "/chat/completions$", "status": 400, "json": {"error": {"message": "no"}}}], "graph": {"nodes": [{"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}}, {"id": "v", "type": "vupload", "fields": {"video": "https://files.example/v.mp4"}}, {"id": "i", "type": "image", "fields": {"model": "recraft-ai/recraft-v4.1/text-to-image"}}, {"id": "n", "type": "vedit", "fields": {"model": "bg", "prompt": "p"}}], "links": [{"id": "1", "from": {"node": "v", "port": "video"}, "to": {"node": "n", "port": "video"}}, {"id": "2", "from": {"node": "w", "port": "text"}, "to": {"node": "i", "port": "prompt"}}, {"id": "3", "from": {"node": "i", "port": "image"}, "to": {"node": "n", "port": "background"}}]}, "expect": {"exit": 1, "statuses": {"w": "error"}, "requests": [{"path": "/api/v1/chat/completions"}]}},
+  {"name": "background-drawn-by-a-model-of-a-wire", "note": "nor does it stop when an earlier step still has to name the model", "catalog": {"video": [{"id": "bg", "supported_parameters": {"parameters": {"background_image": {"type": "string"}, "output_format": {"type": "select", "default": "mp4", "options": [{"value": "mp4"}, {"value": "webm"}]}}}}]}, "routes": [{"path": "/chat/completions$", "status": 400, "json": {"error": {"message": "no"}}}], "graph": {"nodes": [{"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}}, {"id": "v", "type": "vupload", "fields": {"video": "https://files.example/v.mp4"}}, {"id": "i", "type": "image", "fields": {"model": "m1"}}, {"id": "n", "type": "vedit", "fields": {"model": "bg", "prompt": "p"}}], "links": [{"id": "1", "from": {"node": "v", "port": "video"}, "to": {"node": "n", "port": "video"}}, {"id": "2", "from": {"node": "w", "port": "text"}, "to": {"node": "i", "port": "prompt"}}, {"id": "3", "from": {"node": "i", "port": "image"}, "to": {"node": "n", "port": "background"}}, {"id": "4", "from": {"node": "w", "port": "text"}, "to": {"node": "i", "port": "model"}}]}, "expect": {"exit": 1, "statuses": {"w": "error"}, "requests": [{"path": "/api/v1/chat/completions"}]}},
+  {"name": "background-drawn-by-a-named-model", "note": "a text that is there before the run names it for sure", "catalog": {"video": [{"id": "bg", "supported_parameters": {"parameters": {"background_image": {"type": "string"}, "output_format": {"type": "select", "default": "mp4", "options": [{"value": "mp4"}, {"value": "webm"}]}}}}]}, "graph": {"nodes": [{"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}}, {"id": "v", "type": "vupload", "fields": {"video": "https://files.example/v.mp4"}}, {"id": "i", "type": "image", "fields": {"model": "recraft-ai/recraft-v4.1/text-to-image"}}, {"id": "k", "type": "text", "fields": {"text": "m1"}}, {"id": "n", "type": "vedit", "fields": {"model": "bg", "prompt": "p"}}], "links": [{"id": "1", "from": {"node": "v", "port": "video"}, "to": {"node": "n", "port": "video"}}, {"id": "2", "from": {"node": "w", "port": "text"}, "to": {"node": "i", "port": "prompt"}}, {"id": "3", "from": {"node": "i", "port": "image"}, "to": {"node": "n", "port": "background"}}, {"id": "4", "from": {"node": "k", "port": "text"}, "to": {"node": "i", "port": "model"}}]}, "expect": {"exit": 1, "runError": {"code": "invalid-input", "message": {"$contains": "Use the sample background or connect an image with a public HTTPS URL."}}, "refused": "n"}}
 ]

@@ -12,6 +12,12 @@
 - `inspect` lists the prompt of a `model3d` step as required until a picture or a 3D file is wired.
 - **Drawings in Chromium take turns.** `lettering`, `qr` in a decorated look and Texture maker pictures are drawn one at a time in a process, and the two minutes count from the turn of a step. Several at once could all run out of time on a computer without a graphics chip.
 - The message for a 3D file that is too large names its size and the limit as the website does.
+- **More graphs that are sure to fail are refused before anything is paid.** Two wires that always bring two values into one input are now found also when a text that nobody knows yet opens both steps at `runIf`, when other parts of the workflow hold more than 8 yes-or-no answers, and when there are more than 8 before the step itself and the two wires always bring something.
+- **A picture that Image, Edit or Inpaint makes is refused as the `background` of `vedit`** before anything is paid, because it has no public link. Models of Recraft can answer with a link, so they start. The same now goes for `music`, which used to refuse them too, also while a wire still has to name the model that draws.
+- **All pictures of a step go to more steps.** A wire from `images` brings the whole list to `composite`, `game`, `draw2d`, `build3d`, to the references and the middle pictures of a video step, and to a `model3d` model that takes several pictures in any order. So one wire is enough for a `composite`. What is over the limit of the model is left out with a warning. The estimate counts all of them.
+- A model with a place for each picture, such as `google/virtual-try-on`, takes the first picture of such a list in each place. The run used to stop after the pictures were paid for.
+- A custom endpoint gets a wire from `images` as a list also when there is one picture in it. It used to get the picture alone.
+- `composite` with fewer than two pictures says “Connect at least two pictures.”
 
 ### Fixed
 - **A sound is as long as its bytes say.** An MP3 with the silence that its encoder added, and an M4A or MP4 with a start or an end that is cut off, had a few hundredths of a second too much. So a recording of exactly 15 minutes went out in two parts, which can cost more, and a cut had silence at its end. A sound that begins later than its clip is cut at the right place.
@@ -19,6 +25,9 @@
 - A sound file that is made to be slow to read no longer holds up a run.
 - A part of a recording for which the model sends no text at all is empty, without the warning that the names of the speakers are missing.
 - The longest sound that a model takes for a portrait that talks counts in every video step that sends it one, not only in `lipsync`.
+- **No old picture goes out beside a new character.** A picture that is wired to `image` of a `vedit` that puts it into the clip now replaces every picture saved in `modelOpts`, whichever of the five names it has.
+- A wire from `picture3` of a step that is sure to make two pictures is refused before anything is paid also when a known text sets the number and a failure of that step skips it.
+- A graph is no longer refused because the `text` of a branching Decide at `runIf` was taken for empty.
 
 ## 0.22.0 (2026-12-26)
 

@@ -60,7 +60,7 @@ An upload step that is still empty counts as filled, also when it is optional: t
 | Price per megapixel of the source (MoGe) | every started megapixel, after the picture is made smaller for the model | the size of the picture is not known |
 | A size that follows the picture (Ideogram 4.6) | on `inpaint`, and on `edit` at size `auto`: the price of `4096x4096` for a picture of more than 2048 × 2048 pixels, else that of `auto` | the size of the picture is not known |
 | Number of pictures | [as many as the run asks for](SPEC-engine.md#picture-sets) | — |
-| Reference pictures | the extra charge in the list | the model bills actual use, or large references by tokens |
+| Reference pictures | the extra charge in the list. A wire from `images` counts [every picture that its step makes](SPEC-engine.md#picture-sets) | the model bills actual use, or large references by tokens. Or only the run can tell how many pictures `images` brings, and the price depends on it |
 | Video with references, an edit, a longer clip, motion from a clip | the rate that the list has for that job, and fees for pictures or for the request | it bills the length of a clip that goes in. Each clip then counts as long as the new video, up to the limit in the list. [All rules](SPEC-engine.md#what-the-inputs-of-a-video-step-cost) |
 | Video length | the length on the step, or the sum of the [shots](SPEC-engine.md#a-list-of-shots) that go out in place of the prompt, else the default in the list, at least the minimum the model bills. Models that bill whole seconds are rounded up. | see below |
 | Video resolution | the one on the step, also inside its `size`, else the default in the list | the list has no price for it, or `auto` follows the size of a source |

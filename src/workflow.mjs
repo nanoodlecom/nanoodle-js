@@ -1,7 +1,7 @@
 import { NanoodleError, RunError, UnsupportedNodeError, fileErrorCode } from "./errors.mjs";
 import { enforceDeadline, normalizeTimeoutMs, reportedAbort, startDeadline } from "./deadline.mjs";
 import { NODE_TYPES, assertNodeRecord, displayName, isFieldWire, lockedNode, materialize, optionalNode, topoSort, wireIssue } from "./graph.mjs";
-import { canOmitOutput, COMPETING_INPUT_WIRES, conditionalNodes, linksBy, staticCompetingInputIssues } from "./input-wires.mjs";
+import { canOmitOutput, COMPETING_INPUT_WIRES, conditionalNodes, linksBy } from "./input-wires.mjs";
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
 import { MODEL_KINDS, modelOpts } from "./catalog.mjs";
 import { NanoClient } from "./client.mjs";
@@ -21,6 +21,7 @@ import { isMeshLink, moveViews, needsModel3dEntry, wiredMeshes } from "./model3d
 import { checkWrittenLink, LINKED_SOUND_STEPS } from "./own-links.mjs";
 import { PaidParts } from "./paid-parts.mjs";
 import { SHORTEST_SPEECH } from "./prompt-caps.mjs";
+import { takesList } from "./picture-lists.mjs";
 import { checkPicturesPlanned, countsPictures, listAskedFor, pictureNumber, plannedList } from "./picture-sets.mjs";
 import { textsToSpeak } from "./speech-parts.mjs";
 import { checkRequirements, meshSource, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
@@ -31,6 +32,7 @@ import { opensRunIf } from "./run-only-if.mjs";
 import { RunResult } from "./run-result.mjs";
 import { decodeShareUrl, isShareRef } from "./share.mjs";
 import { isSettingPort } from "./setting-ports.mjs";
+import { staticCompetingInputIssues } from "./shared-inputs.mjs";
 import { isAnswer, isRunIf, planBranches } from "./branches.mjs";
 import { savedFields } from "./texture-recipe.mjs";
 import { coerceInput, coerceSetting, normalizeFields, settingValueProblem, storedFieldValue, wiredFieldValue } from "./values.mjs";
@@ -523,8 +525,7 @@ export class Workflow {
       const answers = inbound.get(n.id).filter((l) => isAnswer(l, byId.get(l.from.node))), model = modelOf(n);
       if (answers.length && model !== undefined) forNode(n.id, () => refuseAnswers(n.type, fields.get(n.id), model, answers, catalog));
     }
-    // The settings of all steps first: what one step needs can depend on what another one makes.
-    for (const n of certain) {
+    const settle = (n) => {
       // The editor looks this far ahead for a film, which may stand behind steps that cost money. The others are free,
       // and what they cannot do is certain.
       const looksAhead = ["vlettering", "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
@@ -536,6 +537,11 @@ export class Workflow {
       const later = new Set([...pending.get(n.id)].filter((port) => !Object.hasOwn(brought, port) && !set.known.has(port) && broughtTo(port, fieldWires(n), textOf) !== null));
       if (isWaiting) later.add("model"); // its list is asked for next, and then all this is checked again
       settled.set(n.id, { node: { ...n, fields: { ...set.fields, ...brought } }, pending: later });
+    };
+    // The settings of all steps first: what one step needs can depend on what another one makes. What is wrong with a
+    // step that may never run is said at its turn.
+    for (const n of graph.nodes) {
+      try { settle(n); } catch (e) { if (isCertain(n)) throw e; }
     }
     const linkAt = sureLinks(order, { fieldsOf: (id) => settled.get(id).node.fields, isPending: (id, field) => settled.get(id).pending.has(field), wiresTo: planned.wiresTo,
       isOpened: (link) => !opensAll && isLocalLink(link), isJoined, isSure });
@@ -551,7 +557,7 @@ export class Workflow {
       const lists = new Map();
       for (const { from, to } of wires) {
         // Two sides of a Decide can share the port: then one that nobody knows leaves it open.
-        if (from.port === "images" && lists.get(to.port) !== 0) lists.set(to.port, (n.type === "model3d" ? listAskedFor : plannedList)(settled.get(from.node), catalog));
+        if (from.port === "images" && takesList(node, to.port, catalog) && lists.get(to.port) !== 0) lists.set(to.port, (n.type === "model3d" ? listAskedFor : plannedList)(settled.get(from.node), catalog));
       }
       // The ports of a 3D step show the sides of the saved model.
       const sides = n.type === "model3d" && forNode(n.id, () => moveViews(Object.fromEntries(ports), fields.get(n.id).model, own.model, catalog));

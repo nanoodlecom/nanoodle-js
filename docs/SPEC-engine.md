@@ -76,7 +76,7 @@ Not checked in advance, because the step may never run or the value is not known
 
 Such a step is checked when its turn comes. Four things are looked for in it all the same: a missing key, a `yes` or `no` wired into a switch, a wire into `runIf` from a [picture](#picture-sets) that will not be made, and two wires that compete for one input whatever is answered.
 
-The known texts are put into the settings of all steps before the needs of the first one are checked. So the order of the steps in the file does not matter.
+The known texts are put into the settings of all steps before the needs of the first one are checked. So the order of the steps in the file does not matter. This goes for steps that may not run too, because another step can ask what they make. What is wrong with their own settings is said at their turn.
 
 ## Step statuses
 
@@ -119,10 +119,28 @@ A [`compare`](#compare) step always works like a Decide with `branch: true`: it 
 - A closed gate is a result, not a failure. The run succeeds. The output it held back is `null`.
 - On a route, the chosen port passes on the text that was judged. When there was none, it has only the answer, `yes` or `no`, which [leaves a filled-in field alone](#wires-that-leave-a-field-alone). Steps on the other route are `skipped` with the reason `branch`.
 - A step after both routes runs with the one that was taken. Wires from both sides may lead into one input, because only one side runs.
-- When two wires bring a value into one input for every set of answers with which a step runs, the graph is refused with `competing-input-wires` before anything is paid. Every set is tried for up to 8 steps that answer. With more of them, or for a step that a gate or a blank wire into [`runIf`](#run-only-if) can switch off, the step fails when the run gets there.
+- When two wires bring a value into one input for every set of answers with which a step runs, the graph is refused with `competing-input-wires` before anything is paid. [More below](#two-wires-into-one-input).
 - With `branch`, an answer that is not a probability between 0 and 1 fails the step with `decide-branch`. Neither route opens.
 - Only `true` and `"true"` switch `gate` on. `yes` and `no` ports need `branch: true`.
 - When both a real failure and a closed gate reach a step, it is an `error`.
+
+### Two wires into one input
+
+Two wires may lead into one input when only one of them brings a value in a run. Before the run each step is looked at that has more than one wire from different outputs into an input other than `runIf`. For a step that is sure to run, two wires that are sure to bring something are enough to refuse the graph. For any other step this is what the run does not know yet, counted over the step and all the steps before it:
+
+- **An answer** is a step that answers yes or no. All its wires count as one, and it brings its `yes` or its `no`.
+- **An open question** is an output of a step that is wired into [`runIf`](#run-only-if) and is no yes or no, as long as nobody knows whether it brings something. It opens these wires or closes them, all in one. Two outputs of one step are two questions. The `text` of a step that answers is one too.
+
+A wire that is known to bring nothing is closed, and one that is [sure to open `runIf`](#checks-before-a-run) is open. With up to 8 answers and questions every set of them is tried as the routes above say. A set with which the step does not run does not count. The graph is refused when at least one set lets the step run, and in every such set two wires that are sure to bring something are open for one input. The message names the outputs that are open in the last such set. The sets are counted up, the first step of the order being the lowest bit, 1 for a yes or an open wire.
+
+With more than 8 of them the graph is refused only when two wires from steps that are sure to run, and that are no yes or no, lead into one input. Each step has its own count, so answers in another part of the graph change nothing, and the work for a step has a limit.
+
+These are left to the run, and the step fails when it gets there:
+
+- A step that a [gate](#gates-and-routes) can switch off, here or anywhere before it. A set in which only a gate decides whether the step runs is no reason to refuse the graph, and the run starts when nothing competes in it.
+- Wires that may bring nothing: from a step with `onError: "skip"`, from an output that is [not sure to come](#checks-before-a-run).
+
+`inspect` and loading give the same message as a warning. They do not know the inputs of a run, so they leave every question to it.
 
 ### Run only if
 
@@ -222,7 +240,7 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 | `music`, `remix`, `tts`, `cleanvoice`, `splitsong`, `videosound` | `POST /api/v1/audio/speech`, then `GET /api/tts/status` when the answer is a job |
 | `transcribe` | `POST /api/v1/audio/transcriptions`, then `POST /api/transcribe/status` when the answer is a job |
 
-Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.22.0`, `nanoodle-py/0.11.0` or `nanoodle-rs/0.5.0`. The download of a finished result carries `Authorization` without `x-api-key`.
+Each carries `Authorization: Bearer KEY`, `x-api-key: KEY` and a `User-Agent` such as `nanoodle-js/0.23.0`, `nanoodle-py/0.11.0` or `nanoodle-rs/0.5.0`. The download of a finished result carries `Authorization` without `x-api-key`.
 
 Spaces and line breaks around the key and the base URL are removed. A key with a control character or a character outside ASCII is refused with `auth`, and a base URL that is not `http` or `https` with `invalid-setting`. Both happen before the run, and the value is not printed. Half of a surrogate pair in a text goes out as an escape such as `\ud83d`.
 
@@ -460,7 +478,18 @@ A length, size, shape, frame rate, number of samples or token limit is empty whe
 
 ### Media on a wire
 
-- A picture step can pass on all its pictures as a list, on the port `images`. `edit`, `llm` and `decide` send all of them in order, before the picture of the next port. So does `model3d` when its model [names no sides](#what-a-3d-model-is-given). A custom endpoint gets the list. Every other step uses the first.
+- A picture step can pass on all its pictures as a list, on the port `images`. These inputs take all of them, in order, before the picture of the next port. Every other input takes the first picture, also `reference` of `model3d`, a keyframe, and an input that reads text.
+
+| Step | Inputs that take the whole list | More than the model takes |
+| --- | --- | --- |
+| `llm` | `img1…` | — |
+| `decide` | `img1…` | [Refused](#decide) |
+| `edit` | `image`, `image2…`. Not with a model that has [a place for each picture](#pictures) | Left out, with the warning `input-dropped` |
+| `composite`, `game`, `draw2d`, `build3d` | `image`, `image2…` | — |
+| `model3d` | `image`, `image2…` when the model takes several pictures and [names no sides](#what-a-3d-model-is-given) | Left out, with the warning `input-dropped` |
+| `tvideo`, `ivideo`, `vedit` | `ref1…`, `refvideo1…`, `refaudio1…`, `middle1…` | Left out, with the warning `input-dropped` |
+| `endpoint` | every one. It always gets a list, also when that holds one picture | — |
+
 - A value on a media port that is no link and no file is refused with `invalid-input` before the request.
 - A hosted file that has to be read before the request, such as a sound for `llm` or `transcribe`, is read without a key. An error status or a page fails the step with `download`, and nothing is paid.
 - A link to this computer or its network has [rules of its own](#links-to-this-computer-or-its-network).
@@ -701,7 +730,7 @@ The prompts, the checks and the repairs are the same code in every executor. nan
 
 - An answer that is not an object, or lacks what the mode reads, is `empty-result`. It was paid for.
 - `pick` asks twice, the second time in reverse order, and averages the answers. That is two prices.
-- A wire from `images` can bring enough pictures for a `pick` by itself. How many is known when they arrive. The run is refused before it starts only when there is sure to be a single one: the wire comes from an `image` step whose model is in the catalog without a `fixed_image_count` above 1, and `variations` or `max_output_images` is 1 or not given.
+- A wire from `images` can bring enough pictures for a `pick`, or for a `composite`, by itself. How many is known when they arrive. The run is refused before it starts only when there is sure to be a single one: the wire comes from an `image` step whose model is in the catalog without a `fixed_image_count` above 1, and `variations` or `max_output_images` is 1 or not given.
 - Pictures are made smaller to fit the model's limits, as JPEG on white. Colours count by their opacity, as in [the rule for drawing](#how-pictures-are-drawn), so a cut-out gets no dark line.
 - The limits are `decision_input` of the model's row in the [catalog](#catalogs), under `decision` or else under `chat`. The first row with `decision_input` counts.
 - The id of a retired model is replaced by its [successor](SPEC-format.md#older-files) before anything else is looked up: on load, and again when it comes from a wire or a setting. Reports and requests name the successor.
@@ -710,7 +739,7 @@ The prompts, the checks and the repairs are the same code in every executor. nan
 ### Pictures
 
 - `image` sends model, prompt, size and the number of pictures. `edit` and `inpaint` send the same and their pictures. The number has [rules of its own](#picture-sets).
-- `edit` sends its pictures in port order. The order can carry meaning. These models need both of the first two pictures: `flux-pro/v1/vto`, `google/virtual-try-on` and `bria/virtual-try-on` a person and a garment, `bria/product-holding` a person and a product. When one is missing, the step is refused before it is paid for (`missing-input`). So is a list of several pictures in one of these places (`invalid-input`).
+- `edit` sends its pictures in port order. The order can carry meaning. These models need both of the first two pictures: `flux-pro/v1/vto`, `google/virtual-try-on` and `bria/virtual-try-on` a person and a garment, `bria/product-holding` a person and a product. When one is missing, the step is refused before it is paid for (`missing-input`). Each input of these models, also a later one, takes one picture, so of a [list](#media-on-a-wire) it is the first.
 - `inpaint` [draws](#how-pictures-are-drawn) the mask on black at the size of the picture. White is repainted. A mask that is a [cutout](#cutouts-as-a-mask) becomes white first. For three models it goes out [in another way](#a-mask-with-a-name-of-its-own).
 - All three send the [settings that the model takes](#settings-that-only-some-models-take).
 - `matchSource: true` in `edit` and `inpaint` asks for [the shape of the first picture](#the-shape-of-the-source-picture).
@@ -794,7 +823,7 @@ Which wires are sure to bring a file is known before the run. Such a run is refu
 - The port `image` of `decide` hands on one of its pictures: in the mode `pick` any of them, in the other modes the first by number that arrives. A picture is sure to arrive when its step is sure to run and to stop the run when it fails, unless the step can finish without it: `endpoint`, `vframes`, `render3d`, `game`, the pictures beside the model of `model3d`, and the `layers` of `edit` and `inpaint`. So the port is sure to bring a file when all pictures up to the first sure one are files. For a `pick`, and while a wire still has to say the mode, all have to be.
 - `tts` makes a file when its text is [known](#checks-before-a-run) before the run and goes out [in more than one part](#a-long-text-to-speak), because the sounds are joined here.
 
-When several wires reach the port, or several pictures a `decide`, the one that serves best counts, in this order: not known, an `https` link, a picture of `image`, `edit` or `inpaint`, an `http` link, a file. The run starts unless even that one will not do. What a model makes can be a link or a file, so it is not known. Only `music` takes the picture of an `image`, `edit` or `inpaint` step for a file, because nearly all of them send the picture itself. All of this is looked at once more when the step has its inputs, before its request.
+When several wires reach the port, or several pictures a `decide`, the one that serves best counts, in this order: not known, an `https` link, a picture of `image`, `edit` or `inpaint`, an `http` link, a file. The run starts unless even that one will not do. What a model makes can be a link or a file, so it is not known. A picture of `image`, `edit` or `inpaint` is different: these models send the picture itself. So `background` of `vedit` and `image` of `music`, which open nothing but an `https` link, refuse it like a file. It is not known when the id of the model that makes it starts with `recraft-ai/`, in any letter case, because some of these answer with a link, or while a wire still has to name that model. All of this is looked at once more when the step has its inputs, before its request.
 
 ### Picture sets
 
@@ -899,7 +928,7 @@ Lists are in port order. Only keyframes are in the order of their times.
 - *Look.* The entry lists `reference_image_url` and the job is [`layout-to-render`](#the-video-of-a-layout). It is then required.
 - *Background music.* The entry lists `background_music`.
 - *Settings.* `showWhen` names other settings and the values they may have. Each must have one of them now: the value in `modelOpts`, else the one in `supported_parameters.defaults`, else the `default` of the key, else the first of its options, else `false` for a switch. A setting without any of these hides nothing. This holds for every port but those of people.
-- *Character on `vedit`* (`image`). The inputs of the model have `image` and `video` and no `text`. It then cannot do without one. Exceptions: its id has `reference-to-video`, `modelOpts` has `swap_type` set to `object`, or `modelOpts` has a value for `image`, `images`, `imageUrl`, `image_url` or `imageDataUrl`.
+- *Character on `vedit`* (`image`). The inputs of the model have `image` and `video` and no `text`. It then cannot do without one. Exceptions: its id has `reference-to-video`, `modelOpts` has `swap_type` set to `object`, or `modelOpts` has a value for `image`, `images`, `imageUrl`, `image_url` or `imageDataUrl`. A wire that brings the character takes the place of all five, so none of them goes out beside it.
 - *Background on `vedit`.* The entry lists `background_image`.
 - *Jobs.* A text such as `reference mode`, `image or extend mode` or `reference/edit mode` limits an end frame, the pictures in the middle on `ivideo` or a list of references to these jobs. It is the first place where one or more of the words `text`, `image`, `reference`, `edit` and `extend`, joined by `/`, `or` or `and`, stand before `mode`. It fits a job whose name, without `video-` in front and `-to-video` behind, is in those words. Outside `vedit`, words with `reference` fit any job when the step takes references. Without a job, or with `auto`, everything fits.
 
@@ -1015,7 +1044,7 @@ Any other model that is not in the catalog gets every wire. The names are `last_
 
 ### What the inputs of a video step cost
 
-This is for executors with a cost estimate. The cases are in `conformance/estimates/video.json`. *Rate* means the price of one second, taken for the resolution of the run. A `size` such as `720p_9:16` names that resolution when the row has no `resolution` of its own. The estimate prices the job and the references that the rules above send, so references over the limit of the model cost nothing. An optional input that is still empty counts as filled: the estimate is made before a run, and the run can fill it.
+This is for executors with a cost estimate. The cases are in `conformance/estimates/video.json`. *Rate* means the price of one second, taken for the resolution of the run. A `size` such as `720p_9:16` names that resolution when the row has no `resolution` of its own. The estimate prices the job and the references that the rules above send, so references over the limit of the model cost nothing. An optional input that is still empty counts as filled: the estimate is made before a run, and the run can fill it. A wire from [`images`](#media-on-a-wire) into an input that takes the whole list brings as many pictures as [its step will make](#picture-sets). When that is not known, the price is the dearer one of a single picture and of as many as the model takes. It is a guess when these two differ. That holds for `edit` and `model3d` too.
 
 A source clip and each reference clip count as long as the new video, because their real length is seldom known before the run. Reference clips together count up to the seconds that the entry states: `max_reference_video_seconds`, `maximum_reference_video_seconds`, `max_reference_seconds` in `with_video_reference`, or `N s combined`, `N s total` or `capped at N` in its texts. A price that rests on such a length is a guess, and so is any price that a source clip changes, unless the entry says that only the new seconds are billed: `generated output seconds`, `only new seconds` or `rate x output seconds`.
 
@@ -1087,7 +1116,7 @@ An entry that fits nothing gets a guess from its numbers. Limits and counts, suc
 - Without a row the run [asks for the list](#text-wires-into-settings) first, when a wire brings a file. When the model is not in it, the wire is refused with the message for unknown settings there.
 - A file for a model that lists no such key is refused with `unsupported-model-input`: `nanoodle can’t send “image” to {model}. Remove that wire or pick another model.` `{model}` is the `name` of the row, else its `id`. When both ports have such a file, the picture is named.
 - NanoGPT opens the file itself, so only an `https` link will do. It goes out as it came, and nothing here opens it. Anything else is refused with `invalid-input`. For a picture: `This model takes a picture by public link only. Paste a link into an Image input. A file from your device or a picture made here has none.` For a video: `This model takes a video by public link only. Paste a link into a Video input, or connect a step that makes a video. A file from your device has none.`
-- [What is known before the run](#inputs-that-take-only-a-link) is refused there: a file, a link without `https`, the picture of an `image`, `edit` or `inpaint` step, and a text that is known and, without the blanks around it, no `https` link. The rest is looked at when it arrives, before the request.
+- [What is known before the run](#inputs-that-take-only-a-link) is refused there: a file, a link without `https`, the picture of an [`image`, `edit` or `inpaint` step](#inputs-that-take-only-a-link), and a text that is known and, without the blanks around it, no `https` link. The rest is looked at when it arrives, before the request.
 - When the key is `required` in the row, and neither a wire nor `extraJson` brings it, the step is refused with `missing-input`: `This model needs “image”. Connect it or pick another model.`
 - The wire wins over the same key in `extraJson`.
 - A sound for a video has a shortest length of its own. With a `video_url`, from the wire or from `extraJson`, a `duration` below `video_min_duration` in the row goes out as that number, with one warning `setting-dropped`. A model that takes no video keeps what `extraJson` says.
@@ -1243,7 +1272,7 @@ A single picture goes out as `imageDataUrl`: the one wired to `image`, else the 
 
 A list takes the place of `images`, `image_urls`, `imageDataUrl` and `image_url` in the settings. A single picture is never sent as a list.
 
-One wire can bring a [list of pictures](#media-on-a-wire). For a model that takes several and names no sides, all of them count, and those over its limit are left out with the warning `input-dropped`. Otherwise the first one counts. The checks before the run go by the number that an `image` step asks its model for, where [that is known](#picture-sets).
+One wire can bring a [list of pictures](#media-on-a-wire). For a model that takes several and names no sides, all of them count, and those over its limit are left out with the warning `input-dropped`. Otherwise the first one counts. The checks before the run go by the number that an `image` step asks its model for, where [that is known](#picture-sets). Of other lists they take one picture as certain, and more as possible. The pictures are counted again when they are there.
 
 These are refused before anything is paid, because the result would lack a picture:
 
@@ -1251,8 +1280,8 @@ These are refused before anything is paid, because the result would lack a pictu
 | --- | --- |
 | The model names sides, and `image` is not there. A prompt does not change that. | `missing-input` |
 | A side is missing in a fixed order | `missing-input` |
-| Fewer pictures than `minItems` | `missing-input` |
-| More pictures than the model takes: `maxItems`, or 4 without it, or the number of named sides, or one | `unsupported-model-input` |
+| Two or more pictures, but fewer than `minItems`. Before the run a list that nobody can count may bring those that are missing. | `missing-input` |
+| More wires than the model takes pictures: `maxItems`, or 4 without it, or the number of named sides, or one | `unsupported-model-input` |
 | Any picture at `image2` or later, for a model that takes only a 3D file. One at `image` alone is left out with the warning `input-dropped`, because it is often left from another model. | `unsupported-model-input` |
 | A 3D file and several pictures, unless the key is `multiview_image_urls` | `unsupported-model-input` |
 

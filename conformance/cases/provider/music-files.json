@@ -2187,5 +2187,6 @@
       "costUsd": 0.01,
       "costExact": true
     }
-  }
+  },
+  {"name": "picture-drawn-by-recraft", "note": "Recraft models can answer with a link, so the run starts, and the picture goes out by it", "catalog": {"audio": [{"id": "google/lyria-3.5", "name": "Lyria 3.5", "pricing": {"per_generation": 0.11}, "supported_parameters": {"image_url": {"type": "string", "label": "Image URL", "required": false}}}]}, "graph": {"nodes": [{"id": "i", "type": "image", "fields": {"model": "recraft-ai/recraft-v4.1/text-to-image", "prompt": "a fox"}}, {"id": "m", "type": "music", "name": "Out", "fields": {"model": "google/lyria-3.5", "prompt": "rain"}}], "links": [{"id": "1", "from": {"node": "i", "port": "image"}, "to": {"node": "m", "port": "image"}}]}, "routes": [{"path": "^/v1/images/generations$", "json": {"data": [{"url": "https://cdn.example/p1.png"}], "cost": 0.1}, "record": false}, {"path": "^/api/v1/audio/speech$", "json": {"url": "{{other}}/a.mp3", "cost": 0.11}}, {"path": "^/a\\.mp3$", "origin": "other", "record": false, "base64": "SUQzBAAAAAAAAAAA", "headers": {"content-type": "audio/mpeg"}}], "expect": {"requests": [{"path": "/api/v1/audio/speech", "bodyExact": {"model": "google/lyria-3.5", "input": "rain", "image_url": "https://cdn.example/p1.png"}}]}}
 ]

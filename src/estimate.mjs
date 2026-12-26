@@ -59,7 +59,8 @@ import { leastForVideo, musicFileKey } from "./music-files.mjs";
 import { imageSettings, videoSettings } from "./model-settings.mjs";
 import { bandPrice, blockPrice, blockTariffs, megapixelPrice, pricedSize, sourceSize } from "./area-pricing.mjs";
 import { takesLora } from "./lora.mjs";
-import { picturesAsked } from "./picture-sets.mjs";
+import { takesList } from "./picture-lists.mjs";
+import { MAX_PICTURES, picturesAsked, picturesPlanned } from "./picture-sets.mjs";
 import { sureText, withKnownSettings } from "./planned-settings.mjs";
 import { optionKey } from "./setting-ports.mjs";
 import { _num, guess, pickByRes, pickObjByRes, probed, quietly, tierEntry, videoLoraOn } from "./price-tables.mjs";
@@ -1001,7 +1002,7 @@ function model3dInputPrice(model, node, graph) {
   const f = node.fields || {};
   const { views, mods, viewsGo, meshGoes } = model3dInputs(model, node, graph);
   if (meshGoes && !mods.mesh) guess("the catalog does not say that this model takes the mesh that the run sends");
-  const wired = views.size > 1 ? "multiview" : views.size ? "image" : "text";
+  const wired = views > 1 ? "multiview" : views ? "image" : "text";
   const input = !mods.image || wired === "text" ? "text" : wired === "multiview" && viewsGo ? "multiview" : "image";
   if (input === wired) return model3dInputTable(model, f, input);
   const sent = model3dInputTable(model, f, input);
@@ -1023,22 +1024,16 @@ function model3dInputPrice(model, node, graph) {
 // for that; the list replaces every image key in modelOpts. Else one image goes
 // out and those modelOpts keys stay.
 function model3dInputs(model, node, graph) {
-  const views = new Set(), list = model3dViews(model);
+  const at = picturesAt(node, model, graph, EDIT_IMG_RE);
   let meshWired = false;
   for (const l of (graph && graph.links) || []) if (l.to && l.to.node === node.id) {
-    if (EDIT_IMG_RE.test(l.to.port)) {
-      views.add(l.to.port);
-      // All pictures of a list go out, unless each port stands for a side.
-      const many = l.from?.port === "images" && list && !list.sides ? picturesAsked(graph.nodes.find((n) => n.id === l.from.node)) : 1;
-      if (many > 1) guess("how many pictures come in a list is only known in the run");
-      for (let i = 1; i < many && views.size < list.max; i++) views.add(`${l.to.port} ${i}`);
-    }
     if (l.to.port === "model" && !isFieldWire(node, { from: {}, ...l }, graph.nodes.find((n) => n.id === l.from?.node))) meshWired = true; // a text names the model
   }
   const mods = model3dInputMods({ model3d: [model] }, model.id);
-  if (String((node.fields || {}).image || "").trim()) views.add("image"); // a wire replaces the stored one
+  if (!at.has("image") && String((node.fields || {}).image || "").trim()) at.set("image", 1); // a wire replaces the stored one
+  const list = model3dViews(model), all = sumOf(at), views = all > at.size ? Math.min(all, list.max) : all; // of a list goes out what fits
   const meshGoes = mods.mesh !== false && meshWired;
-  const viewsGo = mods.image && views.size > 1 && !!list && views.size >= list.min && views.size <= list.max && (!meshGoes || list.key === "multiview_image_urls");
+  const viewsGo = mods.image && views > 1 && !!list && views >= list.min && views <= list.max && (!meshGoes || list.key === "multiview_image_urls");
   return { views, mods, viewsGo, meshGoes, viewKey: list && list.key };
 }
 function model3dInputTable(model, f, input) {
@@ -1158,12 +1153,28 @@ function keepsLength(node, row, sent, graph) {
 // Under these names a wired picture, clip or sound replaces a saved one (client.video).
 const VIDEO_OWN_MEDIA = { image: ["imageDataUrl"], video: ["videoUrl", "videoDataUrl"], audio: ["audioUrl", "audioDataUrl"] };
 
+/**
+ * How many files the wires bring to the ports of a step that this expression fits: port → number. Of several wires into one
+ * port one is open at a time. The output `images` brings a whole list to some inputs (picture-lists.mjs), of the length
+ * that its step asks for. Where only the run can tell, graph.uncounted stands for it.
+ */
+function picturesAt(node, model, graph, fits) {
+  const at = new Map(), catalog = { [MODEL_KINDS[node.type]]: [model] };
+  for (const { from, to } of graph?.links || []) {
+    if (to?.node !== node.id || !fits.test(to.port)) continue;
+    const isList = from?.port === "images" && takesList(node, to.port, catalog);
+    at.set(to.port, Math.max(at.get(to.port) ?? 0, (isList && (graph.listLengths?.get(from.node) || graph.uncounted)) || 1));
+  }
+  return at;
+}
+const sumOf = (at) => [...at.values()].reduce((sum, count) => sum + count, 0);
+
 // What the wires of a video step make of its request (video-reference.mjs).
 function videoRun(node, model, graph) {
   const entry = videoEntry({ video: [{ ...model, pricing: untracked(model.pricing) }] }, model.id);
-  const ports = [...new Set((graph?.links || []).filter((l) => l.to?.node === node.id).map((l) => l.to.port))];
+  const at = picturesAt(node, model, graph, /./), ports = [...at.keys()], each = [...at].flatMap(([port, count]) => Array(count).fill(port));
   const jobOpts = videoJobOpts(node.type, entry, modelOpts(node), ports);
-  return { entry, ports, jobOpts, counts: videoRefCounts(node.type, entry, jobOpts, ports), hears: ports.includes("audio") && !!videoPorts(node.type, entry, jobOpts).audio };
+  return { entry, ports, jobOpts, counts: videoRefCounts(node.type, entry, jobOpts, each), hears: ports.includes("audio") && !!videoPorts(node.type, entry, jobOpts).audio };
 }
 
 /**
@@ -1335,10 +1346,9 @@ function videoRequestFields(model, f, nodeType, sent) {
 function imageRefCount(node, model, graph) {
   if (node.type === "inpaint") return 1;
   if (node.type !== "edit") return 0;
-  const ports = new Set(["image"]);
-  for (const l of (graph && graph.links) || []) if (l.to && l.to.node === node.id && EDIT_IMG_RE.test(l.to.port)) ports.add(l.to.port);
+  const at = picturesAt(node, model, graph, EDIT_IMG_RE);
   const mi = model.supported_parameters && model.supported_parameters.max_input_images;
-  return Math.min(ports.size, mi > 0 ? mi : 1);
+  return Math.min(sumOf(at) + (at.has("image") ? 0 : 1), mi > 0 ? mi : 1);
 }
 
 // Is the listed price the one for this quality? A model that does not declare a quality says nothing about it.
@@ -1835,7 +1845,13 @@ function pricedNode(node, model, graph) {
   if (MODEL_KINDS[node.type] === "video") ({ node, model, openShots } = videoJobOf(node, model, graph));
   if (!takesLora(node, model)) node = { ...node, fields: { ...node.fields, loras: [] } };
   const { v: usd, why } = probed(() => {
-    const usd = nodeUnitUsd(node, { ...model, pricing: trackReads(model.pricing, read) }, graph);
+    let usd = nodeUnitUsd(node, { ...model, pricing: trackReads(model.pricing, read) }, graph);
+    const isOpen = graph.links?.some(({ from, to }) => to?.node === node.id && from?.port === "images" && graph.listLengths.get(from.node) === 0);
+    const single = isOpen ? quietly(() => nodeUnitUsd(node, model, { ...graph, uncounted: 1 })) : usd;
+    if (single !== usd) {
+      guess("only the run can tell how many pictures a step before this one hands on");
+      usd = Math.max(usd, single);
+    }
     if (openShots) guess("shots with durations of their own set the length of the clip, and nothing says yet what they are");
     const p = model.pricing;
     if (usd != null && isFinite(usd) && p && typeof p === "object") {
@@ -1959,6 +1975,13 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
     if (!openShots && keepsLength(n, row, duration, graph)) ofKnownLength.add(n.id);
     return duration == null ? n : { ...n, fields: { ...n.fields, duration } };
   }) };
+  // How many pictures come out of `images`, 0 where only the run can tell. The most that a step can make are priced then.
+  const listed = new Set((graph?.links ?? []).filter((l) => l?.from?.port === "images").map((l) => l.from.node));
+  made.listLengths = new Map(nodes.filter((n) => listed.has(n.id)).map((node) => {
+    const pending = new Set(graph.links.filter((l) => l?.to?.node === node.id).map((l) => l.to.port));
+    return [node.id, MODEL_KINDS[node.type] === "image" ? picturesPlanned({ node, pending }, catalogs) : 0];
+  }));
+  made.uncounted = MAX_PICTURES;
   let usd = 0, priced = 0, unpriced = 0, guessed = 0, exact = true;
   const items = [];
   for (const saved of nodes) {

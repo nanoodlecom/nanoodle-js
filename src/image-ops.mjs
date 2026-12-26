@@ -581,7 +581,7 @@ function compositeBackground(background) {
  * boards, before/after stacks. Source-over alpha compositing.
  */
 export async function compositeImages(urls, { layout = "over", gap = 0, background = "transparent", ...place } = {}, { fetch, signal } = {}) {
-  if (!urls || urls.length < 2) throw new NanoodleError("composite: wire at least two images", { code: "missing-input" });
+  if (!urls || urls.length < 2) throw new NanoodleError("Connect at least two pictures.", { code: "missing-input" });
   throwIfAborted(signal);
   const tooLarge = () => unreadable("composite: result would exceed the max image dimension");
   const breathe = breather(signal);

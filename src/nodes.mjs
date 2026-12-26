@@ -43,7 +43,8 @@ import { withMusicFiles } from "./music-files.mjs";
 import { ownMask } from "./own-mask.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { orPlain, ownSides, plainQr } from "./qr-code.mjs";
-import { picturesAsked } from "./picture-sets.mjs";
+import { takesList } from "./picture-lists.mjs";
+import { firstOfEach, picturesAsked } from "./picture-sets.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
 import { transcriptFields, transcriptSource, transcriptText } from "./transcript.mjs";
 import { jobOptions, soundJobOpts, videoJobRow } from "./video-jobs.mjs";
@@ -673,7 +674,7 @@ const STEPS = {
   },
 
   async edit(n, inp, ctx) {
-    let imgs = collectPorts(inp, EDIT_IMG_RE);
+    let imgs = collectPorts(takesList(n, "image", ctx.catalog) ? inp : firstOfEach(inp), EDIT_IMG_RE);
     // cap to the model's max_input_images (item present but silent → 1; absent → no cap):
     // a baked graph can carry more refs than a later-swapped model composites
     const m = catItem(ctx.catalog, "image", mdl(n));
@@ -857,7 +858,7 @@ const STEPS = {
     const wired = new Map(Object.entries({ image: n.fields.image, ...inp }).filter(([port]) => EDIT_IMG_RE.test(port))
       .map(([port, value]) => [portIdx(port), [value].flat().filter(filledText)]).filter(([, list]) => list.length));
     const plan = planPictures({ catalog, model, counts: new Map([...wired].map(([port, list]) => [port, list.length])), mesh: !!mesh, reference: !!inp.reference });
-    if (plan.left) noteDropped(ctx, `dropped ${plan.left} image(s) over this model's limit of ${plan.views.length}`);
+    if (plan.left) noteDropped(ctx, `dropped ${plan.left} reference image(s) over this model's limit of ${plan.views.length}`);
     const { settings, idle } = settingsInUse(modelOpts(n), { catalog, model, mesh: !!mesh });
     for (const entry of idle) noteChanged(ctx, "setting-dropped", notSentMessage(entry, model));
     if (mesh) settings.model_url = mesh; // the wire wins over a static modelOpts copy
