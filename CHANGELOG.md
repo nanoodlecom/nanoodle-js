@@ -57,7 +57,7 @@
 - The sound of a WebM clip that is cut from its start is complete. Its first 20 ms were missing.
 - `combine` keeps the level of a clip whose sound has one channel. It was 3 dB quieter than the others.
 
-## 0.20.0 (unreleased)
+## 0.20.0 (2026-12-26)
 
 ### Added
 - **Document input runs.** `dupload` takes a PDF, or a `.txt`, `.md` or `.csv` file, from the graph, from `--input Document=@report.pdf` or from `mediaFromFile("report.pdf")`. Its output `document` goes into the new port `document` of an LLM step: a PDF as a file, the words of a text file under the prompt. Its output `text` goes anywhere that takes text. A file that cannot be read or is too large, a PDF whose text is wired, a model that cannot read documents, and a request that would be over the limit are refused before anything is paid.
