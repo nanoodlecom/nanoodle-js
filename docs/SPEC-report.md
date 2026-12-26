@@ -542,10 +542,9 @@ This is the only list. Anything else that differs is a bug.
 | `--input` with a value that is no picture, for the `image` of a `model3d`, which the list of inputs leaves out | `unknown-input` | `invalid-input` | `unknown-input` |
 | A local step with a good link on one port, and on another a link that cannot be one, such as `http://` | it may download the first before it fails | it may fail at once | it may fail at once |
 | A picture without see-through pixels that is made smaller to fit into a request | a JPEG. A PNG stays one when the optional package `sharp` is missing | a JPEG | a JPEG |
-| A video wired where a picture belongs, in a local step other than `lettering`, `vlettering` and a `qr` that Chromium draws | its first picture is used | `media-failed` | its first picture is used |
+| A video wired where a picture belongs, in a local step other than `lettering`, `vlettering`, a `qr` that Chromium draws and the `sheet` of `sprite-stack-render` | its first picture is used | `media-failed` | its first picture is used |
 | Line breaks inside an uploaded form field | sent as CRLF | sent as they are | sent as they are |
 | A Slice 3D step with two problems, such as a bad model and a bad palette | either problem may be named first | either problem may be named first | either problem may be named first |
-| `competing-input-wires` warnings on a graph that is refused anyway | one | sometimes more than one | one |
 | A picture count that is far too large to be real, such as 1e300 | sent as it is | sent as it is | sent as the largest whole number it can hold |
 | A number too large to be one, such as 1e400, in the JSON that Split text reads | `Infinity` | `Infinity` | `null`, so the name counts as missing |
 | Half of an emoji in an answer | stays half | stays half | becomes U+FFFD |

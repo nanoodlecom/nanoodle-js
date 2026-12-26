@@ -232,9 +232,9 @@ function fileType(stated, bytes, url) {
   return MEDIA_TYPE.test(named) ? named : stated || "application/octet-stream";
 }
 
-/** Did a server answer with no file: with nothing, or with a page? `json`: the file may be JSON. */
-export function isNoFile(bytes, type, json = false) {
-  return !bytes.length || (isPageType(type) && !(json && isJsonType(type)));
+/** Did a server answer with no file: with nothing, or with a page? `json`: the file may be JSON. `page`: it is a page. */
+export function isNoFile(bytes, type, json = false, page = false) {
+  return !bytes.length || (isPageType(type) && !(isJsonType(type) ? json : page));
 }
 
 const USUAL_TYPE = { image: "image/png", video: "video/mp4", audio: "audio/mpeg", model: "model/gltf-binary", text: "text/html" };
@@ -245,7 +245,7 @@ const USUAL_TYPE = { image: "image/png", video: "video/mp4", audio: "audio/mpeg"
  */
 export async function readFileOfKind(link, kind, { fetch, signal } = {}) {
   let file;
-  try { file = await downloadMedia(link, { ...(fetch ? { fetch } : {}), signal, what: `the ${kind}`, noPage: kind !== "text" }); }
+  try { file = await downloadMedia(link, { ...(fetch ? { fetch } : {}), signal, what: `the ${kind}`, noPage: true, page: kind === "text" }); }
   catch {
     throwIfAborted(signal);
     return null;
@@ -273,7 +273,7 @@ export const isSvgUrl = (value) => dataUrlType(value) === "image/svg+xml";
  * signed URL in its exception. More than `maxBytes` is refused as soon as it is known. After `enough`
  * bytes the rest is left.
  */
-export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes, enough, idleMs, noPage = false, json = false } = {}) {
+export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, signal, what = "media", maxBytes, enough, idleMs, noPage = false, json = false, page = false } = {}) {
   if (typeof fetchFn !== "function") throw new NanoodleError("can't download media: no fetch available", { code: "download" });
   try {
     return await retryGet(() => download(async (get) => {
@@ -290,7 +290,7 @@ export async function downloadMedia(url, { fetch: fetchFn = globalThis.fetch, si
         return total >= enough;
       });
       // For a file that goes into a request: a page is what a server sends when it has no file to give.
-      if (noPage && isNoFile(bytes, mediaTypeOf(r), json)) {
+      if (noPage && isNoFile(bytes, mediaTypeOf(r), json, page)) {
         throw noFile(what, url, bytes);
       }
       return { bytes, response: r };
