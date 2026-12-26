@@ -28,7 +28,8 @@ A field is an input when callers are meant to fill it and no wire feeds it. A wi
 | `upload`, `aupload`, `vupload`, `mupload` | `image`, `audio`, `video`, `model`. The `url` of a `mupload` is the default of its `model`. |
 | `dupload` | `document` |
 | `llm` | `prompt`, and `system`, which is optional |
-| `image`, `tvideo`, `music`, `remix`, `tts`, `draw2d`, `build3d` | `prompt` |
+| `image`, `music`, `remix`, `tts`, `draw2d`, `build3d` | `prompt` |
+| `tvideo` | `prompt`. Optional when `multi_prompt` is wired and the catalog says that the model takes the [shots in place of the prompt](SPEC-engine.md#a-list-of-shots). |
 | `game` | `prompt`, and `game`, the text of a saved game to change, which is optional |
 | `inpaint` | `prompt`, `image` and `mask`. White in the mask marks what to repaint. `prompt` is optional when the catalog says that the model takes none. |
 | `model3d` | `prompt` or `image` or both, depending on the model. The picture is optional when the model also takes a prompt or a mesh, the prompt when it also takes a picture. Both are when a wire goes into `model`, because it may name another model. |
@@ -65,7 +66,7 @@ If one input is given twice, the last one counts.
 
 ## Setting names
 
-Settings are listed as `nodeId.field`. You can also use the step's name and field (`Poster.size`), its title and field (`Image.size`) when it has no name, or the field alone when only one step has it. A wired setting is not in the list. `x` and `y` of `overlayvideo` are listed only when the workflow holds a value for them that is not blank, and its `place` only while one of the two is neither set nor wired, because an exact position takes over from the place. A `mixaudio` step has a volume and a start for each port with a sound: `volume` and `start` for `audio`, `volume2` and `start2` for `audio2`. Each `start` is listed with `when: ["mode", "together"]`. A locked step's settings are listed with `locked: true` and cannot be changed.
+Settings are listed as `nodeId.field`. You can also use the step's name and field (`Poster.size`), its title and field (`Image.size`) when it has no name, or the field alone when only one step has it. A wired setting is not in the list. `x` and `y` of `overlayvideo` are listed only when the workflow holds a value for them that is not blank, and its `place` only while one of the two is neither set nor wired, because an exact position takes over from the place. A `mixaudio` step has a volume and a start for each port with a sound: `volume` and `start` for `audio`, `volume2` and `start2` for `audio2`. Each `start` is listed with `when: ["mode", "together"]`. A `vedit` step has a time for each wired keyframe: `keyframeTime` for `keyframe`, `keyframeTime2` for `keyframe2`. A locked step's settings are listed with `locked: true` and cannot be changed.
 
 The codes are `unknown-setting`, `ambiguous-name`, `wired` and `locked`. An input cannot be set with `--set`.
 
@@ -308,6 +309,7 @@ The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidan
 | `vedit` | resolution | select | blank | — |
 | `vedit` | fps | select | blank | — |
 | `vedit` | num_samples | number | — | — |
+| `vedit` | keyframeTime* | number | `0` | — (when the keyframe port with that number is wired. Only the first one has the default) |
 | `vframes` | dir | select | `end` | end, start |
 | `vframes` | frames | number | `1` | 1 to 48 |
 | `vframes` | gap | number | `0.5` | — |

@@ -146,6 +146,11 @@ const OVERRIDES = [
       { field: "start*", label: "Start * (s)", kind: "number", default: "0", when: "the audio port with that number is wired, and listed with when: [mode, together]" },
     ],
   },
+  {
+    why: "The JS setting list adds this in code, for each wired keyframe. The star is the number as in the settings of mixaudio.",
+    path: ["vedit", "conditionalSettings"],
+    value: [{ field: "keyframeTime*", label: "Keyframe * at (s)", kind: "number", default: "0", when: "the keyframe port with that number is wired. Only the first one has the default" }],
+  },
 ];
 
 /* ---------- reading the JS tables ---------- */

@@ -28,11 +28,11 @@ function filesOf(n, inp, ctx) {
     return { sounds: isDataUrl(inp.audio) && remixTrack(n, "data:audio/wav,", catItem(ctx?.catalog, "audio", modelId(n))).audio ? ["audio"] : [], pictures: [], others: 0 };
   }
   if (n.type === "endpoint") return { sounds: ["audio"], pictures: [], others: sum(["image", "video"].flatMap((port) => inp[port] ?? []).map(inline)) };
-  const entry = videoEntry(ctx?.catalog, modelId(n)), wires = videoWires(n.type, entry, videoJobOpts(n.type, entry, modelOpts(n), videoFilled(inp)), inp, () => {});
+  const entry = videoEntry(ctx?.catalog, modelId(n)), wires = videoWires(n.type, entry, videoJobOpts(n.type, entry, modelOpts(n), videoFilled(inp)), inp);
   const of = (kind) => wires.filter((wire) => wire.kind === kind);
   return {
     sounds: of("audio").map(({ port }) => port),
-    pictures: [...(n.type === "tvideo" ? [] : [inp.image]), ...(n.type === "vedit" ? [inp.keyframe] : []), ...of("image").map(({ value }) => value)].map(inline).filter(Boolean),
+    pictures: [...(n.type === "tvideo" ? [] : [inp.image]), ...of("image").map(({ value }) => value)].map(inline).filter(Boolean),
     others: sum([...(n.type === "vedit" ? [inp.video] : []), ...of("video").map(({ value }) => value)].map(inline)),
   };
 }

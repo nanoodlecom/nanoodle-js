@@ -10,6 +10,14 @@
 - **Text wires reach the settings of about 160 more picture models**, which the catalog leaves out: steps, guidance, styles, file formats, upscale factors, reasoning and more. A wired model also keeps those of the saved settings that it has. A run without such wires sends what it sent before.
 - **The estimate knows what these settings cost**: Max mode doubles the price of `flux-kontext`, HD detail makes a Midjourney picture cost half as much again. Where nobody says how much more a setting costs, the price is a guess. Bria Upscale Exact is priced by the size of its result, and version `2.7-pro` of Riverflow by its own list.
 - **A cutout that is sure to be a JPEG is refused before anything is paid**, when a Mask step goes by its see-through parts.
+- **More models make a portrait talk.** `lipsync` works with models that also make plain clips: Seedance 2.6, HappyWan and P-Video 2 Pro. It always asks them for that job, sends no length and no shape, and refuses a sound that is too long for it. Such a step used to get a plain clip when the mode was not saved.
+- **New lips for a clip.** `vedit` with the mode `lipsync` gives the people in a clip new lips for the sound at `audio` (P-Video 2 Pro). The run used to be refused.
+- **A list of shots in place of the prompt.** Models that take either one, such as Kling 3.0 Turbo, get the list from `multi_prompt` alone. `tvideo` then needs no prompt. The durations of the shots set the length of the clip, and a sum that the model does not make is refused before anything is paid.
+- **Several keyframes, each with its time.** `vedit` has `keyframe2`, `keyframe3` and so on, with the settings `keyframeTime2` and `keyframeTime3`, for LTX-2.5 Shot Edit. Two at the same time, or a later one without a time, are refused.
+- **Pictures in the middle.** `ivideo` has `middle1`, `middle2` and so on, for the pictures between the first and the last one (Kling 4.0).
+- **A film from a 3D layout.** `vedit` with the mode `layout-to-render` gives the video of a 3D scene the look of the picture at `look` (LTX-2.5 Upscale).
+- **Background music.** `tvideo` and `vedit` have the port `background_music` for models that load music from a link (Copycat).
+- The estimate knows the prices of all these jobs, and those of models with a price for each mode.
 
 ### Changed
 - The conversion of `ideogram/vector` counts as 0.625 of the listed price, no longer as $0.17.
@@ -17,6 +25,9 @@
 - A `model3d` step without the 3D file that it needs says “Connect a 3D file first.”, no longer “a model”.
 - A `model3d` step whose model comes on a wire runs without the picture or the prompt that only the saved model needs.
 - VP9 without a named matrix is read as BT.601 at any size, as a browser does. It used to be BT.709 from 720 lines on.
+- **A `lipsync` step with one of those models, new lips and a 3D layout need the entry of the model.** Without `--catalog` the run asks NanoGPT for its public list of video models, which is free. When the list does not come, the run is refused: the model would make a plain clip at full price. A step with a list of shots asks for it too.
+- When a mode belongs to another step, the message names that step.
+- `inspect` and `Workflow.settings` list a time for each wired keyframe.
 
 ## 0.21.0 (unreleased)
 
