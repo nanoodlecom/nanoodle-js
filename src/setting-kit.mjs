@@ -25,10 +25,10 @@ const upTo = (min, max) => list(Array.from({ length: max - min + 1 }, (_, i) => 
 /** The options that a picture model declares, in the form of a video entry. */
 function pictureEntry(row) {
   const params = {};
-  for (const [key, { values, min, max, int, default: def, only, hidden }] of Object.entries(rowOptions(row))) {
+  for (const [key, { values, min, max, int, onoff, default: def, only, hidden }] of Object.entries(rowOptions(row))) {
     params[key] = {
       label: (key[0].toUpperCase() + key.slice(1)).replaceAll("_", " "), default: def, hidden, showWhen: only && { [only[0]]: only[1] },
-      ...(values ? { type: "select", options: values.map((value) => ({ value })) } : min != null ? { type: int ? "integer" : "number", min, max } : {}),
+      ...(values ? { type: "select", options: values.map((value) => ({ value })) } : min != null ? { type: int ? "integer" : "number", min, max } : onoff ? { type: "boolean" } : {}),
     };
   }
   return { params, defaults: {}, pricing: row.pricing || {} };

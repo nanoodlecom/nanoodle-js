@@ -20,7 +20,7 @@ const NO_OPTION = new RegExp("^(?:resolutions|aspect_ratio|image_size|seed|loras
 
 /**
  * The settings that an image model declares in its supported_parameters: name → { values } (a list of
- * texts), { min, max } or {} (anything goes), with the default. `only` is the other choice that one needs:
+ * texts), { min, max }, { onoff: true } or {} (anything goes), with the default. `only` is the other choice that one needs:
  * its name ("size" is the step's own) and the values that will do. `hidden`: the editor does not offer it. Each of
  * its values comes with inputs and prices of its own.
  */
@@ -37,7 +37,7 @@ function declaredOptions(parameters) {
     const values = [d, d.values, d.options].map(texts).find((list) => list.length);
     // Without a default there is one more choice: a blank leaves it to the model.
     if (values) out[name] = { values: values.length > 1 && d.default == null ? ["", ...values] : values, default: d.default, hidden: !!d.settings };
-    else if (d.type === "boolean" || d.type === "string") out[name] = { default: d.default };
+    else if (d.type === "boolean" || d.type === "string") out[name] = { onoff: d.type === "boolean", default: d.default };
     else if (range(d)) out[name] = range(d);
   }
   const sizes = texts(parameters?.resolutions);

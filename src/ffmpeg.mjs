@@ -39,6 +39,12 @@ function isPlaylist(bytes) {
   return /^\s*(?:#EXTM3U|ffconcat)|<MPD/i.test(new TextDecoder().decode(zero < 0 ? start : start.subarray(0, zero)));
 }
 
+/**
+ * ffmpeg's option to begin reading at this second. None for the start: a jump to 0 drops the first packet of a clip whose
+ * sound begins a little before its picture, as Opus does in a WebM.
+ */
+export const seekTo = (seconds) => (seconds > 0 ? ["-ss", seconds.toFixed(6)] : []);
+
 /** Write one input and return its path. The bytes decide the extension; `url` only helps with unknown ones. ffmpeg runs an .avs file as a script. */
 export async function writeInput(dir, name, bytes, url = "") {
   await builtins();

@@ -207,5 +207,28 @@
     },
     "routes": [{"path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:pic}}"}], "cost": 0.02}}],
     "expect": {"requests": [{"path": "/v1/images/generations", "body": {"mode": {"$absent": true}, "n": 1}}]}
+  },
+  {
+    "name": "a-choice-with-inputs-of-its-own",
+    "note": "a choice of which each value comes with inputs and prices of its own cannot be set by a wire",
+    "assets": {"pic": {"png": [8, 6, "#ff0000"]}},
+    "catalog": {
+      "image": [
+        {
+          "id": "m1",
+          "supported_parameters": {"resolutions": ["1k"], "tool": {"values": ["plain", "upscale"], "settings": {"upscale": {"scale": [2, 4]}}}}
+        }
+      ]
+    },
+    "graph": {
+      "nodes": [
+        {"id": "s", "type": "text", "fields": {"text": "upscale"}},
+        {"id": "e", "type": "image", "fields": {"model": "m1", "prompt": "p"}}
+      ],
+      "links": [
+        {"from": {"node": "s", "port": "text"}, "to": {"node": "e", "port": "modelOpts.tool"}}
+      ]
+    },
+    "expect": {"exit": 1, "runError": "invalid-setting", "refused": "e"}
   }
 ]

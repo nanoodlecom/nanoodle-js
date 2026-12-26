@@ -54,6 +54,8 @@
 
 ### Fixed
 - A cut of an MP3 or an M4A begins with its sound. The first moments, up to a tenth of a second, were silent.
+- The sound of a WebM clip that is cut from its start is complete. Its first 20 ms were missing.
+- `combine` keeps the level of a clip whose sound has one channel. It was 3 dB quieter than the others.
 
 ## 0.20.0 (unreleased)
 

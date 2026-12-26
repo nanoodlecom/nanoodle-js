@@ -264,7 +264,7 @@ A text that is longer than a `tts` model takes, and a recording that a `transcri
 
 A part that is paid for is never bought again. When a part fails, or the run is stopped, the parts before it are kept, and so is the id of a job that a part became. The next run of the step with the same content sends only what is missing, and asks for that job instead of paying for another one. The message of a failed part ends with `Part 2 of 5 failed. Run this step again: it sends only the parts that are missing.`
 
-- *The same content* is: the base URL, the id of the step, the model, every setting that goes out, and the text or the bytes of the recording.
+- *The same content* is: the base URL, the id of the step, the model, every setting that goes out, and the texts of the parts, or the bytes of the recording with the number of its parts, their length and their kind of file. When the recording is now cut in another way, such as after ffmpeg was installed, all its parts are bought again. An old one would leave a hole in the text.
 - The parts of an unfinished step are a *take*. Two runs of a `tts` step at the same time never use the same take, because each has to give a sound of its own. A run takes an unfinished take that nobody uses, else it begins a new one. For `transcribe` runs in one process share a take, because the same recording gives the same text.
 - When the step has its result, the take is gone. So a run after that buys everything again.
 - A job that failed, came back empty or is not known any more (404 or 410) is sent again by the next run. After any other failure the next run asks for the same job.
@@ -619,6 +619,7 @@ The third line is for saved graphs. Nobody chose the language there, and an Engl
 - When neither says what it is, `llm` refuses it with `invalid-input`.
 - The `data:` URL of a sound or a clip may have 4.4 MiB of characters. A longer one is `body-too-large`.
 - What the graph holds itself is checked before the run, the rest before the request.
+
 ### A game
 
 One `game` step sends several chat requests, one after another:
@@ -980,7 +981,7 @@ An entry that fits nothing gets a guess from its numbers. Limits and counts, suc
 - `remix` sends its source track as `audio`, a link or the file itself. When the catalog entry lists `audio_url`, and for `minimax/music-cover`, [only a link will do](#inputs-that-take-only-a-link), and it goes out under that name. An `audio_url` in `extraJson` wins over the wire.
 - Models with an id that ends in `/generate-song`, `/extend-song`, `yue2-3b/text-to-music` or `yue2-3b/music-to-music`, in any case, need lyrics, in a `music`, a `remix` and a `tts` step. When `extraJson` has the key `lyrics`, that value counts, else the field. A blank is refused with `missing-input` before anything is sent. Lyrics that arrive by wire are judged when they arrive, unless it is known that the wire brings nothing.
 - `tts` can copy the voice of a recording. [More below](#a-voice-sample). A long text is [spoken in parts](#a-long-text-to-speak).
-- `cleanvoice` needs a public `http(s)` link. The provider cannot read an inline file.
+- `cleanvoice` needs a public `http(s)` link. The provider cannot read an inline file. The link goes out as `audio`, with an empty `input` and `duration` 60. That number is not measured and changes no bill: the provider measures the file itself.
 - `transcribe` sends a sound and gives its text. [More below](#a-sound-to-transcribe).
 - `splitsong` takes a song apart, and `videosound` makes the sound of a video. [More below](#split-song-and-sound-for-video).
 
@@ -1217,7 +1218,7 @@ A text on a wire can set what a control of the editor sets: a length, a shape, a
 | `temperature`, "temperature" | 0 to 2. None for a [model with a temperature of its own](#settings-that-only-some-models-take). |
 | `showThinking`, "show thinking" | A switch. None when the row says that the model has no `reasoning`. |
 | `instrumental`, "Instrumental (no vocals)" | A switch. None for a [sound effect model](#settings-that-only-some-models-take). |
-| An option of a picture model, its key with a capital letter and spaces for `_` | One that the model [declares](#settings-when-a-wire-names-the-model) with several values or a range, unless it has `settings` |
+| An option of a picture model, its key with a capital letter and spaces for `_` | One that the model [declares](#settings-when-a-wire-names-the-model) with several values or a range, unless it has `settings`. With `"type": "boolean"` it is a switch. |
 | An option of a video model, its `label` or else its key | One of the type `select`, `string` or `text` with a list of several, of the type `number` or `integer`, or a switch: `switch` or `boolean`. Not one that is `hidden`, the number of samples, the [job](#the-extra-inputs-of-a-video-step), `task`, the names above, `num_frames`, or a name that starts with `lora`. |
 
 An option that no wire can fill, or that no model of the catalog has, is refused with `invalid-setting`: `A wire can’t set “{setting}” on this model. Remove that wire from the workflow.` One that only other models have is left out.
@@ -1399,6 +1400,8 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 
 A step that sends a cut makes [a smaller copy](#sounds-that-share-a-request) of it for its request. The other steps still get the full one.
 
+A cut from the start has the sound from its first sample on. Opus in a WebM begins a few milliseconds before the picture. So ffmpeg gets no `-ss` in front of `-i` for the time 0: with one it leaves out the first packet, 20 ms, of a clip that has a picture too. That goes for the sound of `trimvideo` as well.
+
 More than two channels become two. Without ffmpeg, a WAV file that has more becomes 16 kHz mono.
 
 The rotation that a camera stored in a picture or clip is applied, as in a browser. The one in a WebP is not, because browsers ignore it. The pixel shape of a clip counts in `vframes` and `combine`: pixels come out square. Of an animation, the first picture is used. A file that cannot be read, a video without sound and a start past the end have the code `media-failed`. So has a playlist (HLS, DASH or ffconcat) in place of a file, because ffmpeg would open the files and addresses that it lists.
@@ -1526,6 +1529,7 @@ A range without a picture is `media-failed`: `No video frames in the requested r
 
 - The seam is the first picture of a later clip. Its sound goes with it: as many seconds as pass until the second picture. A clip of one picture keeps it.
 - The result has a fixed rate only when all clips are even and have the same rate, between 1 and 240 pictures a second. Otherwise each picture keeps its own time (`-fps_mode vfr`) and the last one its own length. No picture is repeated to fill a rate, and none is lost.
+- When the clips are [encoded](#programs-that-local-steps-need), the sound has two channels at 48 kHz. Sound with one channel goes to both sides at its full level, without the 3 dB that ffmpeg takes off: `pan=stereo|c0=c0|c1=c0` in place of `aformat=channel_layouts=stereo`. A clip without sound is silent for its length.
 
 **`soundtrack`.** The picture is copied. When MP4 cannot hold its format, as with VP8, it is encoded with `-fps_mode vfr`. Without that option ffmpeg fills a recording by Chrome up to 1000 pictures a second.
 
