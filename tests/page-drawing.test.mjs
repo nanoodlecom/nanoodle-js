@@ -26,7 +26,7 @@ test("recipes are read as the packaged Texture maker reads them", () => {
   const own = "A".repeat(43), second = { v: 2, a: 50, b: own, pattern: 0.2, surface: 1, wear: 3, seed: 0, size: 512 };
   const values = [undefined, null, NaN, Infinity, true, "", "1", [1], {}, -2, -1, -0, 0, 0.5, 1, 2, 3, 3.5, 50, 256, 512, 1023, 1024, 4294967295, 4294967296,
     own, own + own, own + own + own, own + "\n", "A".repeat(42) + "B", "*".repeat(42) + "A"];
-  const recipes = [undefined, null, 0, "x", [], ...[recipe, second].flatMap((base) =>
+  const recipes = [undefined, null, 0, "x", [], ...[recipe, second, { ...second, v: 3 }].flatMap((base) =>
     [...Object.keys(base), "other"].flatMap((key) => values.map((value) => ({ ...base, [key]: value }))))];
   let good = 0;
   for (const r of recipes) {

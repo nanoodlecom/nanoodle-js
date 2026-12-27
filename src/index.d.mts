@@ -76,10 +76,11 @@ export interface WorkflowInput {
   title: string;
 }
 
-/** What the editor's Texture maker saves: a material, or a mix of `a` and `b`. The step draws its picture when it runs. */
+/** What the editor's Texture maker saves: a material, or a mix of `a` and `b`. The step draws its picture when it runs.
+ * `v` 3 is drawn by the newer of the two networks, whose numbers mean other materials. */
 export type TextureRecipe =
   | { v: 1; a: number; b: number; mix: number; seed: number; size: 256 | 512 | 1024 }
-  | { v: 2; a: number | string; b: number | string; pattern: number; surface: number; wear: number; seed: number; size: 256 | 512 | 1024 };
+  | { v: 2 | 3; a: number | string; b: number | string; pattern: number; surface: number; wear: number; seed: number; size: 256 | 512 | 1024 };
 
 export interface WorkflowOutput {
   key: string;
