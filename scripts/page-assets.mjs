@@ -20,7 +20,7 @@ const TAKEN = {
   motion: (name) => name.endsWith(".mjs"),
   qr: (name) => name === "qr.mjs",
   righteous: (name) => name.endsWith(".woff2"),
-  texture: (name) => ["texture.mjs", "recipe.mjs", "texture-net.json"].includes(name),
+  texture: (name) => ["texture.mjs", "recipe.mjs", "texture-net.json", "texture-net-2.json"].includes(name),
 };
 
 const args = process.argv.slice(2), check = args[0] === "--check";

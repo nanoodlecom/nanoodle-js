@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.0 (2026-12-27)
+
+### Added
+- **Pictures of the website's newer Texture maker.** It has a second network, with more variety and straighter tiles, bricks and weaves. Recipes from it have `v: 3`, in an image input and as `codeTexture` or `backTexture` of a QR code. Older versions of this package leave out such a recipe in an image input, and draw another material in a QR code. Recipes with `v: 1` and `v: 2`, and the looks of the QR code, are drawn by the first network as before. The second one adds 0.9 MB to the package.
+
 ## 0.24.0 (2026-12-27)
 
 ### Added

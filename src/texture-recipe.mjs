@@ -13,7 +13,7 @@ export function textureMix({ a, b = -1, mix, pattern, surface, wear }) {
 /** The same check as in page-assets/texture/recipe.mjs, which can't be asked before a browser runs. */
 export function textureRecipe(r) {
   const first = r?.v === 1, known = first ? row : end;
-  if (!first && r?.v !== 2) return null;
+  if (!first && r?.v !== 2 && r?.v !== 3) return null;
   if (!known(r.a) || !(r.b === -1 || known(r.b))) return null;
   if (!(first ? part(r.mix) : part(r.pattern) && part(r.surface) && part(r.wear, 3))) return null;
   if (!Number.isInteger(r.seed) || r.seed < 0 || r.seed > 0xffffffff || ![256, 512, 1024].includes(r.size)) return null;

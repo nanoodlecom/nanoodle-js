@@ -97,7 +97,7 @@ The [step hands the link on](SPEC-engine.md#files-from-links) in the browser's s
 
 The editor's Texture maker saves how it drew a picture in the field `texture` of an `upload` step, beside the picture in `image`. A share link carries only the recipe. When `image` is blank and the recipe is valid, the recipe's picture is the saved picture of the step. It is [drawn when the step runs](SPEC-engine.md#lettering-and-texture-maker-recipes).
 
-| Key | `v: 1` | `v: 2` |
+| Key | `v: 1` | `v: 2` and `v: 3` |
 | --- | --- | --- |
 | `a` | a material: a whole number from 0 to 1023 | the same, or a code |
 | `b` | a second material, or `-1` for none | the same, or a code |
@@ -108,6 +108,7 @@ The editor's Texture maker saves how it drew a picture in the field `texture` of
 
 - Every key is required. Numbers are JSON numbers, not text. `5.0` is a whole number.
 - A code is text: once or twice 42 characters from `A-Z`, `a-z`, `0-9`, `-` and `_` followed by one of `AEIMQUYcgkosw048`.
+- `v: 3` has the keys of `v: 2`, and a network of its own that draws it. The same number or code is another material there, so the three are never changed into each other.
 - When `b` is equal to `a`, it counts as `-1`. Other keys are ignored.
 - A recipe that is not valid is ignored, without a warning. The step then has no picture.
 - `texture` is no input and no setting, and takes no wire.
