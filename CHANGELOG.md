@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.24.0 (unreleased)
+## 0.24.0 (2026-12-27)
 
 ### Added
 - **The Particle backdrop step runs.** `particles` makes a silent loop of 1 to 30 seconds with fireflies, silk, star trails, an aurora, cherry blossoms, a galaxy or neon rain, alone or over a wired picture. It is free and local, and needs Chromium and ffmpeg. The pictures are the editor's, because its own modules draw them.
@@ -20,6 +20,7 @@
 - A workflow file with thousands of lists inside each other is refused with `invalid-json`. It used to end in `Maximum call stack size exceeded`. The same goes for such a text at `modelOpts` or `extraJson`, and for an answer of a transcription.
 - A `compare` with a number of several megabytes no longer stops with that message.
 - A text that is spoken one character at a time keeps an emoji whole.
+- The estimate no longer calls the length of a broken recording known when the file names a rate of 0.
 
 ## 0.23.0 (2026-12-26)
 

@@ -200,6 +200,11 @@ function flacSeconds(u8) {
  * any other file. An MP4 plays as long as its longest track; `onlySound`: its first sound, however long the picture is.
  */
 export function statedSeconds(u8, { onlySound = false } = {}) {
+  const seconds = countedSeconds(u8, onlySound);
+  return Number.isFinite(seconds) ? seconds : null; // a broken file can name a rate of 0
+}
+
+function countedSeconds(u8, onlySound) {
   const kind = sniffMime(u8);
   try {
     if (MP4CAT.isMp4(u8)) return mp4Seconds(u8, onlySound);

@@ -5,10 +5,10 @@ import { MP4CAT } from "../src/mp4cat.mjs";
 import { statedSeconds } from "../src/sound-length.mjs";
 
 const { box, fullbox, u32 } = MP4CAT.writer, zeros = (n) => new Uint8Array(n), text = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
-/** A track with `stts` as it is given: [count, ticks] pairs at 1000 ticks a second. `edit`: [length, start] in the same ticks. */
-const track = (kind, times, edit) => box("trak",
+/** A track with `stts` as it is given: [count, ticks] pairs at `rate` ticks a second. `edit`: [length, start] in the same ticks. */
+const track = (kind, times, edit, rate = 1000) => box("trak",
   ...(edit ? [box("edts", fullbox("elst", 0, 0, u32(1), ...edit.map(u32), u32(0x10000)))] : []),
-  box("mdia", fullbox("mdhd", 0, 0, zeros(8), u32(1000), zeros(8)), fullbox("hdlr", 0, 0, zeros(4), text(kind), zeros(12)),
+  box("mdia", fullbox("mdhd", 0, 0, zeros(8), u32(rate), zeros(8)), fullbox("hdlr", 0, 0, zeros(4), text(kind), zeros(12)),
     box("minf", box("stbl", fullbox("stts", 0, 0, u32(times.length), ...times.flat().map(u32))))));
 const film = (...tracks) => Uint8Array.from([...box("ftyp", text("M4A "), zeros(4)), ...box("moov", fullbox("mvhd", 0, 0, zeros(8), u32(1000), zeros(80)), ...tracks)]);
 /** Bytes that all are `fill`, with something in front. */
@@ -23,6 +23,13 @@ test("an MP4 plays as long as its longest track, and its sound as long as its ed
   assert.equal(statedSeconds(bytes, { onlySound: true }), 2.3);
   assert.equal(statedSeconds(film(track("vide", [[40, 100]])), { onlySound: true }), null, "no sound");
   assert.equal(statedSeconds(film(track("soun", []))), null, "nothing in it");
+});
+
+test("a file with a rate of 0 has no known length", () => {
+  const vorbis = (rate) => Uint8Array.from([...text("OggS"), 0, 2, 0x80, 0xbb, ...zeros(18), 1, 30, 1, ...text("vorbis"), ...zeros(4), 1, rate & 255, rate >> 8, ...zeros(16)]); // 48,000 samples
+  assert.equal(statedSeconds(vorbis(48000)), 1);
+  assert.equal(statedSeconds(vorbis(0)), null);
+  assert.equal(statedSeconds(film(track("soun", [[2, 1000]], undefined, 0))), null);
 });
 
 test("the frames of a bare AAC are counted, and anything between them is no guess", () => {
