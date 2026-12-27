@@ -74,7 +74,7 @@ Not checked in advance, because the step may never run or the value is not known
 
 - a step with `onError: "skip"`
 - a step behind a gate or on a route, or with [`runIf`](#run-only-if) unless one of these wires is sure to open it: one from an input step without a wire of its own that holds a text or a file, or from the first output of another step when that is a file. The first output of `endpoint`, `render3d`, `vframes`, `model3d`, `splitsong` and `videosound` is not sure to come, and neither is any of a step with `onError: "skip"`
-- a field that any other wire supplies. An unknown text at `modelOpts` of a video step still leaves one thing to check: a wire that [no option of the model](#what-a-video-step-refuses) lets in is refused
+- a field that any other wire supplies. An unknown text at `modelOpts` of a video step still leaves one thing to check: a wire that [no option of the model](#what-a-video-step-refuses) lets in is refused. Whether its sounds fit into the request is seen when the text has come. The same goes for `model` and `extraJson`
 
 Such a step is checked when its turn comes. Four things are looked for in it all the same: a missing key, a `yes` or `no` wired into a switch, a wire into `runIf` from a [picture](#picture-sets) that will not be made, and two wires that compete for one input whatever is answered.
 

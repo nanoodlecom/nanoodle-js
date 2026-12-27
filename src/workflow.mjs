@@ -599,7 +599,7 @@ export class Workflow {
       if (n.type === "vlettering" && !later.has("text") && hasTimes(own.text)) {
         films.push({ node: n, fields: Object.fromEntries(Object.entries(own).filter(([f]) => !later.has(f))), wired: [...ports.keys(), ...later] });
       }
-      const step = { type: n.type, fields: own }, held = later.has("model") || later.has("extraJson") ? null : heldTooLarge(step, media, catalog);
+      const step = { type: n.type, fields: own }, held = ["model", "modelOpts", "extraJson"].some((field) => later.has(field)) ? null : heldTooLarge(step, media, catalog);
       if (held) sounds.push({ node: n, step, held, catalog });
       for (const tool of neededTools(n.type, own, { ...given, shrinks: !!held })) tools.push({ node: n, tool, byLook: n.type === "qr" && !ownSides(own, (port) => ports.get(port)) });
     }
