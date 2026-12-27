@@ -1,7 +1,7 @@
 [
   {
     "name": "scenes",
-    "note": "the seven scenes, in all shapes, with other densities, loops and seeds. Each point has another color when one of the settings is not read. Costs nothing and leaves nothing behind",
+    "note": "the seven scenes, in all shapes, with other densities, loops and seeds. A clip belongs to another step and does not count. Each point has another color when one of the settings is not read. Costs nothing and leaves nothing behind",
     "requires": ["chrome", "ffmpeg", "h264"],
     "killAfterMs": 240000,
     "serial": true,
@@ -9,7 +9,7 @@
     "graph": {
       "nodes": [
         {"id": "t", "type": "text", "fields": {"text": "Neon rain"}},
-        {"id": "fireflies", "type": "particles", "name": "Fireflies", "fields": {"duration": "1"}},
+        {"id": "fireflies", "type": "particles", "name": "Fireflies", "fields": {"duration": "1", "clip": "walk"}},
         {"id": "current", "type": "particles", "name": "Current", "fields": {"duration": "1", "effect": "Silk current", "density": "light", "aspect": "9:16"}},
         {"id": "stars", "type": "particles", "name": "Stars", "fields": {"duration": "1", "effect": "stars", "density": "dense", "aspect": "1:1", "cycles": 2}},
         {"id": "aurora", "type": "particles", "name": "Aurora", "fields": {"duration": "1", "effect": "aurora", "seed": "7", "aspect": "1:1"}},
@@ -338,6 +338,48 @@
     "expect": {
       "exit": 1,
       "errors": [{"nodeId": "n", "code": "timeout"}],
+      "clean": true
+    }
+  },
+  {
+    "name": "sheet-on-a-route",
+    "note": "the picture comes from Draw 2D or from another step. Here Draw 2D sends its sheet, whose layout is missing",
+    "requires": ["chrome", "ffmpeg", "h264"],
+    "killAfterMs": 240000,
+    "serial": true,
+    "env": {"NANOODLE_CHROME_NO_SANDBOX": "1"},
+    "assets": {"dot": {"png": [8, 6, "#ff0000"]}},
+    "graph": {
+      "nodes": [
+        {"id": "t", "type": "text", "fields": {"text": "1"}},
+        {"id": "c", "type": "compare", "fields": {"op": "equals", "value": "1"}},
+        {"id": "d", "type": "draw2d", "fields": {"model": "m", "prompt": "a lamp", "rounds": "0"}},
+        {"id": "u", "type": "upload", "fields": {"image": "{{data:dot}}"}},
+        {"id": "r", "type": "resize", "fields": {"width": 8, "height": 8}},
+        {"id": "n", "type": "animate2d", "fields": {"duration": "1"}}
+      ],
+      "links": [
+        {"id": "0", "from": {"node": "t", "port": "text"}, "to": {"node": "c", "port": "text"}},
+        {"id": "1", "from": {"node": "c", "port": "yes"}, "to": {"node": "d", "port": "runIf"}},
+        {"id": "2", "from": {"node": "c", "port": "no"}, "to": {"node": "r", "port": "runIf"}},
+        {"id": "3", "from": {"node": "u", "port": "image"}, "to": {"node": "r", "port": "image"}},
+        {"id": "4", "from": {"node": "r", "port": "image"}, "to": {"node": "n", "port": "image"}},
+        {"id": "5", "from": {"node": "d", "port": "sheet"}, "to": {"node": "n", "port": "image"}}
+      ]
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "a lamp",
+        "times": 1,
+        "say": "```js\nwindow.drawing = {\n  width: 64, height: 64,\n  clips: { blink: { frames: 2, seconds: 0.5 } },\n  draw(ctx, clip, t) { ctx.fillStyle = t < 0.4 ? \"#e02020\" : \"#2040e0\"; ctx.fillRect(12, 12, 40, 40); }\n};\n```"
+      }
+    ],
+    "expect": {
+      "exit": 1,
+      "statuses": {"d": "done", "r": "skipped", "n": "error"},
+      "report": {"errors": [{"nodeId": "n", "code": "missing-input", "message": {"$contains": "Connect the layout output from Draw 2D as well as the sprite sheet."}}]},
       "clean": true
     }
   }

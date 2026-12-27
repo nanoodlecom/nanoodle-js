@@ -635,5 +635,422 @@
       "ordered": true,
       "warnings": 0
     }
+  },
+  {
+    "name": "alone-resolution-shape-language",
+    "note": "each of these settings asks for the list of its kind by itself, although nothing else in the step does",
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "tvideo", "fields": {"model": "clips", "prompt": "v", "resolution": "480p"}},
+        {"id": "i", "type": "image", "fields": {"model": "shapes", "prompt": "i", "aspect": "9:16"}},
+        {"id": "s", "type": "tts", "fields": {"model": "sounds", "prompt": "s", "language": "French", "voice": "Ann"}}
+      ],
+      "links": []
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {
+      "statuses": {"v": "done", "i": "done", "s": "done"},
+      "requests": [
+        {"method": "GET", "path": {"$contains": "/api/v1/video-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/image-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/audio-models"}, "auth": false}
+      ]
+    }
+  },
+  {
+    "name": "alone-size-steps-file-type",
+    "note": "each of these settings asks for the list of its kind by itself, although nothing else in the step does. A saved number of 0 steps is a number",
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "tvideo", "fields": {"model": "clips", "prompt": "v", "size": "small"}},
+        {"id": "i", "type": "image", "fields": {"model": "shapes", "prompt": "i", "steps": 0}},
+        {"id": "s", "type": "tts", "fields": {"model": "sounds", "prompt": "s", "response_format": "wav", "voice": "Ann"}}
+      ],
+      "links": []
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {
+      "statuses": {"v": "done", "i": "done", "s": "done"},
+      "requests": [
+        {"method": "GET", "path": {"$contains": "/api/v1/video-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/image-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/audio-models"}, "auth": false}
+      ]
+    }
+  },
+  {
+    "name": "alone-shape-guidance-versions",
+    "note": "each of these settings asks for the list of its kind by itself, although nothing else in the step does",
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "tvideo", "fields": {"model": "clips", "prompt": "v", "aspect": "9:16"}},
+        {"id": "i", "type": "image", "fields": {"model": "shapes", "prompt": "i", "guidance": "0"}},
+        {"id": "s", "type": "music", "fields": {"model": "sounds", "prompt": "s", "num_samples": 2}}
+      ],
+      "links": []
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {
+      "statuses": {"v": "done", "i": "done", "s": "done"},
+      "requests": [
+        {"method": "GET", "path": {"$contains": "/api/v1/video-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/image-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/audio-models"}, "auth": false}
+      ]
+    }
+  },
+  {
+    "name": "alone-length-negative-prompt-subtitles",
+    "note": "each of these settings asks for the list of its kind by itself, although nothing else in the step does",
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "tvideo", "fields": {"model": "clips", "prompt": "v", "duration": "5"}},
+        {"id": "i", "type": "image", "fields": {"model": "shapes", "prompt": "i", "negativePrompt": "blur"}},
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:tone}}"}},
+        {"id": "s", "type": "transcribe", "fields": {"model": "sounds", "output": "srt"}}
+      ],
+      "links": [{"from": {"node": "a", "port": "audio"}, "to": {"node": "s", "port": "audio"}}]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {
+      "statuses": {"v": "done", "i": "done", "s": "done"},
+      "requests": [
+        {"method": "GET", "path": {"$contains": "/api/v1/video-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/image-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/audio-models"}, "auth": false}
+      ]
+    }
+  },
+  {
+    "name": "alone-frame-rate-expansion-speakers",
+    "note": "each of these settings asks for the list of its kind by itself, although nothing else in the step does. A switch that is off is a setting too",
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "tvideo", "fields": {"model": "clips", "prompt": "v", "fps": 24}},
+        {"id": "i", "type": "image", "fields": {"model": "shapes", "prompt": "i", "promptExpansion": false}},
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:tone}}"}},
+        {"id": "s", "type": "transcribe", "fields": {"model": "sounds", "output": "speakers"}}
+      ],
+      "links": [{"from": {"node": "a", "port": "audio"}, "to": {"node": "s", "port": "audio"}}]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {
+      "statuses": {"v": "done", "i": "done", "s": "done"},
+      "requests": [
+        {"method": "GET", "path": {"$contains": "/api/v1/video-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/image-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/audio-models"}, "auth": false}
+      ]
+    }
+  },
+  {
+    "name": "alone-clips-match-track",
+    "note": "each of these settings asks for the list of its kind by itself, although nothing else in the step does. A remix asks without a setting: its track has two names",
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "tvideo", "fields": {"model": "clips", "prompt": "v", "num_samples": 2}},
+        {"id": "u", "type": "upload", "fields": {"image": "{{data:dot}}"}},
+        {"id": "i", "type": "edit", "fields": {"model": "shapes", "prompt": "i", "matchSource": true}},
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:tone}}"}},
+        {"id": "s", "type": "remix", "fields": {"model": "sounds", "prompt": "s"}}
+      ],
+      "links": [{"from": {"node": "u", "port": "image"}, "to": {"node": "i", "port": "image"}}, {"from": {"node": "a", "port": "audio"}, "to": {"node": "s", "port": "audio"}}]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {
+      "statuses": {"v": "done", "i": "done", "s": "done"},
+      "requests": [
+        {"method": "GET", "path": {"$contains": "/api/v1/video-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/image-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/audio-models"}, "auth": false}
+      ]
+    }
+  },
+  {
+    "name": "alone-sound-switch-match-strength",
+    "note": "each of these settings asks for the list of its kind by itself, although nothing else in the step does. Only an inpaint step sends the mask of ideogram/v4.6 in its own way, so its edit step can match the picture",
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "tvideo", "fields": {"model": "clips", "prompt": "v", "modelOpts": {"generate_audio": false}}},
+        {"id": "u", "type": "upload", "fields": {"image": "{{data:dot}}"}},
+        {"id": "i", "type": "edit", "fields": {"model": "ideogram/v4.6", "prompt": "i", "matchSource": true}},
+        {"id": "a", "type": "aupload", "fields": {"url": "https://cdn.example/a.mp3"}},
+        {"id": "s", "type": "remix", "fields": {"model": "minimax/music-cover", "prompt": "s", "strength": 0}}
+      ],
+      "links": [{"from": {"node": "u", "port": "image"}, "to": {"node": "i", "port": "image"}}, {"from": {"node": "a", "port": "audio"}, "to": {"node": "s", "port": "audio"}}]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {
+      "statuses": {"v": "done", "i": "done", "s": "done"},
+      "requests": [
+        {"method": "GET", "path": {"$contains": "/api/v1/video-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/image-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/audio-models"}, "auth": false}
+      ]
+    }
+  },
+  {
+    "name": "alone-other-switch-fitted-size-start",
+    "note": "each of these settings asks for the list of its kind by itself, although nothing else in the step does. What was saved for another model than the one that a wire names is fitted to that one",
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "tvideo", "fields": {"model": "clips", "prompt": "v", "modelOpts": {"generateAudio": true}}},
+        {"id": "t", "type": "text", "fields": {"text": "another"}},
+        {"id": "i", "type": "image", "fields": {"model": "shapes", "prompt": "i", "size": "1024x1536"}},
+        {"id": "a", "type": "aupload", "fields": {"url": "https://cdn.example/a.mp3"}},
+        {"id": "s", "type": "remix", "fields": {"model": "minimax/music-cover", "prompt": "s", "repainting_start": 0}}
+      ],
+      "links": [{"from": {"node": "t", "port": "text"}, "to": {"node": "i", "port": "model"}}, {"from": {"node": "a", "port": "audio"}, "to": {"node": "s", "port": "audio"}}]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {
+      "statuses": {"v": "done", "i": "done", "s": "done"},
+      "requests": [
+        {"method": "GET", "path": {"$contains": "/api/v1/video-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/image-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/audio-models"}, "auth": false}
+      ]
+    }
+  },
+  {
+    "name": "alone-kling-fitted-options-end",
+    "note": "each of these settings asks for the list of its kind by itself, although nothing else in the step does. kling-4.0 has to be told which job it does",
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "tvideo", "fields": {"model": "kling-4.0", "prompt": "v"}},
+        {"id": "t", "type": "text", "fields": {"text": "another"}},
+        {"id": "i", "type": "image", "fields": {"model": "shapes", "prompt": "i", "modelOpts": {"quality": "low"}}},
+        {"id": "a", "type": "aupload", "fields": {"url": "https://cdn.example/a.mp3"}},
+        {"id": "s", "type": "remix", "fields": {"model": "minimax/music-cover", "prompt": "s", "repainting_end": 0}}
+      ],
+      "links": [{"from": {"node": "t", "port": "text"}, "to": {"node": "i", "port": "model"}}, {"from": {"node": "a", "port": "audio"}, "to": {"node": "s", "port": "audio"}}]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {
+      "statuses": {"v": "done", "i": "done", "s": "done"},
+      "requests": [
+        {"method": "GET", "path": {"$contains": "/api/v1/video-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/image-models"}, "auth": false},
+        {"method": "GET", "path": {"$contains": "/api/v1/audio-models"}, "auth": false}
+      ]
+    }
+  },
+  {
+    "name": "alone-vidu-mode",
+    "note": "each of these settings asks for the list of its kind by itself, although nothing else in the step does. So does vidu-q4",
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "tvideo", "fields": {"model": "vidu-q4", "prompt": "v"}},
+        {"id": "a", "type": "aupload", "fields": {"url": "https://cdn.example/a.mp3"}},
+        {"id": "s", "type": "remix", "fields": {"model": "minimax/music-cover", "prompt": "s", "music_mode": "cover"}}
+      ],
+      "links": [{"from": {"node": "a", "port": "audio"}, "to": {"node": "s", "port": "audio"}}]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {
+      "statuses": {"v": "done", "s": "done"},
+      "requests": [{"method": "GET", "path": {"$contains": "/api/v1/video-models"}, "auth": false}, {"method": "GET", "path": {"$contains": "/api/v1/audio-models"}, "auth": false}]
+    }
+  },
+  {
+    "name": "alone-fitted-clip",
+    "note": "each of these settings asks for the list of its kind by itself, although nothing else in the step does",
+    "graph": {
+      "nodes": [{"id": "t", "type": "text", "fields": {"text": "another"}}, {"id": "v", "type": "tvideo", "fields": {"model": "clips", "prompt": "v", "modelOpts": {"seed": 7}}}],
+      "links": [{"from": {"node": "t", "port": "text"}, "to": {"node": "v", "port": "model"}}]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {"statuses": {"v": "done"}, "requests": [{"method": "GET", "path": {"$contains": "/api/v1/video-models"}, "auth": false}]}
+  },
+  {
+    "name": "known-without-the-list",
+    "note": "what these models do is known without a row, so nothing asks for a list",
+    "graph": {
+      "nodes": [
+        {"id": "v", "type": "tvideo", "fields": {"model": "mirelo-ai/sfx2.0", "prompt": "v", "num_samples": 2}},
+        {"id": "i", "type": "image", "fields": {"model": "civitai:1@2", "prompt": "i", "negativePrompt": "blur"}},
+        {"id": "j", "type": "image", "fields": {"model": "bria/fibo-generate-1.5/text-to-image", "prompt": "j", "aspect": "1:1"}},
+        {"id": "u", "type": "upload", "fields": {"image": "{{data:dot}}"}},
+        {"id": "k", "type": "inpaint", "fields": {"model": "bria/fibo-2", "prompt": "k", "aspect": "1:1", "matchSource": true}},
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:tone}}"}},
+        {"id": "s", "type": "music", "fields": {"model": "mirelo-ai/sfx2.0", "prompt": "s", "num_samples": 2, "response_format": "wav"}},
+        {"id": "q", "type": "tts", "fields": {"model": "async/tts-pro", "prompt": "q", "voice": "Ann", "language": "French"}},
+        {"id": "h", "type": "tts", "fields": {"model": "heygen/heygen-voice", "prompt": "h", "voice": "Ann", "language": "ar"}},
+        {"id": "o", "type": "tts", "fields": {"model": "sounds", "prompt": "o", "voice": "Ann", "language": "Auto", "extraJson": "{\"response_format\":\"wav\"}"}},
+        {"id": "l", "type": "aupload", "fields": {"url": "https://cdn.example/a.mp3"}},
+        {"id": "r", "type": "remix", "fields": {"model": "minimax/music-cover", "prompt": "r"}},
+        {"id": "w", "type": "transcribe", "fields": {"model": "sounds", "output": "text", "language": "en"}}
+      ],
+      "links": [
+        {"from": {"node": "u", "port": "image"}, "to": {"node": "k", "port": "image"}},
+        {"from": {"node": "u", "port": "image"}, "to": {"node": "k", "port": "mask"}},
+        {"from": {"node": "l", "port": "audio"}, "to": {"node": "r", "port": "audio"}},
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "w", "port": "audio"}}
+      ]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {"statuses": {"v": "done", "i": "done", "j": "done", "k": "done", "s": "done", "q": "done", "h": "done", "o": "done", "r": "done", "w": "done"}, "requests": []}
+  },
+  {
+    "name": "shape-beside-a-copy",
+    "note": "the shape of the step wins over the one that modelOpts kept from another model, but only the list says that the model takes shapes",
+    "graph": {"nodes": [{"id": "i", "type": "image", "fields": {"model": "shapes", "prompt": "i", "aspect": "9:16", "modelOpts": {"aspect_ratio": "1:1"}}}], "links": []},
+    "assets": {"dot": {"png": [8, 6, "#ff0000"]}},
+    "routes": [
+      {
+        "path": "^/api/v1/image-models",
+        "times": 1,
+        "json": {"data": [{"id": "shapes", "supported_parameters": {"resolutions": ["1024x1024"], "aspect_ratio": ["1:1", "9:16", "16:9"]}}]}
+      },
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}}
+    ],
+    "expect": {
+      "statuses": {"i": "done"},
+      "requests": [
+        {"method": "GET", "path": {"$contains": "/api/v1/image-models"}, "auth": false},
+        {"path": "/v1/images/generations", "body": {"model": "shapes", "aspect_ratio": "9:16"}}
+      ],
+      "warnings": ["setting-dropped"]
+    }
+  },
+  {
+    "name": "text-of-a-setting",
+    "note": "a text that is known before the run brings such a setting too",
+    "graph": {
+      "nodes": [
+        {"id": "n", "type": "text", "fields": {"text": "blur"}},
+        {"id": "i", "type": "image", "fields": {"model": "shapes", "prompt": "i"}},
+        {"id": "o", "type": "text", "fields": {"text": "speakers"}},
+        {"id": "a", "type": "aupload", "fields": {"audio": "{{data:tone}}"}},
+        {"id": "s", "type": "transcribe", "fields": {"model": "sounds"}}
+      ],
+      "links": [
+        {"from": {"node": "n", "port": "text"}, "to": {"node": "i", "port": "negativePrompt"}},
+        {"from": {"node": "o", "port": "text"}, "to": {"node": "s", "port": "output"}},
+        {"from": {"node": "a", "port": "audio"}, "to": {"node": "s", "port": "audio"}}
+      ]
+    },
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "dot": {"png": [8, 6, "#ff0000"]}, "tone": {"wav": {"seconds": 0.1}}},
+    "routes": [
+      {"path": "^/api/v1/(?:video|image|audio)-models", "json": {"data": []}},
+      {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}, "record": false},
+      {"path": "^/api/video/status", "json": {"data": {"status": "COMPLETED", "output": {"video": {"url": "{{other}}/v.mp4"}}}}, "record": false},
+      {"origin": "other", "path": "^/v\\.mp4$", "asset": "clip", "record": false},
+      {"method": "POST", "path": "^/v1/images/generations$", "json": {"data": [{"b64_json": "{{b64:dot}}"}], "cost": 0.02}, "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/speech$", "asset": "tone", "record": false},
+      {"method": "POST", "path": "^/api/v1/audio/transcriptions$", "json": {"text": "Hi.", "cost": 0.01}, "record": false}
+    ],
+    "expect": {
+      "statuses": {"i": "done", "s": "done"},
+      "requests": [{"method": "GET", "path": {"$contains": "/api/v1/image-models"}, "auth": false}, {"method": "GET", "path": {"$contains": "/api/v1/audio-models"}, "auth": false}]
+    }
   }
 ]

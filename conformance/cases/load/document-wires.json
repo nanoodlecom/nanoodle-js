@@ -49,7 +49,7 @@
       "nodes": [{"id": "d", "type": "dupload", "fields": {"document": "data:text/plain;name=a.txt;base64,SGk="}}, {"id": "j", "type": "join", "fields": {}}],
       "links": [{"id": "1", "from": {"node": "d", "port": "document"}, "to": {"node": "j", "port": "a"}}]
     },
-    "expect": {"report": {"warnings": [{"code": "invalid-target-port", "message": {"$contains": "gives a document"}}]}}
+    "expect": {"report": {"warnings": [{"code": "invalid-target-port", "message": {"$contains": "gives a document, and \"a\" of node \"j\" takes none. Use its text output, or a \"document\" port."}}]}}
   },
   {
     "name": "text-into-the-document-port",

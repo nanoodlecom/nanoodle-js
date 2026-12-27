@@ -6,7 +6,7 @@ import { canOmitOutput, COMPETING_INPUT_WIRES, conditionalNodes, linksBy } from 
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
 import { MODEL_KINDS, modelOpts } from "./catalog.mjs";
 import { NanoClient } from "./client.mjs";
-import { DEFAULT_MAX_CONCURRENCY, executeGraph, isMediaValue, noFile, TEXT_PORT, withWiredFrames } from "./engine.mjs";
+import { DEFAULT_MAX_CONCURRENCY, executeGraph, isMediaValue, noFile, TEXT_PORT } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { MOTION_STEPS } from "./io-specs.mjs";
@@ -520,8 +520,7 @@ export class Workflow {
     const bringsEarly = (n) => {
       const wires = fieldWires(n), looksAhead = ["vlettering", ...MOTION_STEPS, "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
       const early = wires.filter(({ to: { port } }) => looksAhead || mayMisread(n.type, port) || broughtTo(port, wires, textOf)?.trim() === "");
-      const brought = forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
-      return Object.hasOwn(brought, "frames") ? withWiredFrames(n, brought, outbound.get(n.id)) : brought;
+      return forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
     };
     const plannedFields = (n) => { try { return { ...fields.get(n.id), ...bringsEarly(n) }; } catch { return fields.get(n.id); } }; // settle says what is wrong
     const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(brings), catalog, countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)) || isLong(n) || isListedJob(n)
@@ -600,7 +599,7 @@ export class Workflow {
       if (n.type === "vlettering" && !later.has("text") && hasTimes(own.text)) {
         films.push({ node: n, fields: Object.fromEntries(Object.entries(own).filter(([f]) => !later.has(f))), wired: [...ports.keys(), ...later] });
       }
-      const step = { type: n.type, fields: own }, held = ["model", "modelOpts", "extraJson"].some((field) => later.has(field)) ? null : heldTooLarge(step, media, catalog);
+      const step = { type: n.type, fields: own }, held = later.has("model") || later.has("extraJson") ? null : heldTooLarge(step, media, catalog);
       if (held) sounds.push({ node: n, step, held, catalog });
       for (const tool of neededTools(n.type, own, { ...given, shrinks: !!held })) tools.push({ node: n, tool, byLook: n.type === "qr" && !ownSides(own, (port) => ports.get(port)) });
     }

@@ -1496,10 +1496,12 @@ Some things only the row of a model can tell. So a run asks NanoGPT for its publ
 | --- | --- |
 | `tvideo`, `ivideo`, `vedit`, `lipsync` | `resolution`, `size`, `aspect`, `duration`, `fps`, `num_samples` (not for `mirelo-ai/sfx2…`), and `generate_audio` or `generateAudio` in `modelOpts` |
 | the same with `kling-4.0` or `vidu-q4` | none has to be saved: these models make a clip from a picture unless [another job](#the-extra-inputs-of-a-video-step) is named |
-| `image`, `edit`, `inpaint` | `aspect` (not for `bria/fibo-generate-1.5/text-to-image`), `steps`, `guidance`, `negativePrompt` (not for a model named by an AIR), `promptExpansion`, and for `edit` and `inpaint` `matchSource`, but not for a model with [a mask of its own](#a-mask-with-a-name-of-its-own) |
-| `music`, `tts`, `remix` | `num_samples` of `music` (not for `mirelo-ai/sfx2…`), a `language` that somebody picked and that the id does not settle, `music_mode`, `strength`, `repainting_start` and `repainting_end`, and a `response_format` other than `mp3` that is not in `extraJson` (not for `mirelo-ai/sfx2…`) |
-| `transcribe` | `output`: `times` or `speakers` |
-| `remix` | every step, because its track goes out as `audio` or as `audio_url`. Not for `minimax/music-cover` |
+| `image`, `edit`, `inpaint` | `aspect` (not for `bria/fibo-generate-1.5/text-to-image`), `steps`, `guidance`, `negativePrompt` (not for a model named by an [AIR](#settings-that-only-some-models-take)), `promptExpansion`, on or off, and for `edit` and `inpaint` `matchSource`. `aspect` and `matchSource` do not count for an `inpaint` with [a mask of its own](#a-mask-with-a-name-of-its-own) |
+| `music`, `tts`, `remix` | a `response_format` other than `mp3`, when `extraJson` has none (not for `mirelo-ai/sfx2…`) |
+| `music` | `num_samples` (not for `mirelo-ai/sfx2…`) |
+| `tts` | a `language` that the last line of [its table](#the-language-of-speech) leaves out |
+| `remix` | none has to be saved, because its track goes out as `audio` or as `audio_url`. `minimax/music-cover` takes `audio_url`, so there only `music_mode`, `strength`, `repainting_start` and `repainting_end` count |
+| `transcribe` | `output`: `times`, `srt` or `speakers` |
 
 A blank setting is none, and neither is 0, except for `steps`, `guidance`, `strength` and the repainting range. A setting that a [known text](#checks-before-a-run) brings counts with that text, and one that an earlier step still has to write counts as filled in. A step counts also when it may not run, or may fail without failing the run. `llm`, `vision` and `decide` never ask.
 
@@ -2022,6 +2024,7 @@ The saved settings and the texts that are [known](#checks-before-a-run) are chec
 - As long as the `plan` or the `effect` is not known, it can bring particles. So `density`, `seed` and `cycles` have to be right.
 - A `layout` that a step brings needs an `image` too.
 - When `image` and `layout` come from the ports `image` and `layout` of the same `draw2d`, the picture is not the sheet: `Connect the sprite sheet output of Draw 2D to the cutout or sheet input.`, with `missing-input`.
+- When the step runs, this and the rule for a sheet without its layout go by the wires that bring something.
 - [The rest](#checks-before-a-run) is checked when the step runs, before its Chromium starts.
 
 A wire of the wrong kind is refused with `invalid-target-port`, on whatever route it lies: `image` and `background` take only an output that gives a picture (`Connect a picture to this animation input.`), also when a text holds a link. All other ports but `runIf` take only an output that gives text (`Connect a text output to this motion setting.`). `yes`, `no` and `decision` of a `decide` or a `compare` give text.

@@ -115,5 +115,18 @@
       "runError": {"code": "invalid-setting"},
       "requests": []
     }
+  },
+  {
+    "name": "set-a-color",
+    "note": "the color is taken, so the layout is what is wrong",
+    "settings": {"n.color": " 336699 "},
+    "graph": {
+      "nodes": [
+        {"id": "w", "type": "llm", "fields": {"model": "c1", "prompt": "write"}},
+        {"id": "n", "type": "animate2d", "fields": {"layout": "{\"cell\":[8,8],\"clips\":{\"walk\":{\"row\":0,\"frames\":2,\"seconds\":1}}}"}}
+      ],
+      "links": []
+    },
+    "expect": {"exit": 1, "runError": {"code": "missing-input", "message": {"$contains": "Connect a sprite sheet with its layout."}}, "requests": []}
   }
 ]

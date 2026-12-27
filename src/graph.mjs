@@ -3,7 +3,7 @@ import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { RUN_IF, planBranches, takesRunIf } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
-import { plansAsText, wrongMotionWire } from "./motion-wires.mjs";
+import { planAsText, wrongMotionWire } from "./motion-wires.mjs";
 import { isDeep, TOO_DEEP } from "./json-depth.mjs";
 import { pictureNumber } from "./picture-sets.mjs";
 import { isSettingPort } from "./setting-ports.mjs";
@@ -363,7 +363,7 @@ export function materialize(data) {
       warn("unknown-node-type", `unknown node type "${raw.type}" (node ${n.id}) — kept, but running this workflow will fail; you may need a newer nanoodle library`, n.id);
     } else {
       scrubMediaPlaceholders(n, warn);
-      plansAsText(n);
+      planAsText(n);
     }
     nodes.push(n);
   }

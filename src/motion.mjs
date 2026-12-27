@@ -28,12 +28,11 @@ function check(type, fields, { known, has, sources }) {
   particlePreview({ aspect, duration, backdrop, color }, "fireflies"); // it reads the shape, the length and the background first
   if (isAlone) return;
 
-  const drawn = (port) => (source) => source.type === "draw2d" && source.port === port, pictures = sources("image");
-  const comeAs = (port) => pictures.length > 0 && pictures.every(drawn(port));
-  if (comeAs("image") && pictures.every(({ node }) => sources("layout").some((source) => source.node === node))) {
+  const drawn = (port) => sources("image").find((source) => source.type === "draw2d" && source.port === port), still = drawn("image");
+  if (still && sources("layout").some(({ node }) => node === still.node)) {
     throw new Error("Connect the sprite sheet output of Draw 2D to the cutout or sheet input.");
   }
   if (!known("layout") || readLayout(layout, clip)) {
     if (!has("image")) throw new Error("Connect a sprite sheet with its layout.");
-  } else if (comeAs("sheet")) throw new Error("Connect the layout output from Draw 2D as well as the sprite sheet.");
+  } else if (drawn("sheet")) throw new Error("Connect the layout output from Draw 2D as well as the sprite sheet.");
 }

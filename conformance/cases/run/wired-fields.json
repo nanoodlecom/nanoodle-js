@@ -793,6 +793,20 @@
     "expect": {"exit": 1, "runError": {"code": "invalid-setting", "message": {"$contains": "invalid JSON in extraJson"}}, "refused": "a"}
   },
   {
+    "name": "extra-json-that-is-too-deep",
+    "note": "100,000 lists inside each other are no use to any step, so nothing is paid for",
+    "assets": {"open": {"text": "[", "repeat": 100000}, "close": {"text": "]", "repeat": 100000}},
+    "graph": {
+      "nodes": [
+        {"id": "p", "type": "llm", "fields": {"model": "m", "prompt": "paid"}},
+        {"id": "w", "type": "text", "fields": {"text": "{\"a\":{{text:open}}{{text:close}}}"}},
+        {"id": "a", "type": "tts", "fields": {"model": "am", "prompt": "x"}}
+      ],
+      "links": [{"from": {"node": "w", "port": "text"}, "to": {"node": "a", "port": "extraJson"}}]
+    },
+    "expect": {"exit": 1, "runError": {"code": "invalid-setting", "message": {"$contains": "invalid JSON in extraJson"}}, "refused": "a"}
+  },
+  {
     "name": "loras-that-are-no-list",
     "note": "the same for a list of LoRAs",
     "graph": {
@@ -862,11 +876,11 @@
   },
   {
     "name": "late-options-that-allow-an-input",
-    "note": "one mode of this model takes a sound, so the run goes on, and the step above is paid",
+    "note": "one mode of this model takes a sound, so the run goes on, and the step above is paid.",
     "graph": {
       "nodes": [
         {"id": "p", "type": "llm", "fields": {"model": "m", "prompt": "paid"}},
-        {"id": "u", "type": "aupload", "fields": {"url": "https://cdn.example/a.mp3"}},
+        {"id": "u", "type": "aupload", "fields": {"audio": "{{data:tone}}"}},
         {"id": "v", "type": "vupload", "fields": {"url": "https://cdn.example/v.mp4"}},
         {"id": "a", "type": "vedit", "fields": {"model": "clips", "prompt": "x"}}
       ],
@@ -876,7 +890,7 @@
         {"from": {"node": "u", "port": "audio"}, "to": {"node": "a", "port": "audio"}}
       ]
     },
-    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}},
+    "assets": {"clip": {"base64": "AAAAGGZ0eXBpc29tAAAAAGlzb21tcDQyAAAACG1kYXQ=", "mime": "video/mp4"}, "tone": {"wav": {"seconds": 0.1}}},
     "routes": [
       {"path": "^/api/v1/chat/completions$", "say": "{\"mode\": \"dub\"}"},
       {"method": "POST", "path": "^/api/generate-video$", "json": {"runId": "run-1", "cost": 0.5}},
@@ -890,7 +904,7 @@
           "name": "Clips",
           "supported_parameters": {
             "parameters": {
-              "mode": {"type": "select", "default": "dub", "options": [{"value": "edit", "label": "edit"}, {"value": "dub", "label": "dub"}]},
+              "mode": {"type": "select", "default": "edit", "options": [{"value": "edit", "label": "edit"}, {"value": "dub", "label": "dub"}]},
               "audio": {"type": "string", "showWhen": {"mode": "dub"}}
             }
           }
@@ -904,7 +918,7 @@
         {
           "method": "POST",
           "path": "/api/generate-video",
-          "bodyExact": {"model": "clips", "prompt": "x", "mode": "dub", "videoUrl": "https://cdn.example/v.mp4", "audio": "https://cdn.example/a.mp3"}
+          "bodyExact": {"model": "clips", "prompt": "x", "mode": "dub", "videoUrl": "https://cdn.example/v.mp4", "audio": "{{data:tone}}"}
         }
       ],
       "warnings": 0

@@ -81,7 +81,7 @@ These rules hold for saved values, for `--input` and `--set`, and for values tha
 | Color | `#` and six hexadecimal digits, as in `#efe6d2`, in any case. The `#` may be missing, and outer spaces are fine. |
 | Yes/no | `true`, `1`, `yes`, `on` and `false`, `0`, `no`, `off`, in any case. Outer spaces are fine. The [`gate`](SPEC-engine.md#gates-and-routes) of a `decide` step is stricter in the file and on a wire. |
 | Choice from a fixed list | One of the options, in any case. Outer spaces are fine. The step gets the option as the list spells it. Lists marked "suggested" accept other values too, and nothing is changed about them. |
-| `modelOpts`, `loras` | A JSON object, and a list. By wire they arrive as JSON text, and blank text means not set. In the file, text in their place sends nothing. |
+| `modelOpts`, `loras` | A JSON object, and a list. By wire they arrive as JSON text, and blank text means not set. In the file, text in their place sends nothing. A text with [too many](SPEC-format.md#what-the-loader-refuses) lists and objects inside each other is no JSON, here and at `extraJson`. |
 | Option of a `choice` step | Exactly one of its lines. Case and spaces count. |
 | File | A `data:` URL, an `http(s)` URL, or a file read with `@`. Other text is refused with `invalid-input`. |
 | Document | A [saved document](SPEC-format.md#documents), or a file read with `@`, whose [name says what it is](SPEC-engine.md#documents). An `http(s)` URL and other text are refused with `invalid-input`. |

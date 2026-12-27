@@ -191,7 +191,7 @@ export function deliveredLists(inp) {
  *   picture: what is known of the picture on the port `image` (known-picture.mjs).
  *   spoken: the text of a Speech step that is known although a wire brings it.
  *   textWired: whether a wire takes the text of a Document input.
- *   sources: the outputs that are wired to a port (sourcesOf in graph.mjs).
+ *   sources: the outputs that bring something to a port, before the run all that are wired to it (sourcesOf in graph.mjs).
  *   lists: the ports that bring a list of pictures, with their number, or 0 as long as nobody knows it.
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.

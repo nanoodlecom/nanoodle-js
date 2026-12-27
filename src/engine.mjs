@@ -44,13 +44,6 @@ export const noFile = (port, from) => new NanoodleError(`the ${port} port needs 
 const kindOfPort = (port) => (/audio|music/.test(port) ? "audio" : /vid|^top$/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d", "game"]);
 
-/** A wire from a later frame raises the number of frames, also one that a wire brings. The step still uses its stride and range. */
-export function withWiredFrames(node, fields, links) {
-  if (node.type !== "vframes") return fields;
-  const floor = wiredFramesFloor({ links }, node.id), count = Math.max(1, Math.min(MAX_FRAMES, wholeNumber(fields.frames, 1)));
-  return floor > count ? { ...fields, frames: String(floor) } : fields;
-}
-
 export function mediaOutputKeys(node, out) {
   const keys = [];
   const add = (k) => { if (k && !keys.includes(k)) keys.push(k); };
@@ -402,7 +395,13 @@ class GraphRun {
     const own = this.fields.get(n.id), fitted = brought.has("model") ? fitWiredModel(n, fields, { catalog: this.catalog, saved: own, wired: brought }) : null;
     if (fitted) ({ fields } = fitted);
     if (texts.size) fields = fillWiredSettings(n.type, fields, texts, settingKit({ type: n.type, fields }, this.catalog));
-    fields = withWiredFrames(n, fields, this.outbound.get(n.id));
+    // The floor applies to the resolved frame count, which a wire can override.
+    // The extractor still uses the requested stride and range.
+    if (n.type === "vframes") {
+      const floor = wiredFramesFloor({ links: this.outbound.get(n.id) }, n.id);
+      const count = Math.max(1, Math.min(MAX_FRAMES, wholeNumber(fields.frames, 1)));
+      if (floor > count) fields = { ...fields, frames: String(floor) };
+    }
     // Whether a Decide routes is fixed by the graph: the plan was built on it.
     if (n.type === "decide" && fields.branch !== n.fields.branch) fields = { ...fields, branch: n.fields.branch };
     return { fields, notSent: fitted?.notSent ?? [] };
@@ -521,7 +520,7 @@ class GraphRun {
     const nodeForRun = step.node = { ...n, fields };
     step.files = new ResultFiles(this.client, { network: NODE_TYPES[n.type].network, signal: step.signal, runId: () => rec.runId });
     const out = await withSignal(async () => {
-      const rawOut = await RUNNERS[n.type](nodeForRun, inp, this.contextFor(step));
+      const rawOut = await RUNNERS[n.type](nodeForRun, inp, this.contextFor(step, supplied));
       throwIfAborted(step.signal);
       return publishNodeMedia(step.files, nodeForRun, rawOut, { foreign: this.foreign.has(n.id),
         leftOut: (message, url, port) => {
@@ -587,7 +586,7 @@ class GraphRun {
   }
 
   /** What a runner may use: the provider calls, wired to this step's cost, job id, events and signal. */
-  contextFor(step) {
+  contextFor(step, supplied) {
     const { n, rec, name, signal } = step;
     const { client } = this;
     const frozen = () => this.over || step.final;
@@ -663,7 +662,7 @@ class GraphRun {
       // How good a cut sound must be for the steps that take it.
       sound: soundFor(this.outbound.get(n.id).filter((link) => !isRunIf(link)).map((link) => this.byId.get(link.to.node)?.type)),
       textWired: this.outbound.get(n.id).some((link) => link.from.port === "text"),
-      sources: (port) => sourcesOf(this.inbound.get(n.id), port, (id) => this.byId.get(id)),
+      sources: (port) => sourcesOf(supplied.map(({ link }) => link), port, (id) => this.byId.get(id)),
       meshReaders: meshReaders(this.outbound.get(n.id), (id) => this.byId.get(id)),
       heldMeshes: (port) => wiredMeshes(this.inbound.get(n.id).filter(({ to }) => to.port === port), (id) => this.byId.get(id), (id) => (this.inbound.get(id).length ? null : this.fields.get(id))),
       // The inputs whose sound was cut here. A request gets a smaller copy of it.
