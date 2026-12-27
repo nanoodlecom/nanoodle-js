@@ -17,6 +17,7 @@ import vm from "node:vm";
 const COPIES = fileURLToPath(new URL("../src/page-assets/", import.meta.url));
 const TAKEN = {
   lettering: (name) => !["README.md", "shelf.webp"].includes(name), // the shelf is the pictures of the editor's picker
+  motion: (name) => name.endsWith(".mjs"),
   qr: (name) => name === "qr.mjs",
   righteous: (name) => name.endsWith(".woff2"),
   texture: (name) => ["texture.mjs", "recipe.mjs", "texture-net.json"].includes(name),

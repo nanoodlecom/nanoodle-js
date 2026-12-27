@@ -16,7 +16,7 @@ import { isDataUrl, MEDIA_INLINE_MAX, requestTooLarge } from "./media.mjs";
 import { checkPortCap } from "./model-needs.mjs";
 import { checkShots, insteadOfPrompt, jsonList, makesClip, shotsSecs } from "./shot-list.mjs";
 import { leastSound } from "./sound-files.mjs";
-import { isAlias, isLayoutJob, isOtherTalk, isSet, isSoundJob, modeOf, optionValues, paramsOf, showWhenOK, soundJobOpts, talkKey } from "./video-jobs.mjs";
+import { isAlias, isLayoutJob, isOtherTalk, isSet, isSoundJob, modeOf, optionValues, paramsOf, showWhenOK, soundJobOpts, talkKey, withNamedSwitch } from "./video-jobs.mjs";
 
 /** The names under which entries list their references, by the word a port starts with. */
 export const REF_KEYS = {
@@ -280,10 +280,11 @@ function videoPortCap(type, it, opts, port) {
 /**
  * The model options to send. They name the job when the catalog's default is one this step cannot feed, or when
  * wired references need another one. A task that was saved on Video edit is left out on the other steps, which make
- * a new clip, and so is a saved picture where a wire brings the character. Otherwise they are the saved options, untouched.
+ * a new clip, and so is a saved picture where a wire brings the character. The switch for the sound gets the name that the model has for it. Otherwise they are the saved options, untouched.
  * @param {string[]} wired the ports that bring something
  */
 export function videoJobOpts(type, it, opts, wired) {
+  opts = withNamedSwitch(it, opts);
   if (it.params && opts?.task && !videoModeOK(type, it, "task", opts.task)) {
     const { task, ...rest } = opts;
     opts = rest;

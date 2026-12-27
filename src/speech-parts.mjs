@@ -17,7 +17,7 @@ function speechTexts(text, cap) {
   while (cap > 0 && rest.length > cap) {
     const head = rest.slice(0, cap + 1);
     const at = ENDS.map((re) => [...head.matchAll(re)].map((m) => m.index + m[0].length).filter((end) => end <= cap).pop()).find((end) => end >= cap * LEAST)
-      ?? (Math.max(1, cap - (/[\ud800-\udbff]/.test(rest[cap - 1]) ? 1 : 0))); // not between the two halves of an emoji
+      ?? (/[\ud800-\udbff]/.test(rest[cap - 1]) ? cap - 1 || 2 : cap); // not between the two halves of an emoji
     parts.push(rest.slice(0, at).trim());
     rest = rest.slice(at).trim();
   }

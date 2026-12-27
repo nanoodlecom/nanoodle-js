@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Workflow } from "../src/index.mjs";
 import { NODE_TYPES, wireIssue } from "../src/graph.mjs";
+import { MOTION_FILMS } from "../src/io-specs.mjs";
 
 const read = name => readFileSync(new URL("../" + name, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const format = read("docs/SPEC-format.md"), readme = read("README.md"), design = read("docs/DESIGN.md");
@@ -117,12 +118,13 @@ test("the loader accepts every input port in the node tables", () => {
     const [key, , inputs] = line.slice(2, -2).split(" | ");
     const type = key.slice(1, -1);
     assert.ok(NODE_TYPES[type], type);
-    const byId = new Map([["source", { type: "text" }], ["file", { type: "dupload" }], ["step", { type }]]);
+    const byId = new Map([["source", { type: "text" }], ["file", { type: "dupload" }], ["picture", { type: "upload" }], ["step", { type }]]);
     for (const name of inputs === "—" ? [] : inputs.split(", ")) {
       // The first and a later wire of a numbered family such as ref1…
       const ports = name.endsWith("…") ? [name.slice(0, -1), name.slice(0, -2) + "3"] : [name];
       for (const port of ports) {
-        const from = port === "document" ? { node: "file", port } : { node: "source", port: "text" }; // it takes nothing else
+        // A document goes nowhere else, and a film takes only pictures.
+        const from = port === "document" ? { node: "file", port } : MOTION_FILMS.includes(type) ? { node: "picture", port: "image" } : { node: "source", port: "text" };
         const wire = { from, to: { node: "step", port } };
         assert.equal(wireIssue(wire, byId), undefined, type + "." + port);
       }

@@ -1,5 +1,6 @@
 /** Split text: takes fields out of a JSON answer, or lines out of a list. The rules are in SPEC-engine, "Split text". */
 import { NanoodleError } from "./errors.mjs";
+import { isDeep } from "./json-depth.mjs";
 
 /** What a step takes when its file does not say, and how many things at most. */
 export const SPLIT_NAMES = "title\nprompt";
@@ -61,7 +62,6 @@ function jsonEnd(text, i) {
 
 const JSON_START = /^[[\s]{0,99}(?:["']|\/[/*]|\{\s{0,99}(?:["']|\/[/*]|[\w$-]{1,99}\s{0,9}:))/;
 const isObject = (value) => value !== null && typeof value === "object";
-const isDeep = (value, levels = DEEPEST) => isObject(value) && (levels === 0 || Object.values(value).some((item) => isDeep(item, levels - 1)));
 const holdsData = (value) => (Array.isArray(value) ? value.some((item) => isObject(item) || typeof item === "string") : Object.keys(value).length > 0);
 
 function parsed(text) {
@@ -77,12 +77,12 @@ function parsed(text) {
  */
 function findJson(text) {
   const all = parsed(text);
-  if (all) return isDeep(all) ? { broken: true, ownLine: true } : { value: all, whole: true };
+  if (all) return isDeep(all, DEEPEST) ? { broken: true, ownLine: true } : { value: all, whole: true };
   const brackets = /[{[]/g;
   for (let tries = 0, at = brackets.exec(text); at && tries < MAX_TRIES; tries++, at = brackets.exec(text)) {
     const i = at.index, end = jsonEnd(text, i), value = end ? parsed(text.slice(i, end)) : null;
     const ownLine = !text.slice(text.lastIndexOf("\n", i) + 1, i).trim();
-    if (value ? isDeep(value) : JSON_START.test(text.slice(i, i + 400))) return { broken: true, ownLine };
+    if (value ? isDeep(value, DEEPEST) : JSON_START.test(text.slice(i, i + 400))) return { broken: true, ownLine };
     if (value && holdsData(value)) return { value, ownLine };
   }
   return null;

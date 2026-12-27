@@ -24,14 +24,16 @@ import { checkJsonSettings, checkMeshes, checkPaintModel, placePictures, planPic
 import { noEntry } from "./model-lists.mjs";
 import { checkNeeds, checkPortCap } from "./model-needs.mjs";
 import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, PROMPT_OPTIONAL_RE, ruleFor } from "./model-rules.mjs";
+import { checkMotion } from "./motion.mjs";
+import { checkDirector } from "./motion-director.mjs";
 import { checkMusicFiles } from "./music-files.mjs";
 import { checkMaskSource } from "./mask.mjs";
-import { checkEachOption } from "./open-options.mjs";
+import { checkEachJob, checkEachOption } from "./open-options.mjs";
 import { countPictures } from "./picture-sets.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { checkQrPicture, checkSides, qrContents } from "./qr-code.mjs";
 import { resizeTarget } from "./image-ops.mjs";
-import { SETTING_SPECS } from "./io-specs.mjs";
+import { MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
 import { checkHeldLength } from "./sound-limit.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
 import { leastSound } from "./sound-files.mjs";
@@ -182,18 +184,19 @@ export function deliveredLists(inp) {
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, meshes?: (port: string) => string[], picture?: () => object, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, meshes?: (port: string) => string[], picture?: () => object, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean, sources?: (port: string) => object[] }} given
  *   media: what a port will carry, where the graph already holds it.
  *   link: whether a port brings a "file", a "drawn" picture, an "http" or an "https" link or "words", where that is known (link-only.mjs).
  *   meshes: the kinds of 3D file that input steps bring to a port, "" where nobody knows.
  *   picture: what is known of the picture on the port `image` (known-picture.mjs).
  *   spoken: the text of a Speech step that is known although a wire brings it.
  *   textWired: whether a wire takes the text of a Document input.
+ *   sources: the outputs that bring something to a port, before the run all that are wired to it (sourcesOf in graph.mjs).
  *   lists: the ports that bring a list of pictures, with their number, or 0 as long as nobody knows it.
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, meshes = () => [], picture = () => ({}), spoken, pending = new Set(), catalog = null, textWired = false }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, meshes = () => [], picture = () => ({}), spoken, pending = new Set(), catalog = null, textWired = false, sources = () => [] }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -201,6 +204,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   // A wire decides the value even when it delivers a blank; only an unwired port falls back to the field.
   const hasPortOrField = (name) => !known(name) || (ports.get(name) ?? filled(f[name]));
 
+  if (type === "motiondirector") checkDirector(f, (field) => known(field) && !ports.has(field));
   const spec = NODE_TYPES[type];
   if (spec?.network && !spec.defaultModel && known("model") && !filled(f.model)) {
     throw new NanoodleError(`pick a model first (node ${node.id})`, { code: "no-model" });
@@ -228,8 +232,9 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (type === "edit") checkEditImages(node, { known, has, ports, pending, catalog, row });
   for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
   let shots = type === "tvideo" && has("multi_prompt"); // some models take them in place of the prompt
-  if (VIDEO_STEPS.has(type) && known("model", "modelOpts")) {
-    const entry = videoEntry(catalog, modelId(node)), wired = [...ports.keys()].filter(has);
+  const entry = VIDEO_STEPS.has(type) && known("model") ? videoEntry(catalog, modelId(node)) : null, wired = entry ? [...ports.keys()].filter(has) : [];
+  if (entry && !known("modelOpts")) checkEachJob(entry, (opts) => checkVideoPorts(type, entry, opts, wired));
+  if (entry && known("modelOpts")) {
     shots &&= shotsForPrompt(type, entry, modelOpts(node), wired);
     checkEachOption(node, pending, catalog, (opts) => {
       if (!row && needsVideoList(type, modelId(node), opts)) throw noEntry("video", catalog?.video, modelId(node));
@@ -308,7 +313,8 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     if (known("text")) checkFilmWords(f.text);
     if (known("finish")) checkFinish(f.finish);
   }
-  checkLimits(type, f, known);
+  if (MOTION_FILMS.includes(type)) checkMotion(type, f, { known, has, sources });
+  else checkLimits(type, f, known);
   const [fields, check] = SETTINGS_CHECK[type] || [];
   if (check && known(...fields)) check(f);
   if (type === "qr") {

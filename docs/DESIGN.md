@@ -49,7 +49,7 @@ Hello — reader!
 | --- | --- | --- |
 | `apiKey` | the variable `NANOGPT_API_KEY` | Provider key. `null` means no key, and the variable is not read. |
 | `baseUrl` | `https://nano-gpt.com` | Provider address. The library does not read `NANOGPT_BASE_URL`; the command line does. |
-| `catalog` | none | `{ chat, image, video, audio, model3d, decision }`, lists of [models](SPEC-engine.md#catalogs). Downloaded only when a step needs the entry of a model that is not in it, for the [reasons in the spec](SPEC-engine.md#catalogs). |
+| `catalog` | none | `{ chat, image, video, audio, model3d, decision }`, lists of [models](SPEC-engine.md#catalogs). A run downloads a list only when a step [needs the entry](SPEC-engine.md#when-a-run-asks-for-a-list) of a model that is not in it. |
 | `payment` | none | Function that gets an invoice, for [paying per run](../README.md#no-account-at-all-pay-per-run-in-nano-x402). |
 | `fetch` | the built-in one | Your own `fetch`, for tests or proxies. |
 | `timeouts` | `submit` 1800000, `video` none, `audio` 300000, `model3d` 1500000, `transcribe` 1800000 | Milliseconds. `submit` is for one request that can bill, the others for a whole job. |
@@ -126,11 +126,11 @@ Source, by task:
 | `index`, `browser`, `index.d.mts`, `browser.d.mts` | What the package exports, and its types |
 | `workflow`, `engine`, `branches`, `run-only-if`, `run-result`, `deadline` | Prepare a run, schedule steps, routes, gates and "run only if", results, time limits |
 | `graph`, `input-wires`, `shared-inputs`, `picture-lists`, `quiet-wires`, `share`, `content-url` | Load graphs and links, check wires, find two that always bring a value into one input, say which inputs take a whole list of pictures, decide which wires leave a field alone and which links may be fetched with the key |
-| `io`, `io-specs`, `values`, `unset` | Inputs, outputs, settings and how values are read |
+| `io`, `io-specs`, `values`, `unset`, `json-depth` | Inputs, outputs, settings, how values are read, and how deep a JSON text may go |
 | `nodes`, `requirements`, `known-picture`, `model-settings`, `source-shape`, `wired-model`, `picture-size`, `model-rules`, `catalog`, `prompt-caps` | One runner per step type, what it needs, and what single models need |
 | `video-reference`, `video-jobs`, `shot-list` | What a video model takes besides its picture or clip, and which job it does: how a portrait that talks, new lips and a film from a layout are asked for and priced, and a list of shots in place of the prompt. The website has the same functions in `scripts/lib/video-reference.js` |
 | `model-needs`, `link-only`, `own-links`, `open-options` | What stops a step before anything is paid: an input that the model needs and the step has no port for, more files than it takes, a file where only a public link will do, a text with a link to the user's own network, and all of this while an earlier step still writes an option of the model |
-| `setting-ports`, `setting-kit`, `wired-settings`, `planned-settings`, `model-lists` | Text wires into settings: which ports take one, what the model offers there, how a text is read, what is known before the run, and the lists of models that it takes. The website has the reading in `scripts/lib/wired-settings.js` |
+| `setting-ports`, `setting-kit`, `wired-settings`, `planned-settings`, `saved-settings`, `model-lists` | Text wires into settings: which ports take one, what the model offers there, how a text is read, what is known before the run, which saved settings only the entry of a model can place, and the lists of models that a run asks for. The website has the reading in `scripts/lib/wired-settings.js` |
 | `decide`, `endpoint`, `cleanvoice`, `audio-params`, `voice-sample`, `music-files`, `own-mask`, `model3d-request`, `air`, `lora`, `image-options`, `more-image-settings` | Request details of single steps |
 | `reply`, `transcript`, `model3d-result`, `result-files`, `missing-outputs`, `picture-sets` | What comes back: which value in an answer is a link and what a chat model said, lines, subtitles and speakers of a transcription, the outputs of a 3D job, files that have to be opened to know what they are, and outputs that a next step waits for in vain |
 | `paid-parts`, `parts-folder` | [Paid parts](SPEC-engine.md#paid-parts): sends them one after another, and keeps them in memory or in a folder until the step has its result |
@@ -139,13 +139,16 @@ Source, by task:
 | `estimate`, `parts-forecast`, `video-price`, `area-pricing`, `price-tables` | [Price forecast](ESTIMATE.md). `parts-forecast` says how many requests a long text or recording takes. `video-price` has the rates of edits, longer clips and references, as the website's `scripts/lib/video-reference.js` does. `area-pricing` has prices by the pixels of the source |
 | `media`, `local-media`, `image-ops`, `mask`, `image-fit`, `audio-ops`, `audio-mix`, `video-ops`, `video-trim`, `video-overlay`, `mp4cat`, `ffmpeg`, `tools`, `png-decoder`, `zlib` | Files and local media steps |
 | `render3d*`, `gltf-*`, `sprite-*`, `mesh-file` | Local 3D. `mesh-file` tells the kinds of 3D files apart |
-| `chromium` | Opens one of our pages in a local Chromium, for `render3d`, `page-drawing` and `vlettering` |
+| `chromium` | Opens one of our pages in a local Chromium, for `render3d`, `page-drawing` and `page-film` |
 | `drawing-turns` | Lets the pictures of `page-drawing` be drawn [one at a time](SPEC-engine.md#local-media) |
 | `public-link`, `local-link` | The `url` of an Image, Audio or Video input, and which links lead to this computer or its network |
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering, QR codes in a material and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
-| `vlettering` | Video lettering: passes pictures between the page and ffmpeg |
+| `page-film`, `vlettering`, `motion-film` | The films that a page draws: passes the pictures between it and ffmpeg |
+| `motion` | What Particle backdrop and Animate 2D refuse, asked of the website's modules in `page-assets/motion/`. The same modules read the plan and the answer of Motion director |
 | `qr-code` | What the code of a `qr` step holds, and its black and white look |
 | `documents`, `split-text`, `compare` | Reading and checking the file of a Document input, what a Split text step takes out of a text, and what a Compare answers |
+| `motion-director` | [Motion director](SPEC-motion-diff.md): what it refuses before the run, and its one request |
+| `motion-wires` | Which wires fit the three motion steps |
 | `browser-media`, `browser-mp4` | Media in the browser |
 | `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
 | `data-url` | Files as text, for Node and for pages |
@@ -212,6 +215,7 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | `resume` | none | Of a 3D step: the `runId` of its job, to pick it up. See [below](#picking-up-a-3d-job). |
 | `inParts(job)` | in memory, for this step alone | Sends the parts of a long text, see `inParts` in [`paid-parts.mjs`](../src/paid-parts.mjs). A page that gives it a store of its own keeps paid parts for the next run. |
 | `findRow()`, `promptCaps`, `openFile(link)` | the `catalog`, the measured limits, `fetchMedia` | The catalog entry of the step's model, the limits that rejections taught, and the bytes of a result. A long text needs the first to know where to cut. |
+| `patchling()` | loads [`src/patchling`](../src/patchling/VENDORED.md) | A promise of Patchling, which applies the diffs of `motiondirector`, `game`, `draw2d` and `build3d`. A build in one file has to give it. |
 | `audioFiles(model, input, extra)` | none, `splitsong` needs it | As `audio`, but returns `{ url, files: [{ stem, url }] }`. |
 | `cuts` | none | The inputs that a `trim` or `extractaudio` step made, as a `Set` of ports. A request gets a [smaller copy](SPEC-engine.md#sounds-that-share-a-request) of them. |
 | `trimAudio(url, start, seconds, rate)` | PCM WAV only, for a voice sample whatever the page can decode | The piece as a mono WAV data URL. |

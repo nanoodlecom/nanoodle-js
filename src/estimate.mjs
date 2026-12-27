@@ -50,7 +50,7 @@ import { catItem, MODEL_KINDS, modelId, model3dInputMods, modelOpts } from "./ca
 import { model3dViews, settingsInUse, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { songSeconds, SONG_SPLITTER, videoSoundSeconds, VIDEO_SOUND_MODEL } from "./linked-sound.mjs";
-import { lengthOf, partsNote, recordingParts, spokenTexts, stepBefore } from "./parts-forecast.mjs";
+import { knownText, lengthOf, partsNote, recordingParts, spokenTexts, stepBefore } from "./parts-forecast.mjs";
 import { imageModelOpts, optionCost, rowOptions } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CRAFT_EFFORT, LORA_PRICED_RE, QUALITY_PRICED_RE, SONG_COUNT_RE } from "./model-rules.mjs";
@@ -82,7 +82,7 @@ function pricedModelId(node) {
 }
 
 // Fallback assumptions when a run's real quantity isn't knowable up front.
-const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, songSeconds: 180, clipSeconds: 5, videoFps: 30 };
+const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, motionIn: 950, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, songSeconds: 180, clipSeconds: 5, videoFps: 30 };
 
 function pickDur(p, raw, fields) {
   const f = parseFloat(fields && fields.duration);
@@ -1631,6 +1631,14 @@ function nodeUnitUsd(node, catItem, graph) {
     // Measured with Gemini 4 Helium: at its own effort it writes about six times as much as at a low one.
     const more = isUnset(f.reasoningEffort) || f.reasoningEffort === CRAFT_EFFORT ? 1 : 6;
     return chatUnitUsd(pricing, (changing ? 0 : EST.craftIn) + looks * EST.craftLookIn, more * ((changing ? 0 : EST.craftOut) + looks * EST.craftLookOut));
+  }
+  if (node.type === "motiondirector") {
+    // The brief of the step and the plan come to about 950 tokens. Like the editor, count a text that only the run can tell as its placeholder.
+    const length = (field) => {
+      const text = knownText(node, graph, field), held = text === null ? f[field] ?? "" : text ?? `<wired ${field}>`;
+      return (typeof held === "string" ? held : JSON.stringify(held)).length;
+    };
+    return chatUnitUsd(pricing, EST.motionIn + Math.round((length("prompt") + length("plan")) / 4), EST.llmOutTokens);
   }
   if (kind === "chat") {
     if (node.type === "llm" && graph?.links?.some((l) => l.to?.node === node.id && /^(?:audio|video|document)$/.test(l.to.port))) {

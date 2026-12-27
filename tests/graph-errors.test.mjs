@@ -75,7 +75,7 @@ test("loader: unknown nodes and dangling wires are kept with warnings; minimal {
   assert.equal(nodes[0].unknown, true);
   assert.deepEqual(links.map((link) => link.id), ["l1", "l2"]);
   assert.match(warnings[0], /unknown node type "hologram"/);
-  assert.match(warnings[1], /wire n2\.text → nGone\.a references missing target node "nGone"/);
+  assert.match(warnings[1], /Wire from node "n2" references missing target node "nGone"/);
   assert.deepEqual(topoSort({nodes, links}).map((node) => node.id), ["n2", "n1"]);
   assert.ok(materialize({ nodes: [] })); // minimal form
   assert.throws(() => materialize({ hello: 1 }), /not a nanoodle graph/);
@@ -93,17 +93,17 @@ test("dangling wires and undeclared destinations fail before a fallback can reac
   const to = { node: "request", port: "prompt" };
   for (const [badFrom, badTo, code, message] of [
     [{ ...from, node: "absent" }, to, "missing-wire-node",
-      /wire absent\.text → request\.prompt references missing source node "absent"/],
+      /Wire to node "request" references missing source node "absent"\. Reconnect or remove the wire\./],
     [from, { ...to, node: "absent" }, "missing-wire-node",
-      /wire source\.text → absent\.prompt references missing target node "absent"/],
+      /Wire from node "source" references missing target node "absent"\. Reconnect or remove the wire\./],
     [undefined, to, "missing-wire-node",
       /references missing source node/],
     [from, { port: "prompt" }, "missing-wire-node",
       /references missing target node/],
     [from, { ...to, port: "promtp" }, "invalid-target-port",
-      /wire source\.text → request\.promtp uses undeclared target port "promtp" on LLM/],
+      /Node "request" has no input port "promtp"\. Reconnect its wire from node "source"\./],
     [from, { ...to, port: "ref1" }, "invalid-target-port",
-      /wire source\.text → request\.ref1 uses undeclared target port "ref1" on LLM/],
+      /Node "request" has no input port "ref1"\. Reconnect its wire from node "source"\./],
   ]) {
     const data = { nodes, links: [{ id: "wire", from: badFrom, to: badTo }] };
     const wf = Workflow.fromJSON(data, mockOpts(srv));

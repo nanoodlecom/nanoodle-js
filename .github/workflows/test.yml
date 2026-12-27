@@ -27,10 +27,16 @@ jobs:
         run: node .github/scripts/check-release.mjs
 
   test:
+    name: ${{ matrix.kit && format('shared cases ({0})', matrix.kit) || format('test ({0})', matrix.node) }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
         node: ["22.23.5", "24.22.3", "26.13.1"]
+        kit: [""]
+        # The shared cases run beside the unit tests, on machines of their own.
+        include:
+          - { node: "24.22.3", kit: "media" }
+          - { node: "24.22.3", kit: "all others" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -98,18 +104,26 @@ jobs:
       # offline unit tests only — zero npm deps; the mock harness provides every
       # endpoint. NEVER add live NanoGPT calls here.
       - run: npm test
+        if: ${{ !matrix.kit }}
       # The same cases run in nanoodle-py and nanoodle-rs. All of them use a local mock.
       - name: Run the shared conformance kit
-        if: matrix.node == '24.22.3'
+        if: matrix.kit
         timeout-minutes: 20
+        env:
+          KIT: ${{ matrix.kit }}
         run: |
           node conformance/sync.mjs --check
           node conformance/gen-nodes.mjs --check
+          part=()
+          for folder in conformance/cases/*/; do
+            name="$(basename "$folder")"
+            if [[ $name == media && $KIT == media || $name != media && $KIT != media ]]; then part+=(--filter "$name/"); fi
+          done
           NANOODLE_CHROME="$(command -v google-chrome || command -v chromium)" \
-            node conformance/run.mjs --cmd "node -- bin/nanoodle.mjs" --name js
+            node conformance/run.mjs --cmd "node -- bin/nanoodle.mjs" --name js "${part[@]}"
       # Game, Draw 2D and Build 3D again, in the page that nanoodle-py and nanoodle-rs run them in.
       - name: Run their cases in the loop page
-        if: matrix.node == '24.22.3'
+        if: matrix.kit == 'all others'
         timeout-minutes: 10
         run: |
           NANOODLE_CHROME="$(command -v google-chrome || command -v chromium)" \

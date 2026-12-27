@@ -177,8 +177,9 @@ export function imageSettings(node, row, taken = {}, source) {
   } else if (own && !copied) send.aspect_ratio = isUnset(f.aspect) ? own : String(f.aspect);
   else if (!sp && !own && !mask && !isUnset(f.aspect) && isUnset(taken.aspect_ratio)) notSent.push({ field: "aspect", value: f.aspect });
 
-  const [field, key, listed] = shapes ? ["aspect", "aspect_ratio", shapes] : ["size", "size", sizes];
-  const match = f.matchSource === true && node.type !== "image" ? sourceShape(listed, send[key] ?? taken[key], source) : null;
+  const [field, key, listed] = shapes ? ["aspect", "aspect_ratio", shapes] : ["size", "size", sizes], follows = f.matchSource === true && node.type !== "image";
+  const match = follows ? sourceShape(listed, send[key] ?? taken[key], source) : null;
+  if (follows && !sp && !mask) notSent.push({ field: "matchSource", value: true });
   if (match?.value) {
     send[key] = match.value;
     notSent = notSent.filter((entry) => entry.field !== field);
@@ -281,15 +282,19 @@ export function samplesOf(node, row) {
 
 /* ---- the warning ---- */
 
+/** Was this entry of notSent left out only because no list has the model? */
+export const nothingSays = ({ used, filledIn, opens, when }) => used === undefined && !filledIn && !opens && !when;
+
 /** The warning for one entry of notSent. A `used` that is null is the model's own default, which the catalog does not name. */
-export function notSentMessage({ field, value, used, copy, filledIn, opens, when }, model) {
+export function notSentMessage(entry, model) {
+  const { field, value, used, copy, filledIn, opens, when } = entry;
   const shown = JSON.stringify(String(value).slice(0, 60));
   // A step has no field that sends a language against the list.
   const byHand = field === "language" ? ` To ask for it all the same, put {"language": ${JSON.stringify(value)}} into extraJson.` : "";
   if (filledIn) return `${field} ${shown} was not sent, because the editor used to fill it in by itself. ${model} detects the language.${byHand}`;
   if (opens) return `${field} ${shown} was not sent, because the next step opens only ${opens}. Remove its wire to get ${shown}.`;
   if (when) return `${field} was not sent, because ${model} takes it only with ${Object.entries(when).map(([key, value]) => `${key} ${[value].flat().join(" or ")}`).join(" and ")}. Set that too, or clear ${field}.`;
-  if (used === undefined) return `${field} was not sent, because nothing says that ${model} takes it. Pass a model catalog that has this model with --catalog.${byHand}`;
+  if (nothingSays(entry)) return `${field} was not sent, because nothing says that ${model} takes it. Pass a model catalog that has this model with --catalog.${byHand}`;
   if (copy) return `${field} ${shown} in modelOpts gave way to ${JSON.stringify(String(used))}, the step's own value. Remove it there, or change the step.`;
   return `${field} ${shown} is not offered by ${model}, so ${used === null ? "its default" : JSON.stringify(String(used))} is used. Change or clear the setting.${byHand}`;
 }

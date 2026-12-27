@@ -53,6 +53,7 @@ import { withVoiceSample } from "./voice-sample.mjs";
 import { framePlayer } from "./game-frame.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
 import { make } from "./makers.mjs";
+import { runDirector } from "./motion-director.mjs";
 import { browserStills } from "./browser-media.mjs";
 
 export { IMG_INPUT_ROLES } from "./model-rules.mjs";
@@ -273,6 +274,9 @@ function ownSettings(n, ctx, { send, notSent }) {
   return send;
 }
 
+/** A host that cannot import modules, such as a downloaded app, brings its own. */
+const loadPatchling = (ctx) => ctx.patchling || (() => import("./patchling/index.js"));
+
 /** The ports of these steps that bring a file. */
 const MAKER_PORTS = /^(?:image|mesh|vid)\d*$|^(?:audio|game|drawing)$/;
 
@@ -301,7 +305,7 @@ export function makerJob(type, n, inp, ctx) {
         : ctx.chat(messages, model, { ...opts, ...(effort && { reasoning_effort: effort }) }, onText)),
       progress: (message) => ctx.progress?.(message),
       live: (info) => ctx.live?.(info),
-      patchling: ctx.patchling || (() => import("./patchling/index.js")),
+      patchling: loadPatchling(ctx),
       signal: ctx.signal,
     },
   };
@@ -457,6 +461,11 @@ async function model3dFiles(result, ctx, returns, picture) {
   return out;
 }
 
+async function motionFilm(n, inp, ctx) {
+  const { drawMotion } = await headless(() => import("./motion-film.mjs"));
+  return { video: await drawMotion(n.type, n.fields, inp, { ...mediaOpts(ctx), onProgress: ctx?.progress }) };
+}
+
 const STEPS = {
   "slice-3d": slice3d,
   "sprite-stack-render": renderSpriteStack,
@@ -549,6 +558,9 @@ const STEPS = {
     const { drawFilm } = await headless(() => import("./vlettering.mjs"));
     return { video: await drawFilm(n.fields, inp, { ...mediaOpts(ctx), onProgress: ctx?.progress }) };
   },
+
+  particles: motionFilm,
+  animate2d: motionFilm,
 
   async qr(n, inp, ctx) {
     const { text, look, codeTexture, codeColor, backTexture, backColor, place, seed } = n.fields, { image, material, background } = inp;
@@ -647,6 +659,11 @@ const STEPS = {
 
   /** A model builds an animated 3D model as code, or adds to a wired one, sees it, and improves it. */
   build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
+
+  async motiondirector(n, inp, ctx) {
+    const { prompt, plan } = n.fields;
+    return { text: await runDirector({ prompt: inp.prompt ?? prompt, plan: inp.plan ?? plan, model: mdl(n) }, { chat: ctx.chat, patchling: loadPatchling(ctx), signal: ctx.signal }) };
+  },
 
   async vision(n, inp, ctx) {
     const q = String(n.fields.q ?? "").trim() || "Describe this image.";
@@ -896,7 +913,7 @@ const STEPS = {
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
   // A job that is only picked up was checked when it was sent, and a page that was opened again has no more than its id.
   if (type === "model3d" && ctx?.resume) return run(n, inp, ctx);
-  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, textWired: ctx?.textWired });
+  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, textWired: ctx?.textWired, sources: ctx?.sources });
   if (NODE_TYPES[type].network || type === "endpoint") {
     await checkSoundLength(n, inp, ctx?.catalog, mediaOpts(ctx));
     return run(n, await withFittedSounds(n, inp, ctx, (message) => noteChanged(ctx, "sound-reduced", message)), ctx);

@@ -28,6 +28,19 @@ export function showWhenOK(showWhen, opts, it) {
   });
 }
 
+/** Two names of the same switch. The catalog uses either, and a graph can hold the other one. */
+export const SOUND_SWITCHES = ["generate_audio", "generateAudio"];
+
+/** The options with that switch under the name of the model, when its entry has only one of them. */
+export function withNamedSwitch(it, opts) {
+  for (const [key, other] of [SOUND_SWITCHES, SOUND_SWITCHES.toReversed()]) {
+    if (!/^(?:switch|boolean)$/.test(it?.params?.[key]?.type) || it.params[other] || opts?.[other] == null) continue;
+    const { [other]: saved, ...rest } = opts;
+    return { ...rest, [key]: rest[key] ?? saved };
+  }
+  return opts;
+}
+
 /** The mode that these options ask for: the saved one, else the default of the entry. */
 export const modeOf = (it, opts) => opts?.mode ?? it.defaults.mode ?? it.params.mode?.default;
 
@@ -44,6 +57,9 @@ export const isLayoutJob = (opts) => opts?.mode === LAYOUT;
 
 /** Models that make plain clips and can make a portrait talk. A step saved without the mode is known by these while there is no list. */
 const TALK_MODELS = /^(bytedance\/seedance-2\.6(-flash)?|alibaba\/happy-wan(\/prime)?|pruna-ai\/p-video-2-pro(\/text-to-video)?)$/;
+
+/** These make a clip from a picture unless another job is named, and their entry says how. */
+export const NAMED_JOB_MODELS = /^(?:kling-4\.0|vidu-q4)$/;
 
 /** Can only the entry of the model tell how to ask for what this step wants? `model`: undefined as long as a wire still has to name it. */
 export const needsVideoList = (type, model, opts) => /^(?:tvideo|ivideo|vedit|lipsync)$/.test(type)

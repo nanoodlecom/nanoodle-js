@@ -3,6 +3,8 @@ import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { RUN_IF, planBranches, takesRunIf } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
+import { planAsText, wrongMotionWire } from "./motion-wires.mjs";
+import { isDeep, TOO_DEEP } from "./json-depth.mjs";
 import { pictureNumber } from "./picture-sets.mjs";
 import { isSettingPort } from "./setting-ports.mjs";
 import { staticCompetingInputIssues } from "./shared-inputs.mjs";
@@ -76,6 +78,7 @@ const EXTRA_WIRED_FIELDS = new Map([
   ["remix", AUDIO_FIELDS],
   ["tts", AUDIO_FIELDS],
   ["endpoint", ["system", "size"]],
+  ["animate2d", ["plan", "layout", "clip"]],
 ]);
 
 /**
@@ -137,6 +140,9 @@ export const NODE_TYPES = {
   mask:    { title: "Mask",            inputs: ["image"], outputs: [{ name: "image", type: "image" }], local: true },
   qr:      { title: "QR code",         inputs: ["image", "material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
   lettering: { title: "Lettering",     inputs: ["material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
+  particles: { title: "Particle backdrop", inputs: ["background"], outputs: [{ name: "video", type: "video" }], local: true },
+  animate2d: { title: "Animate 2D",    inputs: ["image", "background"], outputs: [{ name: "video", type: "video" }], local: true },
+  motiondirector: { title: "Motion director", inputs: [], outputs: [{ name: "text", type: "text" }], network: true },
   vlettering: { title: "Video lettering", inputs: ["video", "background", "audio", "material"], outputs: [{ name: "video", type: "video" }], local: true },
   soundtrack: { title: "Soundtrack",   inputs: ["video", "audio"], outputs: [{ name: "video", type: "video" }], local: true },
   depthshift: { title: "Depth Shift",   inputs: ["image", "depth"], outputs: [{ name: "video", type: "video" }], local: true },
@@ -217,6 +223,9 @@ function isSourcePort(source, port) {
     (type?.framesOut && FRAME_PORT_RE.test(port) && Number(port.slice(5)) <= MAX_FRAMES);
 }
 
+/** The outputs that are wired to a port, as { node, port, type }: the step, its output and the type of the step. */
+export const sourcesOf = (links, port, stepOf) => links.filter(({ to }) => to.port === port).map(({ from }) => ({ ...from, type: stepOf(from.node).type }));
+
 function isTargetPort(target, port) {
   if (target.type === "compare" && port === "op") return false; // a text that names none of the ways would count as "at least"
   return isInputPort(target, port) ||
@@ -230,23 +239,25 @@ function isTargetPort(target, port) {
 export function wireIssue({ from, to }, byId) {
   const source = byId.get(from.node);
   const target = byId.get(to.node);
-  const wire = `wire ${from.node ?? "(missing)"}.${from.port} → ${to.node ?? "(missing)"}.${to.port}`;
-  if (!source) return { code: "missing-wire-node", message: `${wire} references missing source node "${from.node ?? ""}"` };
-  if (!target) return { code: "missing-wire-node", message: `${wire} references missing target node "${to.node ?? ""}"` };
+  const src = from.node ?? "(missing)", dst = to.node ?? "(missing)", wire = `wire ${src}.${from.port} → ${dst}.${to.port}`;
+  if (!source) return { code: "missing-wire-node", message: `Wire to node "${dst}" references missing source node "${src}". Reconnect or remove the wire.` };
+  if (!target) return { code: "missing-wire-node", message: `Wire from node "${src}" references missing target node "${dst}". Reconnect or remove the wire.` };
   if (!source.unknown && !isSourcePort(source, from.port)) {
-    return { code: "invalid-source-port", message: `${wire} uses undeclared source port "${from.port}" on ${displayName(source)}` };
+    return { code: "invalid-source-port", message: `Node "${src}" has no output port "${from.port || "(missing)"}". Reconnect its wire to node "${dst}".` };
   }
   // Both decide how the run is planned, before any wire has delivered.
   if (!target.unknown && (to.port === "onError" || (to.port === "branch" && target.type === "decide"))) {
     return { code: "unsupported-target-port", message: `${wire} uses unsupported target port "${to.port}" — it has to be fixed in the graph and cannot come from a wire` };
   }
   if (!target.unknown && !isTargetPort(target, to.port)) {
-    return { code: "invalid-target-port", message: `${wire} uses undeclared target port "${to.port}" on ${displayName(target)}` };
+    return { code: "invalid-target-port", message: `Node "${dst}" has no input port "${to.port || "(missing)"}". Reconnect its wire from node "${src}".` };
   }
+  const wrong = !source.unknown && !target.unknown && wrongMotionWire({ from, to }, source, target, outputPorts(source));
+  if (wrong) return { code: "invalid-target-port", message: `${wire}: ${wrong}` };
   // Anywhere else the file would go out as megabytes of base64 in a paid prompt.
   const brings = source.type === "dupload" && from.port === "document", takes = target.type === "llm" && to.port === "document";
   if (!source.unknown && !target.unknown && (brings ? to.port !== "document" : takes)) {
-    return { code: "invalid-target-port", message: brings ? `${wire}: a document goes only into the “document” port of an LLM step — wire “text” to ${displayName(target)}`
+    return { code: "invalid-target-port", message: brings ? `Node "${src}" gives a document, and "${to.port}" of node "${dst}" takes none. Use its text output, or a "document" port.`
       : `${wire}: the “document” port takes only the “document” output of a Document input` };
   }
 }
@@ -324,6 +335,7 @@ export function assertNodeRecord(node, index) {
  *   as reasons of their own, and run() already refuses the graph for it.
  */
 export function materialize(data) {
+  if (isDeep(data)) throw new NanoodleError(`not a nanoodle graph: ${TOO_DEEP}`, { code: "invalid-json" });
   if (!data || typeof data !== "object" || !Array.isArray(data.nodes)) {
     throw new NanoodleError("not a nanoodle graph: expected an object with a nodes array (the noodle-graph.json save)", { code: "invalid-graph" });
   }
@@ -351,6 +363,7 @@ export function materialize(data) {
       warn("unknown-node-type", `unknown node type "${raw.type}" (node ${n.id}) — kept, but running this workflow will fail; you may need a newer nanoodle library`, n.id);
     } else {
       scrubMediaPlaceholders(n, warn);
+      planAsText(n);
     }
     nodes.push(n);
   }

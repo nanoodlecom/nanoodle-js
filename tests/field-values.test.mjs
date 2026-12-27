@@ -1,7 +1,7 @@
 /** Text fields always carry strings, number fields always carry finite numbers or nothing. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Workflow, RunError } from "../src/index.mjs";
+import { Workflow } from "../src/index.mjs";
 import { graphOf, stubProvider } from "./harness/stub-provider.mjs";
 
 async function run(nodes, wires, { inputs, settings, models } = {}) {
@@ -60,17 +60,11 @@ test("number settings: JavaScript syntax, blank is the default, a bad stored val
   }
 });
 
-test("a wired number is checked before the step sends anything", async () => {
+test("a known text for a number is checked before the run", async () => {
   const graph = (text) => graphOf(
     [["n", "text", { text }], ["a", "llm", { model: "m", prompt: "p" }]], ["n.text > a.maxTokens"]);
   const { opts, calls } = stubProvider();
-  await assert.rejects(Workflow.fromJSON(graph("abc"), opts).run(), (e) => {
-    assert.ok(e instanceof RunError);
-    assert.equal(e.result.errors[0].code, "invalid-setting");
-    assert.match(e.message, /maxTokens expects a number — got "abc"/);
-    assert.equal(e.result.costExact, true);
-    return true;
-  });
+  await assert.rejects(Workflow.fromJSON(graph("abc"), opts).run(), { code: "invalid-setting", message: 'maxTokens expects a number — got "abc" (node a)' });
   assert.equal(calls.length, 0);
   await Workflow.fromJSON(graph(" 25 "), opts).run();
   assert.equal(calls[0].body.max_tokens, 25);

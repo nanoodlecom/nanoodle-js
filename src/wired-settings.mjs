@@ -19,6 +19,13 @@ export const unread = () => refusal("This model’s settings are not known, so t
 
 /* ---- what a text says ---- */
 
+/** Where the number ends that begins at `i`: digits, with one point or comma between them. A pattern for this runs out of stack in a long text. */
+function numberEnd(s, i) {
+  const isDigit = (at) => s[at] >= "0" && s[at] <= "9";
+  while (isDigit(i) || ((s[i] === "." || s[i] === ",") && isDigit(i + 1))) i++;
+  return i;
+}
+
 /**
  * The one number in a text: "8", "8 seconds", "about 8s", ".5". With `time`, minutes count too ("1:30", "2 min").
  * null when there is none, more than one, or one of something else: "3 shots" is no length. "30%" counts with `percent` only.
@@ -26,12 +33,11 @@ export const unread = () => refusal("This model’s settings are not known, so t
 export function numberIn(text, time, percent) {
   const s = text.toLowerCase(), clock = time && /^\s?(\d{1,2})(?::([0-5]\d)|\s?m(?:in[a-z]*)?\.?\s?(\d+)\s?s?(?:ec[a-z]*)?\.?)\s?$/.exec(s);
   if (clock) return clock[1] * 60 + +(clock[2] ?? clock[3]);
-  const [found, second] = s.matchAll(/\d+(?:[.,]\d+)*/g);
-  if (!found || second) return null;
-  const [digits] = found, rest = s.slice(found.index + digits.length);
+  const from = s.search(/\d/), to = numberEnd(s, from), digits = s.slice(from, to), rest = s.slice(to);
+  if (from < 0 || /\d/.test(rest)) return null;
   // What stands right before the digits. Three characters hold a point, a sign, and what is before those.
-  const before = s.slice(Math.max(0, found.index - 3), found.index), head = before.replace(/(^|[^\w.,])[.,]$/, "$1");
-  const size = +(head !== before ? `.${digits}` : /^\d{1,3}(?:,\d{3})+$/.test(digits) ? digits.replaceAll(",", "") : digits.replace(",", "."));
+  const before = s.slice(Math.max(0, from - 3), from), head = before.replace(/(^|[^\w.,])[.,]$/, "$1");
+  const size = +(head !== before ? `.${digits}` : /^\d{1,3},/.test(digits) && !/\.|,(?!\d{3}(?:,|$))/.test(digits) ? digits.replaceAll(",", "") : digits.replace(",", "."));
   const x = /(?:^|[^\w.])[-−–]$/.test(head) ? -size : size;
   if (!Number.isFinite(x)) return null;
   if (/^\s?%/.test(rest)) return percent ? x : null;

@@ -239,15 +239,15 @@ test("equal recipes in one run are drawn once", { skip: windows }, async (t) => 
   assert.deepEqual(readdirSync(browser.temp), []);
 });
 
-test("the seed of a QR code changes its drawing, and 1 is the usual one", { skip: windows }, async (t) => {
+test("the seed of a QR code changes its drawing: a missing one is 1, and an emptied one 0, as in the editor", { skip: windows }, async (t) => {
   if (!(await findChromium())) return t.skip("no chromium discoverable");
   // One after another: without a graphics chip each takes all cores for a while.
   const drawn = [];
-  for (const seed of [undefined, 1, 2]) {
+  for (const seed of [undefined, 1, 0, ""]) {
     const { nodes } = await Workflow.fromJSON({ nodes: [{ id: "a", type: "qr", fields: { text: "nanoodle.com", look: "lawn", seed } }], links: [] }).run();
     drawn.push(nodes.a.out.image);
   }
-  assert.ok(drawn[0] === drawn[1] && drawn[0] !== drawn[2]);
+  assert.ok(drawn[0] === drawn[1] && drawn[0] !== drawn[2] && drawn[2] === drawn[3]);
 });
 
 test("when the step that draws a shared recipe is stopped, a waiting step draws it", { skip: windows }, async (t) => {
@@ -288,6 +288,7 @@ test("a browser build has no Chromium to start: what needs it fails with missing
   };
   await assert.rejects(run({ type: "lettering", fields: { text: "Hi" } }), { code: "missing-tool" });
   await assert.rejects(run({ type: "vlettering", fields: { text: "Hi" } }), { code: "missing-tool" });
+  await assert.rejects(run({ type: "particles", fields: {} }), { code: "missing-tool" });
   await assert.rejects(run({ type: "upload", fields: { texture: recipe } }), { code: "missing-tool" });
   const drawing = { id: "u", type: "upload", fields: { image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" } };
   await assert.rejects(run({ type: "resize", fields: { width: 8 } }, drawing), { code: "missing-tool" });
@@ -302,7 +303,7 @@ test("the browser build does not load the Chromium driver, and the npm package h
   };
   read("browser.mjs");
   assert.ok(reached.has("nodes.mjs") && reached.has("texture-recipe.mjs"));
-  assert.deepEqual(["chromium.mjs", "page-drawing.mjs", "render3d.mjs", "vlettering.mjs"].filter((name) => reached.has(name)), []);
+  assert.deepEqual(["chromium.mjs", "motion-film.mjs", "page-drawing.mjs", "page-film.mjs", "render3d.mjs", "vlettering.mjs"].filter((name) => reached.has(name)), []);
 
   const [{ files }] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8", shell: process.platform === "win32" }));
   const packed = new Set(files.map((file) => file.path));
