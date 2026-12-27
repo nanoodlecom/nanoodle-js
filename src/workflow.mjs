@@ -6,7 +6,7 @@ import { canOmitOutput, COMPETING_INPUT_WIRES, conditionalNodes, linksBy } from 
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
 import { MODEL_KINDS, modelOpts } from "./catalog.mjs";
 import { NanoClient } from "./client.mjs";
-import { DEFAULT_MAX_CONCURRENCY, executeGraph, isMediaValue, noFile, TEXT_PORT } from "./engine.mjs";
+import { DEFAULT_MAX_CONCURRENCY, executeGraph, isMediaValue, noFile, TEXT_PORT, withWiredFrames } from "./engine.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { MOTION_STEPS } from "./io-specs.mjs";
@@ -520,7 +520,8 @@ export class Workflow {
     const bringsEarly = (n) => {
       const wires = fieldWires(n), looksAhead = ["vlettering", ...MOTION_STEPS, "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
       const early = wires.filter(({ to: { port } }) => looksAhead || mayMisread(n.type, port) || broughtTo(port, wires, textOf)?.trim() === "");
-      return forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
+      const brought = forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
+      return Object.hasOwn(brought, "frames") ? withWiredFrames(n, brought, outbound.get(n.id)) : brought; // a "0" beside a wire from frame5 is 5
     };
     const plannedFields = (n) => { try { return { ...fields.get(n.id), ...bringsEarly(n) }; } catch { return fields.get(n.id); } }; // settle says what is wrong
     const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(brings), catalog, countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)) || isLong(n) || isListedJob(n)

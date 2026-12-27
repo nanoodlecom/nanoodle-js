@@ -44,6 +44,13 @@ export const noFile = (port, from) => new NanoodleError(`the ${port} port needs 
 const kindOfPort = (port) => (/audio|music/.test(port) ? "audio" : /vid|^top$/.test(port) ? "video" : /^(?:model|mesh\d*)$/.test(port) ? "model" : port === "game" ? "text" : "image");
 const MEDIA_OUT_TYPES = new Set(["image", "audio", "video", "model3d", "game"]);
 
+/** A wire from a later frame raises the number of frames, also one that a wire brings. The step still uses its stride and range. */
+export function withWiredFrames(node, fields, links) {
+  if (node.type !== "vframes") return fields;
+  const floor = wiredFramesFloor({ links }, node.id), count = Math.max(1, Math.min(MAX_FRAMES, wholeNumber(fields.frames, 1)));
+  return floor > count ? { ...fields, frames: String(floor) } : fields;
+}
+
 export function mediaOutputKeys(node, out) {
   const keys = [];
   const add = (k) => { if (k && !keys.includes(k)) keys.push(k); };
@@ -395,13 +402,7 @@ class GraphRun {
     const own = this.fields.get(n.id), fitted = brought.has("model") ? fitWiredModel(n, fields, { catalog: this.catalog, saved: own, wired: brought }) : null;
     if (fitted) ({ fields } = fitted);
     if (texts.size) fields = fillWiredSettings(n.type, fields, texts, settingKit({ type: n.type, fields }, this.catalog));
-    // The floor applies to the resolved frame count, which a wire can override.
-    // The extractor still uses the requested stride and range.
-    if (n.type === "vframes") {
-      const floor = wiredFramesFloor({ links: this.outbound.get(n.id) }, n.id);
-      const count = Math.max(1, Math.min(MAX_FRAMES, wholeNumber(fields.frames, 1)));
-      if (floor > count) fields = { ...fields, frames: String(floor) };
-    }
+    fields = withWiredFrames(n, fields, this.outbound.get(n.id));
     // Whether a Decide routes is fixed by the graph: the plan was built on it.
     if (n.type === "decide" && fields.branch !== n.fields.branch) fields = { ...fields, branch: n.fields.branch };
     return { fields, notSent: fitted?.notSent ?? [] };
