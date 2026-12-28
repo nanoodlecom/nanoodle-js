@@ -19,13 +19,23 @@ export function checkMotion(type, fields, given) {
   catch ({ message }) { throw new NanoodleError(message, { code: message.startsWith("Connect ") ? "missing-input" : "invalid-setting" }); }
 }
 
+function animationPlan(settings, known) {
+  try { return readPlan(settings.plan, settings); }
+  catch (error) {
+    if (known("path")) throw error;
+    // A path that has yet to arrive could be custom. A plan containing points
+    // can work in that case, even though it fails with the default drift.
+    return readPlan(settings.plan, { ...settings, path: "custom" });
+  }
+}
+
 function check(type, fields, { known, has, sources }) {
   const settings = Object.fromEntries(Object.entries(fields).filter(([field]) => known(field)));
+  // A director writes every motion setting. Other sources can supply a
+  // partial plan, so their fallback settings have to work on their own.
+  const writers = known("plan") ? [] : sources("plan");
+  const complete = writers.length && writers.every(({ type }) => type === "motiondirector");
   if (type === "particlemorph" || type === "inktransition") {
-    // A director writes every motion setting. Other sources can supply a
-    // partial plan, so their fallback settings have to work on their own.
-    const writers = known("plan") ? [] : sources("plan");
-    const complete = writers.length && writers.every(({ type }) => type === "motiondirector");
     transitionPreview({ type, fields: settings }, {
       plan: complete ? readTransitionPlan(type) : settings.plan,
       image2: has("image2"),
@@ -34,11 +44,12 @@ function check(type, fields, { known, has, sources }) {
     return;
   }
 
-  const { plan, path, layout, clip, aspect, duration, backdrop, color, ...f } = settings;
+  const { layout, clip, aspect, duration, backdrop, color } = settings;
   const isAlone = type === "particles";
+  const plan = isAlone || complete ? null : animationPlan(settings, known);
   // As long as a plan or an effect can still bring particles, their other settings have to be right.
-  const planned = isAlone || !known("plan") ? "fireflies" : readPlan(typeof plan === "string" ? plan.trim() || path : plan ?? path).effect;
-  readParticles(f, known("effect") ? undefined : "fireflies", isAlone, planned);
+  const planned = known("plan") ? plan?.effect : "fireflies";
+  readParticles(settings, known("effect") ? undefined : "fireflies", isAlone, planned);
   particlePreview({ aspect, duration, backdrop, color }, "fireflies"); // it reads the shape, the length and the background first
   if (isAlone) return;
 

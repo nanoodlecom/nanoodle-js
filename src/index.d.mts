@@ -539,6 +539,8 @@ export interface FieldSpec {
   min?: number;
   max?: number;
   when?: [string, any];
+  /** List this setting only when this input port is wired. */
+  needs?: string;
 }
 export const INPUT_SPECS: Record<string, FieldSpec[]>;
 export const SETTING_SPECS: Record<string, FieldSpec[]>;

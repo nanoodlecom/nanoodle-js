@@ -70,6 +70,7 @@ const CRAFT_SETTINGS = [
 /**
  * Per-node knobs that are not part of the IO shape (mirrors play.html SETTING_SPECS).
  * `when: [field, value]`: it counts only while that field has that value. A form can hide it otherwise. `always`: with a wire into this port it counts anyway.
+ * `needs`: listed only when this input port is wired.
  * `onlySet`: listed only when the workflow holds a value. `unlessSet`: not listed when each of those fields holds one or is wired.
  */
 export const SETTING_SPECS = {
@@ -318,6 +319,7 @@ export const SETTING_SPECS = {
   particles: [{ f: "effect", label: "Particles", kind: "select", open: true, options: SCENES, def: "fireflies" }, ...SCENE_SETTINGS, MOTION_SHAPE, MOTION_LENGTH],
   particlemorph: [
     { f: "mode", label: "Action", kind: "select", options: ["morph", "scatter", "gather"], def: "morph" },
+    { f: "fit", label: "Picture fit", kind: "select", options: ["auto", "original"], def: "original", needs: "image2" },
     { f: "word", label: "End word", kind: "text", def: "BLOOM", when: ["mode", "morph"] },
     { f: "scatter", label: "Scatter (%)", kind: "number", min: 0, max: 150, def: "83" },
     { f: "backdrop", label: "Background", kind: "select", options: ["night", "solid"], def: "night" },
@@ -332,7 +334,9 @@ export const SETTING_SPECS = {
     ...transitionSettings("6", "42"),
   ],
   animate2d: [
-    { f: "path", label: "Path", kind: "select", options: ["drift", "orbit", "figure8", "bounce", "still"], def: "drift", unlessSet: ["plan"] },
+    { f: "path", label: "Path", kind: "select", options: ["drift", "orbit", "figure8", "bounce", "still"], def: "drift" },
+    { f: "size", label: "Size (%)", kind: "number", min: 1, max: 100, def: "42" },
+    { f: "travel", label: "Travel (%)", kind: "number", min: 0, max: 45, def: "18" },
     MOTION_LENGTH, MOTION_SHAPE,
     { f: "backdrop", label: "Background (when none is wired)", kind: "select", options: ["auto", "sea", "solid"], def: "auto" },
     { f: "color", label: "Background color (when nothing else is behind the picture)", kind: "color", def: "#101522" },

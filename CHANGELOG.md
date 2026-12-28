@@ -4,6 +4,7 @@
 
 ### Added
 - **Particle morph** (`particlemorph`) turns a picture into sparks that form a word or a second picture. **Ink transition** (`inktransition`) reveals a second picture through a spreading ink edge. Both make silent MP4s locally with Chromium and FFmpeg. They include sample artwork and support one-way playback and loops.
+- **Animate 2D** keeps the step’s path, size and travel when a partial motion plan leaves them out. **Particle morph** can center both subjects automatically with `fit` set to `auto`. Existing workflows keep the original framing.
 - **Motion director** can edit a Particle morph or Ink transition plan in one chat request. Set `target` to the step type. Directors without a target default to Animate 2D. The executor checks the target and known plan settings before paid work.
 
 ### Fixed

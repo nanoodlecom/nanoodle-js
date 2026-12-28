@@ -7,7 +7,7 @@ import { checkDirector, runDirector } from "../src/motion-director.mjs";
 import { drawMotion } from "../src/motion-film.mjs";
 import { checkMotionTargets, wrongMotionWire } from "../src/motion-wires.mjs";
 import { checkMotion } from "../src/motion.mjs";
-import { blocked, transitionProgress } from "../src/page-assets/motion/card.mjs";
+import { animate, blocked, transitionProgress } from "../src/page-assets/motion/card.mjs";
 import { directorPlan, readTransitionPlan } from "../src/page-assets/motion/plan.mjs";
 
 const starts = {
@@ -38,7 +38,7 @@ test("the film refuses the same transition settings as the editor before drawing
     " ".repeat(256) + "X", "[]", "{", '{"hold":0}', '{"seed":"2"}', { duration: 1 }, { fit: "cover" }, [], {}];
   const loadMedia = async () => ({ media: { animationReady() {} } });
   for (const type of types) {
-    const names = [...Object.keys(starts[type]), "aspect", "color", "plan", ...(type === "particlemorph" ? ["mode", "word", "backdrop"] : ["fit"])];
+    const names = [...Object.keys(starts[type]), "aspect", "color", "plan", ...(type === "particlemorph" ? ["mode", "word", "backdrop", "fit"] : ["fit"])];
     for (const name of names) for (const value of odd) for (const end of [true, false]) {
       const fields = { [name]: value };
       const links = end ? [{ from: { node: "p", port: "image" }, to: { node: "n", port: "image2" } }] : [];
@@ -151,6 +151,21 @@ test("the last one-way frame reaches its destination and a loop turns at the nea
 const picture = color => "data:image/svg+xml;base64," + Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="' + color + '"/></svg>'
 ).toString("base64");
+
+test("Particle morph uses legacy framing unless an end image and auto fit both apply", async () => {
+  const media = {
+    animationReady() {}, readPicture: src => src,
+    animateFrames(size, draw, { recipe }) { return recipe; },
+  };
+  const frame = async (fields, inp) => (await animate({ type: "particlemorph", fields }, inp, { media })).video;
+  const both = { image: "start", image2: "end" };
+  const legacy = await frame({}, both);
+  assert.equal(legacy.fit, "original");
+  assert.deepEqual(await frame({ fit: "original" }, both), legacy);
+  assert.deepEqual(await frame({ fit: "auto" }, both), { ...legacy, fit: "auto" });
+  assert.equal((await frame({ fit: "auto" }, { image2: "end" })).fit, "auto");
+  assert.deepEqual(await frame({ fit: "auto" }, { image: "start" }), await frame({}, { image: "start" }));
+});
 
 test("one-way motion movies begin and end with the pictures supplied to image and image2", async t => {
   const ffmpeg = await findProgram("ffmpeg");
