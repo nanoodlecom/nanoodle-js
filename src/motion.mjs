@@ -11,7 +11,7 @@ import { readLayout, readPlan, readTransitionPlan } from "./page-assets/motion/p
  * Throw when the film of a step can't be made, as far as that is known.
  * @param {"particles"|"animate2d"|"particlemorph"|"inktransition"} type
  * @param {object} fields as they were saved or brought by a wire
- * @param {{ known: (field: string) => boolean, has: (port: string) => boolean, sources: (port: string) => { node: string, port: string, type: string }[] }} given
+ * @param {{ known: (field: string) => boolean, has: (port: string) => boolean, surePicture?: (port: string) => boolean, sources: (port: string) => { node: string, port: string, type: string, conditional?: boolean }[] }} given
  *   known: whether the value is known by now. sources: the outputs that are wired to a port, and the types of their steps
  */
 export function checkMotion(type, fields, given) {
@@ -22,20 +22,35 @@ export function checkMotion(type, fields, given) {
 function animationPlan(settings, known) {
   try { return readPlan(settings.plan, settings); }
   catch (error) {
-    if (known("path")) throw error;
+    if (known("path") || Object.hasOwn(settings, "path")) throw error;
     // A path that has yet to arrive could be custom. A plan containing points
     // can work in that case, even though it fails with the default drift.
     return readPlan(settings.plan, { ...settings, path: "custom" });
   }
 }
 
-function check(type, fields, { known, has, sources }) {
+function check(type, fields, { known, has, sources, surePicture = has }) {
   const settings = Object.fromEntries(Object.entries(fields).filter(([field]) => known(field)));
+  // A director always returns JSON object text. Its exact keys do not matter
+  // to a scalar control. Give the editor's validator that shape, only in this
+  // preflight copy and only where no unknown plan or effect could hide it.
+  const checkScalarWires = (...controls) => {
+    for (const field of controls) {
+      if (known(field)) continue;
+      const inputs = sources(field);
+      if (inputs.length && inputs.every(source => source.type === "motiondirector" && !source.conditional)) settings[field] = "{}";
+    }
+  };
+  checkScalarWires("aspect");
   // A director writes every motion setting. Other sources can supply a
   // partial plan, so their fallback settings have to work on their own.
   const writers = known("plan") ? [] : sources("plan");
   const complete = writers.length && writers.every(({ type }) => type === "motiondirector");
   if (type === "particlemorph" || type === "inktransition") {
+    checkScalarWires("color");
+    if (known("plan")) checkScalarWires(...Object.keys(readTransitionPlan(type)));
+    if (type === "particlemorph") checkScalarWires("mode", "backdrop");
+    if (type === "inktransition" || (has("image2") && surePicture("image2"))) checkScalarWires("fit");
     transitionPreview({ type, fields: settings }, {
       plan: complete ? readTransitionPlan(type) : settings.plan,
       image2: has("image2"),
@@ -44,9 +59,18 @@ function check(type, fields, { known, has, sources }) {
     return;
   }
 
-  const { layout, clip, aspect, duration, backdrop, color } = settings;
   const isAlone = type === "particles";
+  checkScalarWires("duration");
+  if (!isAlone) {
+    checkScalarWires("backdrop", "color");
+    if (known("plan")) checkScalarWires("path", "size", "travel");
+  }
+  const { layout, clip, aspect, duration, backdrop, color } = settings;
   const plan = isAlone || complete ? null : animationPlan(settings, known);
+  // When an effect might still be "none", a wired particle control might
+  // never be read. A known "none" is handled directly by readParticles.
+  const explicit = typeof settings.effect === "string" && !/^(?:plan)?$/i.test(settings.effect.trim());
+  if (isAlone || (known("effect") && (known("plan") || explicit))) checkScalarWires("density", "cycles", "seed");
   // As long as a plan or an effect can still bring particles, their other settings have to be right.
   const planned = known("plan") ? plan?.effect : "fireflies";
   readParticles(settings, known("effect") ? undefined : "fireflies", isAlone, planned);

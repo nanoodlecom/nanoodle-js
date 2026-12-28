@@ -8,6 +8,7 @@
 - **Motion director** can edit a Particle morph or Ink transition plan in one chat request. Set `target` to the step type. Directors without a target default to Animate 2D. The executor checks the target and known plan settings before paid work.
 
 ### Fixed
+- A Motion director wired to an individual film setting such as `size` or `fit` could pay for an edit before the film rejected it. The executor now catches these wires before spending when the film is certain to use the setting.
 - A blank or malformed Motion director target now stops the estimate and the run before any paid request, even when another step supplies the plan. A valid target override can repair a saved workflow.
 - A workflow could hang after Chromium exited if one of its helpers kept a pipe open. Game, Draw 2D, Build 3D and steps that draw in Chromium now finish cleanup even after a failed or canceled start.
 - Chromium steps retry temporary profile cleanup if a helper is still writing files when the step times out.

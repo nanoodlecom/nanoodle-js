@@ -529,6 +529,15 @@ export class Workflow {
     const isJoined = (n) => n.type === "tts" && textsToSpeak({ type: n.type, fields: { model: modelOf(n) } }, spokenText(n), { catalog }).length > 1;
     // A game can lack each of its pictures.
     const isSure = ({ from: { node, port } }) => { const source = byId.get(node); return isCertain(source) && source.type !== "game" && !canOmitOutput(source, port); };
+    // A wire to a picture port can be present without a picture. An optional
+    // upload that gets its own picture at run time can still be left blank.
+    const surePicture = (link) => {
+      if (!isSure(link)) return false;
+      const { node, pending } = settled.get(link.from.node);
+      if (node.type !== "upload") return true;
+      if (pending.has("image")) return !optionalNode(node) && !pending.has("optional");
+      return String(node.fields.image ?? "").trim() !== "";
+    };
     // A Decide or Compare can pass on nothing but its answer, an optional text can be blank, and an endpoint can return something else.
     const bringsText = (wire) => {
       const source = byId.get(wire.from.node), text = textOf(wire);
@@ -582,6 +591,7 @@ export class Workflow {
       const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, link: (port) => linkAt(n.id, port),
         meshes: (port) => wiredMeshes(wires.filter((l) => l.to.port === port && brings(l)), (id) => byId.get(id), (id) => (inbound.get(id).length ? null : fields.get(id))), picture: () => knownPicture(n.id, pictures), pending: later, catalog,
         spoken: spokenBy(n), taken: new Set(outbound.get(n.id).map((l) => l.from.port)), textWired: outbound.get(n.id).some((l) => l.from.port === "text"),
+        surePicture: (port) => wires.some((link) => link.to.port === port && surePicture(link)),
         sources: (port) => sourcesOf(inbound.get(n.id), port, (id) => byId.get(id), (id) => settled.get(id).node.fields, isCertain) };
       try {
         if (NODE_TYPES[n.type].network && !opensAll) {
