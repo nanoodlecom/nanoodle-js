@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.28.0 (2026-12-28)
+
+### Added
+- Library callers can set `hostMedia` on a workflow to provide temporary HTTPS links for wired files when a model requires a public URL. This lets a host connect uploads and files made during a run to steps such as Clean voice, Split song and Sound for video. The CLI and workflows without this option keep the existing public link checks.
+
 ## 0.27.0 (2026-12-28)
 
 ### Added

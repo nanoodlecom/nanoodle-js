@@ -254,6 +254,11 @@ export interface ClientOptions {
 }
 
 export interface WorkflowOptions extends ClientOptions {
+  /**
+   * Supply a public HTTPS link for a wired file or URL only when its model requires one.
+   * The caller validates the media, hosts it and decides when to revoke access.
+   */
+  hostMedia?: ((input: { nodeId: string; type: string; port: string; value: string; signal: AbortSignal }) => string | Promise<string>) | undefined;
   /** NanoGPT key. Left out: the NANOGPT_API_KEY variable. null: no key. */
   apiKey?: string | null | undefined;
   /** What the models support. Without it nothing model-specific is checked before the run. */

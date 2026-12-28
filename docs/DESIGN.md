@@ -50,12 +50,21 @@ Hello — reader!
 | `apiKey` | the variable `NANOGPT_API_KEY` | Provider key. `null` means no key, and the variable is not read. |
 | `baseUrl` | `https://nano-gpt.com` | Provider address. The library does not read `NANOGPT_BASE_URL`; the command line does. |
 | `catalog` | none | `{ chat, image, video, audio, model3d, decision }`, lists of [models](SPEC-engine.md#catalogs). A run downloads a list only when a step [needs the entry](SPEC-engine.md#when-a-run-asks-for-a-list) of a model that is not in it. |
+| `hostMedia` | none | Function that supplies a public HTTPS link when a model can only open a wired file by link. |
 | `payment` | none | Function that gets an invoice, for [paying per run](../README.md#no-account-at-all-pay-per-run-in-nano-x402). |
 | `fetch` | the built-in one | Your own `fetch`, for tests or proxies. |
 | `timeouts` | `submit` 1800000, `video` none, `audio` 300000, `model3d` 1500000, `transcribe` 1800000 | Milliseconds. `submit` is for one request that can bill, the others for a whole job. |
 | `pollIntervals` | `video` and `model3d` 5000, `audio`, `transcribe` and `x402` 3000 | Milliseconds between status checks. |
 | `maxPollFailures` | 60 | Status checks in a row that may fail before a job is given up. |
 | `quiet` | `false` | Do not print warnings. They are in `loadWarnings` and in the result. |
+
+#### Hosting a wired file
+
+Only a library caller can set `hostMedia`. The command line and the saved graph cannot enable it. Without it, an input that requires a public link rejects a known file before a run can spend anything.
+
+The function receives `{ nodeId, type, port, value, signal }` on the consuming step. Return a public HTTPS URL, or a promise of one. The function can check and reuse an existing link or publish the bytes under a temporary link. The caller must check the origin and contents, keep the link readable while the job runs, and revoke it afterwards. The provider may read the file more than once. Split song and Sound for video also read the link through the workflow’s `fetch` to measure the file. Respect the step’s abort signal and keep private URLs out of errors.
+
+The preflight and the runner use the same model and port checks. Only the runner calls the function, once for each selected input that requires a link. For example, Clean voice uses the audio when both audio and video are connected. A model that takes audio inline keeps receiving the file. Settings, other wires and the source step’s output keep their original values.
 
 ### Run options
 

@@ -48,8 +48,8 @@ import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
 import { needsVideoList } from "./video-jobs.mjs";
 import { videoTransitionEffect, videoOverlap } from "./video-transition-options.mjs";
 import { checkOverlayStart, NO_LOWER, NO_UPPER } from "./video-overlay.mjs";
-import { checkQuote, checkVideoPorts, checkVideoWires, shotsForPrompt, videoEntry } from "./video-reference.mjs";
-import { checkVoiceSample } from "./voice-sample.mjs";
+import { JSON_PORTS, checkQuote, checkVideoPorts, checkVideoWires, shotsForPrompt, videoEntry } from "./video-reference.mjs";
+import { checkVoiceSample, sampleKey } from "./voice-sample.mjs";
 
 const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio input";
 
@@ -187,9 +187,10 @@ export function deliveredLists(inp) {
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, meshes?: (port: string) => string[], picture?: () => object, surePicture?: (port: string) => boolean, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean, sources?: (port: string) => object[] }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, hostPort?: (port: string) => void, meshes?: (port: string) => string[], picture?: () => object, surePicture?: (port: string) => boolean, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean, sources?: (port: string) => object[] }} given
  *   media: what a port will carry, where the graph already holds it.
  *   link: whether a port brings a "file", a "drawn" picture, an "http" or an "https" link or "words", where that is known (link-only.mjs).
+ *   hostPort: note which wires the caller must give a public link before this step sends its request.
  *   meshes: the kinds of 3D file that input steps bring to a port, "" where nobody knows.
  *   picture: what is known of the picture on the port `image` (known-picture.mjs).
  *   surePicture: whether an input is certain to receive a picture, even before the run.
@@ -200,10 +201,16 @@ export function deliveredLists(inp) {
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, meshes = () => [], picture = () => ({}), surePicture, spoken, pending = new Set(), catalog = null, textWired = false, sources = () => [] }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, hostPort, meshes = () => [], picture = () => ({}), surePicture, spoken, pending = new Set(), catalog = null, textWired = false, sources = () => [] }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
+  // Only the checks for ports whose model needs a public link ask for one. Never publish a setting or JSON text.
+  const requiredLink = (port) => {
+    if (!hostPort || !has(port) || port === "url" || JSON_PORTS.includes(port)) return link(port);
+    hostPort(port);
+    return "https";
+  };
   const count = (...families) => [...ports].filter(([port, ok]) => ok && families.some((re) => re.test(port))).length;
   // A wire decides the value even when it delivers a blank; only an unwired port falls back to the field.
   const hasPortOrField = (name) => !known(name) || (ports.get(name) ?? filled(f[name]));
@@ -247,16 +254,17 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
       if (row) checkNeeds(type, row);
       checkQuote(entry, opts);
       checkVideoWires(type, entry, opts, wired, { values: media, fields: f, hasPrompt: hasPortOrField("prompt") });
-      checkVideoLinks(type, entry, opts, wired, link);
+      checkVideoLinks(type, entry, opts, wired, requiredLink);
     });
   }
-  checkLinks(type, node, { has, known, link, catalog });
-  if (type === "music" && known("model")) checkMusicFiles(node, { has, known, link: (port) => link(port) ?? textKind(media.get(port)), catalog });
-  if (type !== "model3d" || known("model")) checkMeshes({ type, name: node.name }, modelId({ type, fields: f }), { ports: ports.keys(), meshes, link, catalog });
+  checkLinks(type, node, { has, known, link: requiredLink, catalog });
+  if (type === "music" && known("model")) checkMusicFiles(node, { has, known, link: (port) => requiredLink(port) ?? textKind(media.get(port)), catalog });
+  if (type !== "model3d" || known("model")) checkMeshes({ type, name: node.name }, modelId({ type, fields: f }), { ports: ports.keys(), meshes, link: requiredLink, catalog });
   if (type === "tts" && known("model")) {
     const text = spoken ?? (known("prompt") ? f.prompt : null);
     checkSpeechTexts(textsToSpeak({ ...node, type }, String(text ?? ""), { catalog }));
-    checkVoiceSample(modelId(node), { wired: has("audio"), link: link("audio"), fields: known("extraJson") ? f : undefined, catalog });
+    const model = modelId(node), hosted = hostPort && has("audio") && sampleKey(model, catItem(catalog, "audio", model))?.link;
+    checkVoiceSample(model, { wired: has("audio"), link: hosted ? requiredLink("audio") : link("audio"), fields: known("extraJson") ? f : undefined, catalog });
   }
   if (type === "composite" && countPictures(count(EDIT_IMG_RE), lists).likely < 2) throw missing("Connect at least two pictures.");
   if (type === "combine" && count(CLIP_PORT_RE, VID_PORT_RE) < 2) throw missing("wire at least two clips to combine");

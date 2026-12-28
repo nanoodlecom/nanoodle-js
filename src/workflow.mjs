@@ -251,7 +251,8 @@ function assertConcurrency(value) {
 export class Workflow {
   /**
    * @param {object} graphData parsed noodle-graph.json
-   * @param {{ apiKey?, payment?, baseUrl?, fetch?, pollIntervals?, timeouts?, maxPollFailures?, quiet?, catalog?, parts? }} [opts]
+   * @param {{ apiKey?, payment?, baseUrl?, fetch?, pollIntervals?, timeouts?, maxPollFailures?, quiet?, catalog?, parts?, hostMedia? }} [opts]
+   *   hostMedia: optional function that gives a wired file a public HTTPS link for a model that requires one
    *   parts: a PaidParts of the caller's own, to be shared by workflows, or a PartsFolder, which outlives the process
    *   quiet: do not print warnings; read them from loadWarnings and the run's result
    *   catalog: opt-in raw model-catalog arrays ({ chat, image, video, audio, model3d, decision }) enabling
@@ -262,6 +263,7 @@ export class Workflow {
     const { nodes, links, warnings, issues } = materialize(graphData);
     this.graph = { nodes, links };
     this.catalog = opts.catalog || null;
+    this._hostMedia = typeof opts.hostMedia === "function" ? opts.hostMedia : null;
     /**
      * Prompt character caps learned from live 400s ("kind:id" → cap), on top of the probed table in
      * prompt-caps.mjs. Per-instance and in-memory: a run that hits an unknown model's limit teaches
@@ -388,7 +390,7 @@ export class Workflow {
       }
       if (plan.sounds.length && !controller.signal.aborted) await checkSounds(plan.sounds, controller.signal);
       ran = await executeGraph({
-        client: this.client, catalog, promptCaps: this._promptCaps, parts: this._parts, warn: (message) => this._say(message),
+        client: this.client, catalog, hostMedia: this._hostMedia, promptCaps: this._promptCaps, parts: this._parts, warn: (message) => this._say(message),
         plan, controller, maxConcurrency, onProgress,
       });
     } finally {
@@ -589,6 +591,7 @@ export class Workflow {
       // The ports of a 3D step show the sides of the saved model.
       const sides = n.type === "model3d" && forNode(n.id, () => moveViews(Object.fromEntries(ports), fields.get(n.id).model, own.model, catalog));
       const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, link: (port) => linkAt(n.id, port),
+        hostPort: this._hostMedia ? () => {} : null, // check only, never host a file before its step runs
         meshes: (port) => wiredMeshes(wires.filter((l) => l.to.port === port && brings(l)), (id) => byId.get(id), (id) => (inbound.get(id).length ? null : fields.get(id))), picture: () => knownPicture(n.id, pictures), pending: later, catalog,
         spoken: spokenBy(n), taken: new Set(outbound.get(n.id).map((l) => l.from.port)), textWired: outbound.get(n.id).some((l) => l.from.port === "text"),
         surePicture: (port) => wires.some((link) => link.to.port === port && surePicture(link)),
