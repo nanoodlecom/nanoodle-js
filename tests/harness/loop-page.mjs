@@ -11,7 +11,7 @@ import { abortReason } from "../../src/deadline.mjs";
 import { NanoodleError } from "../../src/errors.mjs";
 import { chatLimit, pickedEffort } from "../../src/makers.mjs";
 import { makerJob } from "../../src/nodes.mjs";
-import { Cdp, chromiumClosed, ENDS_WITH_US, findChromium, lockIn, waitForDevTools } from "../../src/chromium.mjs";
+import { Cdp, chromiumClosed, ENDS_WITH_US, findChromium, lockIn, REMOVE_PROFILE, waitForDevTools } from "../../src/chromium.mjs";
 
 export const LOOP_PAGE = readFileSync(new URL("../../src/page-assets/makers/page.html", import.meta.url), "utf8");
 const ADDRESS = "http://makers.invalid/";
@@ -45,7 +45,7 @@ export async function openLoop(html, signal) {
     ws?.close();
     child.kill("SIGKILL");
     await exited;
-    rmSync(profile, { recursive: true, force: true });
+    rmSync(profile, REMOVE_PROFILE);
   })();
   try {
     ws = new WebSocket(await waitForDevTools(child, signal, "loop"));

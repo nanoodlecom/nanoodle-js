@@ -142,6 +142,10 @@ export const lockIn = (profile) => (profile.length + "/org.chromium.Chromium.XXX
  */
 export const ENDS_WITH_US = { flags: ["--remote-debugging-pipe"], pipes: ["pipe", "pipe"] };
 
+// A helper can still write a file between reading the directory and removing
+// it. Retry transient errors after 50, 100 and 150 ms. Success adds no delay.
+export const REMOVE_PROFILE = { recursive: true, force: true, maxRetries: 3, retryDelay: 50 };
+
 /**
  * Node waits for every pipe to close before emitting "close". A Chrome helper
  * can inherit stderr or a debugging pipe and outlive the browser. Only after
@@ -175,7 +179,7 @@ async function openPage(step, site, signal) {
     server?.close();
     server?.closeAllConnections();
     await exited;
-    await fsp.rm(profile, { recursive: true, force: true }).catch(() => {});
+    await fsp.rm(profile, REMOVE_PROFILE).catch(() => {});
   })();
   try {
     server = await serve(site);

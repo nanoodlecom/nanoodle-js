@@ -8,6 +8,7 @@
 
 ### Fixed
 - A workflow could hang after Chromium exited if one of its helpers kept a pipe open. Game, Draw 2D, Build 3D and steps that draw in Chromium now finish cleanup even after a failed or canceled start.
+- Chromium steps retry temporary profile cleanup if a helper is still writing files when the step times out.
 
 ## 0.25.0 (2026-12-27)
 

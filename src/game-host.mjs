@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { abortReason } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { Cdp, chromiumClosed, ENDS_WITH_US, findChromium, lockIn, missingChromium, waitForDevTools } from "./chromium.mjs";
+import { Cdp, chromiumClosed, ENDS_WITH_US, findChromium, lockIn, missingChromium, REMOVE_PROFILE, waitForDevTools } from "./chromium.mjs";
 
 const ADDRESS = "http://game.invalid/", PLAY_TIMEOUT_MS = 120_000;
 /** Characters of the files in one page. Chromium drops the connection at a message of 100 MB, and the page goes out in base64: 78.6 million characters, with the game itself. */
@@ -36,7 +36,7 @@ export async function openGameHost({ signal = new AbortController().signal, step
     try { ws?.close(); } catch { /* gone */ }
     try { child?.kill("SIGKILL"); } catch { /* gone */ }
     await exited;
-    await rm(profile, { recursive: true, force: true }).catch(() => {});
+    await rm(profile, REMOVE_PROFILE).catch(() => {});
   })();
   const pages = new Map(); // session → its page
   let cdp;

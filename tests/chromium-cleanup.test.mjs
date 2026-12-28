@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import { existsSync } from "node:fs";
+import files from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { PassThrough } from "node:stream";
 import test from "node:test";
@@ -40,6 +41,7 @@ function browser(t) {
   const chrome = process.env.NANOODLE_CHROME, socket = globalThis.WebSocket;
   process.env.NANOODLE_CHROME = process.execPath;
   globalThis.WebSocket = Socket;
+  const remove = t.mock.method(files, "rm");
   const spawn = t.mock.method(childProcess, "spawn", (_, args) => {
     started.resolve(args.find(arg => arg.startsWith("--user-data-dir=")).slice("--user-data-dir=".length));
     return child;
@@ -47,19 +49,20 @@ function browser(t) {
   syncBuiltinESMExports();
   t.after(() => {
     spawn.mock.restore();
+    remove.mock.restore();
     syncBuiltinESMExports();
     globalThis.WebSocket = socket;
     if (chrome === undefined) delete process.env.NANOODLE_CHROME;
     else process.env.NANOODLE_CHROME = chrome;
   });
-  return { child, pipes, started: started.promise, killed: killed.promise };
+  return { child, pipes, remove, started: started.promise, killed: killed.promise };
 }
 
 for (const step of ["game", "lettering"]) {
   for (const mode of ["success", "abort", "failure"]) {
     test(step + " releases inherited Chromium pipes after " + mode, async t => {
       t.mock.timers.enable({ apis: ["setTimeout"] });
-      const { child, pipes, started, killed } = browser(t);
+      const { child, pipes, remove, started, killed } = browser(t);
       const caller = new AbortController(), reason = new Error("canceled");
       const run = step === "game" ? openGameHost({ signal: caller.signal }).then(host => host.close())
         : withChromium(step, caller.signal, ({ open }) => open({ page: "test.html", api: "test", files: new Map() }));
@@ -80,6 +83,10 @@ for (const step of ["game", "lettering"]) {
       if (mode === "success") await run;
       else if (mode === "abort") await assert.rejects(run, error => error === reason);
       else await assert.rejects(run, { code: "missing-tool", message: step === "game" ? /sandbox/i : /exited/ });
+      // A helper creating one last file can make the final rmdir fail with ENOTEMPTY.
+      assert.deepEqual(remove.mock.calls.map(call => call.arguments), [
+        [profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }],
+      ]);
       assert.ok(!existsSync(profile));
     });
   }
