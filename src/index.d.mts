@@ -506,6 +506,7 @@ export interface Estimate {
 
 /**
  * What a run is likely to cost, from saved catalogs. Sends nothing.
+ * Throws NanoodleError with code `invalid-setting` for an invalid Motion director target.
  * `strict`: a guessed step counts as unpriced, for servers that charge others.
  */
 export function estimateGraphCost(graph: { nodes: any[]; links?: any[] }, catalogs?: Catalog, options?: { strict?: boolean }): Estimate;

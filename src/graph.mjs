@@ -231,7 +231,7 @@ export function sourcesOf(links, port, stepOf, fieldsOf, isCertain = () => true)
     const step = stepOf(from.node);
     const source = { ...from, type: step.type };
     if (step.type === "motiondirector") {
-      if (isCertain(step)) source.target = fieldsOf(from.node).target ?? "animate2d";
+      if (isCertain(step)) source.target = fieldsOf(from.node).target;
       else source.conditional = true;
     }
     return source;

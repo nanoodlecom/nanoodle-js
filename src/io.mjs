@@ -357,6 +357,7 @@ export function deriveSettings(graph) {
       const isSet = (field) => String(n.fields[field] ?? "") !== "";
       if ((s.onlySet && !isSet(s.f)) || s.unlessSet?.every((field) => isSet(field) || wires.fed(n.id, field))) continue;
       const cur = n.fields[s.f];
+      const hasValue = n.type === "motiondirector" && s.f === "target" ? cur !== undefined : cur != null && String(cur) !== "";
       const fallback = s.kind === "number" && preset[s.f] != null ? String(preset[s.f]) : preset[s.f] ?? s.def;
       // vframes frames is shape-affecting — never offer a floor below the highest wired frameK
       const min = (n.type === "vframes" && s.f === "frames")
@@ -364,7 +365,7 @@ export function deriveSettings(graph) {
         : s.min;
       out.push({
         key: `${n.id}.${s.f}`, nodeId: n.id, field: s.f, kind: s.kind, label: s.label,
-        def: cur != null && String(cur) !== "" ? cur : fallback,
+        def: hasValue ? cur : fallback,
         ...(s.options ? { options: [...s.options] } : {}),
         ...(s.open ? { open: true } : {}),
         ...(min != null ? { min } : {}),

@@ -46,7 +46,8 @@ test("a local transition cannot feed a public-link-only video step", async () =>
   }
 });
 
-const scatter = (before, after) => '--- a/motion.json\n+++ b/motion.json\n@@\n-  "scatter": ' + before + ',\n+  "scatter": ' + after + ',';
+const edit = (key, before, after) => `--- a/motion.json\n+++ b/motion.json\n@@\n-  "${key}": ${before},\n+  "${key}": ${after},`;
+const scatter = (before, after) => edit("scatter", before, after);
 
 test("chained directors use the effective target during planning and execution without changing the saved graph", async () => {
   const { calls, opts } = stubProvider({ a: { text: scatter(83, 50) }, b: { text: scatter(50, 80) } });
@@ -63,4 +64,44 @@ test("a director that might skip is checked when its plan actually arrives", asy
   const graph = graphOf([director("a", "particlemorph", { onError: "skip" }), director("b", "inktransition")], ["a.text > b.plan"]);
   await assert.rejects(Workflow.fromJSON(graph, opts).run(), { code: "invalid-setting", message: /matching animation/ });
   assert.deepEqual(calls.map(({ body }) => body.model), ["a"]);
+});
+
+test("only a missing target defaults to Animate 2D, including when the plan has yet to arrive", async () => {
+  const { calls, opts } = stubProvider();
+  const catalog = { chat: [{ id: "d", pricing: { prompt: 1, completion: 2 } }] };
+  const invalid = { code: "invalid-setting", nodeId: "d" };
+  const wired = (target, more) => Workflow.fromJSON(graphOf([
+    ["w", "llm", { prompt: "Describe a plan", model: "m" }], director("d", target, more),
+  ], ["w.text > d.plan"]), opts);
+  const valid = wired("animate2d");
+  for (const target of [null, "", " \t\n", ["inktransition"], [], {}, true, 3, "particles", new String("animate2d")]) {
+    const saved = wired(target);
+    assert.equal(saved.settings.find(s => s.key === "d.target").def, target);
+    for (const strict of [false, true]) for (const catalogs of [{}, catalog]) {
+      assert.throws(() => estimateGraphCost(saved.graph, catalogs, { strict }), invalid);
+    }
+    await assert.rejects(saved.run(), invalid);
+    await assert.rejects(wired(target, { onError: "skip" }).run(), invalid);
+    await assert.rejects(valid.run({}, { settings: { "d.target": target } }), invalid);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("a malformed saved target can be repaired by an override, and every valid selection keeps its own plan", async () => {
+  for (const [target, key, original] of [["animate2d", "cycles", 1], ["particlemorph", "scatter", 83], ["inktransition", "detail", 74]]) {
+    const text = edit(key, original, 2);
+    const { calls, opts } = stubProvider({ d: { text } });
+    const padded = " " + target.toUpperCase() + " ";
+    const saved = Workflow.fromJSON(graphOf([director("d", padded)]), opts);
+    const broken = Workflow.fromJSON(graphOf([director("d", null)]), opts);
+    assert.equal(estimateGraphCost(saved.graph).unpriced, 1);
+    assert.equal(JSON.parse((await saved.run()).outputs.d)[key], 2);
+    assert.equal(JSON.parse((await broken.run({}, { settings: { "d.target": padded } })).outputs.d)[key], 2);
+    assert.equal(JSON.parse((await RUNNERS.motiondirector(saved.graph.nodes[0], {}, {
+      patchling: () => import("../src/patchling/index.js"),
+      chat: async () => text,
+    })).text)[key], 2);
+    await assert.rejects(broken.run(), { code: "invalid-setting", nodeId: "d" });
+    assert.equal(calls.length, 2);
+  }
 });

@@ -5,6 +5,7 @@
 import { NanoodleError } from "./errors.mjs";
 import { RUN_IF } from "./branches.mjs";
 import { MOTION_STEPS } from "./io-specs.mjs";
+import { directorTarget } from "./values.mjs";
 
 const isMotionStep = ({ type }) => MOTION_STEPS.includes(type);
 
@@ -31,9 +32,9 @@ export function checkMotionTargets(type, fields, sources) {
       throw new NanoodleError("Connect Motion director to Motion plan.", { code: "invalid-input" });
     }
   }
-  const target = type === "motiondirector" ? fields.target ?? "animate2d" : type;
+  const target = type === "motiondirector" ? directorTarget(fields.target) : type;
   for (const source of sources("plan")) {
-    if (directed(source) && (source.target ?? "animate2d") !== target) {
+    if (directed(source) && directorTarget(source.target, source.node) !== target) {
       throw new NanoodleError("Choose the matching animation in Motion director before running.", { code: "invalid-setting" });
     }
   }

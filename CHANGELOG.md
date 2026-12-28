@@ -4,11 +4,17 @@
 
 ### Added
 - **Particle morph** (`particlemorph`) turns a picture into sparks that form a word or a second picture. **Ink transition** (`inktransition`) reveals a second picture through a spreading ink edge. Both make silent MP4s locally with Chromium and FFmpeg. They include sample artwork and support one-way playback and loops.
-- **Motion director** can edit a Particle morph or Ink transition plan in one chat request. Set `target` to the step type. Existing directors default to Animate 2D. The executor checks the target and known plan settings before paid work.
+- **Motion director** can edit a Particle morph or Ink transition plan in one chat request. Set `target` to the step type. Directors without a target default to Animate 2D. The executor checks the target and known plan settings before paid work.
 
 ### Fixed
+- A blank or malformed Motion director target now stops the estimate and the run before any paid request, even when another step supplies the plan. A valid target override can repair a saved workflow.
 - A workflow could hang after Chromium exited if one of its helpers kept a pipe open. Game, Draw 2D, Build 3D and steps that draw in Chromium now finish cleanup even after a failed or canceled start.
 - Chromium steps retry temporary profile cleanup if a helper is still writing files when the step times out.
+
+## 0.25.1 (2026-12-28)
+
+### Fixed
+- Motion director now refuses unsupported targets before a paid request. A workflow saved for Ink transition or Particle morph with an empty starting plan could buy an Animate 2D edit. That release required the Nanoodle editor for those transitions.
 
 ## 0.25.0 (2026-12-27)
 
