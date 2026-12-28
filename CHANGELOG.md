@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.1 (2026-12-28)
+
+### Fixed
+- Motion director now refuses unsupported targets before a paid request. A workflow saved for Ink transition or Particle morph with an empty starting plan could buy an Animate 2D edit. Use the Nanoodle editor for those transitions.
+
 ## 0.25.0 (2026-12-27)
 
 ### Added

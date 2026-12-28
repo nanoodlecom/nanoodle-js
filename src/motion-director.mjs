@@ -13,7 +13,11 @@ function refuse(check, code) {
 const filled = (value) => String(value ?? "").trim() !== "";
 
 /** Throw for what the step is sure to refuse, before it or an earlier step is paid for. `known`: is the value of this field decided? */
-export function checkDirector({ plan, prompt, model }, known) {
+export function checkDirector({ target = "animate2d", plan, prompt, model }, known) {
+  // A blank plan is valid for several animation types. Never buy an Animate 2D edit for another type.
+  if (target !== "animate2d") {
+    throw new NanoodleError("Motion director in this executor can only edit Animate 2D plans. Use the Nanoodle editor for transitions.", { code: "invalid-setting" });
+  }
   if (known("plan")) refuse(() => readPlan(plan), "invalid-setting");
   if (known("prompt")) refuse(() => checkDirection(prompt ?? ""), filled(prompt) ? "invalid-input" : "missing-input");
   if (known("model")) refuse(() => checkDirection(undefined, model ?? ""), filled(model) ? "invalid-setting" : "no-model");
