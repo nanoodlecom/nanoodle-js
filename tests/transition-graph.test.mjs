@@ -10,7 +10,9 @@ const director = (id, target, more) => [id, "motiondirector", { model: id, targe
 test("transitions are local video steps and only the director adds a chat estimate", () => {
   for (const type of films) {
     const film = ["f", type, { plan: { duration: 2 } }], graph = materialize(graphOf([film]));
-    assert.equal(typeof RUNNERS[type], "function");
+    assert.equal(graph.nodes[0].type, "transitionimage");
+    assert.equal(graph.nodes[0].fields.effect, type);
+    assert.equal(typeof RUNNERS[graph.nodes[0].type], "function");
     assert.deepEqual(deriveInputs(graph), []);
     assert.deepEqual(deriveOutputs(graph)[0].ports, [{ name: "video", type: "video" }]);
     assert.equal(deriveSettings(graph).find(({ field }) => field === "plan").def, '{"duration":2}');
@@ -22,6 +24,22 @@ test("transitions are local video steps and only the director adds a chat estima
     const estimate = estimateGraphCost(directed, { chat: [{ id: "d", pricing: { prompt: 1, completion: 2 } }] });
     assert.deepEqual(estimate.items.map(({ nodeId }) => nodeId), ["d"]);
     assert.equal(estimate.usd, 0.001951);
+  }
+});
+
+test("the two old picture fit controls stay independent after a round trip", () => {
+  for (const [type, value, key, other] of [["particlemorph", "auto", "morphFit", "fit"], ["inktransition", "contain", "fit", "morphFit"]]) {
+    const graph = graphOf([["u", "upload"], ["f", type, { fit: value }]], ["u.image > f.image2"]);
+    const loaded = materialize(graph);
+    const film = loaded.nodes.find(n => n.id === "f");
+    assert.equal(film.fields[key], value);
+    assert.equal(film.fields[other], undefined);
+    assert.equal(deriveSettings(loaded).find(row => row.key === "f." + key).def, value);
+    assert.deepEqual(graph.nodes.find(n => n.id === "f").fields, { fit: value });
+    film.fields[other] = key === "fit" ? "original" : "cover";
+    film.fields.effect = films.find(effect => effect !== type);
+    const saved = materialize({ nodes: loaded.nodes, links: loaded.links });
+    assert.deepEqual(saved.nodes.find(n => n.id === "f").fields, film.fields);
   }
 });
 

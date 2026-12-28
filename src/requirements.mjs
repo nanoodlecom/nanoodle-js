@@ -46,6 +46,7 @@ import { savedDrawing } from "./saved-drawing.mjs";
 import { choiceOptions, jsNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
 import { needsVideoList } from "./video-jobs.mjs";
+import { videoTransitionEffect, videoOverlap } from "./video-transition-options.mjs";
 import { checkOverlayStart, NO_LOWER, NO_UPPER } from "./video-overlay.mjs";
 import { checkQuote, checkVideoPorts, checkVideoWires, shotsForPrompt, videoEntry } from "./video-reference.mjs";
 import { checkVoiceSample } from "./voice-sample.mjs";
@@ -61,6 +62,7 @@ const REQUIRED_PORTS = {
   vedit: { video: VIDEO },
   vframes: { video: VIDEO },
   trimvideo: { video: VIDEO },
+  transitionvideo: { video: "Connect the first clip.", video2: "Connect the second clip." },
   overlayvideo: { video: NO_LOWER, top: NO_UPPER },
   extractaudio: { video: VIDEO },
   soundtrack: { video: VIDEO, audio: AUDIO },
@@ -206,7 +208,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   // A wire decides the value even when it delivers a blank; only an unwired port falls back to the field.
   const hasPortOrField = (name) => !known(name) || (ports.get(name) ?? filled(f[name]));
 
-  if (MOTION_STEPS.includes(type)) checkMotionTargets(type, f, sources);
+  if (MOTION_STEPS.includes(type)) checkMotionTargets(type, f, sources, known("effect"));
   if (type === "motiondirector") checkDirector(f, (field) => known(field) && !ports.has(field));
   const spec = NODE_TYPES[type];
   if (spec?.network && !spec.defaultModel && known("model") && !filled(f.model)) {
@@ -340,6 +342,10 @@ function checkHeldMedia(type, f, { media, ports, known, catalog }) {
   if (type === "llm" && held("document")) {
     const typed = (field) => (known(field) ? String(f[field] ?? "").trim() : "");
     checkKnownRequest(held("document"), typed("prompt"), [typed("system"), ...["audio", "video"].map((port) => held(port).slice(held(port).indexOf(",") + 1))]);
+  }
+  if (type === "transitionvideo") {
+    if (known("effect")) videoTransitionEffect(f.effect);
+    if (known("duration")) videoOverlap(f.duration);
   }
   if (type === "overlayvideo" && known("start")) checkOverlayStart(f.start, held("video"));
   if (known("model")) checkHeldLength({ type, fields: f }, media, catalog);

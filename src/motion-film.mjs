@@ -4,7 +4,7 @@ import { filmOf } from "./page-film.mjs";
 
 /**
  * A silent MP4 as a data: URL.
- * @param {"particles"|"animate2d"|"particlemorph"|"inktransition"} type
+ * @param {"particles"|"animate2d"|"transitionimage"} type
  * @param {object} fields the settings of the step, which motion.mjs has checked
  * @param {{ image?: any, image2?: any, background?: any }} pictures
  */

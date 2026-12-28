@@ -289,8 +289,8 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 code, also on a picture), **depthshift** (a picture with a depth map into a moving video),
 **lettering** (words cut from cloth or any picture), **vlettering** (words that move, alone
 or over a clip), **particles** (a loop of moving lights), **animate2d** (a picture or a sprite
-sheet that moves along a path), **particlemorph** (sparks that form a word or a second picture)
-and **inktransition** (ink that reveals another picture) are local too. They need no key.
+sheet that moves along a path), **transitionimage** (sparks or ink between images) and
+**transitionvideo** (a crossfade or wipe between clips) are local too. They need no key.
 
 **compare** answers yes or no without a model: is the number in a text high enough, or is a
 word in it. Wire its `yes` or `no` into `runIf`, a port of almost every step, and that step
@@ -448,7 +448,7 @@ Save this as `bloom.json`. A butterfly breaks into sparks that spell **BLOOM**.
 ```json
 {
   "nodes": [
-    { "id": "film", "type": "particlemorph", "fields": { "playback": "once", "duration": 3 } }
+    { "id": "film", "type": "transitionimage", "fields": { "effect": "particlemorph", "playback": "once", "duration": 3 } }
   ],
   "links": []
 }
@@ -458,20 +458,31 @@ Save this as `bloom.json`. A butterfly breaks into sparks that spell **BLOOM**.
 npx nanoodle run bloom.json --out ./bloom
 ```
 
-Both `particlemorph` and `inktransition` make a silent MP4 locally with Chromium and FFmpeg.
+**Transition image** (`transitionimage`) makes a silent MP4 locally with Chromium and FFmpeg.
+Set `effect` to `particlemorph` (default) or `inktransition`. Try the same graph with
+`--set film.effect=inktransition`.
 Wire pictures to `image` and `image2` for the start and end, or leave either open to try the
 built-in artwork. In Particle morph an end picture replaces the `word`. With an end picture,
-set `fit` to `auto` to center the visible subject in each picture. Older workflows keep their
+set `morphFit` to `auto` to center the visible subject in each picture. Older workflows keep their
 transparent margins with the default `original` setting. In Ink transition try
 `"direction": "center"` to spread the ink from the middle. Set `playback` to `loop` for a return trip.
 
-You can also give either step a partial JSON `plan`, such as `{"hold":15}` to pause at each end
-for 15 percent of each pass. To ask a model for a plan, set `motiondirector.target` to the receiving
-step's type (`animate2d`, `particlemorph` or `inktransition`) and wire its `text` to `plan`.
+You can also give either effect a partial JSON `plan`, such as `{"hold":15}` to pause at each end
+for 15 percent of each pass. To ask a model for a plan, set `motiondirector.target` to the selected
+effect (`particlemorph` or `inktransition`) and wire its `text` to `plan`.
 Omitting `target` selects Animate 2D. A blank or invalid target stops the estimate and run before any paid request.
 The director makes one paid chat request. It edits the motion settings with Patchling and
 leaves the artwork on the local step.
 [Transition settings](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#particle-morph-and-ink-transition)
+
+Old `particlemorph` and `inktransition` steps still run. They load as `transitionimage` with
+the matching `effect` and keep their original output names.
+
+**Transition video** (`transitionvideo`) joins clips on `video` and `video2`. Set `effect` to
+`crossfade` (default), `wipeleft`, `wiperight`, `wipeup` or `wipedown`. The sound fades over the
+same overlap. Set `duration` to 0.1 through 10 seconds (default 1). Short clips reduce the
+overlap automatically. Two 3-second clips with a 1-second overlap make a 5-second MP4.
+This step runs locally with FFmpeg. Use `combine` for straight cuts.
 and [plan formats](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-motion-diff.md#transition-plans).
 
 ### Make a sprite animation

@@ -56,6 +56,11 @@ test("what is not known yet is not refused", () => {
   const waits = (...later) => ({ known: (field) => !later.includes(field) });
   assert.equal(refusal("animate2d", { plan: "nonsense", effect: "snow" }, waits("plan", "effect")), null);
   assert.equal(refusal("animate2d", { layout: "nonsense", clip: "walk" }, waits("layout")), null);
+  const controls = { size: "0", travel: "3", path: "orbit" };
+  assert.match(refusal("animate2d", { ...controls, plan: '{"travel":30}' })[1], /Set size/);
+  assert.equal(refusal("animate2d", { ...controls, plan: '{"size":30}' }), null);
+  assert.match(refusal("animate2d", controls, waits("plan"))[1], /Set size/);
+  assert.equal(refusal("animate2d", controls, { ...waits("plan"), sources: () => [{ type: "motiondirector" }] }), null);
   assert.equal(refusal("animate2d", { layout: "nonsense" }, { ...waits("layout"), has: () => false })[0], "missing-input");
   assert.equal(refusal("particles", { effect: "snow", cycles: 9 }, waits("effect"))[1], "Choose 1 to 4 whole particle loops.");
 });

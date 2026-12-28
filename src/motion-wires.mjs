@@ -4,10 +4,10 @@
  */
 import { NanoodleError } from "./errors.mjs";
 import { RUN_IF } from "./branches.mjs";
-import { MOTION_STEPS } from "./io-specs.mjs";
+import { IMAGE_TRANSITIONS, MOTION_STEPS } from "./io-specs.mjs";
 import { directorTarget } from "./values.mjs";
 
-const isMotionStep = ({ type }) => MOTION_STEPS.includes(type);
+const isMotionStep = ({ type }) => MOTION_STEPS.includes(type) || IMAGE_TRANSITIONS.includes(type);
 
 /** What an output brings that the list of the step leaves out. */
 function unlistedKind(source, port) {
@@ -18,21 +18,30 @@ function unlistedKind(source, port) {
 
 /** The website's words about a wire of the wrong kind into one of these steps, or undefined. `outputs`: those that the list of the source has. */
 export function wrongMotionWire({ from, to }, source, target, outputs) {
-  if (!isMotionStep(target) || to.port === RUN_IF) return undefined;
+  if (to.port === RUN_IF) return undefined;
+  if (target.type === "transitionvideo") {
+    const video = to.port === "video" || to.port === "video2";
+    const kind = outputs.find(({ name }) => name === from.port)?.type ?? unlistedKind(source, from.port);
+    if (kind === (video ? "video" : "text")) return undefined;
+    return video ? "Connect a video to this clip input." : "Connect text to this transition setting.";
+  }
+  if (!isMotionStep(target)) return undefined;
   const takesPicture = /^(?:image|image2|background)$/.test(to.port), kind = outputs.find(({ name }) => name === from.port)?.type ?? unlistedKind(source, from.port);
   if (kind === (takesPicture ? "image" : "text")) return undefined;
   return takesPicture ? "Connect a picture to this animation input." : "Connect a text output to this motion setting.";
 }
 
 /** Match director outputs to the active target before the run pays for the plan. */
-export function checkMotionTargets(type, fields, sources) {
+export function checkMotionTargets(type, fields, sources, effectKnown = true) {
   const directed = source => source.type === "motiondirector" && !source.conditional;
   for (const port of ["word", "effect", "layout", "clip"]) {
     if (sources(port).some(directed)) {
       throw new NanoodleError("Connect Motion director to Motion plan.", { code: "invalid-input" });
     }
   }
-  const target = type === "motiondirector" ? directorTarget(fields.target) : type;
+  if (type === "transitionimage" && !effectKnown) return;
+  const target = type === "motiondirector" ? directorTarget(fields.target)
+    : type === "transitionimage" ? fields.effect || "particlemorph" : type;
   for (const source of sources("plan")) {
     if (directed(source) && directorTarget(source.target, source.node) !== target) {
       throw new NanoodleError("Choose the matching animation in Motion director before running.", { code: "invalid-setting" });
@@ -43,7 +52,7 @@ export function checkMotionTargets(type, fields, sources) {
 /** Keep an object in an editable plan field as its JSON text. */
 export function planAsText({ type, fields }) {
   const { plan } = fields;
-  if (["motiondirector", "particlemorph", "inktransition"].includes(type) && plan && typeof plan === "object" && !Array.isArray(plan)) {
+  if (["motiondirector", "transitionimage"].includes(type) && plan && typeof plan === "object" && !Array.isArray(plan)) {
     fields.plan = JSON.stringify(plan);
   }
 }

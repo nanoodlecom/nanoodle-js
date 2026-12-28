@@ -25,14 +25,18 @@ async function stopAt(expected, type, port, { fields = {}, director = {}, extra 
 }
 
 test("a plan wired to any active scalar film control gets the same error as the actual JSON", async () => {
-  for (const type of ["particles", "animate2d", "particlemorph", "inktransition"]) {
-    const target = type === "particles" ? "animate2d" : type;
+  for (const [type, effect] of [["particles"], ["animate2d", "stars"], ["transitionimage", "particlemorph"], ["transitionimage", "inktransition"]]) {
+    const target = type === "transitionimage" ? effect : "animate2d";
     const text = JSON.stringify(directorPlan(target), null, 2);
-    const fields = type === "animate2d" ? { effect: "stars" } : {};
-    const picture = type === "particlemorph";
+    const fields = effect ? { effect } : {};
+    const picture = effect === "particlemorph";
     const given = { has: port => picture && port === "image2", known: () => true, sources: () => [] };
-    for (const { f } of SETTING_SPECS[type]) {
+    for (const { f, when } of SETTING_SPECS[type]) {
       if (["plan", "word", "effect"].includes(f)) continue;
+      if (when?.[0] === "effect" && when[1] !== effect) {
+        await stopAt("last", type, f, { director: { target }, fields });
+        continue;
+      }
       let message;
       assert.throws(() => checkMotion(type, { ...fields, [f]: text }, given), error => {
         message = error.message;

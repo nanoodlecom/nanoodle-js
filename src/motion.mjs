@@ -3,13 +3,13 @@
  * (motion-film.mjs), read the settings here too.
  */
 import { NanoodleError } from "./errors.mjs";
-import { particlePreview, transitionPreview } from "./page-assets/motion/card.mjs";
+import { particlePreview, transitionEffect, transitionPreview } from "./page-assets/motion/card.mjs";
 import { readParticles } from "./page-assets/motion/particles.mjs";
 import { readLayout, readPlan, readTransitionPlan } from "./page-assets/motion/plan.mjs";
 
 /**
  * Throw when the film of a step can't be made, as far as that is known.
- * @param {"particles"|"animate2d"|"particlemorph"|"inktransition"} type
+ * @param {"particles"|"animate2d"|"transitionimage"} type
  * @param {object} fields as they were saved or brought by a wire
  * @param {{ known: (field: string) => boolean, has: (port: string) => boolean, surePicture?: (port: string) => boolean, sources: (port: string) => { node: string, port: string, type: string, conditional?: boolean }[] }} given
  *   known: whether the value is known by now. sources: the outputs that are wired to a port, and the types of their steps
@@ -46,16 +46,22 @@ function check(type, fields, { known, has, sources, surePicture = has }) {
   // partial plan, so their fallback settings have to work on their own.
   const writers = known("plan") ? [] : sources("plan");
   const complete = writers.length && writers.every(({ type }) => type === "motiondirector");
-  if (type === "particlemorph" || type === "inktransition") {
-    checkScalarWires("color");
-    if (known("plan")) checkScalarWires(...Object.keys(readTransitionPlan(type)));
-    if (type === "particlemorph") checkScalarWires("mode", "backdrop");
-    if (type === "inktransition" || (has("image2") && surePicture("image2"))) checkScalarWires("fit");
-    transitionPreview({ type, fields: settings }, {
-      plan: complete ? readTransitionPlan(type) : settings.plan,
+  if (type === "transitionimage" || type === "particlemorph" || type === "inktransition") {
+    // The painter reads only the controls of the chosen effect. When a
+    // wire chooses it later, check both possibilities with the same inputs.
+    checkScalarWires("color", "mode", "backdrop", "fit");
+    if (known("plan")) checkScalarWires("scatter", "detail", "direction", "duration", "playback", "hold", "seed");
+    if (has("image2") && surePicture("image2")) checkScalarWires("morphFit");
+    const preview = (effect) => transitionPreview({ type, fields: settings }, {
+      effect,
+      plan: complete ? readTransitionPlan(effect) : settings.plan,
       image2: has("image2"),
       word: known("mode") ? settings.word : "",
     });
+    if (type === "transitionimage" && !known("effect")) {
+      // Until a wire chooses the effect, only refuse a graph that neither can render.
+      try { preview("particlemorph"); } catch { preview("inktransition"); }
+    } else preview(transitionEffect(type, settings.effect));
     return;
   }
 

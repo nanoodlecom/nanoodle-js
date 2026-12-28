@@ -17,7 +17,7 @@ import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, requestTooLarge
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
-  compositeImages, depthShiftVideo, mixSounds, overlayVideo, trimVideo, videoStills,
+  compositeImages, depthShiftVideo, mixSounds, overlayVideo, transitionVideo, trimVideo, videoStills,
 } from "./local-media.mjs";
 import { modelImage, pictureSize } from "./image-fit.mjs";
 import { throwIfAborted } from "./deadline.mjs";
@@ -561,8 +561,7 @@ const STEPS = {
 
   particles: motionFilm,
   animate2d: motionFilm,
-  particlemorph: motionFilm,
-  inktransition: motionFilm,
+  transitionimage: motionFilm,
 
   async qr(n, inp, ctx) {
     const { text, look, codeTexture, codeColor, backTexture, backColor, place, seed } = n.fields, { image, material, background } = inp;
@@ -620,6 +619,10 @@ const STEPS = {
   async trimvideo(n, inp, ctx) {
     const { start, length, size } = n.fields;
     return { video: await trimVideo(inp.video, { start, length, size }, { ...mediaOpts(ctx), onProgress: ctx && ctx.progress }) };
+  },
+
+  async transitionvideo(n, inp, ctx) {
+    return { video: await transitionVideo(inp.video, inp.video2, n.fields, { ...mediaOpts(ctx), onProgress: ctx?.progress }) };
   },
 
   async overlayvideo(n, inp, ctx) {

@@ -4,7 +4,7 @@ import { NanoodleError } from "./errors.mjs";
 import { displayName, EDIT_IMG_RE, lockedNode, nodeName, optionalNode, outputPorts, topoSort, wiredFramesFloor, MAX_FRAMES, keyframePorts, soundPorts } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
-import { INPUT_SPECS, SETTING_SPECS, keyframeSetting, mixSettings } from "./io-specs.mjs";
+import { INK_DEFAULTS, INPUT_SPECS, SETTING_SPECS, keyframeSetting, mixSettings } from "./io-specs.mjs";
 import { savedFields } from "./texture-recipe.mjs";
 import { shotsForPrompt, videoEntry } from "./video-reference.mjs";
 import { MEDIA_INPUT_KINDS, choiceOptions, fieldValue, scalarText, wholeNumber } from "./values.mjs";
@@ -363,14 +363,15 @@ export function deriveSettings(graph) {
     if (!specs) continue;
     if (n.type === "vedit") specs = [...specs, ...keyframePorts(wires.ports(n.id)).map(keyframeSetting)];
     if (n.type === "mixaudio") specs = [...specs, ...soundPorts(wires.ports(n.id)).flatMap(mixSettings)];
-    const preset = n.type === "slice-3d" && fieldValue(n, "preset") === "character" ? CHARACTER_SLICE_DEFAULTS : {};
+    const preset = n.type === "slice-3d" && fieldValue(n, "preset") === "character" ? CHARACTER_SLICE_DEFAULTS
+      : n.type === "transitionimage" && n.fields.effect === "inktransition" ? INK_DEFAULTS : {};
     const writers = n.type === "animate2d" && planWriters.get(n.id);
     for (const s of specs) {
       if (wires.fed(n.id, s.f)) continue; // wired knob is decided upstream
       if (s.needs && !wires.fed(n.id, s.needs)) continue;
       if (writers && s.f === "path" && writers.every(suppliesPath)) continue;
       if (writers && (s.f === "size" || s.f === "travel") && writers.every((source) => source.type === "motiondirector")) continue;
-      if (n.type === "particlemorph" && s.f === "word" && fixedEnds.has(n.id)) continue;
+      if (n.type === "transitionimage" && s.f === "word" && fixedEnds.has(n.id)) continue;
       const isSet = (field) => String(n.fields[field] ?? "") !== "";
       if ((s.onlySet && !isSet(s.f)) || s.unlessSet?.every((field) => isSet(field) || wires.fed(n.id, field))) continue;
       const cur = n.fields[s.f];

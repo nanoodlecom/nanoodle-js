@@ -142,8 +142,7 @@ export const NODE_TYPES = {
   lettering: { title: "Lettering",     inputs: ["material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
   particles: { title: "Particle backdrop", inputs: ["background"], outputs: [{ name: "video", type: "video" }], local: true },
   animate2d: { title: "Animate 2D",    inputs: ["image", "background"], outputs: [{ name: "video", type: "video" }], local: true },
-  particlemorph: { title: "Particle morph", inputs: ["image", "image2"], outputs: [{ name: "video", type: "video" }], local: true },
-  inktransition: { title: "Ink transition", inputs: ["image", "image2"], outputs: [{ name: "video", type: "video" }], local: true },
+  transitionimage: { title: "Transition image", inputs: ["image", "image2"], outputs: [{ name: "video", type: "video" }], local: true },
   motiondirector: { title: "Motion director", inputs: [], outputs: [{ name: "text", type: "text" }], network: true },
   vlettering: { title: "Video lettering", inputs: ["video", "background", "audio", "material"], outputs: [{ name: "video", type: "video" }], local: true },
   soundtrack: { title: "Soundtrack",   inputs: ["video", "audio"], outputs: [{ name: "video", type: "video" }], local: true },
@@ -155,6 +154,7 @@ export const NODE_TYPES = {
   trim:    { title: "Trim audio",      inputs: ["audio"], outputs: [{ name: "audio", type: "audio" }], local: true },
   mixaudio: { title: "Mix audio",      inputs: [], outputs: [{ name: "audio", type: "audio" }], local: true }, // audio, audio2, … (SOUND_PORT_RE)
   trimvideo: { title: "Trim video",    inputs: ["video"], outputs: [{ name: "video", type: "video" }], local: true },
+  transitionvideo: { title: "Transition video", inputs: ["video", "video2"], outputs: [{ name: "video", type: "video" }], local: true },
   overlayvideo: { title: "Overlay video", inputs: ["video", "top"], outputs: [{ name: "video", type: "video" }], local: true },
   extractaudio: { title: "Extract audio", inputs: ["video"], outputs: [{ name: "audio", type: "audio" }], local: true },
   transcribe: { title: "Transcribe",   inputs: ["audio"], outputs: [{ name: "text", type: "text" }], network: true },
@@ -359,17 +359,29 @@ export function materialize(data) {
   const issues = [];
   const warn = (code, message, nodeId) => issues.push({ code, message, ...(nodeId == null ? {} : { nodeId }) });
   const nodes = [];
-  const seenIds = new Set();
+  const seenIds = new Set(), legacyMorphs = new Set();
   for (const [index, raw] of data.nodes.entries()) {
     assertNodeRecord(raw, index);
     const id = String(raw.id);
     if (seenIds.has(id)) throw new NanoodleError(`duplicate node id "${id}" — every node must have a unique id`, { code: "invalid-graph" });
     seenIds.add(id);
-    const type = raw.type === "audio" ? "tts" : raw.type === "decide-branch" ? "decide" : raw.type;
+    const oldEffect = raw.type === "particlemorph" || raw.type === "inktransition";
+    const type = oldEffect ? "transitionimage" : raw.type === "audio" ? "tts" : raw.type === "decide-branch" ? "decide" : raw.type;
     // A numeric name is a name someone typed. Nothing else but text is one.
     const name = Number.isFinite(raw.name) ? String(raw.name) : typeof raw.name === "string" ? raw.name : undefined;
     const n = { id, type, name, fields: { ...(raw.fields || {}) } };
     if (raw.type === "decide-branch") n.fields.branch = true;
+    if (oldEffect) {
+      n.fields.effect = raw.type;
+      // Both old nodes called their independent picture fitting control "fit".
+      if (raw.type === "particlemorph") legacyMorphs.add(id);
+      if (raw.type === "particlemorph" && n.fields.fit != null) {
+        n.fields.morphFit ??= n.fields.fit;
+        delete n.fields.fit;
+      }
+      // Keep the implicit output key of a graph that predates the menu.
+      if (!nodeName(n)) n.name = raw.type === "inktransition" ? "Ink transition" : "Particle morph";
+    }
     if (type === "decide" && modelId(n) !== String(n.fields.model ?? "").trim()) n.fields.model = modelId(n); // it was retired
     if (!Object.hasOwn(NODE_TYPES, type)) {
       n.unknown = true;
@@ -387,6 +399,7 @@ export function materialize(data) {
     const from = normalizeEndpoint(l?.from);
     const to = normalizeEndpoint(l?.to);
     const toNode = byId.get(to.node);
+    if (to.port === "fit" && legacyMorphs.has(to.node)) to.port = "morphFit";
     if ((toNode?.type === "music" || toNode?.type === "tts") && to.port === "text") to.port = "prompt"; // legacy port migration
     const link = { id: l?.id, from, to };
     const issue = wireIssue(link, byId);
