@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.1 (2026-12-28)
+
+### Fixed
+- A workflow could hang after Chromium exited if one of its helpers kept a pipe open. Game, Draw 2D, Build 3D and steps that draw in Chromium now finish cleanup even after a failed or canceled start.
+
 ## 0.25.0 (2026-12-27)
 
 ### Added

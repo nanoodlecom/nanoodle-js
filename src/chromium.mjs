@@ -142,6 +142,24 @@ export const lockIn = (profile) => (profile.length + "/org.chromium.Chromium.XXX
  */
 export const ENDS_WITH_US = { flags: ["--remote-debugging-pipe"], pipes: ["pipe", "pipe"] };
 
+/**
+ * Node waits for every pipe to close before emitting "close". A Chrome helper
+ * can inherit stderr or a debugging pipe and outlive the browser. Only after
+ * the browser exits, give its final diagnostics time to drain, then close our
+ * ends of any pipes still open. A failed spawn emits "close" without "exit".
+ */
+export function chromiumClosed(child) {
+  return new Promise(resolve => {
+    let drain;
+    child.once("exit", () => {
+      drain = setTimeout(() => {
+        for (const pipe of child.stdio) pipe?.destroy();
+      }, 100);
+    });
+    child.once("close", () => { clearTimeout(drain); resolve(); });
+  });
+}
+
 async function openPage(step, site, signal) {
   const exe = await findChromium();
   if (!exe) throw noChromiumError();
@@ -170,7 +188,7 @@ async function openPage(step, site, signal) {
       "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", // full Chrome still calls its maker otherwise
       "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "about:blank",
     ], { env, stdio: ["ignore", "ignore", "pipe", ...ENDS_WITH_US.pipes] });
-    exited = new Promise(resolve => child.once("close", resolve));
+    exited = chromiumClosed(child);
     signal.addEventListener("abort", close, { once: true });
     const wsUrl = await waitForDevTools(child, signal, step);
     throwIfAborted(signal);
