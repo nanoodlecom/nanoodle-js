@@ -16,6 +16,7 @@ export {
 export { fitImageInline, INLINE_IMAGE_BUDGET } from "./image-fit.mjs";
 export { encodeWavMono, extractAudioToWav, soundFor, trimAudioToWav } from "./audio-ops.mjs";
 export { mixSounds } from "./audio-mix.mjs";
+export { transitionVideo } from "./video-transition.mjs";
 export { overlayPlan, overlayVideo } from "./video-overlay.mjs";
 export { trimPlan, trimVideo } from "./video-trim.mjs";
 export { concatVideos, depthShiftFrame, depthShiftVideo, extractVideoFrames, muxSoundtrack, videoStills } from "./video-ops.mjs";

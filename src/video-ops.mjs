@@ -57,6 +57,7 @@ export async function probeClip(file, signal) {
   return {
     width: size[0], height: size[1],
     duration: Number(v.duration) || Number(format?.duration),
+    presentation: Number(format?.duration) || 0,
     frame: n > 0 && d > 0 ? d / n : 1 / 30,
     // Matroska can state one rate for uneven pictures. It never states the length of a stream.
     even: v.duration > 0 && v.avg_frame_rate === v.r_frame_rate,

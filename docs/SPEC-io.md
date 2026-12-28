@@ -66,13 +66,24 @@ If one input is given twice, the last one counts.
 
 ## Setting names
 
-Settings are listed as `nodeId.field`. You can also use the step's name and field (`Poster.size`), its title and field (`Image.size`) when it has no name, or the field alone when only one step has it. A wired setting is not in the list. `x` and `y` of `overlayvideo` are listed only when the workflow holds a value for them that is not blank, and its `place` only while one of the two is neither set nor wired, because an exact position takes over from the place. For the same reason the `place` of `vlettering` is listed only while its `y` is neither set nor wired, and the `path` of `animate2d` while its `plan` is. The `plan`, `layout` and `clip` of an `animate2d` step are not listed: they come from the file or a wire. `x` and `y` of `lettering` are listed with `when: ["backing", "color"]`, and without it when `background` is wired. A `mixaudio` step has a volume and a start for each port with a sound: `volume` and `start` for `audio`, `volume2` and `start2` for `audio2`. Each `start` is listed with `when: ["mode", "together"]`. A `vedit` step has a time for each wired keyframe: `keyframeTime` for `keyframe`, `keyframeTime2` for `keyframe2`. A locked step's settings are listed with `locked: true` and cannot be changed.
+Settings are listed as `nodeId.field`. You can also use the step's name and field (`Poster.size`), its title and field (`Image.size`) when it has no name, or the field alone when only one step has it. A wired setting is not in the list. `x` and `y` of `overlayvideo` are listed only when the workflow holds a value for them that is not blank, and its `place` only while one of the two is neither set nor wired, because an exact position takes over from the place. For the same reason the `place` of `vlettering` is listed only while its `y` is neither set nor wired. `x` and `y` of `lettering` are listed with `when: ["backing", "color"]`, and without it when `background` is wired. A `mixaudio` step has a volume and a start for each port with a sound: `volume` and `start` for `audio`, `volume2` and `start2` for `audio2`. Each `start` is listed with `when: ["mode", "together"]`. A `vedit` step has a time for each wired keyframe: `keyframeTime` for `keyframe`, `keyframeTime2` for `keyframe2`. A locked step's settings are listed with `locked: true` and cannot be changed.
+
+On `animate2d`, `plan`, `layout` and `clip` come from the file or a wire. The settings list includes `path`, `size` and `travel` as [fallbacks for a partial plan](SPEC-engine.md#motion-plans). A saved plan or a text wire keeps all three available. A wire into the setting itself hides it as usual.
+
+- When every wire into `plan` comes from a Motion director, hide all three controls. Each director writes a complete plan.
+- Also hide `path` when all the sources of `plan` are directors or Choice steps offering only paths. Each such Choice must have at least one option and all its options must be `drift`, `orbit`, `figure8`, `bounce` or `still`, ignoring case, outer spaces and empty lines.
+
+`morphFit` is available only with a wire to `image2`. For older Particle morph scripts, `--set film.fit=auto` and `--set film.fit=original` still target `film.morphFit`. On `transitionimage` the `effect` menu selects `particlemorph` (default) or `inktransition`. The settings list includes both effects’ controls so that a run can change the effect and its controls together. The `when` entries identify which controls each effect uses. Ink defaults to `hold` 6, `seed` 42 and `color` `#0a1320`. Explicit values, including zero, survive switching effects. Particle morph uses `word` only in Morph mode and `color` only with a solid background. A picture on `image2` hides `word` unless an optional Image input can leave that port empty.
+
+A [transition plan](SPEC-motion-diff.md#transition-plans) can replace individual controls. Those controls stay in the list unless wired. The `plan` field is a text area. A saved object appears as compact JSON. A director's `target` must match the selected effect. Set it with `--set` or in the file.
+
+On `transitionvideo`, `effect` selects a crossfade or the direction in which a wipe moves. The `duration` setting is the [overlap](SPEC-engine.md#video-transitions) in seconds.
 
 The codes are `unknown-setting`, `ambiguous-name`, `wired` and `locked`. An input cannot be set with `--set`.
 
 ## How values are read
 
-These rules hold for saved values, for `--input` and `--set`, and for values that arrive by wire. A text on a wire into a [setting that a model offers](SPEC-engine.md#text-wires-into-settings), the `start` or `length` of a cut, the size of a `resize`, a place in percent or the `temperature` of an `llm`, is read in another way, and so are the saved and wired settings of [`particles` and `animate2d`](SPEC-engine.md#particle-backdrops-and-animate-2d).
+These rules hold for saved values, for `--input` and `--set`, and for values that arrive by wire. A text on a wire into a [setting that a model offers](SPEC-engine.md#text-wires-into-settings), the `start` or `length` of a cut, the size of a `resize`, a place in percent or the `temperature` of an `llm`, is read in another way, and so are the saved and wired settings of [`particles` and `animate2d`](SPEC-engine.md#particle-backdrops-and-animate-2d) and [`transitionimage`](SPEC-engine.md#particle-morph-and-ink-transition) and [`transitionvideo`](SPEC-engine.md#video-transitions).
 
 | Kind | Rule |
 | --- | --- |
@@ -98,13 +109,14 @@ A choice that is not in the list goes to the step unchanged, whether it was save
 
 Any other wired number is checked against the limits as it arrived. `0`, `-1`, `49` or `100` on `frames` of a `vframes` step fails the step. It is not moved into the range first.
 
-`--set` always accepts the value that is already saved.
+`--set` accepts the value that is already saved except for an invalid Motion director `target`. A valid override can repair the saved target before a run.
 
 `inspect` shows a saved value as it is written. What depends on it follows these rules: the outputs of a `render3d` step with the `mode` `VIDEO`, the defaults of a `slice-3d` step with the `preset` `Character`, and the check for [two wires into one input](SPEC-format.md#a-wire) behind a `decide` step with the `mode` `YesNo`.
 
 ### Blank values
 
-- A blank setting means "not set". The default applies. That holds for a yes/no and a choice too: a blank `outline` of `slice-3d` is a yes, because that is its default.
+- A Motion director defaults to `animate2d` only when `target` is missing. Inspection keeps an explicit blank or `null` visible. A blank, a non-string or an unknown target is [refused before any paid request](SPEC-motion-diff.md#before-the-request).
+- For other settings a blank means "not set". The default applies. That holds for a yes/no and a choice too: a blank `outline` of `slice-3d` is a yes, because that is its default.
 - A blank value for a required input keeps the saved one. A blank value for an optional input clears it.
 - A saved `system` message that is missing or `""` becomes `You are a helpful, concise assistant.` A message of spaces, or a blank value from a caller or a wire, means no system message, unless the wire comes from an [optional Text or Document input](SPEC-engine.md#wires-that-leave-a-field-alone).
 - For lengths, sizes and token limits, zero also means "not set": the empty text, `false`, `0`, `"0"`, and anything that is not text or a number. The step then uses its default or sends nothing. See [requests](SPEC-engine.md#empty-lengths-and-sizes).
@@ -141,7 +153,9 @@ The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidan
 
 | Step | Setting | Kind | Default | Allowed |
 | --- | --- | --- | --- | --- |
-| `animate2d` | path | select | `drift` | drift, orbit, figure8, bounce, still (unless plan is set) |
+| `animate2d` | path | select | `drift` | drift, orbit, figure8, bounce, still |
+| `animate2d` | size | number | `42` | 1 to 100 |
+| `animate2d` | travel | number | `18` | 0 to 45 |
 | `animate2d` | duration | number | `5` | 1 to 30 |
 | `animate2d` | aspect | select | `16:9` | 16:9, 9:16, 1:1 |
 | `animate2d` | backdrop | select | `auto` | auto, sea, solid |
@@ -231,6 +245,7 @@ The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidan
 | `mixaudio` | mode | select | `together` | together, sequence |
 | `mixaudio` | volume* | number | `100` | — (when the audio port with that number is wired) |
 | `mixaudio` | start* | number | `0` | — (when the audio port with that number is wired, and listed with when: [mode, together]) |
+| `motiondirector` | target | select | `animate2d` | animate2d, particlemorph, inktransition |
 | `motiondirector` | plan | textarea | — | — |
 | `music` | lyrics | textarea | — | — |
 | `music` | instrumental | boolean | — | true, false |
@@ -308,6 +323,24 @@ The aspect of a picture, the size of a video, `negativePrompt`, `steps`, `guidan
 | `transcribe` | language | text | `auto` | — |
 | `transcribe` | output | select | `text` | text, times, srt, speakers |
 | `transcribe` | url | text | — | — |
+| `transitionimage` | effect | select | `particlemorph` | particlemorph, inktransition |
+| `transitionimage` | mode | select | `morph` | morph, scatter, gather (when effect is particlemorph) |
+| `transitionimage` | morphFit | select | `original` | auto, original (when effect is particlemorph) (when image2 is wired) |
+| `transitionimage` | word | text | `BLOOM` | — (when effect is particlemorph) |
+| `transitionimage` | scatter | number | `83` | 0 to 150 (when effect is particlemorph) |
+| `transitionimage` | backdrop | select | `night` | night, solid (when effect is particlemorph) |
+| `transitionimage` | direction | select | `right` | right, left, up, down, center (when effect is inktransition) |
+| `transitionimage` | detail | number | `74` | 0 to 150 (when effect is inktransition) |
+| `transitionimage` | fit | select | `cover` | cover, contain (when effect is inktransition) |
+| `transitionimage` | color | color | `#101522` | — |
+| `transitionimage` | playback | select | `loop` | loop, once |
+| `transitionimage` | hold | number | `10` | 0 to 40 |
+| `transitionimage` | duration | number | `8` | 1 to 30 |
+| `transitionimage` | aspect | select | `16:9` | 16:9, 9:16, 1:1 |
+| `transitionimage` | seed | number | `1` | 0 to 9999 |
+| `transitionimage` | plan | textarea | — | — |
+| `transitionvideo` | effect | select | `crossfade` | crossfade, wipeleft, wiperight, wipeup, wipedown |
+| `transitionvideo` | duration | number | `1` | 0.1 to 10 |
 | `trim` | start | number | `0` | — |
 | `trim` | length | number | `30` | — |
 | `trimvideo` | start | number | `0` | — |

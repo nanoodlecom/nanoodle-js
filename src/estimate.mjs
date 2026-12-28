@@ -44,7 +44,7 @@
 // only when every price field that applies to its request was read by the
 // pricing path.
 
-import { fieldValue } from "./values.mjs";
+import { directorTarget, fieldValue } from "./values.mjs";
 import { EDIT_IMG_RE, isFieldWire } from "./graph.mjs";
 import { catItem, MODEL_KINDS, modelId, model3dInputMods, modelOpts } from "./catalog.mjs";
 import { model3dViews, settingsInUse, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
@@ -1959,6 +1959,10 @@ function sendsFreeForm(node) {
  */
 export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
   const strict = !!(opts && opts.strict);
+  // A missing catalog or a wired plan must never turn an invalid target into a quote for Animate 2D.
+  if (Array.isArray(graph?.nodes)) {
+    for (const n of graph.nodes) if (n?.type === "motiondirector") directorTarget(n.fields?.target, n.id);
+  }
   // The texts on wires into settings are the saved ones. The run can be given others, so such a step stays a guess.
   const nodes = (graph && Array.isArray(graph.nodes)) ? withKnownSettings(graph, catalogs) : [];
   const byKind = {};

@@ -26,6 +26,7 @@ import { checkNeeds, checkPortCap } from "./model-needs.mjs";
 import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, PROMPT_OPTIONAL_RE, ruleFor } from "./model-rules.mjs";
 import { checkMotion } from "./motion.mjs";
 import { checkDirector } from "./motion-director.mjs";
+import { checkMotionTargets } from "./motion-wires.mjs";
 import { checkMusicFiles } from "./music-files.mjs";
 import { checkMaskSource } from "./mask.mjs";
 import { checkEachJob, checkEachOption } from "./open-options.mjs";
@@ -33,7 +34,7 @@ import { countPictures } from "./picture-sets.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { checkQrPicture, checkSides, qrContents } from "./qr-code.mjs";
 import { resizeTarget } from "./image-ops.mjs";
-import { MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
+import { MOTION_FILMS, MOTION_STEPS, SETTING_SPECS } from "./io-specs.mjs";
 import { checkHeldLength } from "./sound-limit.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
 import { leastSound } from "./sound-files.mjs";
@@ -45,6 +46,7 @@ import { savedDrawing } from "./saved-drawing.mjs";
 import { choiceOptions, jsNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
 import { needsVideoList } from "./video-jobs.mjs";
+import { videoTransitionEffect, videoOverlap } from "./video-transition-options.mjs";
 import { checkOverlayStart, NO_LOWER, NO_UPPER } from "./video-overlay.mjs";
 import { checkQuote, checkVideoPorts, checkVideoWires, shotsForPrompt, videoEntry } from "./video-reference.mjs";
 import { checkVoiceSample } from "./voice-sample.mjs";
@@ -60,6 +62,7 @@ const REQUIRED_PORTS = {
   vedit: { video: VIDEO },
   vframes: { video: VIDEO },
   trimvideo: { video: VIDEO },
+  transitionvideo: { video: "Connect the first clip.", video2: "Connect the second clip." },
   overlayvideo: { video: NO_LOWER, top: NO_UPPER },
   extractaudio: { video: VIDEO },
   soundtrack: { video: VIDEO, audio: AUDIO },
@@ -184,11 +187,12 @@ export function deliveredLists(inp) {
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, meshes?: (port: string) => string[], picture?: () => object, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean, sources?: (port: string) => object[] }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, meshes?: (port: string) => string[], picture?: () => object, surePicture?: (port: string) => boolean, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean, sources?: (port: string) => object[] }} given
  *   media: what a port will carry, where the graph already holds it.
  *   link: whether a port brings a "file", a "drawn" picture, an "http" or an "https" link or "words", where that is known (link-only.mjs).
  *   meshes: the kinds of 3D file that input steps bring to a port, "" where nobody knows.
  *   picture: what is known of the picture on the port `image` (known-picture.mjs).
+ *   surePicture: whether an input is certain to receive a picture, even before the run.
  *   spoken: the text of a Speech step that is known although a wire brings it.
  *   textWired: whether a wire takes the text of a Document input.
  *   sources: the outputs that bring something to a port, before the run all that are wired to it (sourcesOf in graph.mjs).
@@ -196,7 +200,7 @@ export function deliveredLists(inp) {
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, meshes = () => [], picture = () => ({}), spoken, pending = new Set(), catalog = null, textWired = false, sources = () => [] }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, meshes = () => [], picture = () => ({}), surePicture, spoken, pending = new Set(), catalog = null, textWired = false, sources = () => [] }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -204,6 +208,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   // A wire decides the value even when it delivers a blank; only an unwired port falls back to the field.
   const hasPortOrField = (name) => !known(name) || (ports.get(name) ?? filled(f[name]));
 
+  if (MOTION_STEPS.includes(type)) checkMotionTargets(type, f, sources, known("effect"));
   if (type === "motiondirector") checkDirector(f, (field) => known(field) && !ports.has(field));
   const spec = NODE_TYPES[type];
   if (spec?.network && !spec.defaultModel && known("model") && !filled(f.model)) {
@@ -313,7 +318,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     if (known("text")) checkFilmWords(f.text);
     if (known("finish")) checkFinish(f.finish);
   }
-  if (MOTION_FILMS.includes(type)) checkMotion(type, f, { known, has, sources });
+  if (MOTION_FILMS.includes(type)) checkMotion(type, f, { known, has, sources, surePicture });
   else checkLimits(type, f, known);
   const [fields, check] = SETTINGS_CHECK[type] || [];
   if (check && known(...fields)) check(f);
@@ -337,6 +342,10 @@ function checkHeldMedia(type, f, { media, ports, known, catalog }) {
   if (type === "llm" && held("document")) {
     const typed = (field) => (known(field) ? String(f[field] ?? "").trim() : "");
     checkKnownRequest(held("document"), typed("prompt"), [typed("system"), ...["audio", "video"].map((port) => held(port).slice(held(port).indexOf(",") + 1))]);
+  }
+  if (type === "transitionvideo") {
+    if (known("effect")) videoTransitionEffect(f.effect);
+    if (known("duration")) videoOverlap(f.duration);
   }
   if (type === "overlayvideo" && known("start")) checkOverlayStart(f.start, held("video"));
   if (known("model")) checkHeldLength({ type, fields: f }, media, catalog);

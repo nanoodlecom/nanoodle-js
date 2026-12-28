@@ -24,8 +24,8 @@ test("a page gives Patchling, the wired texts and the chat, and pays for one ans
 
 test("a direct call refuses unsupported motion targets before loading Patchling or asking for a paid edit", async () => {
   const ctx = { patchling: () => assert.fail("loaded Patchling"), chat: () => assert.fail("sent a request") };
-  for (const target of ["particlemorph", "inktransition", "future", "", null, ["animate2d"]]) {
-    await assert.rejects(RUNNERS.motiondirector(step({ target }), {}, ctx), { code: "invalid-setting", message: /Animate 2D/ });
+  for (const target of ["future", "", "  \n", null, true, 0, ["animate2d"], ["inktransition"], {}, new String("particlemorph")]) {
+    await assert.rejects(RUNNERS.motiondirector(step({ target }), { plan: "{}", prompt: "turn" }, ctx), { code: "invalid-setting", message: /Animate 2D/ });
   }
 });
 

@@ -117,7 +117,7 @@ const CHECKED_LATER = {
     audio: ["trim", "mixaudio", "tts", "vlettering", "lipsync", "game", "transcribe", "remix", "vedit"],
     refaudio: ["tvideo", "ivideo", "vedit"], presenter_audio: ["tvideo", "vedit"], guest_audio: ["tvideo", "vedit"],
   },
-  vupload: { video: ["trimvideo", "overlayvideo", "extractaudio", "vframes", "vlettering"], top: ["overlayvideo"], vid: ["game"] },
+  vupload: { video: ["trimvideo", "transitionvideo", "overlayvideo", "extractaudio", "vframes", "vlettering"], top: ["overlayvideo"], vid: ["game"] },
   mupload: { mesh: ["game", "build3d"] },
 };
 
@@ -518,7 +518,7 @@ export class Workflow {
     // the other fields for a film, which may stand behind steps that cost money. The other steps named here are free, and
     // what they cannot do is certain. So is a blank text for every step.
     const bringsEarly = (n) => {
-      const wires = fieldWires(n), looksAhead = ["vlettering", ...MOTION_STEPS, "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
+      const wires = fieldWires(n), looksAhead = ["vlettering", "transitionvideo", ...MOTION_STEPS, "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
       const early = wires.filter(({ to: { port } }) => looksAhead || mayMisread(n.type, port) || broughtTo(port, wires, textOf)?.trim() === "");
       const brought = forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
       return Object.hasOwn(brought, "frames") ? withWiredFrames(n, brought, outbound.get(n.id)) : brought; // a "0" beside a wire from frame5 is 5
@@ -529,6 +529,15 @@ export class Workflow {
     const isJoined = (n) => n.type === "tts" && textsToSpeak({ type: n.type, fields: { model: modelOf(n) } }, spokenText(n), { catalog }).length > 1;
     // A game can lack each of its pictures.
     const isSure = ({ from: { node, port } }) => { const source = byId.get(node); return isCertain(source) && source.type !== "game" && !canOmitOutput(source, port); };
+    // A wire to a picture port can be present without a picture. An optional
+    // upload that gets its own picture at run time can still be left blank.
+    const surePicture = (link) => {
+      if (!isSure(link)) return false;
+      const { node, pending } = settled.get(link.from.node);
+      if (node.type !== "upload") return true;
+      if (pending.has("image")) return !optionalNode(node) && !pending.has("optional");
+      return String(node.fields.image ?? "").trim() !== "";
+    };
     // A Decide or Compare can pass on nothing but its answer, an optional text can be blank, and an endpoint can return something else.
     const bringsText = (wire) => {
       const source = byId.get(wire.from.node), text = textOf(wire);
@@ -582,7 +591,8 @@ export class Workflow {
       const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, link: (port) => linkAt(n.id, port),
         meshes: (port) => wiredMeshes(wires.filter((l) => l.to.port === port && brings(l)), (id) => byId.get(id), (id) => (inbound.get(id).length ? null : fields.get(id))), picture: () => knownPicture(n.id, pictures), pending: later, catalog,
         spoken: spokenBy(n), taken: new Set(outbound.get(n.id).map((l) => l.from.port)), textWired: outbound.get(n.id).some((l) => l.from.port === "text"),
-        sources: (port) => sourcesOf(inbound.get(n.id), port, (id) => byId.get(id)) };
+        surePicture: (port) => wires.some((link) => link.to.port === port && surePicture(link)),
+        sources: (port) => sourcesOf(inbound.get(n.id), port, (id) => byId.get(id), (id) => settled.get(id).node.fields, isCertain) };
       try {
         if (NODE_TYPES[n.type].network && !opensAll) {
           for (const port of ports.keys()) if (!TEXT_PORT.test(port)) checkWrittenLink(writtenTo(port, wires), steps);
@@ -637,8 +647,14 @@ export class Workflow {
     const lookup = settingLookup(this.graph, this.settings);
     const problems = [], problemNodes = new Set();
     const resolved = given.map(([key, value]) => {
-      const entry = resolveSettingKey(this.graph, this.settings, key, lookup);
+      let entry = resolveSettingKey(this.graph, this.settings, key, lookup);
       const target = byId.get(entry.nodeId);
+      // Before the menu, scripts passed fit=auto or fit=original to Particle morph.
+      // Resolve the replacement normally so a wire still prevents an override.
+      if (entry.field === "fit" && target.type === "transitionimage" && target.fields.effect === "particlemorph" &&
+          (value === "auto" || value === "original")) {
+        entry = resolveSettingKey(this.graph, this.settings, target.id + ".morphFit", lookup);
+      }
       if (lockedNode(target)) {
         throw new NanoodleError(
           `setting "${key}" targets locked node ${entry.nodeId} (${displayName(target)}) — ` +

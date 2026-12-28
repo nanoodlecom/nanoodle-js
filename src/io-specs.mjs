@@ -35,17 +35,29 @@ export const INPUT_SPECS = {
 // and endpoint modes that may carry a route. Every other select accepts only its options.
 const SIZES = ["1024x1024", "1024x1536", "1536x1024", "auto"];
 const DURATIONS = ["5", "10"];
+export const VIDEO_TRANSITIONS = ["crossfade", "wipeleft", "wiperight", "wipeup", "wipedown"];
 
 /** The materials of vendor/qr. "plain" is a color with no texture. */
 const QR_TEXTURES = ["plain", "hedge", "grass", "moss", "snow", "ice", "sand", "slate", "blackMarble", "whiteMarble", "paving", "concrete", "brick", "terracotta", "plaster",
   "walnut", "oak", "paleWood", "cork", "velvet", "linen", "cotton", "denim", "wool", "leather", "rust"];
 
 /** The films of vendor/motion. Their module reads the settings as they were saved, and refuses what it can't read (motion.mjs). */
-export const MOTION_FILMS = ["particles", "animate2d"];
+export const MOTION_FILMS = ["particles", "animate2d", "transitionimage"];
+export const IMAGE_TRANSITIONS = ["particlemorph", "inktransition"];
+export const INK_DEFAULTS = { hold: "6", seed: "42", color: "#0a1320" };
 export const MOTION_STEPS = [...MOTION_FILMS, "motiondirector"];
 const SCENES = ["fireflies", "current", "stars", "aurora", "petals", "galaxy", "rain"];
 const MOTION_LENGTH = { f: "duration", label: "Length (s)", kind: "number", min: 1, max: 30, def: "5" };
 const MOTION_SHAPE = { f: "aspect", label: "Shape", kind: "select", options: ["16:9", "9:16", "1:1"], def: "16:9" };
+function transitionSettings(hold, seed) {
+  return [
+    { f: "playback", label: "Playback", kind: "select", options: ["loop", "once"], def: "loop" },
+    { f: "hold", label: "Hold each end (%)", kind: "number", min: 0, max: 40, def: hold },
+    { ...MOTION_LENGTH, def: "8" }, MOTION_SHAPE,
+    { f: "seed", label: "Pattern seed", kind: "number", min: 0, max: 9999, def: seed },
+    { f: "plan", label: "Motion plan", kind: "textarea" },
+  ];
+}
 const SCENE_SETTINGS = [
   { f: "density", label: "Density", kind: "select", options: ["light", "medium", "dense"], def: "medium" },
   { f: "cycles", label: "Particle loops", kind: "number", min: 1, max: 4, def: "1" },
@@ -61,6 +73,7 @@ const CRAFT_SETTINGS = [
 /**
  * Per-node knobs that are not part of the IO shape (mirrors play.html SETTING_SPECS).
  * `when: [field, value]`: it counts only while that field has that value. A form can hide it otherwise. `always`: with a wire into this port it counts anyway.
+ * `needs`: listed only when this input port is wired.
  * `onlySet`: listed only when the workflow holds a value. `unlessSet`: not listed when each of those fields holds one or is wired.
  */
 export const SETTING_SPECS = {
@@ -81,6 +94,7 @@ export const SETTING_SPECS = {
   build3d: CRAFT_SETTINGS,
   motiondirector: [
     { f: "model", label: "Model", kind: "model" },
+    { f: "target", label: "Animation", kind: "select", options: ["animate2d", ...IMAGE_TRANSITIONS], def: "animate2d" },
     { f: "plan", label: "Starting plan", kind: "textarea" },
   ],
   vision: [
@@ -306,8 +320,23 @@ export const SETTING_SPECS = {
   ],
   // A scene may be written as on the card, such as "Neon rain".
   particles: [{ f: "effect", label: "Particles", kind: "select", open: true, options: SCENES, def: "fireflies" }, ...SCENE_SETTINGS, MOTION_SHAPE, MOTION_LENGTH],
+  transitionimage: [
+    { f: "effect", label: "Effect", kind: "select", options: IMAGE_TRANSITIONS, def: "particlemorph" },
+    { f: "mode", label: "Action", kind: "select", options: ["morph", "scatter", "gather"], def: "morph", when: ["effect", "particlemorph"] },
+    { f: "morphFit", label: "Picture fit (Morph with an end image)", kind: "select", options: ["auto", "original"], def: "original", needs: "image2", when: ["effect", "particlemorph"] },
+    { f: "word", label: "End word (Morph without an end image)", kind: "text", def: "BLOOM", when: ["effect", "particlemorph"] },
+    { f: "scatter", label: "Scatter (%)", kind: "number", min: 0, max: 150, def: "83", when: ["effect", "particlemorph"] },
+    { f: "backdrop", label: "Background", kind: "select", options: ["night", "solid"], def: "night", when: ["effect", "particlemorph"] },
+    { f: "direction", label: "Ink direction", kind: "select", options: ["right", "left", "up", "down", "center"], def: "right", when: ["effect", "inktransition"] },
+    { f: "detail", label: "Edge detail (%)", kind: "number", min: 0, max: 150, def: "74", when: ["effect", "inktransition"] },
+    { f: "fit", label: "Picture fit", kind: "select", options: ["cover", "contain"], def: "cover", when: ["effect", "inktransition"] },
+    { f: "color", label: "Background color", kind: "color", def: "#101522" },
+    ...transitionSettings("10", "1"),
+  ],
   animate2d: [
-    { f: "path", label: "Path", kind: "select", options: ["drift", "orbit", "figure8", "bounce", "still"], def: "drift", unlessSet: ["plan"] },
+    { f: "path", label: "Path", kind: "select", options: ["drift", "orbit", "figure8", "bounce", "still"], def: "drift" },
+    { f: "size", label: "Size (%)", kind: "number", min: 1, max: 100, def: "42" },
+    { f: "travel", label: "Travel (%)", kind: "number", min: 0, max: 45, def: "18" },
     MOTION_LENGTH, MOTION_SHAPE,
     { f: "backdrop", label: "Background (when none is wired)", kind: "select", options: ["auto", "sea", "solid"], def: "auto" },
     { f: "color", label: "Background color (when nothing else is behind the picture)", kind: "color", def: "#101522" },
@@ -349,6 +378,10 @@ export const SETTING_SPECS = {
     { f: "start", label: "Start (s)", kind: "number", def: "0" },
     { f: "length", label: "Length (s)", kind: "number" },
     { f: "size", label: "Size", kind: "select", options: ["send", "keep", "1920", "1280", "854", "640"], def: "send" },
+  ],
+  transitionvideo: [
+    { f: "effect", label: "Effect", kind: "select", options: VIDEO_TRANSITIONS, def: "crossfade" },
+    { f: "duration", label: "Overlap (s)", kind: "number", min: 0.1, max: 10, def: "1" },
   ],
   overlayvideo: [
     // An exact position takes over from the place. Out of range is moved into it, so there are no limits to refuse by.

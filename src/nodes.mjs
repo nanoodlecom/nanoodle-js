@@ -17,7 +17,7 @@ import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, requestTooLarge
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
   extractVideoFrames, concatVideos, muxSoundtrack, maskToSource, fitImageInline, fitImageJpeg, INLINE_IMAGE_BUDGET,
-  compositeImages, depthShiftVideo, mixSounds, overlayVideo, trimVideo, videoStills,
+  compositeImages, depthShiftVideo, mixSounds, overlayVideo, transitionVideo, trimVideo, videoStills,
 } from "./local-media.mjs";
 import { modelImage, pictureSize } from "./image-fit.mjs";
 import { throwIfAborted } from "./deadline.mjs";
@@ -561,6 +561,7 @@ const STEPS = {
 
   particles: motionFilm,
   animate2d: motionFilm,
+  transitionimage: motionFilm,
 
   async qr(n, inp, ctx) {
     const { text, look, codeTexture, codeColor, backTexture, backColor, place, seed } = n.fields, { image, material, background } = inp;
@@ -620,6 +621,10 @@ const STEPS = {
     return { video: await trimVideo(inp.video, { start, length, size }, { ...mediaOpts(ctx), onProgress: ctx && ctx.progress }) };
   },
 
+  async transitionvideo(n, inp, ctx) {
+    return { video: await transitionVideo(inp.video, inp.video2, n.fields, { ...mediaOpts(ctx), onProgress: ctx?.progress }) };
+  },
+
   async overlayvideo(n, inp, ctx) {
     return { video: await overlayVideo(inp.video, inp.top, n.fields, { ...mediaOpts(ctx), onProgress: ctx && ctx.progress }) };
   },
@@ -661,8 +666,8 @@ const STEPS = {
   build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
 
   async motiondirector(n, inp, ctx) {
-    const { prompt, plan } = n.fields;
-    return { text: await runDirector({ prompt: inp.prompt ?? prompt, plan: inp.plan ?? plan, model: mdl(n) }, { chat: ctx.chat, patchling: loadPatchling(ctx), signal: ctx.signal }) };
+    const { prompt, plan, target } = n.fields;
+    return { text: await runDirector({ target, prompt: inp.prompt ?? prompt, plan: inp.plan ?? plan, model: mdl(n) }, { chat: ctx.chat, patchling: loadPatchling(ctx), signal: ctx.signal }) };
   },
 
   async vision(n, inp, ctx) {

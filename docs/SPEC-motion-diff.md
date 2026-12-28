@@ -1,12 +1,16 @@
 # Motion director
 
-`motiondirector` changes a motion plan, the few settings that say how a picture moves. It sends one chat request, gets a unified diff of the plan, applies it, and hands on the new plan as text. No second request ever leaves: an answer that does not fit fails the step. It is paid all the same, so the failure is `empty-result` and carries its cost.
+`motiondirector` changes the motion plan of an animation or a transition. It sends one chat request, applies the returned unified diff locally and hands on the new plan as text. There is no second request. An answer that does not fit fails the step with `empty-result` and carries its cost.
 
 nanoodle-js runs the website's own code for this, with [Patchling](https://github.com/255BITS/patchling). This page describes what of it can be reached here, so that another language can do the same without either. The shared cases `provider/motion-answers` hold more than 300 answers with what has to come out.
 
 ## The plan
 
-A plan is a JSON object with these keys, always written in this order:
+The director's `target` chooses the kind of plan. An omitted target defaults to `animate2d`. For a `transitionimage` step, choose its `effect`, either `particlemorph` or `inktransition`. A saved blank, `null` or list is invalid. Refuse it before paying for the director or an earlier step that supplies its prompt. The target is a [select setting](SPEC-io.md#how-values-are-read) on the step and stays out of the JSON. The director always writes all the keys of the chosen plan in the order given below.
+
+### Animate 2D
+
+An `animate2d` plan has ten keys.
 
 | Key | Default | Value |
 | --- | --- | --- |
@@ -20,7 +24,7 @@ A plan is a JSON object with these keys, always written in this order:
 | `effect` | `"none"` | `none`, `fireflies`, `current`, `stars`, `aurora`, `petals`, `galaxy` or `rain`, spelled exactly |
 | `points` | `[]` | for `custom`, 2 to 16 lists `[time, x, y]` of three numbers from 0 to 100, in percent. The first time is 0, each next one is larger, and all are below 100. For every other path, `[]` |
 
-**Reading.** Outer spaces do not count. Nothing at all is the plan of the defaults. A name from the row `path`, in any case, is that path with the other defaults. Everything else is JSON of at most 16384 characters, which may stand in one fence: three backticks, `json` or nothing in any case, the JSON, three backticks. A missing key gets its default, and an unknown one is refused. When JSON holds a key twice, the last one counts. Numbers must be numbers, not texts. An object that is saved as the `plan` counts as its JSON text. A list, a number, `true` and `false` there are read by `motiondirector` as in [every text setting](SPEC-io.md#how-values-are-read), and refused by `animate2d`.
+**Reading.** Outer spaces do not count. A blank plan supplies no keys. A name from the row `path`, in any case, supplies that path alone. Everything else is JSON of at most 16384 characters, which may stand in one fence: three backticks, `json` or nothing in any case, the JSON, three backticks. The director fills missing keys from the defaults above. On [Animate 2D](SPEC-engine.md#motion-plans), missing `path`, `size` and `travel` first take the corresponding controls from that step. An unknown key is refused. When JSON holds a key twice, the last one counts. Numbers must be numbers, not texts. An object that is saved as the `plan` counts as its JSON text. A list, a number, `true` and `false` there are read by `motiondirector` as in [every text setting](SPEC-io.md#how-values-are-read), and refused by `animate2d`.
 
 The first of these that applies is the message:
 
@@ -36,7 +40,35 @@ The first of these that applies is the message:
 | `points` is no list, or not empty beside another path | Only a custom path takes a list of points. |
 | The points themselves | Use 2 to 16 [time %, x %, y %] points. Start at 0 and increase time to less than 100. The last part returns to the start. |
 
-**Writing.** Two spaces for each level, every value on a line of its own, `": "` behind a key, `\n` between lines and none at the end. So a point takes five lines, and an empty list is `[]`:
+### Transition plans
+
+The director writes the five or six keys of the selected transition, in this order.
+
+| Target | Keys and defaults in file order |
+| --- | --- |
+| `particlemorph` | `{"scatter":83,"duration":8,"playback":"loop","hold":10,"seed":1}` |
+| `inktransition` | `{"detail":74,"direction":"right","duration":8,"playback":"loop","hold":6,"seed":42}` |
+
+The same rules for outer spaces, JSON fences, length, repeated keys and numbers apply as for Animate 2D. A transition takes an object or its JSON text. A blank plan means an empty object. A path name alone is not a transition plan. The director fills missing keys from the defaults above. On a [transition step](SPEC-engine.md#particle-morph-and-ink-transition) itself, a missing key takes the step's own setting first, then the default. A value in the plan replaces the corresponding setting entirely. Pictures, the end word, mode, aspect, fit, backdrop and color stay outside the plan.
+
+Check the target first, then the text length and JSON syntax with the same messages as above. Check the keys, then values in the order below. Numeric limits include both ends. Fractions are allowed except for `seed`. JSON numbers must be numeric even when the step would accept a numeric string in a control.
+
+| Problem | Message |
+| --- | --- |
+| Unknown target | Choose Animate 2D, Particle morph or Ink transition. |
+| Particle morph, no object or unknown key | Use scatter, duration, playback, hold or seed for Particle morph. |
+| Ink transition, no object or unknown key | Use detail, direction, duration, playback, hold or seed for Ink transition. |
+| `duration` outside 1 to 30 | Set the animation length from 1 to 30 seconds. |
+| `playback` other than `loop` or `once` | Choose one way or a return loop. |
+| `hold` outside 0 to 40 | Set the hold at each end from 0 to 40 percent. |
+| `seed` outside 0 to 9999 or fractional | Set the pattern seed to a whole number from 0 to 9999. |
+| Particle morph, `scatter` outside 0 to 150 | Set scatter from 0 to 150 percent. |
+| Ink transition, `detail` outside 0 to 150 | Set edge detail from 0 to 150 percent. |
+| Ink transition, `direction` other than `right`, `left`, `up`, `down` or `center` | Choose an ink direction or spread from the center. |
+
+### Writing a plan
+
+Use two spaces for each level, every value on a line of its own, `": "` behind a key, `\n` between lines and none at the end. A point takes five lines and an empty list is `[]`.
 
 ```json
 {
@@ -70,21 +102,21 @@ Characters are UTF-16 units everywhere on this page. An emoji counts as two.
 
 ## Before the request
 
-Check the target first, then the plan (`invalid-setting`), the prompt and the model. Check known values before the run and check again at the step.
+Check the target after applying any setting override and before any paid request. This check also applies to a director on a conditional path, a director with `onError: "skip"`, and a director whose plan or prompt has yet to arrive. The cost estimate checks the saved target even without a catalog. Accept a name in any case with outer whitespace. Reject an explicit `null`, a blank string, a list, any other non-string, or an unknown name with `invalid-setting`.
 
-The saved field `target` defaults to `"animate2d"` when absent. These executors edit only Animate 2D plans. Refuse any other value with `invalid-setting` and “Motion director in this executor can only edit Animate 2D plans. Use the Nanoodle editor for transitions.” This applies even when the starting plan is empty or comes from a wire.
+Check the target again at the step. Check a direct wire from another Motion director to `plan` for a [matching target](SPEC-engine.md#particle-morph-and-ink-transition). Then check the plan (`invalid-setting`), the prompt and the model in order. The run checks everything it already knows before any paid request, including whether an [individual film control](SPEC-engine.md#director-output-on-a-film-control) would have to read the whole plan.
 
 | Problem | Message | Code |
 | --- | --- | --- |
 | No prompt, or a blank one | Describe how the subject should move. | `missing-input` |
 | No model | Choose a chat model for Motion director. | `no-model` |
-| `data:`, then no colon, comma or space up to a comma, or `blob:`, anywhere in the prompt or the model, in any case | Motion director takes text. Connect the picture to Animate 2D. | `invalid-input` for the prompt, `invalid-setting` for the model |
+| `data:`, then no colon, comma or space up to a comma, or `blob:`, anywhere in the prompt or the model, in any case | Motion director takes text. Connect the picture to the animation step. | `invalid-input` for the prompt, `invalid-setting` for the model |
 
 ## The request
 
 A chat request with the model without outer spaces, `temperature` 0 and two messages. There is no output limit, no reasoning effort and no `stream`. A model that takes no temperature gets [none](SPEC-engine.md#settings-that-only-some-models-take).
 
-- `system` is the instructions. The case `provider/motion-request` holds them in full.
+- `system` gives the rules for one diff of `motion.json` and describes the selected plan. The transition instructions describe only the motion controls for that target. The artwork travels separately. The cases `provider/motion-request` and `provider/transition-director` hold the exact instructions for Animate 2D and the two transitions.
 - `user` is the prompt without outer spaces, `\nFile: motion.json\nContent:\n`, the plan as it is written above, and nothing behind it.
 - For a model whose id is `gemini`, `google/gemini` or `models/gemini`, or starts with one of these and `-`, the instructions and `\n` stand before all that in `user` too.
 
@@ -228,7 +260,7 @@ Read the new file as JSON and check, in this order:
 | Problem | Message |
 | --- | --- |
 | Not JSON | Motion director returned invalid JSON. Try a smaller change. |
-| No object, or one of the ten keys is missing | Motion director removed a setting. Try a smaller change. |
+| No object, or any key of the original plan is missing | Motion director removed a setting. Try a smaller change. |
 | Not a [plan](#the-plan) | the message from the table there |
 | The file does not have as many colons as the object has keys | Motion director repeated a setting. Try a smaller change. |
 | Written out, it is the plan from before | The motion plan did not change. Ask for a specific change. |

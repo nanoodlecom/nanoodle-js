@@ -8,6 +8,7 @@ import { catItem, modelId } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { decideMode } from "./decide.mjs";
 import { IMG_PORT_RE, portIdx } from "./graph.mjs";
+import { MOTION_FILMS } from "./io-specs.mjs";
 import { CLIP_FILE, SONG_FILE } from "./linked-sound.mjs";
 import { jsNumber } from "./values.mjs";
 import { videoPortWithFile } from "./video-reference.mjs";
@@ -15,7 +16,7 @@ import { videoPortWithFile } from "./video-reference.mjs";
 /** Input step → the field that holds its file. */
 const HOLDS = { upload: "image", aupload: "audio", vupload: "video", mupload: "model" };
 /** Steps that always make a new file here. What a model makes can be a link or a file, which shows only when it has run. */
-const MAKES_FILE = new Set(["trim", "extractaudio", "mixaudio", "soundtrack", "combine", "overlayvideo", "animate2d", "particles", "vlettering", "vframes", "resize", "mask", "composite", "lettering", "qr",
+const MAKES_FILE = new Set(["trim", "extractaudio", "mixaudio", "soundtrack", "combine", "transitionvideo", "overlayvideo", ...MOTION_FILMS, "vlettering", "vframes", "resize", "mask", "composite", "lettering", "qr",
   "draw2d", "build3d", "game", "render3d", "slice-3d", "sprite-stack-render", "depthshift", "videosound"]);
 /** Steps whose model answers with the picture itself. */
 const DRAWS = new Set(["image", "edit", "inpaint"]);

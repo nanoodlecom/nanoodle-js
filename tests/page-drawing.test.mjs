@@ -288,7 +288,9 @@ test("a browser build has no Chromium to start: what needs it fails with missing
   };
   await assert.rejects(run({ type: "lettering", fields: { text: "Hi" } }), { code: "missing-tool" });
   await assert.rejects(run({ type: "vlettering", fields: { text: "Hi" } }), { code: "missing-tool" });
-  await assert.rejects(run({ type: "particles", fields: {} }), { code: "missing-tool" });
+  for (const type of ["particles", "particlemorph", "inktransition"]) {
+    await assert.rejects(run({ type, fields: {} }), { code: "missing-tool" });
+  }
   await assert.rejects(run({ type: "upload", fields: { texture: recipe } }), { code: "missing-tool" });
   const drawing = { id: "u", type: "upload", fields: { image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" } };
   await assert.rejects(run({ type: "resize", fields: { width: 8 } }, drawing), { code: "missing-tool" });

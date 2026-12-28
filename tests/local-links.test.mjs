@@ -165,9 +165,11 @@ test("every port that takes a file checks who wrote the link", async () => {
       // Once alone, and once beside a file on each other port.
       const beside = [...fixed, ...many.map((name) => name + 4)].filter((name) => name !== port), codes = [];
       for (const names of [[], beside]) {
-        const files = names.map((name, i) => ({ id: "t" + i, type: "text", fields: { text: file[kind(name)] } }));
+        // Transition video requires a video wire for the other clip.
+        const out = type === "transitionvideo" ? "video" : "text";
+        const files = names.map((name, i) => ({ id: "t" + i, type: out === "video" ? "vupload" : "text", fields: { [out]: file[kind(name)] } }));
         const { opened, code } = await pass([endpoint("a", undefined, { mode: kind(port) }), { id: "s", type, fields: type === "tts" ? { ...fields, model: "f5-tts" } : fields }, ...files],
-          [[`a.${kind(port)}`, `s.${port}`], ...names.map((name, i) => [`t${i}.text`, `s.${name}`])], LAN, { catalog });
+          [[`a.${kind(port)}`, `s.${port}`], ...names.map((name, i) => [`t${i}.${out}`, `s.${name}`])], LAN, { catalog });
         assert.deepEqual(opened, [], `${type}.${port}`);
         codes.push(code);
       }

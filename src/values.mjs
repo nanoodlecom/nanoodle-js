@@ -37,7 +37,7 @@ function knownWord(words, value) {
 /** type → Map(field → "text" | "number" | "color" | the words it knows). Other kinds keep whatever the graph stores. */
 const FIELD_KINDS = new Map();
 for (const type of new Set([...Object.keys(INPUT_SPECS), ...Object.keys(SETTING_SPECS), ...Object.keys(UNLISTED_TEXT)])) {
-  if (MOTION_FILMS.includes(type)) continue; // motion.mjs reads what was saved, and says what it can't read
+  if (MOTION_FILMS.includes(type) || type === "transitionvideo") continue; // These steps validate what was saved.
   const kinds = new Map((UNLISTED_TEXT[type] || []).map((field) => [field, "text"]));
   for (const spec of [...(INPUT_SPECS[type] || []), ...(SETTING_SPECS[type] || [])]) {
     const { f, kind } = spec, words = wordsOf(spec);
@@ -47,6 +47,17 @@ for (const type of new Set([...Object.keys(INPUT_SPECS), ...Object.keys(SETTING_
     else if (words && !(type === "decide" && f === "gate")) kinds.set(f, words);
   }
   FIELD_KINDS.set(type, kinds);
+}
+
+// The target determines which plan a paid edit will change. Only a missing field can use the default.
+const targetWords = FIELD_KINDS.get("motiondirector").get("target");
+const targetProblem = "Choose Animate 2D, Particle morph or Ink transition.";
+const targetWord = (value) => typeof value === "string" ? targetWords.get(value.trim().toLowerCase()) : undefined;
+
+export function directorTarget(value = "animate2d", nodeId) {
+  const target = targetWord(value);
+  if (!target) throw new NanoodleError(nodeId == null ? targetProblem : `${targetProblem} (node ${nodeId})`, { code: "invalid-setting", nodeId });
+  return target;
 }
 
 const isObject = (value) => value !== null && typeof value === "object" && !(value instanceof String);
@@ -92,6 +103,7 @@ export function choiceOptions(fields) {
  * belongs has no single meaning, so it is refused. Fields in `wired` are left alone: their value is decided upstream.
  */
 export function normalizeFields(node, fields, wired) {
+  if (node.type === "motiondirector" && fields.target !== undefined) fields.target = directorTarget(fields.target, node.id);
   const kinds = FIELD_KINDS.get(node.type);
   if (!kinds) return;
   for (const [field, kind] of kinds) {
@@ -121,6 +133,7 @@ export function storedFieldValue(node, field, value, { defaults = true } = {}) {
 
 /** A stored value as the step will read it. What cannot be read counts as unset. */
 export function fieldValue(node, field, value = node.fields?.[field]) {
+  if (node.type === "motiondirector" && field === "target") return targetWord(value) ?? value;
   if (field === "timeoutMs") {
     try { normalizeTimeoutMs(value, field); return value; } catch { return undefined; }
   }
@@ -187,9 +200,10 @@ export function chosenOption(fields) {
  * Why a setting override can't run as given, or null. Only what is knowable offline:
  * a number or color that doesn't parse, a number outside its limits, a flag that isn't yes/no, and a value outside a closed
  * option list. Model ids and model-dependent lists (sizes, durations) are left to the
- * provider. The value the graph already stores is always accepted.
+ * provider. A saved value is usually accepted. A director must still choose a valid animation.
  */
 export function settingValueProblem(entry, value, node) {
+  if (node?.type === "motiondirector" && entry.field === "target") return targetWord(value) ? null : `setting "${entry.key}": ${targetProblem}`;
   if (value == null) return null;
   if (isObject(value)) return `setting "${entry.key}" expects a scalar — got ${describe(value)}`;
   const s = String(value).trim();

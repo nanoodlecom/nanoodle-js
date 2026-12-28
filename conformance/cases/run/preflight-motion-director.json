@@ -1,24 +1,25 @@
 [
   {
     "name": "ink-transition-target",
-    "note": "without a starting plan the target alone identifies a transition. Refuse it before even the earlier picture can cost money",
+    "note": "a misspelled Ink transition target must stop the earlier picture request even with an empty starting plan",
     "graph": {
       "nodes": [
         { "id": "e", "type": "image", "fields": { "model": "m1", "prompt": "cat" } },
-        { "id": "a", "type": "motiondirector", "fields": { "model": "m", "prompt": "Spread from the center", "target": "inktransition" } }
+        { "id": "a", "type": "motiondirector", "fields": { "model": "m", "prompt": "Spread from the center", "target": "ink-transition" } }
       ],
       "links": []
     },
     "expect": {
       "exit": 1,
-      "runError": { "code": "invalid-setting", "message": { "$contains": "Motion director in this executor can only edit Animate 2D plans." } },
+      "runError": "invalid-setting",
       "refused": "a",
       "requestCount": 0
     }
   },
   {
     "name": "particle-morph-target",
-    "note": "a standalone director must not buy an Animate 2D plan for Particle morph",
+    "note": "a blank override cannot replace Particle morph with a paid Animate 2D edit",
+    "settings": { "a.target": "   " },
     "graph": {
       "nodes": [
         { "id": "a", "type": "motiondirector", "fields": { "model": "m", "prompt": "Hold the word longer", "target": "particlemorph" } }
@@ -27,7 +28,7 @@
     },
     "expect": {
       "exit": 1,
-      "runError": { "code": "invalid-setting", "message": { "$contains": "Motion director in this executor can only edit Animate 2D plans." } },
+      "runError": "invalid-setting",
       "refused": "a",
       "requestCount": 0
     }
@@ -820,7 +821,7 @@
       "runError": {
         "code": "invalid-input",
         "message": {
-          "$contains": "Motion director takes text. Connect the picture to Animate 2D."
+          "$contains": "Motion director takes text. Connect the picture to the animation step."
         }
       },
       "refused": "a"
@@ -855,7 +856,7 @@
       "runError": {
         "code": "invalid-input",
         "message": {
-          "$contains": "Motion director takes text. Connect the picture to Animate 2D."
+          "$contains": "Motion director takes text. Connect the picture to the animation step."
         }
       },
       "refused": "a"
@@ -890,7 +891,7 @@
       "runError": {
         "code": "invalid-setting",
         "message": {
-          "$contains": "Motion director takes text. Connect the picture to Animate 2D."
+          "$contains": "Motion director takes text. Connect the picture to the animation step."
         }
       },
       "refused": "a"
@@ -1052,7 +1053,7 @@
       "runError": {
         "code": "invalid-input",
         "message": {
-          "$contains": "Motion director takes text. Connect the picture to Animate 2D."
+          "$contains": "Motion director takes text. Connect the picture to the animation step."
         }
       },
       "refused": "a"
@@ -1516,7 +1517,7 @@
           "nodeId": "a",
           "code": "invalid-input",
           "message": {
-            "$contains": "Motion director takes text. Connect the picture to Animate 2D."
+            "$contains": "Motion director takes text. Connect the picture to the animation step."
           }
         }
       ],

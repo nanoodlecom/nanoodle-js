@@ -142,6 +142,30 @@ export const lockIn = (profile) => (profile.length + "/org.chromium.Chromium.XXX
  */
 export const ENDS_WITH_US = { flags: ["--remote-debugging-pipe"], pipes: ["pipe", "pipe"] };
 
+// A helper can still write a file between reading the directory and removing
+// it. Retry transient errors after 50, 100 and 150 ms. Success adds no delay.
+export const REMOVE_PROFILE = { recursive: true, force: true, maxRetries: 3, retryDelay: 50 };
+
+/**
+ * Node waits for every pipe to close before emitting "close". A Chrome helper
+ * can inherit stderr or a debugging pipe and outlive the browser. Only after
+ * the browser exits, give its final diagnostics time to drain, then close our
+ * ends of any pipes still open. A failed spawn emits "close" without "exit".
+ */
+export function chromiumClosed(child, signal) {
+  return new Promise(resolve => {
+    let drain;
+    child.once("exit", () => {
+      // A timeout can interrupt startup while a helper is still opening the
+      // profile. Let it finish before removing the folder it would recreate.
+      drain = setTimeout(() => {
+        for (const pipe of child.stdio) pipe?.destroy();
+      }, signal?.aborted ? 1000 : 100);
+    });
+    child.once("close", () => { clearTimeout(drain); resolve(); });
+  });
+}
+
 async function openPage(step, site, signal) {
   const exe = await findChromium();
   if (!exe) throw noChromiumError();
@@ -157,7 +181,7 @@ async function openPage(step, site, signal) {
     server?.close();
     server?.closeAllConnections();
     await exited;
-    await fsp.rm(profile, { recursive: true, force: true }).catch(() => {});
+    await fsp.rm(profile, REMOVE_PROFILE).catch(() => {});
   })();
   try {
     server = await serve(site);
@@ -170,7 +194,7 @@ async function openPage(step, site, signal) {
       "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", // full Chrome still calls its maker otherwise
       "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "about:blank",
     ], { env, stdio: ["ignore", "ignore", "pipe", ...ENDS_WITH_US.pipes] });
-    exited = new Promise(resolve => child.once("close", resolve));
+    exited = chromiumClosed(child, signal);
     signal.addEventListener("abort", close, { once: true });
     const wsUrl = await waitForDevTools(child, signal, step);
     throwIfAborted(signal);

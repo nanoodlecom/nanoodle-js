@@ -4,7 +4,7 @@ import { NanoodleError } from "./errors.mjs";
 import { displayName, EDIT_IMG_RE, lockedNode, nodeName, optionalNode, outputPorts, topoSort, wiredFramesFloor, MAX_FRAMES, keyframePorts, soundPorts } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
-import { INPUT_SPECS, SETTING_SPECS, keyframeSetting, mixSettings } from "./io-specs.mjs";
+import { INK_DEFAULTS, INPUT_SPECS, SETTING_SPECS, keyframeSetting, mixSettings } from "./io-specs.mjs";
 import { savedFields } from "./texture-recipe.mjs";
 import { shotsForPrompt, videoEntry } from "./video-reference.mjs";
 import { MEDIA_INPUT_KINDS, choiceOptions, fieldValue, scalarText, wholeNumber } from "./values.mjs";
@@ -331,6 +331,15 @@ export function deriveOutputs(graph) {
 
 /* ============================== SETTINGS ============================== */
 
+// A director writes the entire plan. A choice of paths supplies just the path.
+// Saved plans, editable texts and other choices can supply only part of a plan.
+function suppliesPath(source) {
+  if (source.type === "motiondirector") return true;
+  if (source.type !== "choice") return false;
+  const options = choiceOptions(source.fields);
+  return options.length > 0 && options.every((text) => /^(drift|orbit|figure8|bounce|still)$/i.test(text));
+}
+
 /**
  * Derive overridable settings: SETTING_SPECS fields that aren't wired.
  * @returns [{ key, nodeId, field, kind, label, def, options?, open?, min?, max?, when?, title, locked? }]
@@ -338,18 +347,35 @@ export function deriveOutputs(graph) {
 export function deriveSettings(graph) {
   const out = [];
   const wires = wireIndex(graph);
+  // A second picture takes the place of the end word. An optional upload may be left empty.
+  const fixedEnds = new Set(), planWriters = new Map();
+  for (const source of graph.nodes) {
+    for (const { to } of wires.outgoing(source.id).links) {
+      if (to.port === "image2" && !(source.type === "upload" && optionalNode(source))) fixedEnds.add(to.node);
+      if (to.port !== "plan") continue;
+      if (!planWriters.has(to.node)) planWriters.set(to.node, []);
+      planWriters.get(to.node).push(source);
+    }
+  }
   for (const n of graph.nodes) {
     if (n.unknown) continue;
     let specs = SETTING_SPECS[n.type];
     if (!specs) continue;
     if (n.type === "vedit") specs = [...specs, ...keyframePorts(wires.ports(n.id)).map(keyframeSetting)];
     if (n.type === "mixaudio") specs = [...specs, ...soundPorts(wires.ports(n.id)).flatMap(mixSettings)];
-    const preset = n.type === "slice-3d" && fieldValue(n, "preset") === "character" ? CHARACTER_SLICE_DEFAULTS : {};
+    const preset = n.type === "slice-3d" && fieldValue(n, "preset") === "character" ? CHARACTER_SLICE_DEFAULTS
+      : n.type === "transitionimage" && n.fields.effect === "inktransition" ? INK_DEFAULTS : {};
+    const writers = n.type === "animate2d" && planWriters.get(n.id);
     for (const s of specs) {
       if (wires.fed(n.id, s.f)) continue; // wired knob is decided upstream
+      if (s.needs && !wires.fed(n.id, s.needs)) continue;
+      if (writers && s.f === "path" && writers.every(suppliesPath)) continue;
+      if (writers && (s.f === "size" || s.f === "travel") && writers.every((source) => source.type === "motiondirector")) continue;
+      if (n.type === "transitionimage" && s.f === "word" && fixedEnds.has(n.id)) continue;
       const isSet = (field) => String(n.fields[field] ?? "") !== "";
       if ((s.onlySet && !isSet(s.f)) || s.unlessSet?.every((field) => isSet(field) || wires.fed(n.id, field))) continue;
       const cur = n.fields[s.f];
+      const hasValue = n.type === "motiondirector" && s.f === "target" ? cur !== undefined : cur != null && String(cur) !== "";
       const fallback = s.kind === "number" && preset[s.f] != null ? String(preset[s.f]) : preset[s.f] ?? s.def;
       // vframes frames is shape-affecting — never offer a floor below the highest wired frameK
       const min = (n.type === "vframes" && s.f === "frames")
@@ -357,7 +383,7 @@ export function deriveSettings(graph) {
         : s.min;
       out.push({
         key: `${n.id}.${s.f}`, nodeId: n.id, field: s.f, kind: s.kind, label: s.label,
-        def: cur != null && String(cur) !== "" ? cur : fallback,
+        def: hasValue ? cur : fallback,
         ...(s.options ? { options: [...s.options] } : {}),
         ...(s.open ? { open: true } : {}),
         ...(min != null ? { min } : {}),
