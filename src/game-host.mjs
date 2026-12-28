@@ -44,7 +44,7 @@ export async function openGameHost({ signal = new AbortController().signal, step
     child = spawn(await findChromium(), ["--headless=new", ...ENDS_WITH_US.flags, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`,
       ...(unsandboxed ? ["--no-sandbox"] : []), "--no-first-run", "--disable-background-networking", ...(three ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : ["--disable-gpu"]), "--mute-audio",
       "--host-resolver-rules=MAP * ~NOTFOUND", ...WEBRTC_OFF, "about:blank"], { env, stdio: ["ignore", "ignore", "pipe", ...ENDS_WITH_US.pipes] });
-    exited = chromiumClosed(child);
+    exited = chromiumClosed(child, signal);
     child.stderr.on("data", (chunk) => { said = (said + chunk).slice(-4000); });
     signal.addEventListener("abort", close, { once: true });
     ws = new WebSocket(await waitForDevTools(child, signal, step));

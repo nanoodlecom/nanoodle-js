@@ -4,6 +4,7 @@ import { EventEmitter, once } from "node:events";
 import { existsSync } from "node:fs";
 import files from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { withChromium } from "../src/chromium.mjs";
@@ -78,7 +79,7 @@ for (const step of ["game", "lettering"]) {
       child.emit("exit");
       // Final diagnostics can arrive after process exit.
       if (mode === "failure") child.stderr.write("No usable sandbox!\n");
-      t.mock.timers.tick(1000);
+      t.mock.timers.tick(mode === "abort" ? 1000 : 100);
       assert.ok(pipes.every(pipe => pipe.destroyed));
       if (mode === "success") await run;
       else if (mode === "abort") await assert.rejects(run, error => error === reason);
@@ -91,3 +92,26 @@ for (const step of ["game", "lettering"]) {
     });
   }
 }
+
+test("a helper can finish opening the profile after a timeout stops Chromium during startup", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { child, pipes, remove, started, killed } = browser(t);
+  const caller = new AbortController(), reason = new Error("timed out");
+  const stopped = assert.rejects(withChromium("texture recipe", caller.signal, ({ open }) =>
+    open({ page: "test.html", api: "test", files: new Map() })), error => error === reason);
+  const profile = await started;
+  caller.abort(reason);
+  await killed;
+  child.emit("exit");
+  pipes[1].destroy();
+  pipes[2].destroy();
+  // Only the helper holds stderr. Deleting the profile now would let it
+  // recreate the folder after the step had already finished cleanup.
+  t.mock.timers.tick(500);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(remove.mock.callCount(), 0);
+  await files.writeFile(join(profile, "last-write"), "");
+  child.stderr.destroy();
+  await stopped; // natural close, without waiting for the fallback timer
+  assert.ok(!existsSync(profile));
+});

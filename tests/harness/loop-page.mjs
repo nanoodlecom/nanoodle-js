@@ -38,7 +38,7 @@ export async function openLoop(html, signal) {
   const child = spawn(await findChromium(), ["--headless=new", ...ENDS_WITH_US.flags, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`,
     ...(process.env.NANOODLE_CHROME_NO_SANDBOX === "1" ? ["--no-sandbox"] : []), "--no-first-run", "--disable-background-networking", "--disable-gpu",
     "--host-resolver-rules=MAP * ~NOTFOUND", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "about:blank"], { env, stdio: ["ignore", "ignore", "pipe", ...ENDS_WITH_US.pipes] });
-  const exited = chromiumClosed(child);
+  const exited = chromiumClosed(child, signal);
   let ws, closing, said = "";
   child.stderr.on("data", (chunk) => { said = (said + chunk).slice(-4000); });
   const close = () => closing ??= (async () => {
