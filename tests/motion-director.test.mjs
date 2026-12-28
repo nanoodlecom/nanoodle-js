@@ -13,13 +13,20 @@ test("a page gives Patchling, the wired texts and the chat, and pays for one ans
     patchling: () => { loads++; return import("../src/patchling/index.js"); },
     chat: async (messages, model, options) => { sent.push([model, options, messages[1].content]); return change(1, sent.length === 1 ? 3 : 1); },
   };
-  const { text } = await RUNNERS.motiondirector(step({ prompt: "old", plan: "{" }), { prompt: "three turns", plan: "orbit" }, ctx);
+  const { text } = await RUNNERS.motiondirector(step({ target: "animate2d", prompt: "old", plan: "{" }), { prompt: "three turns", plan: "orbit" }, ctx);
   assert.deepEqual([JSON.parse(text).path, JSON.parse(text).cycles], ["orbit", 3]);
   assert.deepEqual([loads, sent.length, sent[0][0], sent[0][1]], [1, 1, "m", { temperature: 0 }]);
   assert.match(sent[0][2], /^three turns\nFile: motion\.json\nContent:\n\{\n {2}"path": "orbit",/);
   await assert.rejects(RUNNERS.motiondirector(step(), {}, ctx), { code: "empty-result", message: "The motion plan did not change. Ask for a specific change." });
   await assert.rejects(RUNNERS.motiondirector(step(), {}, { ...ctx, chat: async () => { sent.push([]); return change(5, 6); } }), { code: "empty-result", message: /could not apply/ });
   assert.equal(sent.length, 3, "an answer that does not fit is not asked for again");
+});
+
+test("a direct call refuses unsupported motion targets before loading Patchling or asking for a paid edit", async () => {
+  const ctx = { patchling: () => assert.fail("loaded Patchling"), chat: () => assert.fail("sent a request") };
+  for (const target of ["particlemorph", "inktransition", "future", "", null, ["animate2d"]]) {
+    await assert.rejects(RUNNERS.motiondirector(step({ target }), {}, ctx), { code: "invalid-setting", message: /Animate 2D/ });
+  }
 });
 
 test("nothing is sent when the step cannot work, and a failed request keeps its own error", async () => {

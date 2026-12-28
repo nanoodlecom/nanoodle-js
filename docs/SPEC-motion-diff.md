@@ -70,7 +70,9 @@ Characters are UTF-16 units everywhere on this page. An emoji counts as two.
 
 ## Before the request
 
-These stop the step, and before the run when the texts are known, in this order: the plan (`invalid-setting`), the prompt, the model.
+Check the target first, then the plan (`invalid-setting`), the prompt and the model. Check known values before the run and check again at the step.
+
+The saved field `target` defaults to `"animate2d"` when absent. These executors edit only Animate 2D plans. Refuse any other value with `invalid-setting` and “Motion director in this executor can only edit Animate 2D plans. Use the Nanoodle editor for transitions.” This applies even when the starting plan is empty or comes from a wire.
 
 | Problem | Message | Code |
 | --- | --- | --- |
