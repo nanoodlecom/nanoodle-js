@@ -2,15 +2,12 @@
 
 ## 0.27.0 (2026-12-28)
 
-- **Transition image** (`transitionimage`) offers Particle morph and Ink transition under one `effect` setting. Existing `particlemorph` and `inktransition` workflows keep their effect, connections and output names. Motion director targets the selected effect.
-- **Transition video** (`transitionvideo`) joins two clips with a crossfade or a wipe in any of four directions. `duration` sets the overlap in seconds. Sound fades across the join. The step runs locally with FFmpeg.
-
-## 0.26.0 (2026-12-28)
-
 ### Added
-- **Particle morph** (`particlemorph`) turns a picture into sparks that form a word or a second picture. **Ink transition** (`inktransition`) reveals a second picture through a spreading ink edge. Both make silent MP4s locally with Chromium and FFmpeg. They include sample artwork and support one-way playback and loops.
-- **Animate 2D** keeps the step’s path, size and travel when a partial motion plan leaves them out. **Particle morph** can center both subjects automatically with `fit` set to `auto`. Existing workflows keep the original framing.
-- **Motion director** can edit a Particle morph or Ink transition plan in one chat request. Set `target` to the step type. Directors without a target default to Animate 2D. The executor checks the target and known plan settings before paid work.
+- **Transition image** (`transitionimage`) offers Particle morph and Ink transition under one `effect` setting. Existing `particlemorph` and `inktransition` workflows keep their effect, connections and output names. Motion director targets the selected effect.
+- **Transition video** (`transitionvideo`) joins two clips with a crossfade or a wipe in any of four directions. `duration` sets the overlap in seconds. Sound fades across the join. If the sound starts before the first picture or ends after the last, the video holds that picture. The step runs locally with FFmpeg.
+- **Particle morph** turns a picture into sparks that form a word or a second picture. **Ink transition** reveals a second picture through a spreading ink edge. Both make silent MP4s locally with Chromium and FFmpeg. They include sample artwork and support one-way playback and loops.
+- **Animate 2D** keeps the step’s path, size and travel when a partial motion plan leaves them out. **Particle morph** can center both subjects automatically with `morphFit` set to `auto`. Existing workflows keep the original framing.
+- **Motion director** can edit a Particle morph or Ink transition plan in one chat request. Set `target` to the selected effect. Directors without a target default to Animate 2D. The executor checks the target and known plan settings before paid work.
 
 ### Fixed
 - A Motion director wired to an individual film setting such as `size` or `fit` could pay for an edit before the film rejected it. The executor now catches these wires before spending when the film is certain to use the setting.
