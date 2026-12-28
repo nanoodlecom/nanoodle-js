@@ -26,6 +26,7 @@ import { checkNeeds, checkPortCap } from "./model-needs.mjs";
 import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, PROMPT_OPTIONAL_RE, ruleFor } from "./model-rules.mjs";
 import { checkMotion } from "./motion.mjs";
 import { checkDirector } from "./motion-director.mjs";
+import { checkMotionTargets } from "./motion-wires.mjs";
 import { checkMusicFiles } from "./music-files.mjs";
 import { checkMaskSource } from "./mask.mjs";
 import { checkEachJob, checkEachOption } from "./open-options.mjs";
@@ -33,7 +34,7 @@ import { countPictures } from "./picture-sets.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { checkQrPicture, checkSides, qrContents } from "./qr-code.mjs";
 import { resizeTarget } from "./image-ops.mjs";
-import { MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
+import { MOTION_FILMS, MOTION_STEPS, SETTING_SPECS } from "./io-specs.mjs";
 import { checkHeldLength } from "./sound-limit.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
 import { leastSound } from "./sound-files.mjs";
@@ -204,6 +205,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   // A wire decides the value even when it delivers a blank; only an unwired port falls back to the field.
   const hasPortOrField = (name) => !known(name) || (ports.get(name) ?? filled(f[name]));
 
+  if (MOTION_STEPS.includes(type)) checkMotionTargets(type, f, sources);
   if (type === "motiondirector") checkDirector(f, (field) => known(field) && !ports.has(field));
   const spec = NODE_TYPES[type];
   if (spec?.network && !spec.defaultModel && known("model") && !filled(f.model)) {

@@ -663,7 +663,7 @@ class GraphRun {
       // How good a cut sound must be for the steps that take it.
       sound: soundFor(this.outbound.get(n.id).filter((link) => !isRunIf(link)).map((link) => this.byId.get(link.to.node)?.type)),
       textWired: this.outbound.get(n.id).some((link) => link.from.port === "text"),
-      sources: (port) => sourcesOf(supplied.map(({ link }) => link), port, (id) => this.byId.get(id)),
+      sources: (port) => sourcesOf(supplied.map(({ link }) => link), port, (id) => this.byId.get(id), (id) => this.fields.get(id)),
       meshReaders: meshReaders(this.outbound.get(n.id), (id) => this.byId.get(id)),
       heldMeshes: (port) => wiredMeshes(this.inbound.get(n.id).filter(({ to }) => to.port === port), (id) => this.byId.get(id), (id) => (this.inbound.get(id).length ? null : this.fields.get(id))),
       // The inputs whose sound was cut here. A request gets a smaller copy of it.

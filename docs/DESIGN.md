@@ -144,11 +144,11 @@ Source, by task:
 | `public-link`, `local-link` | The `url` of an Image, Audio or Video input, and which links lead to this computer or its network |
 | `page-drawing`, `lettering`, `texture-recipe`, `page-assets/` | Lettering, QR codes in a material and Texture maker recipes, drawn by the website's own modules, and SVG as pixels |
 | `page-film`, `vlettering`, `motion-film` | The films that a page draws: passes the pictures between it and ffmpeg |
-| `motion` | What Particle backdrop and Animate 2D refuse, asked of the website's modules in `page-assets/motion/`. The same modules read the plan and the answer of Motion director |
+| `motion` | Checks Particle backdrop, Animate 2D, Particle morph and Ink transition with the editor's modules in `page-assets/motion/`. These also read the plan and the answer of Motion director |
 | `qr-code` | What the code of a `qr` step holds, and its black and white look |
 | `documents`, `split-text`, `compare` | Reading and checking the file of a Document input, what a Split text step takes out of a text, and what a Compare answers |
 | `motion-director` | [Motion director](SPEC-motion-diff.md): what it refuses before the run, and its one request |
-| `motion-wires` | Which wires fit the three motion steps |
+| `motion-wires` | Checks picture and text wires, matches a director's target to the receiving step and converts saved plan objects to text for editable fields |
 | `browser-media`, `browser-mp4` | Media in the browser |
 | `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
 | `data-url` | Files as text, for Node and for pages |

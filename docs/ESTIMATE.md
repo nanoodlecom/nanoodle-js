@@ -48,7 +48,7 @@ An upload step that is still empty counts as filled, also when it is optional: t
 | Topic | What is priced | A guess when |
 | --- | --- | --- |
 | Text steps | 1000 tokens in, 500 or `maxTokens` out. Never exact. `maxTokens` below 1 has no price. | a sound, a clip or a document is wired. It is billed by a length that is not known |
-| Motion director | 950 tokens in, one more for every 4 characters of the prompt and the starting plan, and 500 out. Never exact. A prompt that only the run can tell counts 14 characters, such a plan 12 | — |
+| Motion director | For any target, 950 tokens in plus the combined length of the prompt and starting plan divided by four, rounded to the nearest token. The estimate counts 500 tokens out and is never exact. An unknown prompt counts 14 characters and an unknown plan 12. The local animation or transition costs nothing. | — |
 | Image size | the size that the run sends: the one on the step when the model offers it, else its first size. With `matchSource` the size that goes with the picture | the list has no price for that size, or the sizes that `matchSource` can choose have different prices and the picture is not known |
 | Image settings | the prices of the chosen `rendering_speed`, and a web search on top | the list does not have that speed |
 | Image quality | the listed price, at every quality that the model takes | the id has `gpt-image` in it and the `quality` is above the default of the model, or above `high` when it states none: a higher one costs more, and no list says how much. Or the model does not take that quality |

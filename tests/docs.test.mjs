@@ -180,7 +180,7 @@ test("the node tables in SPEC-format.md are conformance/nodes.json", () => {
     }
   }
   assert.deepEqual(seen.sort(), Object.keys(NODES).sort());
-  assert.deepEqual(neverWired, ["onError", "branch"]);
+  assert.deepEqual(neverWired, ["onError", "branch", "target"]);
 });
 
 test("the settings table in SPEC-io.md is conformance/nodes.json", () => {

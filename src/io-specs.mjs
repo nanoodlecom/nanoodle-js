@@ -41,11 +41,20 @@ const QR_TEXTURES = ["plain", "hedge", "grass", "moss", "snow", "ice", "sand", "
   "walnut", "oak", "paleWood", "cork", "velvet", "linen", "cotton", "denim", "wool", "leather", "rust"];
 
 /** The films of vendor/motion. Their module reads the settings as they were saved, and refuses what it can't read (motion.mjs). */
-export const MOTION_FILMS = ["particles", "animate2d"];
+export const MOTION_FILMS = ["particles", "animate2d", "particlemorph", "inktransition"];
 export const MOTION_STEPS = [...MOTION_FILMS, "motiondirector"];
 const SCENES = ["fireflies", "current", "stars", "aurora", "petals", "galaxy", "rain"];
 const MOTION_LENGTH = { f: "duration", label: "Length (s)", kind: "number", min: 1, max: 30, def: "5" };
 const MOTION_SHAPE = { f: "aspect", label: "Shape", kind: "select", options: ["16:9", "9:16", "1:1"], def: "16:9" };
+function transitionSettings(hold, seed) {
+  return [
+    { f: "playback", label: "Playback", kind: "select", options: ["loop", "once"], def: "loop" },
+    { f: "hold", label: "Hold each end (%)", kind: "number", min: 0, max: 40, def: hold },
+    { ...MOTION_LENGTH, def: "8" }, MOTION_SHAPE,
+    { f: "seed", label: "Pattern seed", kind: "number", min: 0, max: 9999, def: seed },
+    { f: "plan", label: "Motion plan", kind: "textarea" },
+  ];
+}
 const SCENE_SETTINGS = [
   { f: "density", label: "Density", kind: "select", options: ["light", "medium", "dense"], def: "medium" },
   { f: "cycles", label: "Particle loops", kind: "number", min: 1, max: 4, def: "1" },
@@ -81,6 +90,7 @@ export const SETTING_SPECS = {
   build3d: CRAFT_SETTINGS,
   motiondirector: [
     { f: "model", label: "Model", kind: "model" },
+    { f: "target", label: "Animation", kind: "select", options: ["animate2d", "particlemorph", "inktransition"], def: "animate2d" },
     { f: "plan", label: "Starting plan", kind: "textarea" },
   ],
   vision: [
@@ -306,6 +316,21 @@ export const SETTING_SPECS = {
   ],
   // A scene may be written as on the card, such as "Neon rain".
   particles: [{ f: "effect", label: "Particles", kind: "select", open: true, options: SCENES, def: "fireflies" }, ...SCENE_SETTINGS, MOTION_SHAPE, MOTION_LENGTH],
+  particlemorph: [
+    { f: "mode", label: "Action", kind: "select", options: ["morph", "scatter", "gather"], def: "morph" },
+    { f: "word", label: "End word", kind: "text", def: "BLOOM", when: ["mode", "morph"] },
+    { f: "scatter", label: "Scatter (%)", kind: "number", min: 0, max: 150, def: "83" },
+    { f: "backdrop", label: "Background", kind: "select", options: ["night", "solid"], def: "night" },
+    { f: "color", label: "Background color", kind: "color", def: "#101522", when: ["backdrop", "solid"] },
+    ...transitionSettings("10", "1"),
+  ],
+  inktransition: [
+    { f: "direction", label: "Ink direction", kind: "select", options: ["right", "left", "up", "down", "center"], def: "right" },
+    { f: "detail", label: "Edge detail (%)", kind: "number", min: 0, max: 150, def: "74" },
+    { f: "fit", label: "Picture fit", kind: "select", options: ["cover", "contain"], def: "cover" },
+    { f: "color", label: "Background color", kind: "color", def: "#0a1320" },
+    ...transitionSettings("6", "42"),
+  ],
   animate2d: [
     { f: "path", label: "Path", kind: "select", options: ["drift", "orbit", "figure8", "bounce", "still"], def: "drift", unlessSet: ["plan"] },
     MOTION_LENGTH, MOTION_SHAPE,

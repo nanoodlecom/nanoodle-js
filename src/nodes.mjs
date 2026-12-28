@@ -561,6 +561,8 @@ const STEPS = {
 
   particles: motionFilm,
   animate2d: motionFilm,
+  particlemorph: motionFilm,
+  inktransition: motionFilm,
 
   async qr(n, inp, ctx) {
     const { text, look, codeTexture, codeColor, backTexture, backColor, place, seed } = n.fields, { image, material, background } = inp;
@@ -661,8 +663,8 @@ const STEPS = {
   build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
 
   async motiondirector(n, inp, ctx) {
-    const { prompt, plan } = n.fields;
-    return { text: await runDirector({ prompt: inp.prompt ?? prompt, plan: inp.plan ?? plan, model: mdl(n) }, { chat: ctx.chat, patchling: loadPatchling(ctx), signal: ctx.signal }) };
+    const { prompt, plan, target } = n.fields;
+    return { text: await runDirector({ target, prompt: inp.prompt ?? prompt, plan: inp.plan ?? plan, model: mdl(n) }, { chat: ctx.chat, patchling: loadPatchling(ctx), signal: ctx.signal }) };
   },
 
   async vision(n, inp, ctx) {

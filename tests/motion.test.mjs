@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { syncBuiltinESMExports } from "node:module";
 import childProcess from "node:child_process";
 import { findChromium } from "../src/chromium.mjs";
-import { MOTION_FILMS, SETTING_SPECS } from "../src/io-specs.mjs";
+import { SETTING_SPECS } from "../src/io-specs.mjs";
 import { checkMotion } from "../src/motion.mjs";
 import { drawMotion } from "../src/motion-film.mjs";
 import { blocked } from "../src/page-assets/motion/card.mjs";
@@ -13,6 +13,7 @@ import { particleScenes } from "../src/page-assets/motion/particles.mjs";
 // What the conformance cases can't see: that the check before a run says what the website's card says, for any value, and that the
 // film is the same to the byte.
 
+const sceneFilms = ["particles", "animate2d"];
 const given = { known: () => true, has: () => true, sources: () => [] };
 const refusal = (type, fields, more) => {
   try { checkMotion(type, fields, { ...given, ...more }); return null; }
@@ -20,7 +21,7 @@ const refusal = (type, fields, more) => {
 };
 
 test("the scenes are the website's", () => {
-  for (const type of MOTION_FILMS) {
+  for (const type of sceneFilms) {
     const { options } = SETTING_SPECS[type].find(({ f }) => f === "effect");
     assert.deepEqual(options.filter((id) => id !== "plan" && id !== "none"), Object.keys(particleScenes));
   }
@@ -35,7 +36,7 @@ test("a step is refused with the words of the editor's card, whatever its settin
   const loadMedia = async () => ({ media: { animationReady() {} } });
   let refused = 0, seed = 7;
   const pick = (list) => list[(seed = (seed * 16807) % 2147483647) % list.length];
-  for (const type of MOTION_FILMS) {
+  for (const type of sceneFilms) {
     const all = [...names[type].flatMap((name) => odd.map((value) => ({ [name]: value }))),
       ...Array.from({ length: 1500 }, () => Object.fromEntries(Array.from({ length: 3 }, () => [pick(names[type]), pick(odd)])))];
     for (const fields of all) {

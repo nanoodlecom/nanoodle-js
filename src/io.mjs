@@ -338,6 +338,12 @@ export function deriveOutputs(graph) {
 export function deriveSettings(graph) {
   const out = [];
   const wires = wireIndex(graph);
+  // A second picture takes the place of the end word. An optional upload may be left empty.
+  const fixedEnds = new Set();
+  for (const source of graph.nodes) {
+    if (source.type === "upload" && optionalNode(source)) continue;
+    for (const { to } of wires.outgoing(source.id).links) if (to.port === "image2") fixedEnds.add(to.node);
+  }
   for (const n of graph.nodes) {
     if (n.unknown) continue;
     let specs = SETTING_SPECS[n.type];
@@ -347,6 +353,7 @@ export function deriveSettings(graph) {
     const preset = n.type === "slice-3d" && fieldValue(n, "preset") === "character" ? CHARACTER_SLICE_DEFAULTS : {};
     for (const s of specs) {
       if (wires.fed(n.id, s.f)) continue; // wired knob is decided upstream
+      if (n.type === "particlemorph" && s.f === "word" && fixedEnds.has(n.id)) continue;
       const isSet = (field) => String(n.fields[field] ?? "") !== "";
       if ((s.onlySet && !isSet(s.f)) || s.unlessSet?.every((field) => isSet(field) || wires.fed(n.id, field))) continue;
       const cur = n.fields[s.f];

@@ -282,14 +282,15 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, compare, comment |
 | local 3D rendering | slice-3d, sprite-stack-render, render3d |
 | local media† | resize, vframes, combine, soundtrack, trim, trimvideo, overlayvideo, extractaudio, mixaudio |
-| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, motiondirector (changes the plan of a movement) |
+| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, motiondirector (edits the plan for an animation or transition) |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
 code, also on a picture), **depthshift** (a picture with a depth map into a moving video),
 **lettering** (words cut from cloth or any picture), **vlettering** (words that move, alone
-or over a clip), **particles** (a loop of moving lights) and **animate2d** (a picture or a sprite
-sheet that moves along a path) are local too. They need no key.
+or over a clip), **particles** (a loop of moving lights), **animate2d** (a picture or a sprite
+sheet that moves along a path), **particlemorph** (sparks that form a word or a second picture)
+and **inktransition** (ink that reveals another picture) are local too. They need no key.
 
 **compare** answers yes or no without a model: is the number in a text high enough, or is a
 word in it. Wire its `yes` or `no` into `runIf`, a port of almost every step, and that step
@@ -437,6 +438,36 @@ It needs Chromium and FFmpeg. An `llm` can write the path: wire its text to `pla
 character: wire its `sheet` to `image` and its `layout` to `layout`. `particles` makes the lights alone,
 such as `"effect": "aurora"`, and `animate2d` puts them behind the picture.
 [All settings and the plan](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#particle-backdrops-and-animate-2d).
+
+### Make a transition
+
+Save this as `bloom.json`. A butterfly breaks into sparks that spell **BLOOM**.
+
+```json
+{
+  "nodes": [
+    { "id": "film", "type": "particlemorph", "fields": { "playback": "once", "duration": 3 } }
+  ],
+  "links": []
+}
+```
+
+```sh
+npx nanoodle run bloom.json --out ./bloom
+```
+
+Both `particlemorph` and `inktransition` make a silent MP4 locally with Chromium and FFmpeg.
+Wire pictures to `image` and `image2` for the start and end, or leave either open to try the
+built-in artwork. In Particle morph an end picture replaces the `word`. In Ink transition try
+`"direction": "center"` to spread the ink from the middle. Set `playback` to `loop` for a return trip.
+
+You can also give either step a partial JSON `plan`, such as `{"hold":15}` to pause at each end
+for 15 percent of each pass. To ask a model for a plan, set `motiondirector.target` to the receiving
+step's type (`animate2d`, `particlemorph` or `inktransition`) and wire its `text` to `plan`.
+The director makes one paid chat request. It edits the motion settings with Patchling and
+leaves the artwork on the local step.
+[Transition settings](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#particle-morph-and-ink-transition)
+and [plan formats](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-motion-diff.md#transition-plans).
 
 ### Make a sprite animation
 

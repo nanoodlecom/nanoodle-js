@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.25.1 (2026-12-28)
+## 0.26.0 (2026-12-28)
+
+### Added
+- **Particle morph** (`particlemorph`) turns a picture into sparks that form a word or a second picture. **Ink transition** (`inktransition`) reveals a second picture through a spreading ink edge. Both make silent MP4s locally with Chromium and FFmpeg. They include sample artwork and support one-way playback and loops.
+- **Motion director** can edit a Particle morph or Ink transition plan in one chat request. Set `target` to the step type. Existing directors default to Animate 2D. The executor checks the target and known plan settings before paid work.
 
 ### Fixed
 - A workflow could hang after Chromium exited if one of its helpers kept a pipe open. Game, Draw 2D, Build 3D and steps that draw in Chromium now finish cleanup even after a failed or canceled start.

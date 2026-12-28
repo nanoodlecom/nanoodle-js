@@ -142,6 +142,8 @@ export const NODE_TYPES = {
   lettering: { title: "Lettering",     inputs: ["material", "background"], outputs: [{ name: "image", type: "image" }], local: true },
   particles: { title: "Particle backdrop", inputs: ["background"], outputs: [{ name: "video", type: "video" }], local: true },
   animate2d: { title: "Animate 2D",    inputs: ["image", "background"], outputs: [{ name: "video", type: "video" }], local: true },
+  particlemorph: { title: "Particle morph", inputs: ["image", "image2"], outputs: [{ name: "video", type: "video" }], local: true },
+  inktransition: { title: "Ink transition", inputs: ["image", "image2"], outputs: [{ name: "video", type: "video" }], local: true },
   motiondirector: { title: "Motion director", inputs: [], outputs: [{ name: "text", type: "text" }], network: true },
   vlettering: { title: "Video lettering", inputs: ["video", "background", "audio", "material"], outputs: [{ name: "video", type: "video" }], local: true },
   soundtrack: { title: "Soundtrack",   inputs: ["video", "audio"], outputs: [{ name: "video", type: "video" }], local: true },
@@ -223,8 +225,18 @@ function isSourcePort(source, port) {
     (type?.framesOut && FRAME_PORT_RE.test(port) && Number(port.slice(5)) <= MAX_FRAMES);
 }
 
-/** The outputs that are wired to a port, as { node, port, type }: the step, its output and the type of the step. */
-export const sourcesOf = (links, port, stepOf) => links.filter(({ to }) => to.port === port).map(({ from }) => ({ ...from, type: stepOf(from.node).type }));
+/** Outputs wired to this port. A director's effective target is known even before a run, but its branch might not run. */
+export function sourcesOf(links, port, stepOf, fieldsOf, isCertain = () => true) {
+  return links.filter(({ to }) => to.port === port).map(({ from }) => {
+    const step = stepOf(from.node);
+    const source = { ...from, type: step.type };
+    if (step.type === "motiondirector") {
+      if (isCertain(step)) source.target = fieldsOf(from.node).target ?? "animate2d";
+      else source.conditional = true;
+    }
+    return source;
+  });
+}
 
 function isTargetPort(target, port) {
   if (target.type === "compare" && port === "op") return false; // a text that names none of the ways would count as "at least"
@@ -245,8 +257,9 @@ export function wireIssue({ from, to }, byId) {
   if (!source.unknown && !isSourcePort(source, from.port)) {
     return { code: "invalid-source-port", message: `Node "${src}" has no output port "${from.port || "(missing)"}". Reconnect its wire to node "${dst}".` };
   }
-  // Both decide how the run is planned, before any wire has delivered.
-  if (!target.unknown && (to.port === "onError" || (to.port === "branch" && target.type === "decide"))) {
+  // Planning needs these settings before any wire has delivered.
+  if (!target.unknown && (to.port === "onError" || (to.port === "branch" && target.type === "decide") ||
+    (to.port === "target" && target.type === "motiondirector"))) {
     return { code: "unsupported-target-port", message: `${wire} uses unsupported target port "${to.port}" — it has to be fixed in the graph and cannot come from a wire` };
   }
   if (!target.unknown && !isTargetPort(target, to.port)) {
