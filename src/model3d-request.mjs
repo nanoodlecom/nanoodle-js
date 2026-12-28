@@ -176,7 +176,7 @@ export const wiredMeshes = (wires, stepOf, fieldsOf) =>
  *   meshes: the kinds of file that the wires into a port bring, "" where nobody knows. link: "file" when it has no public link
  */
 export function checkMeshes({ type, name }, model, { ports, meshes, link, catalog }) {
-  if (type === "model3d" && link("model") === "file" && isLinkOnly({ params: paramsOf(catItem(catalog, "model3d", model)) }, "model_url")) {
+  if (type === "model3d" && isLinkOnly({ params: paramsOf(catItem(catalog, "model3d", model)) }, "model_url") && link("model") === "file") {
     throw new NanoodleError("“model” only takes a file with a public web link. Connect one made by another step, or pick another model.", { code: "invalid-input" });
   }
   const [port, reads] = type === "model3d" ? [/^model$/, MESH_KINDS.find(([id]) => id.test(model))?.[1]] : READS_MESH[type] ?? [];

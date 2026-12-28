@@ -11,6 +11,7 @@ import { withKinds } from "./model3d-result.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx, soundPorts } from "./graph.mjs";
 import { linkKind } from "./link-only.mjs";
+import { checkedLink } from "./public-link.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredLists, deliveredPorts, meshSource, soundTooLong } from "./requirements.mjs";
 import { chosenOption, jsNumber, wholeNumber } from "./values.mjs";
 import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, requestTooLarge, soundFormat } from "./media.mjs";
@@ -918,7 +919,20 @@ const STEPS = {
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
   // A job that is only picked up was checked when it was sent, and a page that was opened again has no more than its id.
   if (type === "model3d" && ctx?.resume) return run(n, inp, ctx);
-  checkRequirements(type, n, { ports: deliveredPorts(inp), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, textWired: ctx?.textWired, sources: ctx?.sources });
+  const hosted = ctx?.hostMedia ? new Set() : null;
+  checkRequirements(type, n, { ports: deliveredPorts(inp), hostPort: hosted && ((port) => hosted.add(port)), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, textWired: ctx?.textWired, sources: ctx?.sources });
+  if (hosted?.size) {
+    // Other consumers and the result keep the original media. A link may be valid for this one call only.
+    inp = { ...inp };
+    for (const port of hosted) {
+      throwIfAborted(ctx.signal);
+      const value = await ctx.hostMedia({ nodeId: n.id, type, port, value: inp[port], signal: ctx.signal });
+      throwIfAborted(ctx.signal);
+      const link = new URL(checkedLink(typeof value === "string" ? value : ""));
+      if (link.username || link.password) throw new NanoodleError("Use a public HTTPS link without credentials.", { code: "invalid-input" });
+      inp[port] = link.href;
+    }
+  }
   if (NODE_TYPES[type].network || type === "endpoint") {
     await checkSoundLength(n, inp, ctx?.catalog, mediaOpts(ctx));
     return run(n, await withFittedSounds(n, inp, ctx, (message) => noteChanged(ctx, "sound-reduced", message)), ctx);

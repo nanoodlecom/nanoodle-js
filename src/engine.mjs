@@ -207,8 +207,8 @@ function slots(limit) {
 const newRecord = (status) => ({ status, out: null, error: null, costUsd: null, ms: null, runId: null });
 
 class GraphRun {
-  constructor({ client, catalog, promptCaps, parts, warn, plan, controller, maxConcurrency, onProgress }) {
-    Object.assign(this, plan, { client, catalog, promptCaps, parts, warn });
+  constructor({ client, catalog, hostMedia, promptCaps, parts, warn, plan, controller, maxConcurrency, onProgress }) {
+    Object.assign(this, plan, { client, catalog, hostMedia, promptCaps, parts, warn });
     this.controller = controller;
     this.signal = controller.signal;
     this.foreign = foreignSteps(this.order, this.inbound);
@@ -659,6 +659,7 @@ class GraphRun {
       submitTimeoutMs: client.submitTimeoutMs,
       paysPerCall: this.canPay,
       catalog: this.catalog,
+      hostMedia: this.hostMedia,
       drawings: this.drawings, // Texture maker pictures, see page-drawing.mjs
       // How good a cut sound must be for the steps that take it.
       sound: soundFor(this.outbound.get(n.id).filter((link) => !isRunIf(link)).map((link) => this.byId.get(link.to.node)?.type)),

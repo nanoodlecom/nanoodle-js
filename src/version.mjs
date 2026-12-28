@@ -1,2 +1,2 @@
 /** This package's version, for the user agent. A test keeps it equal to package.json. */
-export const VERSION = "0.27.0";
+export const VERSION = "0.28.0";
