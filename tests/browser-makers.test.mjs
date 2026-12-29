@@ -8,6 +8,44 @@ import { withBrowserWorkflow } from "./harness/browser-workflow.mjs";
 
 const media = new URL("../conformance/cases/media/", import.meta.url);
 const cases = ["craft.json", "animated.json"].flatMap(file => JSON.parse(readFileSync(new URL(file, media))));
+
+test("Game reads the moving pictures even if a paused video surface paints the same color after every seek", async t => {
+  if (!await findChromium()) return t.skip("no chromium discoverable");
+  const clip = readFileSync(new URL("fixtures/ramp-sound.mp4", media)).toString("base64");
+  await withBrowserWorkflow("Game reference video", async evaluate => {
+    const result = await evaluate(async url => {
+      const { browserStills } = await import("./browser-media.mjs");
+      // WebKit can report a successful seek and still draw a solid green picture.
+      const proto = CanvasRenderingContext2D.prototype, draw = proto.drawImage;
+      proto.drawImage = function (source, ...args) {
+        if (!(source instanceof HTMLVideoElement)) return draw.call(this, source, ...args);
+        this.fillStyle = "#008800";
+        this.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      };
+      try {
+        const { stills, ...info } = await browserStills(url, { side: 16 });
+        const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
+        const pixels = [];
+        for (const data of stills) {
+          const image = new Image();
+          image.src = data;
+          await image.decode();
+          ctx.drawImage(image, 0, 0);
+          pixels.push([image.width, image.height, ...ctx.getImageData(8, 8, 1, 1).data]);
+        }
+        return { info, pixels };
+      } finally { proto.drawImage = draw; }
+    }, "data:video/mp4;base64," + clip);
+    assert.deepEqual(result.info, { width: 32, height: 32, seconds: 1 });
+    assert.equal(result.pixels.length, 16);
+    for (const [i, [w, h, r, g, b, a]] of result.pixels.entries()) {
+      assert.deepEqual([w, h, a], [16, 16, 255]);
+      const expected = 12 + 23 * Math.floor(i * 10 / 16);
+      assert.ok([r, g, b].every(x => Math.abs(x - expected) < 8), `picture ${i}: ${[r, g, b]}`);
+    }
+  });
+});
+
 async function runInPage({ graph, replies }) {
   const { Workflow } = await import("./browser.mjs");
   let calls = 0, frames = 0;

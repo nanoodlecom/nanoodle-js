@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.30.1 (2026-12-29)
+
+### Fixed
+- **Game** can read motion from short H.264 MP4 references in WebKit even when seeking through a paused video returns the same green picture every time. Browsers can still use native playback for other formats.
+
 ## 0.30.0 (2026-12-29)
 
 ### Added
