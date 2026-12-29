@@ -92,6 +92,7 @@ export function readStackApng(input) {
   let ihdr,
     shape,
     marked = false,
+    loop = true,
     count = 0,
     seq = 0,
     frame;
@@ -111,7 +112,8 @@ export function readStackApng(input) {
       case "acTL":
         check(marked && !count && payload.length === 8, "acTL order or size");
         count = data.getUint32(0);
-        check(countValid(count) && !data.getUint32(4), "pose count or loop count");
+        check(countValid(count) && data.getUint32(4) <= 1, "pose count or loop count");
+        loop = data.getUint32(4) === 0;
         break;
       case "fcTL": {
         check(
@@ -162,6 +164,7 @@ export function readStackApng(input) {
     width: shape.width,
     height: shape.height,
     duration: delay * count,
+    loop,
     delays: Array(count).fill(delay),
     png(index) {
       check(Number.isInteger(index) && index >= 0 && index < count, "pose index");
@@ -200,7 +203,7 @@ function u32(number) {
 }
 
 /** Pack a sync/async iterable of independently encoded PNG strips. Delay is seconds per pose. */
-export async function writeStackApng(frameCount, frameDuration, frames) {
+export async function writeStackApng(frameCount, frameDuration, frames, loop = true) {
   check(countValid(frameCount), "expected 2 to 64 poses");
   check(Number.isFinite(frameDuration) && frameDuration > 0 && frameDuration <= 65_535, "invalid pose duration");
   const den = Math.max(1, Math.min(60_000, Math.floor(65_535 / frameDuration)));
@@ -219,7 +222,7 @@ export async function writeStackApng(frameCount, frameDuration, frames) {
       chunksOut.push(
         pngChunk("IHDR", frame.ihdr),
         pngChunk("nsTA", Uint8Array.of(1)),
-        pngChunk("acTL", catBytes([u32(frameCount), u32(0)])),
+        pngChunk("acTL", catBytes([u32(frameCount), u32(loop ? 0 : 1)])),
       );
     }
     check(frame.width === width && frame.height === height, "poses must have the same dimensions");

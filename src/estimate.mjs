@@ -1624,9 +1624,10 @@ function nodeUnitUsd(node, catItem, graph) {
     const none = String(f.rounds ?? "").trim() !== "" && Number(f.rounds) === 0;
     return chatUnitUsd(pricing, (changing ? 0 : EST.gameIn) + (none ? 0 : EST.gameRepairIn), (changing ? 0 : EST.gameOut) + (none ? 0 : EST.gameRepairOut));
   }
-  if (node.type === "draw2d" || node.type === "build3d") {
-    guess("a drawing or a 3D model takes as many tokens as its model needs");
-    const port = node.type === "draw2d" ? "drawing" : "mesh", changing = !!(graph && Array.isArray(graph.links) && graph.links.some((l) => l.to && l.to.node === node.id && l.to.port === port));
+  if (node.type === "draw2d" || node.type === "build3d" || node.type === "animated") {
+    guess(node.type === "animated" ? "Animated estimates one motion edit. A longer plan or a correction can cost more."
+      : "a drawing or a 3D model takes as many tokens as its model needs");
+    const port = node.type === "draw2d" ? "drawing" : "mesh", changing = node.type === "animated" || !!(graph && Array.isArray(graph.links) && graph.links.some((l) => l.to && l.to.node === node.id && l.to.port === port));
     const asked = String(f.rounds ?? "").trim() === "" ? NaN : Number(f.rounds), looks = asked === 0 && !changing ? 0 : 1;
     // Measured with Gemini 4 Helium: at its own effort it writes about six times as much as at a low one.
     const more = isUnset(f.reasoningEffort) || f.reasoningEffort === CRAFT_EFFORT ? 1 : 6;

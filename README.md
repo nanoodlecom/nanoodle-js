@@ -282,7 +282,7 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, compare, comment |
 | local 3D rendering | slice-3d, sprite-stack-render, render3d |
 | local media† | resize, vframes, combine, soundtrack, trim, trimvideo, overlayvideo, extractaudio, mixaudio |
-| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, motiondirector (edits the plan for an animation or transition) |
+| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, animated¶, motiondirector (edits the plan for an animation or transition) |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
@@ -311,6 +311,8 @@ for that answer.
   gets the sounds you describe) need a public `http(s)` link to the sound or video.
 - ¶ **game, draw2d, build3d:** a chat model writes a browser game, a drawing or a 3D model as code.
   The step runs it in Chromium and lets the model improve it. See below.
+- ¶ **animated** adds a motion clip to a GLB. A chat model edits keyframes with Patchling.
+  Chromium previews and checks the result locally.
 
 Try [joining two shots](https://github.com/nanoodlecom/awesome-noodles/blob/main/recipes/join-two-shots.md) without a key.
 
@@ -370,6 +372,29 @@ nanoodle run knight.json --input "3D model=A stout knight. Clips: idle, walk, at
   other GLB file, also one with a skeleton, and adds parts and animations to it.
 
 With `google/gemini-4-helium`, one drawing or model cost 0.05 to 0.12 USD in our tests.
+
+### Animate a 3D model
+
+Wire the `model` output of a 3D input, `build3d` or another `animated` step to `mesh`.
+Describe a movement in `prompt`, for example “Lean forward, lift one foot, and settle back
+on both feet.” Optional pose references go to `image`, `image2` and so on with a vision model.
+
+```json
+{"id":"bow","type":"animated","fields":{"model":"google/gemini-4-helium","prompt":"Bow slowly and hold the bow","clip":"Bow","duration":1.5,"loop":false}}
+```
+
+- `loop` defaults to `true`. A cycle returns to its starting pose. With `false` the preview
+  plays once and holds the last pose. Other GLB viewers may set their own playback mode.
+- `duration` is 0.25–30 seconds (default 2). `clip` defaults to `Motion`. A number is added
+  if the name is already taken.
+- The step moves existing joints and parts. It can move a solid mesh as a whole.
+  It needs a self-contained GLB. It does not add a skeleton.
+- One chat request makes the edit. `rounds` sets a limit of 0–6 additional paid attempts
+  if a check fails (default 2). Set it to 0 for a single request.
+
+The `model` output is the original GLB with the new clip first. The step also gives a
+preview `image`, a `sheet` of poses and a text `report`. Wire `model` to `render3d` in video
+mode, set `turntable` to 0 and match the clip length to film it from a fixed camera.
 
 ### Render a 3D model locally
 
@@ -516,7 +541,7 @@ Import `Workflow` from `nanoodle/browser` in a web page and pass the saved graph
 Keep the package’s renderer assets next to their modules when bundling.
 
 The page can draw pictures with canvas, decode sound with Web Audio and playtest
-Game, Draw 2D and Build 3D in sandboxed frames. Rendering 3D scenes needs WebGL 2.
+Game, Draw 2D, Build 3D and Animated in sandboxed frames. Rendering 3D scenes needs WebGL 2.
 Use a secure context and a browser with WebCodecs support for your video.
 For browser editing, prefer H.264 video with AAC audio in an MP4 file.
 Combine and Soundtrack can fall back to MediaRecorder for other playable clips.

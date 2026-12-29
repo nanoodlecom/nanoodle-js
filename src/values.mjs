@@ -114,6 +114,9 @@ export function normalizeFields(node, fields, wired) {
         { code: "invalid-input", nodeId: node.id });
     }
     const read = fieldValue(node, field, value);
+    // A malformed repair count must not turn a single edit into several paid calls.
+    if (node.type === "animated" && kind === "number" && read == null && (isObject(value) || String(value ?? "").trim()))
+      throw new NanoodleError("node " + node.id + ": Animated needs a number for " + field + ".", { code: "invalid-setting", nodeId: node.id });
     if (read == null && kind !== "text") delete fields[field];
     else fields[field] = read;
   }

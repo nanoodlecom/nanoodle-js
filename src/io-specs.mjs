@@ -14,6 +14,7 @@ export const INPUT_SPECS = {
             { f: "game", label: "Game to change", kind: "textarea", optional: true }],
   draw2d:  [{ f: "prompt", label: "Drawing", kind: "textarea" }],
   build3d: [{ f: "prompt", label: "3D model", kind: "textarea" }],
+  animated: [{ f: "prompt", label: "How should it move?", kind: "textarea" }],
   motiondirector: [{ f: "prompt", label: "How should it move?", kind: "textarea" }],
   image:   [{ f: "prompt", label: "Image prompt", kind: "textarea" }],
   tvideo:  [{ f: "prompt", label: "Video prompt", kind: "textarea" }],
@@ -92,6 +93,14 @@ export const SETTING_SPECS = {
   ],
   draw2d: CRAFT_SETTINGS,
   build3d: CRAFT_SETTINGS,
+  animated: [
+    CRAFT_SETTINGS[0],
+    { f: "clip", label: "Clip name", kind: "text", def: "Motion" },
+    { f: "duration", label: "Length (s)", kind: "number", min: 0.25, max: 30, def: "2" },
+    { f: "loop", label: "Loop", kind: "boolean", def: true },
+    { f: "rounds", label: "Repairs at most", kind: "number", min: 0, max: 6, def: String(CRAFT_ROUNDS) },
+    CRAFT_SETTINGS[2],
+  ],
   motiondirector: [
     { f: "model", label: "Model", kind: "model" },
     { f: "target", label: "Animation", kind: "select", options: ["animate2d", ...IMAGE_TRANSITIONS], def: "animate2d" },

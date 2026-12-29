@@ -7,7 +7,7 @@ import { findChromium } from "../src/chromium.mjs";
 import { withBrowserWorkflow } from "./harness/browser-workflow.mjs";
 
 const media = new URL("../conformance/cases/media/", import.meta.url);
-const cases = JSON.parse(readFileSync(new URL("craft.json", media)));
+const cases = ["craft.json", "animated.json"].flatMap(file => JSON.parse(readFileSync(new URL(file, media))));
 async function runInPage({ graph, replies }) {
   const { Workflow } = await import("./browser.mjs");
   let calls = 0, frames = 0;
@@ -34,7 +34,7 @@ async function runInPage({ graph, replies }) {
   } finally { observer.disconnect(); }
 }
 
-test("the browser workflow API plays Game, Draw 2D and Build 3D in sandboxed frames", { timeout: 120000 }, async t => {
+test("the browser workflow API plays Game, Draw 2D, Build 3D and Animated in sandboxed frames", { timeout: 120000 }, async t => {
   if (!await findChromium()) return t.skip("no chromium discoverable");
   await withBrowserWorkflow("browser makers", async evaluate => {
     for (const [name, mime, calls] of [
@@ -42,6 +42,7 @@ test("the browser workflow API plays Game, Draw 2D and Build 3D in sandboxed fra
       ["game-video", "text/html", 1],
       ["draw2d", "image/png", 2],
       ["build3d", "model/gltf-binary", 2],
+      ["build-and-bow", "model/gltf-binary", 2],
     ]) {
       await t.test(name, async () => {
         const { graph, routes, assets, expect } = structuredClone(cases.find(c => c.name === name));
@@ -51,6 +52,7 @@ test("the browser workflow API plays Game, Draw 2D and Build 3D in sandboxed fra
         assert.equal(got.status, "done");
         assert.equal(got.file, "data:" + mime + ";base64");
         assert.match(got.report, name === "build3d" ? /walk/ : /^finished: every check holds/);
+        if (name === "build-and-bow") assert.match(got.report, /clip Bow, 1\.25 s, plays once[\s\S]*earlier clips: walk/);
         assert.equal(got.cost, expect.costUsd);
         assert.equal(got.calls, calls);
         assert.ok(got.frames > 0);

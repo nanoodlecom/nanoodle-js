@@ -76,7 +76,8 @@ export async function render3dMedia(modelUrl, fields = {}, { fetch: fetchFn, sig
         const t = frames === 1 ? 0 : i / (frames - 1);
         const f = { ...scene };
         if (turntable) f.azimuth = scene.azimuth + turntable * t;
-        if (scene.animClip !== undefined) f.animTime = duration * t;
+        f.animTime = duration * t;
+        f.cycleTime = duration * i / frames;
         if (clipSweep) f.clipPos = 1.05 - 2.1 * t;
         if (onProgress && (i === 0 || i === frames - 1)) onProgress(`rendering frame ${i + 1}/${frames}…`);
         await writeInput(dir, `frame-${String(i).padStart(3, "0")}`, await renderFrame(evaluate, f));

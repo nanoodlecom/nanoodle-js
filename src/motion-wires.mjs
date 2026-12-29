@@ -19,6 +19,12 @@ function unlistedKind(source, port) {
 /** The website's words about a wire of the wrong kind into one of these steps, or undefined. `outputs`: those that the list of the source has. */
 export function wrongMotionWire({ from, to }, source, target, outputs) {
   if (to.port === RUN_IF) return undefined;
+  if (target.type === "animated") {
+    const kind = outputs.find(({ name }) => name === from.port)?.type ?? (source.type === "model3d" && /^model\d+$/.test(from.port) ? "model3d" : unlistedKind(source, from.port));
+    if (to.port === "mesh") return kind === "model3d" ? undefined : "Connect a GLB model to Animated.";
+    if (/^image\d*$/.test(to.port)) return kind === "image" ? undefined : "Connect a picture to this animation input.";
+    return kind === "text" ? undefined : "Connect a text output to this motion setting.";
+  }
   if (target.type === "transitionvideo") {
     const video = to.port === "video" || to.port === "video2";
     const kind = outputs.find(({ name }) => name === from.port)?.type ?? unlistedKind(source, from.port);

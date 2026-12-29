@@ -17,9 +17,9 @@ const ADDRESS = "http://makers.invalid/";
 const PIECE = 16 * 1024 * 1024, MOST_TEXT = 512 * 1024 * 1024;
 const MOST_MESSAGES = 100_000, HEAR_EVERY_MS = 200;
 
-const OUTPUTS = { game: ["game", "image", "map", "cast", "report"], draw2d: ["image", "sheet", "layout", "report"], build3d: ["model", "image", "sheet", "report"] };
+const OUTPUTS = { game: ["game", "image", "map", "cast", "report"], draw2d: ["image", "sheet", "layout", "report"], build3d: ["model", "image", "sheet", "report"], animated: ["model", "image", "sheet", "report"] };
 const FILE_OUTPUT = { game: /^data:text\/html;base64,[A-Za-z0-9+/]+=*$/, model: /^data:model\/gltf-binary;base64,[A-Za-z0-9+/]+=*$/, image: /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/ };
-const METHODS = { game: ["info", "basics", "view", "play", "replay", "sheet", "survey"], draw2d: ["drawing"], build3d: ["sculpture", "survey"] };
+const METHODS = { game: ["info", "basics", "view", "play", "replay", "sheet", "survey"], draw2d: ["drawing"], build3d: ["sculpture", "survey"], animated: ["survey", "animate"] };
 const LIVE = { stage: "string", round: "number", rounds: "number", passed: "number", checks: "number", thinking: "number", lines: "number", code: "string", picture: "string", label: "string" };
 
 /** The loop page itself went wrong. That ends the step, also when it comes up in the middle of an answer. */
@@ -164,7 +164,8 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
       return value === undefined ? null : JSON.stringify(value);
     },
     async chat(message) {
-      const fault = chatFault(message, pickedEffort(job.effort)) || (chatting ? "two chats at once" : !opened ? "a chat before a browser" : ++chats > limit ? `more than ${limit} chats` : "");
+      const fault = (job.type === "animated" && message.model !== "step" ? "a chat with another model" : chatFault(message, pickedEffort(job.effort)))
+        || (chatting ? "two chats at once" : !opened ? "a chat before a browser" : ++chats > limit ? `more than ${limit} chats` : "");
       if (fault) refuse(fault);
       chatting = true;
       const { id, model, effort, stream } = message;

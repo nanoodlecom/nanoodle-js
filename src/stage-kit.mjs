@@ -135,13 +135,22 @@ export function stageKit() {
           picture: picture(map), alpha: m.alphaMode || "OPAQUE", cut: m.alphaCutoff ?? .5, both: !!m.doubleSided } });
     }
     const skins = (json.skins || []).map((s) => { const inv = s.inverseBindMatrices != null ? read(s.inverseBindMatrices) : null; return { joints: s.joints, inverse: s.joints.map((_, i) => (inv ? Array.from(inv.subarray(i * 16, i * 16 + 16)) : IDENT)) }; });
+    const clipNames = new Set();
     const clips = (json.animations || []).map((a, i) => {
       let seconds = 0;
       const tracks = a.channels.filter((c) => c.target.node != null && /^(translation|rotation|scale)$/.test(c.target.path)).map((c) => {
         const s = a.samplers[c.sampler], times = read(s.input), values = read(s.output), w = c.target.path === "rotation" ? 4 : 3; seconds = max(seconds, times[times.length - 1] || 0);
         return { node: c.target.node, path: c.target.path, times, w, step: s.interpolation === "STEP", values: s.interpolation === "CUBICSPLINE" ? Float32Array.from({ length: times.length * w }, (_, k) => values[(floor(k / w) * 3 + 1) * w + k % w]) : values };
       });
-      return { name: a.name || "clip" + (i + 1), seconds: seconds || 1, loop: a.extras?.loop !== false, tracks };
+      // The selector and pose() use labels. Distinguish an unnamed or repeated
+      // clip without changing any of the original animation records.
+      const label = a.name || "clip" + (i + 1);
+      let name = label;
+      for (let suffix = 2; clipNames.has(name); suffix++) name = label + " " + suffix;
+      clipNames.add(name);
+      const poses = a.extras?.nanoodlePoses;
+      const peaks = Array.isArray(poses) ? poses.slice(0, 8).filter((t) => Number.isFinite(t) && t > 0 && t < 1) : [];
+      return { name, seconds: seconds || 1, loop: a.extras?.loop !== false, tracks, peaks };
     });
     const made = { nodes, order, parts: joined(nodes, order, parts, clips), skins, clips, json, bin: file.bin, triangles: parts.reduce((n, p) => n + p.idx.length / 3, 0), names: nodes.map((n) => n.name).filter(Boolean) };
     Object.assign(made, bounds(made)); if (typeof source === "string") { files.set(source, made); made.source = source; } return made;
@@ -194,10 +203,11 @@ export function stageKit() {
     return world;
   }
   const bones = (m, world, skin) => m.skins[skin].joints.map((j, i) => mul(world[j], m.skins[skin].inverse[i]));
-  function* points(m, world) { // every corner as it stands in this pose
+  function* points(m, world, samples = Infinity) { // every corner as it stands in this pose
     for (const p of m.parts) {
       const b = p.joints && bones(m, world, m.nodes[p.node].skin);
-      for (let i = 0; i < p.pos.length / 3; i++) {
+      const stride = max(1, floor(p.pos.length / 3 / samples));
+      for (let i = 0; i < p.pos.length / 3; i += stride) {
         const v = [p.pos[i * 3], p.pos[i * 3 + 1], p.pos[i * 3 + 2]];
         if (!b) { yield at(world[p.node], v); continue; }
         const o = [0, 0, 0]; for (let k = 0; k < 4; k++) { const w = p.weights[i * 4 + k]; if (w) { const q = at(b[p.joints[i * 4 + k]], v); for (let r = 0; r < 3; r++) o[r] += w * q[r]; } } yield o;
@@ -430,23 +440,52 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
     return out;
   }
 
+  // A foot tap, lunge or jump can fall between every regular camera sample.
+  // Keep a few peak times for the reload check, the preview and Render 3D.
+  function notePeaks(peaks, path, times, data) {
+    const rotation = path === "rotation", w = rotation ? 4 : 3;
+    const remember = (i, amount) => {
+      const u = times[i] / times[times.length - 1];
+      if (u > 0 && u < 1 && amount > (peaks.get(u) || 0)) peaks.set(u, amount);
+    };
+    if (rotation) {
+      let best = 0, far = 0;
+      for (let i = 1; i < times.length; i++) {
+        let d = 0;
+        for (let j = 0; j < w; j++) d += data[j] * data[i * w + j];
+        if (1 - abs(d) > far) { far = 1 - abs(d); best = i; }
+      }
+      remember(best, far);
+    } else for (let j = 0; j < w; j++) {
+      let lo = 0, hi = 0;
+      for (let i = 1; i < times.length; i++) {
+        if (data[i * w + j] < data[lo * w + j]) lo = i;
+        if (data[i * w + j] > data[hi * w + j]) hi = i;
+      }
+      for (const i of [lo, hi]) remember(i, abs(data[i * w + j] - data[j]));
+    }
+  }
   /**
    * Write a model as a GLB file. root is a group or a solid. clips: { walk: { seconds, move: { partName: keys or a function } } }.
    * keys: { turn: [[when, [x, y, z]], …], at: …, scale: … }, `when` from 0 to 1. A function gets `when` and returns { turn, at, scale }.
    * Everything a clip says is added to how the part stands at rest. Scale is multiplied.
    */
-  function write(root, { clips = {}, base = null, extras } = {}) {
-    if (!root || typeof root !== "object") throw new Error("kit3d: there is no model. Return { root: group(…), clips: { … } }");
+  function write(root, { clips = {}, base = null, extras, motionOnly = false } = {}) {
+    if (!motionOnly && (!root || typeof root !== "object")) throw new Error("kit3d: there is no model. Return { root: group(…), clips: { … } }");
     const old = base && model(base), json = old ? JSON.parse(JSON.stringify(old.json)) : { asset: { version: "2.0" } }, chunks = old ? [old.bin.slice(0, old.json.buffers?.[0]?.byteLength ?? old.bin.length)] : []; let size = 0; const looks = new Map();
     for (const k of ["nodes", "meshes", "materials", "accessors", "bufferViews", "animations"]) json[k] ??= [];
     const pad = () => { const n = (4 - size % 4) % 4; if (n) { chunks.push(new Uint8Array(n)); size += n; } }; if (old) { size = chunks[0].length; pad(); }
-    json.asset = { ...json.asset, generator: "nanoodle", ...(extras && { extras: { ...json.asset.extras, ...extras } }) };
+    if (!motionOnly) json.asset = { ...json.asset, generator: "nanoodle", ...(extras && { extras: { ...json.asset.extras, ...extras } }) };
     const store = (data, type, kind, target, span) => { const bits = new Uint8Array(data.buffer, data.byteOffset, data.byteLength); pad(); json.bufferViews.push({ buffer: 0, byteOffset: size, byteLength: bits.length, ...(target && { target }) }); chunks.push(bits); size += bits.length; json.accessors.push({ bufferView: json.bufferViews.length - 1, componentType: kind, count: data.length / WIDTHS[type], type, ...span }); return json.accessors.length - 1; };
     const material = (m) => {
       const key = JSON.stringify(m); if (looks.has(key)) return looks.get(key); const glow = m.glow ? rgb(m.glow) : [0, 0, 0], alpha = m.alpha ?? 1;
       json.materials.push({ name: m.name || "look" + (json.materials.length + 1), pbrMetallicRoughness: { baseColorFactor: [...rgb(m.color, [.6, .6, .6]), alpha], metallicFactor: m.metal ?? 0, roughnessFactor: m.rough ?? .75 }, emissiveFactor: glow, ...(alpha < 1 && { alphaMode: "BLEND" }), ...(m.both && { doubleSided: true }) }); looks.set(key, json.materials.length - 1); return json.materials.length - 1;
     };
-    const rest = new Map(), twice = new Set(); if (old) old.nodes.forEach((n, i) => n.name && rest.set(n.name, { node: i, t: n.t, r: n.r, s: n.s, fixed: !!n.matrix }));
+    const rest = new Map(), twice = new Set();
+    if (old) old.nodes.forEach((n, i) => {
+      const key = motionOnly ? "n" + i : n.name;
+      if (key && json.nodes[i]) rest.set(key, { node: i, t: n.t, r: n.r, s: n.s, fixed: !!n.matrix });
+    });
     let count = 0, carried = null;
     function add(part, depth = 0) {
       if (Array.isArray(part)) part = build.group({}, part); if (!part || typeof part !== "object" || (!part.kids && !part.geo)) throw new Error("kit3d: a part must come from group, box, ball, tube, lathe, extrude, pipe, ring, mesh or base");
@@ -467,29 +506,81 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
       }
       const kids = (part.kids || []).map((k) => add(k, depth + 1)).filter((k) => k !== null); if (part.base) { if (!old) throw new Error("kit3d: base() needs a model wired into the step"); kids.push(...(old.json.scenes?.[old.json.scene || 0]?.nodes || [])); } if (kids.length) json.nodes[node].children = kids; return holder === null ? node : null;
     }
-    json.scenes = [{ nodes: [add(root)] }]; json.scene = 0;
+    if (!motionOnly) {
+      json.scenes = [{ nodes: [add(root)] }]; json.scene = 0;
+    } else if (Object.values(clips).some((clip) => Object.hasOwn(clip.move, "whole"))) {
+      // Rotate and scale around the model's footprint even for an off-centre upload.
+      // The two translations cancel at rest. Keep the original nodes, skins and other scenes.
+      const scene = json.scenes[json.scene ?? 0], pivot = old.min.map((v, i) => i === 1 ? v : v + old.size[i] / 2);
+      // A scene can only reference roots. Group together just the roots
+      // shared by the same scenes, so a second scene keeps its own contents.
+      // A skinned mesh follows its skeleton. Leave it at scene level when
+      // it has no children of its own, and move the roots of its joints.
+      const moving = scene.nodes.filter((i) => json.nodes[i].skin == null || json.nodes[i].children?.length);
+      const inScenes = new Map(moving.map((i) => [i, []]));
+      json.scenes.forEach((s, j) => { for (const i of s.nodes || []) inScenes.get(i)?.push(j); });
+      const groups = new Map(), roots = new Map();
+      for (const [i, scenes] of inScenes) {
+        const key = scenes.join(",");
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(i);
+      }
+      for (const children of groups.values()) {
+        const offset = json.nodes.push({ translation: pivot.map((v) => -v), children }) - 1;
+        const node = json.nodes.push({ translation: pivot, children: [offset] }) - 1;
+        for (const i of children) roots.set(i, node);
+      }
+      for (const s of json.scenes) if (s.nodes) s.nodes = [...new Set(s.nodes.map((i) => roots.get(i) ?? i))];
+      rest.set("whole", { targets: [...new Set(roots.values())], t: pivot, r: [0, 0, 0, 1], s: [1, 1, 1] });
+    }
     const missing = new Set();
     for (const [name, clip] of Object.entries(clips || {})) {
-      const seconds = max(.05, +clip?.seconds || 1), n = max(2, min(240, round(seconds * 24) + 1)), animation = { name, ...(clip?.loop === false && { extras: { loop: false } }), samplers: [], channels: [] }, times = Float32Array.from({ length: n }, (_, i) => i / (n - 1) * seconds); let input;
+      const seconds = max(.05, +clip?.seconds || 1), n = motionOnly ? max(25, round(seconds * 30) + 1) : max(2, min(240, round(seconds * 24) + 1));
+      const animation = { name, samplers: [], channels: [] };
+      const peaks = new Map();
+      if (motionOnly) animation.extras = { nanoodleAnimated: true, loop: clip.loop };
+      else if (clip?.loop === false) animation.extras = { loop: false };
+      // glTF times are single-precision and strictly increasing. Merge keys
+      // that round to the same time while retaining exact endpoint poses.
+      let times = Float32Array.from({ length: n }, (_, i) => i / (n - 1) * seconds);
+      if (motionOnly) {
+        const stamps = new Set(times);
+        for (const u of clip.samples) stamps.add(Math.fround(u * seconds));
+        times = Float32Array.from(stamps).sort();
+      }
+      let input;
       for (const [part, keys] of Object.entries(clip?.move || {})) {
         const from = rest.get(part); if (!from) { missing.add(part); continue; } if (from.fixed) throw new Error("kit3d: " + part + " in the wired model cannot move on its own. Move a group around base() instead");
         const soft = (list, u, zero) => { // through the keys in a smooth line, and around the end when the clip closes
           if (!list?.length) return zero; const k = list.map(([w, v]) => [min(1, max(0, +w)), typeof v === "number" ? [v, v, v] : v.map(Number)]).sort((a, b) => a[0] - b[0]), m = k.length; if (m === 1) return k[0][1]; let i = 0; while (i < m - 2 && u >= k[i + 1][0]) i++;
           const closed = k[0][1].every((v, j) => abs(v - k[m - 1][1][j]) < 1e-6), get = (j) => (j < 0 ? (closed ? k[m - 2] : k[0]) : j >= m ? (closed ? k[1] : k[m - 1]) : k[j])[1], [a, b] = [k[i], k[i + 1]], v = min(1, max(0, (u - a[0]) / (b[0] - a[0] || 1))); return a[1].map((_, j) => { const [p, q, r, s] = [get(i - 1)[j], a[1][j], b[1][j], get(i + 2)[j]], x = .5 * (2 * q + (r - p) * v + (2 * p - 5 * q + 4 * r - s) * v * v + (3 * q - p - 3 * r + s) * v * v * v), slack = abs(r - q) * .15; return min(max(q, r) + slack, max(min(q, r) - slack, x)); }); };
-        const poses = Array.from(times, (_, i) => { const u = i / (n - 1), p = typeof keys === "function" ? keys(u) || {} : { turn: keys.turn && soft(keys.turn, u, [0, 0, 0]), at: keys.at && soft(keys.at, u, [0, 0, 0]), scale: keys.scale && soft(keys.scale, u, [1, 1, 1]) }; return p; });
-        const track = (path, type, used, value) => { if (!poses.some(used)) return; const data = Float32Array.from(poses.flatMap(value)); if (!data.every(Number.isFinite)) throw new Error("kit3d: clip " + name + " moves " + part + " by something that is not a number"); input ??= store(times, "SCALAR", 5126, 0, { min: [0], max: [times[n - 1]] }); animation.samplers.push({ input, output: store(data, type, 5126), interpolation: "LINEAR" }); animation.channels.push({ sampler: animation.samplers.length - 1, target: { node: from.node, path } }); };
+        const poses = Array.from(times, (t, i) => { const u = motionOnly ? t / times[times.length - 1] : i / (n - 1), p = typeof keys === "function" ? keys(u) || {} : { turn: keys.turn && soft(keys.turn, u, [0, 0, 0]), at: keys.at && soft(keys.at, u, [0, 0, 0]), scale: keys.scale && soft(keys.scale, u, [1, 1, 1]) }; return p; });
+        const track = (path, type, used, value) => {
+          if (!poses.some(used)) return;
+          const data = Float32Array.from(poses.flatMap(value));
+          if (!data.every(Number.isFinite)) throw new Error("kit3d: clip " + name + " moves " + part + " by something that is not a number");
+          if (motionOnly) notePeaks(peaks, path, times, data);
+          input ??= store(times, "SCALAR", 5126, 0, { min: [0], max: [times[times.length - 1]] });
+          animation.samplers.push({ input, output: store(data, type, 5126), interpolation: "LINEAR" });
+          for (const node of from.targets || [from.node]) animation.channels.push({ sampler: animation.samplers.length - 1, target: { node, path } });
+        };
         track("rotation", "VEC4", (p) => p.turn != null, (p) => qmul(from.r, quat(p.turn))); track("translation", "VEC3", (p) => p.at != null, (p) => from.t.map((v, k) => v + (+(p.at || [0, 0, 0])[k] || 0))); track("scale", "VEC3", (p) => p.scale != null, (p) => scaleOf(p.scale ?? 1).map((v, k) => v * from.s[k]));
       }
-      if (animation.channels.length) { json.animations = json.animations.filter((a) => a.name !== name); json.animations.push(animation); }
+      if (!animation.channels.length) continue;
+      if (motionOnly) {
+        if (peaks.size) animation.extras.nanoodlePoses = [...peaks].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([u]) => u);
+        json.animations.unshift(animation);
+      }
+      else { json.animations = json.animations.filter((a) => a.name !== name); json.animations.push(animation); }
     }
-    pad(); json.buffers = [{ byteLength: size }]; for (const k of ["meshes", "materials", "accessors", "bufferViews", "animations"]) if (!json[k].length) delete json[k];
+    pad(); json.buffers = [{ ...(motionOnly && json.buffers[0]), byteLength: size }]; for (const k of ["meshes", "materials", "accessors", "bufferViews", "animations"]) if (!json[k].length) delete json[k];
     const text = new TextEncoder().encode(JSON.stringify(json)), head = text.length + (4 - text.length % 4) % 4, out = new Uint8Array(28 + head + size), v = new DataView(out.buffer);
     [0x46546c67, 2, out.length, head, 0x4e4f534a].forEach((n, i) => v.setUint32(i * 4, n, true)); out.fill(32, 20, 20 + head); out.set(text, 20); v.setUint32(20 + head, size, true); v.setUint32(24 + head, 0x004e4942, true); let p = 28 + head; for (const c of chunks) { out.set(c, p); p += c.length; }
     return { bytes: out, missing: [...missing], twice: [...twice] };
   }
 
   window.kit3d = {
-    build, model, view, bounds, pose, write, drawn, sight: (spot, behind) => sight(spot, behind),
+    build, model, view, bounds, pose, points, write, drawn, sight: (spot, behind) => sight(spot, behind),
     /** A model made in the page, ready to draw: make(root, clips). */
     make: (root, clips) => { const { bytes, missing } = write(root, { clips }); if (missing.length) throw new Error("kit3d: a clip moves parts that do not exist: " + missing.join(", ")); return model(bytes); },
   };

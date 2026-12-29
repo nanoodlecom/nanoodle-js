@@ -1,13 +1,16 @@
 /**
- * The steps in which a chat model writes a program: Game, Draw 2D and Build 3D, from their wired files to
+ * The shared runner for Game, Draw 2D, Build 3D and Animated, from their wired files to
  * their outputs. It needs neither Node nor a network, and runs nothing that a model wrote. What it wants from
  * outside it asks of a small host. In Node that is nodes.mjs. nanoodle-py and nanoodle-rs run this same file in
  * a page of its own and answer for the host there (makers-page.mjs, page-assets/makers/README.md).
  *
  * @typedef {object} Job
- * @property {"game"|"draw2d"|"build3d"} type
+ * @property {"game"|"draw2d"|"build3d"|"animated"} type
  * @property {string} model the step's chat model
  * @property {string} prompt
+ * @property {string} [clip] name for the new animation
+ * @property {number|string} [duration] seconds
+ * @property {boolean|string} [loop] whether the end meets the start
  * @property {number|null} rounds the setting, null when it is empty
  * @property {unknown} effort the setting reasoningEffort, as it stands in the step
  * @property {boolean} sees the model takes pictures
@@ -24,6 +27,8 @@
  * @property {() => Promise<object>} patchling
  * @property {AbortSignal} [signal]
  */
+import { animateModel, animationSource } from "./animated.mjs";
+import { animationSettings } from "./animation-settings.mjs";
 import { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } from "./craft.mjs";
 import { craftPage } from "./craft-kit.mjs";
 import { bytesToBase64, dataUrlBytes, isDataUrl } from "./data-url.mjs";
@@ -50,8 +55,9 @@ function roundsOf({ type, rounds }, changes) {
   return rounds == null ? usual : Math.max(changes ? 1 : 0, Math.min(most, Math.trunc(rounds)));
 }
 
-/** The most chat requests that a step can come to: the build, and for each round a diff and its repair. */
-export const chatLimit = (job) => 1 + 2 * roundsOf(job, true);
+/** One build followed by a diff and possible repair per round.
+ * Animated only corrects failed edits, once per round on its own model. */
+export const chatLimit = (job) => 1 + (job.type === "animated" ? roundsOf(job, false) : 2 * roundsOf(job, true));
 
 /** The ports of a family that bring something, in the order of their numbers: image, image2, … */
 function portsOf({ ports }, family) {
@@ -82,10 +88,16 @@ async function meshes(ports, host) {
   let total = 0;
   for (const port of ports) for (const url of [await host.file(port)].flat()) {
     const { bytes } = dataUrlBytes(url);
-    try { unpackGlb(bytes); } catch (cause) { throw new NanoodleError("the wired 3D model is not a GLB file. Convert it to .glb first", { code: "invalid-input", cause }); }
+    let contents;
+    try {
+      if (new DataView(bytes.buffer, bytes.byteOffset, bytes.length).getUint32(0, true) !== 0x46546c67) throw new Error("Invalid GLB signature.");
+      contents = unpackGlb(bytes);
+    } catch (cause) {
+      throw new NanoodleError("the wired 3D model is not a GLB file. Convert it to .glb first", { code: "invalid-input", cause });
+    }
     total += bytes.length;
     if (total > MESH_MAX) throw new NanoodleError(`the wired 3D models are too large (${Math.ceil(total / 1048576)} MB, 30 MB fit). Use smaller textures or fewer triangles`, { code: "body-too-large" });
-    files.push({ bytes, url: "data:model/gltf-binary;base64," + bytesToBase64(bytes) });
+    files.push({ contents, url: "data:model/gltf-binary;base64," + bytesToBase64(bytes) });
   }
   return files;
 }
@@ -168,7 +180,9 @@ async function makeCraft(job, host) {
   }
   if (three && ports.includes("mesh")) {
     const [file] = await meshes(["mesh"], host);
-    const kept = unpackGlb(file.bytes).json.asset?.extras?.nanoodle?.code;
+    const { json } = file.contents;
+    // The saved build script predates any clips added by Animated. Keep those by using the GLB as a base.
+    const kept = json.animations?.some((clip) => clip.extras?.nanoodleAnimated) ? null : json.asset?.extras?.nanoodle?.code;
     if (typeof kept === "string") start = kept; else { base = true; art.model = file.url; }
   }
   const images = await all(portsOf(job, "image"), host.picture);
@@ -197,5 +211,21 @@ async function makeCraft(job, host) {
   } finally { hush(); await close(); }
 }
 
+async function makeAnimation(job, host) {
+  const settings = animationSettings(job);
+  if (!job.ports.includes("mesh") || !job.prompt?.trim())
+    throw new NanoodleError("Connect a GLB model and describe how it should move.", { code: "missing-input" });
+  const files = await meshes(["mesh"], host);
+  if (files.length !== 1) throw new NanoodleError("Connect one GLB to Animated.", { code: "invalid-input" });
+  const [{ contents, url }] = files;
+  animationSource(contents);
+  const images = await all(portsOf(job, "image"), host.picture);
+  const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort);
+  const { play, close } = await host.open(true, url.length);
+  try {
+    return await animateModel({ ...job, url, settings, images, effort, rounds: roundsOf(job, false) }, host, play);
+  } finally { await close(); }
+}
+
 /** @param {Job} job @param {Host} host → the outputs by port */
-export const make = (job, host) => (job.type === "game" ? makeGame : makeCraft)(job, host);
+export const make = (job, host) => (job.type === "game" ? makeGame : job.type === "animated" ? makeAnimation : makeCraft)(job, host);

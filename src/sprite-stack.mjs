@@ -129,7 +129,7 @@ export async function slice3d(node, inp, ctx) {
       }
     }
     const animation = poses.animation;
-    const encoded = await writeStackApng(frames, animation.duration / frames, pngFrames());
+    const encoded = await writeStackApng(frames, animation.duration / frames, pngFrames(), animation.loop);
     const url = bytesToDataUrl(encoded, "image/png");
     const image = await frameUrl(softwareView(sheet, {})(35));
     pending?.save(url);
@@ -175,7 +175,8 @@ async function renderSequence(sequence, fields, yaw, signal, readPose) {
   const { duration, from, to, count } = turntablePlan(fields);
   const video = await encodeViews(count, duration, i => {
     const time = i * duration / count;
-    const index = Math.floor(time * sequence.length / sequence.duration) % sequence.length;
+    const at = Math.floor(time * sequence.length / sequence.duration);
+    const index = sequence.loop ? at % sequence.length : Math.min(at, sequence.length - 1);
     return pose(index, from + (to - from) * i / (count - 1));
   }, signal);
   return { image, video };
