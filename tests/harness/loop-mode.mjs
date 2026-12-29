@@ -1,5 +1,5 @@
 /**
- * With `node --import` in front of a program, its Game, Draw 2D and Build 3D steps run in the loop page, as in
+ * With `node --import` in front of a program, all its maker steps run in the loop page, as in
  * nanoodle-py and nanoodle-rs. Then each step runs once more without the page, on the same answers and plays, and
  * fails when it asks for, says or makes anything else.
  */
@@ -57,4 +57,4 @@ async function runBoth(type, n, inp, ctx) {
   return open(looped);
 }
 
-for (const type of ["game", "draw2d", "build3d", "animated"]) RUNNERS[type] = (n, inp, ctx) => runBoth(type, n, inp, ctx);
+for (const type of ["game", "draw2d", "build3d", "animated", "facerig", "lipsync3d"]) RUNNERS[type] = (n, inp, ctx) => runBoth(type, n, inp, ctx);

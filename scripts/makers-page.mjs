@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Writes src/page-assets/makers/page.html, the loop page of Game, Draw 2D, Build 3D and Animated, from src/makers-page.mjs
+ * Writes src/page-assets/makers/page.html, the loop page of Game, Draw 2D, Build 3D, Animated, Face Rig and Lip Sync 3D, from src/makers-page.mjs
  * and what it imports. The code of the modules goes in as it stands. Only their import and export lines change.
  *
  *   node scripts/makers-page.mjs            write it, then run conformance/sync.mjs
@@ -45,6 +45,8 @@ const page = `<!doctype html>
 <!-- It contains Patchling:
 
 ${readFileSync(new URL("patchling/LICENSE", SRC), "utf8").trim()}
+
+${readFileSync(new URL("page-assets/face/NOTICE.md", SRC), "utf8").trim()}
 -->
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; require-trusted-types-for 'script'; trusted-types 'none'">

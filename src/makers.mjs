@@ -1,16 +1,22 @@
 /**
- * The shared runner for Game, Draw 2D, Build 3D and Animated, from their wired files to
+ * The shared runner for Game, Draw 2D, Build 3D, Animated, Face Rig and Lip Sync 3D, from their wired files to
  * their outputs. It needs neither Node nor a network, and runs nothing that a model wrote. What it wants from
  * outside it asks of a small host. In Node that is nodes.mjs. nanoodle-py and nanoodle-rs run this same file in
  * a page of its own and answer for the host there (makers-page.mjs, page-assets/makers/README.md).
  *
  * @typedef {object} Job
- * @property {"game"|"draw2d"|"build3d"|"animated"} type
+ * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"} type
  * @property {string} model the step's chat model
  * @property {string} prompt
  * @property {string} [clip] name for the new animation
  * @property {number|string} [duration] seconds
  * @property {boolean|string} [loop] whether the end meets the start
+ * @property {number|string} [take] one of the eight Face Rig gesture sets
+ * @property {number|string} [strength] speech movement scale
+ * @property {string} [expression] background expression for speech
+ * @property {boolean|string} [blink] add blinking during speech
+ * @property {string} [dialogue] spoken English line
+ * @property {string} [cues] edited cue tracks, taking precedence over dialogue
  * @property {number|null} rounds the setting, null when it is empty
  * @property {unknown} effort the setting reasoningEffort, as it stands in the step
  * @property {boolean} sees the model takes pictures
@@ -33,6 +39,8 @@ import { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } from "./craft.mjs
 import { craftPage } from "./craft-kit.mjs";
 import { bytesToBase64, dataUrlBytes, isDataUrl } from "./data-url.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { makeFace } from "./face/maker.mjs";
+import { faceInterface } from "./face/sync.mjs";
 import { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } from "./game.mjs";
 import { GAME_FILES_MAX, gamePage, modelNames, unpackGame, videoNames } from "./game-kit.mjs";
 import { describeModel, previewSheet } from "./game-references.mjs";
@@ -59,7 +67,7 @@ function roundsOf({ type, rounds }, changes) {
 
 /** One build followed by a diff and possible repair per round.
  * Animated only corrects failed edits, once per round on its own model. */
-export const chatLimit = (job) => 1 + (job.type === "animated" ? roundsOf(job, false) : 2 * roundsOf(job, true));
+export const chatLimit = (job) => job.type === "lipsync3d" ? 0 : job.type === "facerig" ? 1 : 1 + (job.type === "animated" ? roundsOf(job, false) : 2 * roundsOf(job, true));
 
 /** The ports of a family that bring something, in the order of their numbers: image, image2, … */
 function portsOf({ ports }, family) {
@@ -122,15 +130,22 @@ async function surveyVideos(play, art, fresh, host, sees) {
 }
 
 /** What is in the 3D files, in words and as a picture for the model. */
-async function surveyMeshes(play, art, names, show) {
+async function surveyMeshes(play, art, names, show, game = false) {
   const files = Object.fromEntries(names.map((n) => [n, art[n]]));
-  const { models = {}, look, errors = [] } = (await play(craftPage("", { art: files, three: true }), "survey", [names, show])) || {};
+  const faces = new Map();
+  if (game) for (const name of names) {
+    const rig = unpackGlb(dataUrlBytes(art[name]).bytes).json.asset?.extras?.nanoodleFace;
+    if (rig != null) faces.set(name, faceInterface(rig));
+  }
+  // Use the local reader's public interface even if a page echoes a model's
+  // private part names in the survey. A game with a rig has no photo calls.
+  const visible = faces.size ? [] : show;
+  const { models = {}, look, errors = [] } = (await play(craftPage("", { art: files, three: true }), "survey", [names, visible, [...faces.keys()]])) || {};
   const broken = names.find((name) => !models[name]);
   if (broken) throw new NanoodleError("the wired 3D model could not be read: " + (errors[0] || "no answer"), { code: "invalid-input" });
-  const face = names.some((name) => models[name].face);
-  return { face, speech: names.some((name) => models[name].face?.clip),
-    look: !face && show.length && /^data:image\/jpeg;base64,/.test(look) ? look : null,
-    words: names.map((name) => describeModel(name, models[name])).join("\n") };
+  return { face: faces.size > 0, speech: [...faces.values()].some((f) => f.clip),
+    look: visible.length && /^data:image\/jpeg;base64,/.test(look) ? look : null,
+    words: names.map((name) => describeModel(name, faces.has(name) ? { face: faces.get(name) } : models[name])).join("\n") };
 }
 
 /** Live reports of one step. Nothing follows once the step has ended. */
@@ -147,6 +162,10 @@ async function makeGame(job, host) {
   const start = ports.includes("game") ? [await host.file("game")].flat()[0] : "";
   const page = /^\s*</.test(start) ? start : start && new TextDecoder().decode(dataUrlBytes(start).bytes);
   const before = page ? unpackGame(page) : null, art = filesIn(before?.art);
+  // A truncated or hand-edited export can leave the asset block behind.
+  // Never present raw embedded models or the generated file table as code.
+  if (before && /<script\b[^>]*\bid\s*=\s*["']?nanoodle-files\b|data:model\/gltf-binary[;,]/i.test(before.html))
+    throw new NanoodleError("Connect the original Game page and wire 3D models to its mesh input.", { code: "invalid-input" });
   if (ports.includes("audio")) [art.audio] = [await host.file("audio")].flat();
   const newModels = nameFiles(art, "model", (await meshes(portsOf(job, "mesh"), host)).map(({ url }) => url));
   const pictures = await all(portsOf(job, "image"), host.picture);
@@ -171,7 +190,7 @@ async function makeGame(job, host) {
   const { live, hush } = liveOf(host), { play, close } = await host.open(models.length > 0, playedSize(art));
   try {
     if (films.length) host.progress("looking at the videos…");
-    const three = models.length ? await surveyMeshes(play, art, models, sees ? newModels : []) : null;
+    const three = models.length ? await surveyMeshes(play, art, models, sees ? newModels : [], true) : null;
     const { videos, clips } = await surveyVideos(play, art, newVideos, host, sees && !three?.face);
     const { html, result, stopped, sprites } = await buildGame({
       brief: prompt, start: before?.html, art, images, three, videos, clips, signal: host.signal, progress: host.progress, live, play, sees, rounds: roundsOf(job, !!before),
@@ -198,7 +217,7 @@ async function makeCraft(job, host) {
     const [file] = await meshes(["mesh"], host);
     const { json } = file.contents;
     // The saved build script predates any clips added by Animated. Keep those by using the GLB as a base.
-    const kept = json.animations?.some((clip) => clip.extras?.nanoodleAnimated) ? null : json.asset?.extras?.nanoodle?.code;
+    const kept = json.asset?.extras?.nanoodleFace || json.animations?.some((clip) => clip.extras?.nanoodleAnimated) ? null : json.asset?.extras?.nanoodle?.code;
     if (typeof kept === "string") start = kept; else { base = true; art.model = file.url; }
   }
   const images = await all(portsOf(job, "image"), host.picture);
@@ -246,4 +265,4 @@ async function makeAnimation(job, host) {
 }
 
 /** @param {Job} job @param {Host} host → the outputs by port */
-export const make = (job, host) => (job.type === "game" ? makeGame : job.type === "animated" ? makeAnimation : makeCraft)(job, host);
+export const make = (job, host) => (job.type === "game" ? makeGame : job.type === "animated" ? makeAnimation : job.type === "facerig" || job.type === "lipsync3d" ? makeFace : makeCraft)(job, host);

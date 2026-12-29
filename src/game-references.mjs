@@ -9,6 +9,13 @@ import { pngReference } from "./png-note.mjs";
 import { spriteLayout } from "./sprite-kit.mjs";
 import { VIDEO_KIT } from "./video-kit.mjs";
 
+const FACE_KIT = `
+FACE CONTROLS
+Pass a face model to kit3d exactly like any other model. Read model.size, model.min and model.clips locally to frame it. model.face lists its supported controls and gestures. Use only these names and amounts from 0 to 1.
+  { model: hero, face: { happy: .8, blinkLeft: 1 } } // a per-actor override. Omit a key to release it.
+  { model: hero, clip: idleName, time: elapsed, speech: voice.currentTime } // overlay facial speech in seconds on body motion.
+When art.audio and a speech clip are provided, play const voice = new Audio(art.audio) once on user input. Call voice.play().catch(()=>{}) and use its currentTime for speech. Seeking, pausing and restarting must keep the mouth with the sound. Without audio, advance speech in elapsed seconds up to model.face.seconds. Use a manual mouth only when overriding speech. Keep the face large and visible. Never include files or model internals in code, state, logs or errors.`;
+
 const validPicture = (url) => typeof url === "string" && /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(url);
 const jpeg = (url) => validPicture(url) && /^data:image\/jpeg;/i.test(url);
 
@@ -148,7 +155,7 @@ export async function gameReferences({ art, images, three, videos, clips, sees, 
     if (three) {
       const look = show(three.look);
       text += "\n\n3D MODELS\nUse each finished model from window.art with its clips" + (look ? " (see " + look + ")" : "") + ".\n" + three.words + "\n\n" + kit3d;
-      if (three.face) text += "\nRead model.size, min and clips locally. Where model.face is present, set a thing's face: { happy: 0.8 } using only listed controls and gestures (0 to 1). For a speech clip, set speech to elapsed seconds alongside the body clip.";
+      if (three.face) text += FACE_KIT;
     }
     return { text, urls, playtest };
   }

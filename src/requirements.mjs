@@ -2,6 +2,7 @@
  * What each step must be given before it can work. One set of rules, asked twice: by the preflight,
  * before a run sends anything, and by the step itself once its wires have delivered.
  */
+import { faceSettings, lipSettings } from "./face/settings.mjs";
 import { animationSettings } from "./animation-settings.mjs";
 import { airParams } from "./air.mjs";
 import { LONGEST_MIX, MIX_TOO_LONG, NO_SOUND, startOf } from "./audio-mix.mjs";
@@ -74,6 +75,8 @@ const REQUIRED_PORTS = {
   videosound: { video: NO_CLIP },
   depthshift: { image: IMAGE, depth: "no depth input — wire a depth map (e.g. model3d's depth port from MoGe)" },
   render3d: { model: "render3d: connect a model first" },
+  facerig: { mesh: "Connect a GLB model to Face Rig." },
+  lipsync3d: { mesh: "Connect a face rig to Lip Sync 3D.", audio: "Connect a voice to Lip Sync 3D." },
   animated: { mesh: "Connect a GLB model to Animated." },
   "slice-3d": { model: "Wire a 3D model into Slice 3D." },
   "sprite-stack-render": { sheet: "Wire the Slice 3D sheet into Sprite stack render." },
@@ -220,6 +223,8 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
 
   if (MOTION_STEPS.includes(type)) checkMotionTargets(type, f, sources, known("effect"));
   if (type === "motiondirector") checkDirector(f, (field) => known(field) && !ports.has(field));
+  if (type === "facerig") faceSettings(f, known);
+  if (type === "lipsync3d") lipSettings(f, known);
   if (type === "animated") animationSettings(f, known);
   const spec = NODE_TYPES[type];
   if (spec?.network && !spec.defaultModel && known("model") && !filled(f.model)) {

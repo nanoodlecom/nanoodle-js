@@ -280,9 +280,9 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | runs | node types |
 |---|---|
 | local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, compare, comment |
-| local 3D rendering | slice-3d, sprite-stack-render, render3d |
+| local 3D rendering | slice-3d, sprite-stack-render, render3d, lipsync3d |
 | local media† | resize, vframes, combine, soundtrack, trim, trimvideo, overlayvideo, extractaudio, mixaudio |
-| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, animated¶, motiondirector (edits the plan for an animation or transition) |
+| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, animated¶, facerig¶, motiondirector (edits the plan for an animation or transition) |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
@@ -378,6 +378,14 @@ nanoodle run knight.json --input "3D model=A stout knight. Clips: idle, walk, at
   other GLB file, also one with a skeleton, and adds parts and animations to it.
 
 With `google/gemini-4-helium`, one drawing or model cost 0.05 to 0.12 USD in our tests.
+
+### Give a character a voice
+
+1. Connect `build3d.model` or an uploaded GLB to `facerig.mesh`. Use a neutral face with named facial parts or named shape keys. For a single solid head, check the projected mouth from the front and side. Face Rig uses one chat edit with Patchling. A vision model sees four small views.
+2. Wire `facerig.model` to `lipsync3d.mesh` and a recording or `tts.audio` to `lipsync3d.audio`. Lip Sync 3D runs locally in Chromium. It accepts 0.05 to 60 seconds of audio up to 12 MiB. English works best. Set `dialogue` to the spoken line for more precise timing. Edit `cues` with the output JSON or Rhubarb mouth cues. Change `take` (1–8) for a different performance.
+3. Wire the resulting `model` and `audio` to `game.mesh` and `game.audio`. Game receives the face API in the prompt and loads the files locally. Use `speech: voice.currentTime` on the actor so its face follows pauses and seeks. Use `face: { happy: 0.8, blinkLeft: 1 }` to pose it directly.
+
+The GLB includes a `Speech` animation. The voice is separate. The `controls` text output describes the available controls, gestures and speech clock. See [Face Rig and Lip Sync 3D](docs/SPEC-engine.md#face-rig-and-lip-sync-3d).
 
 ### Animate a 3D model
 

@@ -228,7 +228,9 @@ export async function buildGame({ brief, start, art = {}, images = {}, three = n
   // A playtest can echo the whole character via pictures, names, errors or
   // state. A face rig has a closed set of public controls and yes/no checks.
   if (three?.face) sees = false;
-  const feedback = (r) => three?.face ? { checks: r.checks, plays: [], errors: [] } : r;
+  const feedback = (r) => three?.face ? {
+    checks: Object.fromEntries(Object.keys(CHECKS).map(k => [k, r.checks[k] === true])), plays: [], errors: [],
+  } : r;
   const { sprites, forCall } = await gameReferences({ art, images, three, videos, clips, sees, play, signal, kit3d: KIT_3D });
   const chat = (...request) => send(...request).catch((error) => {
     if (error?.code === "empty-result") error.message = EMPTY; // it keeps what the error knows about the bill

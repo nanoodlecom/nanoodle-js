@@ -126,6 +126,9 @@ It is a guess when a wire sets the `duration`, `model`, `modelOpts`, one of its 
 
 ### Always a guess
 
+**Face Rig** forecasts one placement edit using the token counts for inspecting a Build 3D result.
+The provider's recorded usage determines the final cost. **Lip Sync 3D** runs locally and costs zero.
+
 **Animated** forecasts one edit at the same rates as a change to an existing Build 3D model.
 It can spend more on a rejected edit, up to `rounds` further calls to the same chat model.
 No repair call is needed for a valid first edit.
