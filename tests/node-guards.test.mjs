@@ -1,11 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Workflow, MEDIA_INLINE_MAX } from "../src/index.mjs";
+import { Workflow, MEDIA_INLINE_MAX, NODE_TYPES } from "../src/index.mjs";
 import { RUNNERS } from "../src/nodes.mjs";
 import { startMockServer, mockOpts, PNG_B64, PNG_DATA_URL } from "./harness/mock-server.mjs";
 
 const noNet = { apiKey: "unused", quiet: true };
 const one = (srv, node) => Workflow.fromJSON({ nodes: [node], links: [] }, mockOpts(srv));
+
+test("every executable node type has a runner", () => {
+  const types = Object.keys(NODE_TYPES).filter(type => !NODE_TYPES[type].note);
+  assert.deepEqual(Object.keys(RUNNERS).sort(), types.sort());
+  for (const type of types) assert.equal(typeof RUNNERS[type], "function", type);
+});
 
 test("missing model → 'pick a model first', zero network calls", async (t) => {
   const srv = await startMockServer();

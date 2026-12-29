@@ -348,7 +348,7 @@ async function verifiedVideoUrl(blob, signal) {
 
 /** Join preloaded clips in real time. A silent keep-alive on the destination
  * guarantees the audio clock runs even across shots with no soundtrack. */
-export async function recordCombinedVideo(clips, { mime, destination, buffers, dedup, onProgress, signal }) {
+export async function recordCombinedVideo(clips, { mime, destination, buffers, loop = false, dedup, onProgress, signal }) {
   signal?.throwIfAborted();
   const canvas = document.createElement("canvas");
   canvas.width = clips[0].videoWidth;
@@ -376,12 +376,13 @@ export async function recordCombinedVideo(clips, { mime, destination, buffers, d
       const onFirstFrame = buffers?.[i] && audio ? () => {
         source = destination.context.createBufferSource();
         source.buffer = buffers[i];
+        source.loop = loop;
         source.connect(destination);
         source.start();
       } : null;
       try {
         await recordCanvasClip(video, ctx, track, { skipFirst:dedup && i > 0, onFirstFrame, signal });
-      } finally { source?.disconnect(); }
+      } finally { source?.stop(); source?.disconnect(); }
       if (failure) throw failure;
     }
     recorder.stop();

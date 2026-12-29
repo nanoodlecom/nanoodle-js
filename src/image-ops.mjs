@@ -5,6 +5,7 @@
  * the decoders of the sprite steps, SVG is drawn in Chromium, and other formats go through ffmpeg. Camera
  * orientation counts everywhere, as it does in a browser.
  */
+import { inBrowserPage } from "./browser-host.mjs";
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, ffprobe, headless, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
@@ -124,8 +125,40 @@ async function pngPixels(bytes, breathe) {
   return { w: width, h: height, rgba: data };
 }
 
+// A browser can decode all its supported image formats, including SVG, without
+// filesystem access. A data URL on an image element keeps scripts in SVG inert.
+async function browserPicture(bytes, signal) {
+  const image = new Image();
+  image.src = bytesToDataUrl(bytes, sniffMime(bytes));
+  await image.decode();
+  throwIfAborted(signal);
+  return image;
+}
+
+function painted(image, { cw, ch, dx = 0, dy = 0, dw = cw, dh = ch }, white = false) {
+  assertOutputSize(cw, ch);
+  const canvas = Object.assign(document.createElement("canvas"), { width: cw, height: ch });
+  const pen = canvas.getContext("2d");
+  if (white) {
+    pen.fillStyle = "#fff";
+    pen.fillRect(0, 0, cw, ch);
+  }
+  pen.imageSmoothingQuality = "high";
+  pen.drawImage(image, dx, dy, dw, dh);
+  return pen;
+}
+
+async function browserResize(bytes, type, plan, signal) {
+  const image = await browserPicture(bytes, signal);
+  const size = plan(image.naturalWidth, image.naturalHeight);
+  const pen = painted(image, size);
+  const transparent = () => seeThrough({ rgba: pen.getImageData(0, 0, size.cw, size.ch).data });
+  return pen.canvas.toDataURL(type || (transparent() ? PNG : JPEG), 0.92);
+}
+
 /** See page-drawing.mjs. */
 export async function drawSvg(bytes, type, plan, signal) {
+  if (inBrowserPage()) return browserResize(bytes, type, plan, signal);
   const page = await headless(() => import("./page-drawing.mjs"));
   return page.drawSvg(bytes, type, plan, { signal });
 }
@@ -141,8 +174,14 @@ async function ownPixels(bytes, { signal, size, breathe = breather(signal) } = {
     try { return await pngPixels(bytes, breathe); }
     catch (e) {
       if (e.tooLarge || isFinal(e)) throw e;
-      return null; // ffmpeg reads some damaged ones
+      if (!inBrowserPage()) return null; // ffmpeg reads some damaged ones
     }
+  }
+  if (inBrowserPage()) {
+    const image = await browserPicture(bytes, signal);
+    const { w, h } = type === SVG && size ? size : { w: image.naturalWidth, h: image.naturalHeight };
+    const pen = painted(image, { cw: w, ch: h });
+    return { w, h, rgba: pen.getImageData(0, 0, w, h).data };
   }
   if (type === SVG) {
     const png = await drawSvg(bytes, PNG, (width, height) => {
@@ -199,6 +238,11 @@ export async function loadPixels(url, { fetch, signal } = {}, breathe = breather
  */
 export async function drawnPicture({ w, h, rgba, type }, signal) {
   if (type === PNG || type === SVG) return bytesToDataUrl(await encodePngRgba(w, h, rgba), PNG);
+  if (inBrowserPage()) {
+    const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
+    canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba), w, h), 0, 0);
+    return canvas.toDataURL(JPEG, 0.92);
+  }
   return withTemp(async (dir) => {
     const file = await writeInput(dir, "pixels", rgba), out = file + ".out.jpg";
     await ffmpeg(["-f", "rawvideo", "-pixel_format", "rgba", "-video_size", `${w}x${h}`, "-i", file,
@@ -359,6 +403,7 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
     await drawImage(canvas, img, { x: p.dx, y: p.dy, w: p.dw, h: p.dh }, { breathe });
     return canvasPng(canvas);
   }
+  if (inBrowserPage()) return browserResize(bytes, null, planFor, signal);
   if (type === SVG) return drawSvg(bytes, null, planFor, signal);
   return withTemp(async (dir) => {
     const { file, turn, alpha, w, h } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
@@ -389,10 +434,25 @@ export function seeThrough({ rgba }) {
  * Shrink an image to fit a decision model's limits (⚖️ Decide): long edge ≤ maxDim and the
  * data: URL ≤ budget characters. JPEG on white (a transparent PNG can't turn black), stepping
  * quality down, then size, until it fits — the twin of the browser's canvas decideFitImage.
- * Needs ffmpeg (decisions without images never touch this).
+ * In a browser, paint on canvas. On the command line this needs ffmpeg.
  */
 export async function fitImageJpeg(url, maxDim, budget, { fetch, signal } = {}) {
   const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
+  if (inBrowserPage()) {
+    const image = await browserPicture(bytes, signal);
+    const { naturalWidth: w, naturalHeight: h } = image;
+    let scale = Math.min(1, maxDim / Math.max(w, h));
+    for (let round = 0; round < 6; round++, scale *= 0.75) {
+      throwIfAborted(signal);
+      const size = { cw: Math.max(1, Math.round(w * scale)), ch: Math.max(1, Math.round(h * scale)) };
+      const pen = painted(image, size, true);
+      for (const quality of [0.85, 0.72, 0.60, 0.48]) {
+        const result = pen.canvas.toDataURL(JPEG, quality);
+        if (result.length <= budget) return result;
+      }
+    }
+    throw new NanoodleError("couldn’t shrink an image small enough for the decision model", { code: "body-too-large" });
+  }
   return withTemp(async (dir) => {
     const { file, turn, w: sw, h: sh } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     let s = Math.min(1, maxDim / Math.max(sw, sh));

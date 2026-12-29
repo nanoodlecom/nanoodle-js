@@ -1,8 +1,7 @@
 /**
  * Runs one of our own pages in a local headless Chromium, for the steps that draw there: render3d,
  * lettering, vlettering and Texture maker recipes. The page and what it loads come from a server on this
- * computer, and the driver talks to it over CDP with Node's built-in WebSocket. Chromium is found
- * the way ffmpeg is: NANOODLE_CHROME / CHROME_PATH, the Playwright browser cache, then PATH.
+ * computer, and the driver talks to it over CDP with Node's built-in WebSocket.
  */
 import { NanoodleError } from "./errors.mjs";
 import { abortReason, throwIfAborted } from "./deadline.mjs";
@@ -25,8 +24,15 @@ export async function findChromium() {
   await builtins();
   const { accessSync, constants, readdirSync, statSync } = await import("node:fs");
   const isProgram = (file) => { try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; } };
-  const env = process.env.NANOODLE_CHROME || process.env.CHROME_PATH;
-  if (env && isProgram(env)) return env;
+  const named = process.env.NANOODLE_CHROME;
+  if (named) return isProgram(named) ? named : null;
+  if (process.env.CHROME_PATH && isProgram(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+  // Linux can allow the installed Chrome's sandbox while refusing a browser
+  // downloaded by Playwright. In that case Game needs the installed browser.
+  if (process.platform === "linux") {
+    const chrome = ["/opt/google/chrome/chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"].find(isProgram);
+    if (chrome) return chrome;
+  }
   const cache = path.join(os.homedir(), ".cache", "ms-playwright");
   try {
     for (const d of readdirSync(cache).sort().reverse()) {
@@ -130,11 +136,15 @@ export function waitForDevTools(child, signal, step) {
   });
 }
 
-/**
- * Chrome makes a folder for its lock in the temporary folder, and leaves it there when it is killed. In the
- * profile it goes too. With a longer path Chrome does not start, because a socket's path has 107 characters at most, on a Mac 103.
- */
-export const lockIn = (profile) => (profile.length + "/org.chromium.Chromium.XXXXXX/SingletonSocket".length <= (process.platform === "darwin" ? 103 : 107) ? { TMPDIR: profile } : {});
+/** Keep Chrome's socket inside its private profile, so killing Chrome leaves no locks behind.
+ * Unix counts bytes in socket paths. Inheriting a long TMPDIR instead would fail at startup too. */
+export async function chromiumProfile(prefix) {
+  await builtins();
+  const base = path.join(os.tmpdir(), prefix);
+  const bytes = Buffer.byteLength(base + "XXXXXX/org.chromium.Chromium.XXXXXX/SingletonSocket");
+  const limit = process.platform === "darwin" ? 103 : 107;
+  return fsp.mkdtemp(process.platform !== "win32" && bytes > limit ? path.join("/tmp", prefix) : base);
+}
 
 /**
  * How a Chromium is started that stops by itself when this process is killed, because then nobody is left to stop it: it
@@ -170,8 +180,8 @@ async function openPage(step, site, signal) {
   const exe = await findChromium();
   if (!exe) throw noChromiumError();
   throwIfAborted(signal);
-  const profile = await fsp.mkdtemp(path.join(os.tmpdir(), "nanoodle-page-"));
-  const env = { ...process.env, ...lockIn(profile) };
+  const profile = await chromiumProfile("nanoodle-page-");
+  const env = { ...process.env, TMPDIR: profile };
   let server, child, exited, ws;
   let cleaning;
   const close = () => cleaning ??= (async () => {
@@ -192,7 +202,8 @@ async function openPage(step, site, signal) {
       `--user-data-dir=${profile}`,
       "--no-sandbox", "--incognito", "--no-first-run", "--no-proxy-server", "--disable-background-networking",
       "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", // full Chrome still calls its maker otherwise
-      "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "about:blank",
+      "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+      ...(site.cpuCanvas ? ["--disable-accelerated-2d-canvas"] : []), "about:blank",
     ], { env, stdio: ["ignore", "ignore", "pipe", ...ENDS_WITH_US.pipes] });
     exited = chromiumClosed(child, signal);
     signal.addEventListener("abort", close, { once: true });
@@ -225,9 +236,9 @@ async function openPage(step, site, signal) {
     if (navigation.errorText || navigation.isDownload) {
       throw new NanoodleError(`${step}: page navigation failed: ` + (navigation.errorText || "unexpected download"));
     }
-    const evaluate = async (expression, { awaitPromise = false } = {}) => {
+    const evaluate = async (expression, { awaitPromise = false, userGesture = false } = {}) => {
       throwIfAborted(signal);
-      const r = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise }, sessionId);
+      const r = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise, userGesture }, sessionId);
       throwIfAborted(signal);
       if (!r.exceptionDetails) return r.result?.value;
       const desc = r.exceptionDetails.exception?.description || r.exceptionDetails.text || "unknown";
@@ -267,7 +278,7 @@ async function openPage(step, site, signal) {
  * @param {string} step what messages call the step
  * @param {AbortSignal | undefined} signal the caller's own
  * @param {(tools: { signal: AbortSignal, alive: () => void, open: (site: { assets: URL, page: string, api: string,
- *   files: Map<string, { type: string, bytes: Uint8Array }>, post?: Record<string, Function> }) => Promise<Function> }) => Promise<any>} work
+ *   files: Map<string, { type: string, bytes: Uint8Array }>, post?: Record<string, Function>, cpuCanvas?: boolean }) => Promise<Function> }) => Promise<any>} work
  *   open() loads `page` from the folder `assets`, next to `files` by path, waits until `window[api].ready`
  *   and resolves to evaluate(expression, { awaitPromise }). `post` holds what answers a POST of the page, by
  *   path: it gets { query, req, res }, and when it resolves without an answer that is 204.

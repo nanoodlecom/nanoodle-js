@@ -124,7 +124,9 @@ const result = await wf.run({ "n2.text": "reader!" });
 console.log(result.get("Greeting"));
 ```
 
-The console shows `Hello, reader!`. This entry loads no Node.js modules. Files on disk, ffmpeg and Chromium need Node.js. A key in a public page can be read by every visitor.
+The console shows `Hello, reader!`. This entry loads no Node.js modules. Use a file input or a data URL for a local file. A key in a public page can be read by every visitor.
+
+In a page, `tools.mjs` checks the browser’s capabilities before a run. `nodes.mjs` makes the same choice of renderer. Game, Draw 2D and Build 3D use sandboxed frames. Local renders use the page’s canvas, Web Audio, WebCodecs and WebGL as needed. The modules and their relative assets must be served together. The CLI keeps its own checks for Chromium, its sandbox, ffmpeg and ffprobe.
 
 ## Files
 
@@ -158,7 +160,7 @@ Source, by task:
 | `documents`, `split-text`, `compare` | Reading and checking the file of a Document input, what a Split text step takes out of a text, and what a Compare answers |
 | `motion-director` | [Motion director](SPEC-motion-diff.md): what it refuses before the run, and its one request |
 | `motion-wires` | Checks picture and text wires, matches a director's target to the receiving step and converts saved plan objects to text for editable fields |
-| `browser-media`, `browser-mp4` | Media in the browser |
+| `browser-host`, `browser-local`, `browser-media`, `browser-mp4` | Pick the browser renderer, check the tools it needs, run media steps and return data URLs |
 | `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
 | `data-url` | Files as text, for Node and for pages |
 
