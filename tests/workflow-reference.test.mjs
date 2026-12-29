@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Workflow } from "../src/index.mjs";
 import { NODE_TYPES, wireIssue } from "../src/graph.mjs";
-import { MOTION_FILMS } from "../src/io-specs.mjs";
+import { ASSET_STEPS, MOTION_FILMS } from "../src/io-specs.mjs";
 
 const read = name => readFileSync(new URL("../" + name, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const format = read("docs/SPEC-format.md"), readme = read("README.md"), design = read("docs/DESIGN.md");
@@ -128,7 +128,7 @@ test("the loader accepts every input port in the node tables", () => {
           : type === "transitionvideo" ? { node: "clip", port: "video" }
             : type === "lipsync3d" && port === "audio" ? { node: "voice", port: "audio" }
             : ["animated", "facerig", "lipsync3d"].includes(type) && port === "mesh" ? { node: "model", port: "model" }
-            : MOTION_FILMS.includes(type) || type === "animated" ? { node: "picture", port: "image" } : { node: "source", port: "text" };
+            : MOTION_FILMS.includes(type) || ASSET_STEPS.includes(type) || type === "animated" ? { node: "picture", port: "image" } : { node: "source", port: "text" };
         const wire = { from, to: { node: "step", port } };
         assert.equal(wireIssue(wire, byId), undefined, type + "." + port);
       }

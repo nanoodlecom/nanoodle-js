@@ -4,8 +4,9 @@
  * new models out of simple solids, and writes them as GLB files with named, animated parts.
  *
  * It is sent to a page as text, so it can use nothing from outside this function. It sets window.kit3d.
+ * A caller building geometry without a DOM passes a private object in place of window.
  */
-export function stageKit() {
+export function stageKit(window = globalThis.window) {
   const { PI, sin, cos, hypot, max, min, abs, floor, round, sqrt, acos } = Math;
   const RAD = PI / 180;
 

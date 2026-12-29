@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.0 (2026-12-29)
+
+### Added
+- **Creature Breeder**, **Spell Forge** and **Living Worlds** run locally with embedded ParticleGAN weights. Export animated characters, transparent spell sheets, islands and reusable DNA, animation layouts and terrain maps. A picture can set the accent color.
+- **Art Director** uses one Patchling edit to turn a text brief into a checked design plan. Wire the plan into a maker, save it, or feed it into another edit. The CLI saves these plans as JSON with `--save-step`.
+
 ## 0.32.0 (2026-12-29)
 
 ### Added

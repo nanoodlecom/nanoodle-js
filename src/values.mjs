@@ -5,7 +5,8 @@
 import { normalizeTimeoutMs } from "./deadline.mjs";
 import { coerceDocument } from "./documents.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { INPUT_SPECS, MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
+import { ASSET_STEPS, INPUT_SPECS, MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
+import { designTarget, targetProblem as designTargetProblem } from "./atelier/settings.mjs";
 import { safeJson } from "./json-depth.mjs";
 import { coerceMediaInput } from "./media.mjs";
 
@@ -103,6 +104,7 @@ export function choiceOptions(fields) {
  * belongs has no single meaning, so it is refused. Fields in `wired` are left alone: their value is decided upstream.
  */
 export function normalizeFields(node, fields, wired) {
+  if (node.type === "artdirector") fields.target = designTarget(fields.target, node.id);
   if (node.type === "motiondirector" && fields.target !== undefined) fields.target = directorTarget(fields.target, node.id);
   const kinds = FIELD_KINDS.get(node.type);
   if (!kinds) return;
@@ -115,6 +117,10 @@ export function normalizeFields(node, fields, wired) {
     }
     const read = fieldValue(node, field, value);
     // A malformed repair count must not turn a single edit into several paid calls.
+    if (ASSET_STEPS.includes(node.type) && kind === "number" && read == null && (isObject(value) || String(value ?? "").trim())) {
+      const title = { creaturebreeder: "Creature Breeder", spellforge: "Spell Forge", livingworlds: "Living Worlds" }[node.type];
+      throw new NanoodleError("node " + node.id + ": " + title + " needs a number for " + field + ".", { code: "invalid-setting", nodeId: node.id });
+    }
     if (node.type === "lipsync3d" && kind === "number" && read == null && (isObject(value) || String(value ?? "").trim()))
       throw new NanoodleError("node " + node.id + ": Lip Sync 3D needs a number for " + field + ".", { code: "invalid-setting", nodeId: node.id });
     if (node.type === "animated" && kind === "number" && read == null && (isObject(value) || String(value ?? "").trim()))
@@ -208,6 +214,10 @@ export function chosenOption(fields) {
  * provider. A saved value is usually accepted. A director must still choose a valid animation.
  */
 export function settingValueProblem(entry, value, node) {
+  if (node?.type === "artdirector" && entry.field === "target") {
+    if (typeof value !== "string" || !ASSET_STEPS.includes(value.trim().toLowerCase())) return 'setting "' + entry.key + '": ' + designTargetProblem;
+    return null;
+  }
   if (node?.type === "motiondirector" && entry.field === "target") return targetWord(value) ? null : `setting "${entry.key}": ${targetProblem}`;
   if (value == null) return null;
   if (isObject(value)) return `setting "${entry.key}" expects a scalar — got ${describe(value)}`;
