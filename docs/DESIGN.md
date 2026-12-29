@@ -185,7 +185,9 @@ In Game, [`game-references.mjs`](../src/game-references.mjs) describes the files
 Give a new kind of animation a stable name in `art`, a playback method in a kit and a short description
 derived from the file. Select the fields that the game can use. Keep the program, mesh and motion
 data in the file. For example, [`sprite-kit.mjs`](../src/sprite-kit.mjs) checks the rows and timing
-from a Draw 2D sheet and exposes `kitSprite` in both playtests and saved games.
+from a Draw 2D sheet and exposes `kitSprite` in both playtests and saved games. Read timing from
+the original [PNG](../src/png-note.mjs), [GIF or WebP](../src/picture-animation.mjs) before
+using a still preview. A GIF repeat count excludes the first play. WebP and PNG count all plays.
 
 `forCall` numbers the pictures afresh for each chat. New references can have previews on the build
 or requested change. Repairs use the playtest. If the host cannot make a smaller view, keep the

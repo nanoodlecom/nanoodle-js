@@ -60,6 +60,30 @@ test("a missing, invalid or larger preview falls back to the whole picture, once
   }
 });
 
+test("GIF and WebP timing follows the playable file even when the provider accepts only a still", async () => {
+  const fixture = (path) => readFileSync(new URL("./fixtures/" + path, import.meta.url));
+  const gif = bytesToDataUrl(fixture("sprite-images/animation.gif"), "image/gif");
+  const still = bytesToDataUrl(fixture("sprite-images/interlaced.gif"), "image/gif");
+  const animated = fixture("sprite-webp/anim-webp-0.webp");
+  const webp = bytesToDataUrl(animated, "image/webp");
+  const cut = bytesToDataUrl(animated.subarray(0, -8), "image/webp");
+  const art = { image: gif, image2: webp, image3: still, image4: cut };
+  const images = { image: PNG_DATA_URL, image2: webp, image3: PNG_DATA_URL, image4: cut };
+  const play = async (_, method, [previews]) => {
+    assert.equal(method, "survey");
+    assert.deepEqual(Object.keys(previews), ["image", "image2"]);
+    return { image: { width: 23, height: 17 }, image2: { width: 8, height: 8, preview } };
+  };
+  const { forCall } = await references({ art, images, play });
+  const build = forCall("build");
+  assert.deepEqual(build.urls, [PNG_DATA_URL, preview, cut]);
+  for (const { text } of [build, forCall("repair")]) {
+    assert.match(text, /art\.image: 23 × 17 px\. Animated GIF, 2 frames, 0\.2 s, once/);
+    assert.match(text, /art\.image2: 8 × 8 px\. Animated WebP, 2 frames, 0\.2 s, loop/);
+    assert.doesNotMatch(text, /art\.image[34]: .*Animated/);
+  }
+});
+
 test("failed preview rendering keeps the original images and stills but cannot hide host failures or cancellation", async () => {
   const art = { image: PNG_DATA_URL.replace(";base64", ";name=ball.png;base64"), image2: "data:image/jpeg,%00%01%ff" };
   const fail = async () => { throw Error("no canvas"); };

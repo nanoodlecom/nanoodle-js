@@ -4,6 +4,7 @@
 import { bytesToBase64, dataUrlBytes } from "./data-url.mjs";
 import { gamePage } from "./game-kit.mjs";
 import { withoutMedia } from "./game-source.mjs";
+import { pictureAnimation } from "./picture-animation.mjs";
 import { pngReference } from "./png-note.mjs";
 import { spriteLayout } from "./sprite-kit.mjs";
 import { VIDEO_KIT } from "./video-kit.mjs";
@@ -34,15 +35,17 @@ export function describeModel(name, m) {
   return `- art.${name}: ${m.size.join(" × ")} units (width, height, depth), its lowest point at y = ${m.floor}, ${m.triangles} triangles. Clips: ${clips.join(", ") || "none"}. Parts: ${m.parts.map(label).join(", ") || "without names"}`;
 }
 
-function png(url, show) {
-  if (!/^data:image\/(?:png|apng)[;,]/i.test(url)) return null;
+function pictureInfo(url, show) {
+  if (!/^data:image\/(?:png|apng|gif|webp)[;,]/i.test(url)) return null;
   try {
-    const { bytes } = dataUrlBytes(url), info = pngReference(bytes);
+    const { bytes } = dataUrlBytes(url);
+    const info = pngReference(bytes);
     if (info) {
       const { bytes: clean, ...facts } = info;
       if (show) facts.picture = clean === bytes && /^data:image\/png;base64,/.test(url) ? url : "data:image/png;base64," + bytesToBase64(clean);
-      return facts;
+      return { format: "PNG", ...facts };
     }
+    return pictureAnimation(bytes);
   } catch { /* the browser may still know how to show the file */ }
   return null;
 }
@@ -65,8 +68,8 @@ async function pictureReferences(art, images, play, signal) {
   for (const [name, file] of Object.entries(art)) {
     if (!/^image\d*$/.test(name) && !/^data:image\//i.test(file)) continue;
     const url = Object.hasOwn(images, name) ? images[name] : undefined;
-    const info = png(file, url === file);
-    const picture = url && ((url === file ? info : png(url, true))?.picture ?? pictureUrl(url));
+    const info = pictureInfo(file, url === file);
+    const picture = url && ((url === file ? info : pictureInfo(url, true))?.picture ?? pictureUrl(url));
     files[name] = file;
     if (picture && (picture.length > 64 * 1024 || info?.frames)) previews[name] = url === file ? null : picture;
     refs.push({ name, info, picture });
@@ -87,7 +90,11 @@ async function pictureReferences(art, images, play, signal) {
       const clips = sprite.clips.map((c) => JSON.stringify(withoutMedia(c.name)) + " row " + c.row + ", " + c.frames + " frames, " + c.seconds + " s, " + (c.loop ? "loop" : "once"));
       description += ". Sprite sheet, cell size " + sprite.cell.join(" × ") + ". " + clips.join(". ");
     }
-    if (info?.frames) description += ". Animated PNG, " + info.frames + " frames, " + +info.seconds.toFixed(3) + " s, " + (info.plays ? info.plays + " plays" : "loop");
+    if (info?.frames) {
+      const timing = info.seconds ? ", " + +info.seconds.toFixed(3) + " s" : "";
+      const repeat = info.plays === 1 ? "once" : info.plays ? info.plays + " plays" : "loop";
+      description += ". Animated " + info.format + ", " + info.frames + " frames" + timing + ", " + repeat;
+    }
     return { name, description, sprite, picture: jpeg(preview) && preview.length < picture?.length ? preview : picture };
   });
 }
