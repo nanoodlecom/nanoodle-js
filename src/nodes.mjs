@@ -9,7 +9,7 @@ import { loraParams } from "./lora.mjs";
 import { checkJsonSettings, glbSetting, meshFor, placePictures, planPictures, settingsInUse, unopenedMesh } from "./model3d-request.mjs";
 import { withKinds } from "./model3d-result.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
-import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, CLIP_PORT_RE, VID_PORT_RE, portIdx, soundPorts } from "./graph.mjs";
+import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, portIdx, soundPorts } from "./graph.mjs";
 import { linkKind } from "./link-only.mjs";
 import { checkedLink } from "./public-link.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredLists, deliveredPorts, meshSource, soundTooLong } from "./requirements.mjs";
@@ -25,7 +25,7 @@ import { throwIfAborted } from "./deadline.mjs";
 import { submitRefused, withinLimit } from "./http.mjs";
 import { pictureLimit } from "./picture-size.mjs";
 import { loudness, startOf } from "./audio-mix.mjs";
-import { dropsSeam } from "./video-ops.mjs";
+import { dropsSeam, wiredClips } from "./video-ops.mjs";
 import { assetOutputs } from "./job-status.mjs";
 import { decideRun } from "./decide.mjs";
 import { cleanVoiceRun, CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
@@ -51,7 +51,8 @@ import { transcriptFields, transcriptSource, transcriptText } from "./transcript
 import { jobOptions, soundJobOpts, videoJobRow } from "./video-jobs.mjs";
 import { portName, shotsForPrompt, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withShotSecs, withVideoWires } from "./video-reference.mjs";
 import { withVoiceSample } from "./voice-sample.mjs";
-import { framePlayer } from "./game-frame.mjs";
+import { browserLocal } from "./browser-host.mjs";
+import { canPlayInFrame, framePlayer } from "./game-frame.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
 import { make } from "./makers.mjs";
 import { runDirector } from "./motion-director.mjs";
@@ -301,7 +302,7 @@ export function makerJob(type, n, inp, ctx) {
         const pictures = await modelPictures(n, (await each(port, (url) => inline(url))).map((url) => ({ url, what })), ctx);
         return Promise.all(pictures.map(({ url }) => fitImage(url, ctx, what)));
       },
-      stills: (url) => (typeof document === "object" && document.body ? browserStills(url, { signal: ctx.signal }) : videoStills(url, { fetch: ctx.fetch, signal: ctx.signal })),
+      stills: (url) => (canPlayInFrame() ? browserStills(url, { signal: ctx.signal }) : videoStills(url, { fetch: ctx.fetch, signal: ctx.signal })),
       open: async (three, size) => (ctx.playGame ? { play: ctx.playGame, close() {} } : openHost(ctx, type === "game" ? "game" : NODE_TYPES[type].title, three, size)),
       chat: (messages, { repair, effort }, onText) => (repair ? ctx.chat(messages, GAME_REPAIR_MODEL, { temperature: 0, reasoning_effort: "none" }, onText)
         : ctx.chat(messages, model, { ...opts, ...(effort && { reasoning_effort: effort }) }, onText)),
@@ -320,7 +321,7 @@ function runMaker(type, n, inp, ctx) {
 }
 
 async function openHost(ctx, step, three, size) {
-  if (typeof document === "object" && document.body) return { play: framePlayer({ document, signal: ctx.signal }), close() {} };
+  if (canPlayInFrame()) return { play: framePlayer({ document, signal: ctx.signal }), close() {} };
   // The driver stays out of the classic browser bundle.
   if (!globalThis.process?.versions?.node) throw new NanoodleError(step + ": this page has no way to run what the model wrote", { code: "missing-tool" });
   return (await import("./game-host.mjs")).openGameHost({ signal: ctx.signal, step, three, size });
@@ -579,13 +580,7 @@ const STEPS = {
   },
 
   async combine(n, inp, ctx) {
-    // Browser wires vid1..; some docs/saves use clip1.. — accept both, ordered by port number
-    // (not CLIP-then-VID, which reorders mixed graphs).
-    const keys = Object.keys(inp)
-      .filter((k) => CLIP_PORT_RE.test(k) || VID_PORT_RE.test(k))
-      .sort((a, b) => portIdx(a) - portIdx(b) || a.localeCompare(b));
-    // Repeating a take on a later port is an edit. Keep every wired clip.
-    const clips = keys.map(k => inp[k]).filter(Boolean);
+    const clips = wiredClips(inp);
     const media = mediaOpts(ctx);
     return { video: await concatVideos(clips, dropsSeam(n.fields.dedup), { ...media, onProgress: ctx && ctx.progress }) };
   },
@@ -941,6 +936,10 @@ export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]
     return run(n, await withFittedSounds(n, inp, ctx, (message) => noteChanged(ctx, "sound-reduced", message)), ctx);
   }
   try {
+    if (browserLocal(type, n.fields)) {
+      const { runLocal } = await import("./browser-local.mjs");
+      return await runLocal(n, inp, ctx);
+    }
     return await run(n, inp, ctx);
   } catch (e) {
     // The media readers throw plain errors about files they cannot read.

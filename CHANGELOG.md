@@ -1,10 +1,24 @@
 # Changelog
 
-## 0.29.0 (2026-12-29)
+## 0.30.0 (2026-12-29)
 
 ### Added
 - **Animated** (`animated`) adds a motion clip to an existing GLB. Describe the move, name the clip and choose its duration. A chat model edits keyframes with Patchling. The step checks the resulting motion and outputs the model, a preview, a pose sheet and a report. It preserves the mesh, materials, skin and existing clips.
 - `loop` defaults to true. Turn it off for a motion that ends in a held pose. Render 3D videos play the newest Animated clip by default and honor its loop setting.
+
+## 0.29.0 (2026-12-29)
+
+### Added
+- Browser workflows can draw lettering, QR codes and textures, edit pictures and sound, render 3D models and make or edit videos using the page’s own media tools. The results are data URLs that later steps can read. If a required encoder is missing, the workflow warns before starting a model that would feed it.
+- The shared test kit’s `--coverage` option checks for a successful run of every executable node type in each executor.
+
+### Fixed
+- **Game, Draw 2D and Build 3D** now run through `Workflow.run()` in a browser. They use sandboxed frames and the browser’s video decoder. The CLI still checks for sandboxed Chromium before any model call.
+- **Soundtrack** preserves frames and timing in short H.264 movies that use an edit to align B-frames. These files work even in browsers without MediaRecorder.
+- **Video lettering** can read the colors of an SVG background containing an HTML label in Chrome.
+- **Combine and Soundtrack** can record clips in Firefox, where the canvas stream controls frame capture. Browsers without manual frame controls capture canvas changes automatically.
+- Game, Lettering and other Chromium steps can start even when the system temporary directory is too long for a Unix socket. The runner uses a short, private directory and removes it when the browser closes.
+- On Linux the runner prefers the installed Chrome over a Playwright download so Game can use its sandbox. An explicit `NANOODLE_CHROME` path still wins and is checked before model calls.
 
 ## 0.28.0 (2026-12-28)
 

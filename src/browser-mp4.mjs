@@ -218,8 +218,9 @@ export async function editMp4Timeline(mp4, inputs, { dedup, music, loop, signal,
   if (!music) for (const c of clips) {
     c.audio = mp4.parseMp4(c.bytes).tracks.some(t => t.kind === "audio");
   }
-  // A soundtrack can reuse one picture track with no leading edit.
-  if (music && (clips.length !== 1 || track.samples[0].cts !== 0)) return null;
+  // A B-frame track may start decoding before its first visible frame. Keep its
+  // edit only when it starts exactly there. indexClip has checked every frame.
+  if (music && (clips.length !== 1 || track.samples[0].cts !== (track.edit?.start ?? 0))) return null;
   const buffers = [], tracks = [];
   if (music || clips.some(c => c.audio)) {
     if (!globalThis.AudioEncoder || !document.createElement("video").canPlayType('video/mp4;codecs="avc1.42E01E,opus"') ||
@@ -228,6 +229,7 @@ export async function editMp4Timeline(mp4, inputs, { dedup, music, loop, signal,
   }
   if (music) {
     // Soundtrack can retain the picture without a second generation loss.
+    track.start = track.samples[0].cts;
     const bufIdx = buffers.push(inputs[0])-1;
     for (const s of track.samples) s.bufIdx = bufIdx;
     tracks.unshift(track);

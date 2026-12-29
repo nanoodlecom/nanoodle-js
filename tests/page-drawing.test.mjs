@@ -73,7 +73,8 @@ test("words in the middle, or without a place, are the same picture to the byte"
 /** A program that stands in for Chromium: it writes its process id to `log`, a line for each start. */
 function standIn(t, script) {
   const dir = mkdtempSync(join(tmpdir(), "nanoodle-test-")), log = join(dir, "log"), program = join(dir, "chromium"), temp = mkdtempSync(join(dir, "tmp-"));
-  writeFileSync(program, `#!/bin/sh\necho $$ >> '${log}'\n${script}\n`);
+  const profile = join(dir, "profile");
+  writeFileSync(program, `#!/bin/sh\necho "$TMPDIR" > '${profile}'\necho $$ >> '${log}'\n${script}\n`);
   chmodSync(program, 0o755);
   const saved = { NANOODLE_CHROME: process.env.NANOODLE_CHROME, TMPDIR: process.env.TMPDIR };
   Object.assign(process.env, { NANOODLE_CHROME: program, TMPDIR: temp });
@@ -81,7 +82,8 @@ function standIn(t, script) {
     for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
     rmSync(dir, { recursive: true, force: true });
   });
-  return { temp, pids: () => existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map(Number) : [] };
+  const pids = () => existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map(Number) : [];
+  return { temp, pids, profile: () => readFileSync(profile, "utf8").trim() };
 }
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
@@ -101,7 +103,7 @@ test("a program is found only if it can run", { skip: windows }, async (t) => {
   assert.equal(await findChromium(), process.env.NANOODLE_CHROME);
   for (const unfit of [browser.temp, fileURLToPath(import.meta.url)]) {
     process.env.NANOODLE_CHROME = unfit;
-    assert.notEqual(await findChromium(), unfit);
+    assert.equal(await findChromium(), null, "an explicit choice must not silently start a different browser");
   }
 });
 
@@ -128,9 +130,14 @@ test("a stop and the two-minute limit end Chromium and remove its profile", { sk
     const caller = new AbortController(), starts = browser.pids().length;
     const work = withChromium("lettering", caller.signal, ({ open }) => open(site));
     while (browser.pids().length === starts) await sleep(20);
-    assert.equal(readdirSync(browser.temp).length, 1);
-    stop(caller);
+    const profile = browser.profile();
+    try {
+      assert.ok(existsSync(profile));
+      assert.match(profile, /nanoodle-page-/);
+      assert.ok(Buffer.byteLength(profile + "/org.chromium.Chromium.XXXXXX/SingletonSocket") <= (process.platform === "darwin" ? 103 : 107));
+    } finally { stop(caller); }
     await assert.rejects(work, expected);
+    assert.equal(existsSync(profile), false);
     assert.deepEqual(readdirSync(browser.temp), []);
     assert.equal(running(browser.pids().at(-1)), false);
     assert.equal(limit.running.size, 0);
@@ -278,7 +285,7 @@ test("a stop ends the wait for a drawing of another step, and that step draws on
   assert.equal(browser.pids().length, 1);
 });
 
-test("a browser build has no Chromium to start: what needs it fails with missing-tool", async () => {
+test("without either a browser document or Node.js, rendering fails with missing-tool", async () => {
   const { process: real } = globalThis;
   const run = async (node, ...rest) => {
     const links = rest.map(({ id }) => ({ id, from: { node: id, port: "image" }, to: { node: "x", port: "image" } }));
@@ -309,7 +316,7 @@ test("the browser build does not load the Chromium driver, and the npm package h
 
   const [{ files }] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8", shell: process.platform === "win32" }));
   const packed = new Set(files.map((file) => file.path));
-  for (const folder of ["src/page-assets", "src/render3d-assets"]) {
+  for (const folder of ["src/page-assets", "src/render3d-assets", "src/browser-assets"]) {
     const names = readdirSync(join(ROOT, folder), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
       .map((entry) => join(entry.parentPath, entry.name).slice(ROOT.length).replaceAll("\\", "/"));
     assert.ok(names.length > 1);

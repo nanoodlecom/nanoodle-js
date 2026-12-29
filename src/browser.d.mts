@@ -91,7 +91,7 @@ export function extractBrowserFrames(url: string, fields: Record<string, any>, o
   onProgress?: (message: string) => void; signal?: AbortSignal;
 }): Promise<any>;
 export function recordCombinedVideo(clips: HTMLVideoElement[], options: {
-  mime?: string; destination?: MediaStreamAudioDestinationNode; buffers?: any; dedup?: boolean;
+  mime?: string; destination?: MediaStreamAudioDestinationNode; buffers?: any; loop?: boolean; dedup?: boolean;
   onProgress?: (message: string) => void; signal?: AbortSignal;
 }): Promise<any>;
 export function combineBrowserVideos(urls: string[], options: {

@@ -7,6 +7,7 @@ import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, res
 import { MODEL_KINDS, modelOpts } from "./catalog.mjs";
 import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph, isMediaValue, noFile, TEXT_PORT, withWiredFrames } from "./engine.mjs";
+import { inBrowserPage } from "./browser-host.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { headless } from "./ffmpeg.mjs";
 import { MOTION_STEPS } from "./io-specs.mjs";
@@ -222,7 +223,7 @@ async function checkTools(tools, signal) {
 
 /** Refuse the run when a film that is sure to be drawn has all its words after its end. */
 async function checkFilms(films, signal) {
-  const { checkFilm } = await headless(() => import("./vlettering.mjs"));
+  const { checkFilm } = inBrowserPage() ? await import("./browser-local.mjs") : await headless(() => import("./vlettering.mjs"));
   for (const { node, fields, wired } of films) {
     try { await checkFilm(fields, wired, { signal }); }
     catch (e) {

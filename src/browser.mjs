@@ -1,12 +1,9 @@
 /**
  * Browser-oriented package entry (`import … from "nanoodle/browser"`).
  *
- * Goal: one engine for play/export/CLI. No module on this surface top-level
- * imports Node builtins (Phase D): the pure local-media paths (MP4CAT remux,
- * PCM-WAV trim, PNG resize/mask composite) and share-link decoding run in a
- * browser as-is — zlib work goes through Compression/DecompressionStream
- * there. Only the ffmpeg fallback and file-path helpers dynamically import
- * Node builtins when those code paths actually run.
+ * No module on this surface imports Node builtins at the top level. In a
+ * page, Workflow uses sandboxed frames for generated code and loads the
+ * browser media renderers on demand. The CLI uses Chromium and ffmpeg.
  * See docs/DESIGN.md § "Replacing the browser executor".
  *
  * Prefer `Workflow.fromJSON(obj, { apiKey, fetch, payment })` in the browser;

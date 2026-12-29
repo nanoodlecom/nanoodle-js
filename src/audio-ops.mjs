@@ -1,6 +1,6 @@
 /**
  * Sound: cutting a piece out of a clip as 16-bit WAV. Common WAV files are read here, with the
- * same slice as play.html; everything else, and the sound of a video, goes through ffmpeg.
+ * same slice as play.html. Other files and the sound of a video use Web Audio in a page or ffmpeg on the command line.
  */
 import { cleanVoiceMediaSeconds } from "./cleanvoice.mjs";
 import { breather, throwIfAborted } from "./deadline.mjs";
@@ -191,6 +191,15 @@ async function cut(url, start, length, sound, fallback, { fetch, ...io }) {
   const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   throwIfAborted(signal);
   const wav = sniffMime(bytes) === "audio/wav" ? parseWav(bytes) : null;
+  // Web Audio can also demux a video. Use the same cut, channel and rate rules as a PCM source.
+  if (!isNode() && wav?.channels > 2) return bytesToDataUrl(await cutWav(wav, start, length, SPEECH_RATE, fallback, io), "audio/wav");
+  if (!isNode() && !wav && globalThis.OfflineAudioContext) {
+    const decoder = new OfflineAudioContext(1, 1, 44100);
+    const buffer = await decoder.decodeAudioData(bytes.slice().buffer);
+    const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
+    const source = { channels: channels.length, count: buffer.length, sampleRate: buffer.sampleRate, sample: (i, c) => channels[c][i] };
+    return bytesToDataUrl(await cutWav(source, start, length, sound, fallback, io), "audio/wav");
+  }
   const byFfmpeg = () => cutWithFfmpeg(bytes, String(url?.url ?? url), start, length, sound, fallback, io);
   if (!wav) return bytesToDataUrl(await byFfmpeg(), "audio/wav");
   // ffmpeg knows how to mix more channels down to two. Without it they become one.

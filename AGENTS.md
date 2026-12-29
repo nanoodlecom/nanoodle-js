@@ -90,6 +90,7 @@ node bin/nanoodle.mjs inspect /tmp/starter.json --json
 - **The editor and exported apps** contain a build of `src/`. Request changes need [their tests](docs/DESIGN.md#replacing-the-browser-executor).
 - **`src/render3d-assets/`** and **`src/page-assets/`** are the same in the other two repos. `conformance/sync.mjs` copies and checks them. All of `src/page-assets/` but `makers/` comes from the website: `node scripts/page-assets.mjs ../nanoodle`.
 - **`src/page-assets/makers/page.html`** is made from `src/` and runs in the Python and Rust executors. After a change to Game, Draw 2D or Build 3D: `node scripts/makers-page.mjs`, then `node conformance/sync.mjs`. [More](docs/DESIGN.md#game-draw-2d-and-build-3d).
+- **`src/browser-assets/`** contains the website’s media tools for the browser entry only. Use `node scripts/browser-assets.mjs ../nanoodle` to refresh them or add `--check` before the path to compare them.
 - **[nanoodle-mcp](https://github.com/nanoodlecom/nanoodle-mcp)** pins an exact version of this package. **run-noodle-action** reads `costUsd` and `costExact`.
 - Existing keys of the report and names in `src/index.mjs` are public. Add, do not rename.
 

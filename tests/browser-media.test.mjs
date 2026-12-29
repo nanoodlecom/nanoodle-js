@@ -153,6 +153,17 @@ function installAudio(t, AudioEncoder) {
 
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 
+test("Soundtrack leaves a delayed picture without a matching edit to the recorder", async t => {
+  installAudio(t, class { static isConfigSupported() { assert.fail("unexpected encoding"); } });
+  const bytes = new Uint8Array(await readFile(new URL("./fixtures/media/clipA.mp4", import.meta.url)));
+  const [track] = MP4CAT.parseMp4(bytes, true).tracks;
+  assert.ok(track.editStart > 0);
+  assert.equal(track.editStart, track.samples[0].cts);
+  for (const sample of track.samples) sample.bufIdx = 0;
+  const unedited = MP4CAT.writer.writeMp4([bytes], [{ ...track, start: 0 }]);
+  assert.equal(await editMp4Timeline(MP4CAT, [unedited], { music: new Uint8Array(1) }), null);
+});
+
 test("a stalled soundtrack can resume from local bytes and bounds outstanding audio work", async t => {
   let attempts = 0, peak = 0, closed = 0;
   const bytes = await readFile(new URL("./fixtures/media/clipSilent.mp4", import.meta.url));

@@ -6,9 +6,16 @@
  * A frame cannot be stopped from outside while it is busy. In a browser that runs it in this page's
  * own process, a game with an endless loop holds the page up, as any such script does.
  */
+import { inBrowserPage } from "./browser-host.mjs";
 import { abortReason } from "./deadline.mjs";
 
 const PLAY_TIMEOUT_MS = 120_000;
+
+/** The page can play code in an isolated frame and sample video without starting desktop programs. */
+export function canPlayInFrame() {
+  const frame = globalThis.document?.defaultView?.HTMLIFrameElement?.prototype;
+  return inBrowserPage() && !!frame && "sandbox" in frame && "srcdoc" in frame;
+}
 
 /** → play(html, method, args) for playtestGame(). The frames are drawn, but off the screen. */
 export function framePlayer({ document, signal }) {
