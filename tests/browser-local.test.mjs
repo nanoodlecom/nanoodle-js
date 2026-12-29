@@ -14,6 +14,9 @@ const video = bytesToDataUrl(file("ramp.mp4"), "video/mp4");
 const clip = bytesToDataUrl(file("ramp-sound.mp4"), "video/mp4");
 const webm = bytesToDataUrl(file("even.webm"), "video/webm");
 const mesh = bytesToDataUrl(file("tower.gltf"), "model/gltf+json");
+const svg = JSON.parse(readFileSync(new URL("../conformance/cases/media/vlettering.json", import.meta.url)))
+  .find(c => c.name === "pictures").assets.b;
+const svgBackground = bytesToDataUrl(new TextEncoder().encode(svg.text), svg.mime);
 
 // Each named port gets a distinct upload step, as it would on the canvas.
 function wired(type, fields = {}, ports = {}) {
@@ -70,6 +73,8 @@ const tests = [
   ["render3d", { width: "160", height: "120", mode: "image" }, { model: mesh }, "image", "image/png"],
   ["render3d", { width: "160", height: "120", mode: "video", duration: "1", fps: "4" }, { model: mesh }, "video", "video/mp4"],
   ["vlettering", { text: "I", duration: "0.4", aspect: "1:1", start: "there", ending: "stay" }, {}, "video", "video/mp4"],
+  ["vlettering", { text: "I", duration: "0.2", finish: "inlay", start: "there" },
+    { material: image, background: svgBackground }, "video", "video/mp4"],
   ["animate2d", second, { image }, "video", "video/mp4"],
   ["particles", second, {}, "video", "video/mp4"],
   ["transitionimage", { ...second, effect: "inktransition" }, {}, "video", "video/mp4"],
@@ -88,13 +93,39 @@ test("local steps run in a browser workflow without a key", { timeout: 240000 },
   if (!await findChromium()) return t.skip("no chromium discoverable");
   await withBrowserWorkflow("local browser steps", async evaluate => {
     for (const [type, fields, ports, port, mime] of tests) {
-      await t.test(type + " → " + mime, async () => {
+      await t.test(type + (ports.background === svgBackground ? " on an SVG with HTML" : "") + " → " + mime, async () => {
         const result = await evaluate(runInPage, { graph: wired(type, fields, ports), port });
         assert.equal(result.status, "done");
         assert.equal(result.costUsd, 0);
         assert.equal(result.type, "data:" + mime + ";base64");
       });
     }
+    await t.test("Soundtrack preserves the start of a movie with B-frames without a recorder", async () => {
+      const graph = wired("soundtrack", { keepSound: true }, { video: clip, audio });
+      const result = await evaluate(async graph => {
+        const { Workflow, MP4CAT, dataUrlBytes } = await import("./browser.mjs");
+        const recorder = window.MediaRecorder;
+        try {
+          window.MediaRecorder = undefined;
+          const { nodes } = await Workflow.fromJSON(graph).run();
+          const picture = url => {
+            const bytes = dataUrlBytes(url).bytes;
+            const [track] = MP4CAT.parseMp4(bytes, true).tracks;
+            return { start: track.editStart, end: track.editEnd, samples: track.samples.map(s => [
+              s.cts, s.dur, ...bytes.subarray(s.offset, s.offset + s.size),
+            ]) };
+          };
+          const out = nodes.out.out.video;
+          return {
+            before: picture(nodes.video.out.video), after: picture(out),
+            sound: MP4CAT.parseMp4(dataUrlBytes(out).bytes).tracks.some(t => t.kind === "audio" && t.samples.length),
+          };
+        } finally { window.MediaRecorder = recorder; }
+      }, graph);
+      assert.ok(result.before.start > 0);
+      assert.deepEqual(result.after, result.before);
+      assert.equal(result.sound, true);
+    });
     for (const mode of ["stream", "automatic"]) await t.test("Combine with " + mode + " canvas capture", async () => {
       await evaluate(mode => {
         const canvas = HTMLCanvasElement.prototype, capture = canvas.captureStream;
