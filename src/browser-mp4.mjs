@@ -50,7 +50,7 @@ const RATE = 48000;
 const opus = { codec:"opus", sampleRate:RATE, numberOfChannels:2, bitrate:128000 };
 
 function indexClip(mp4, bytes, skip) {
-  const [track] = mp4.parseMp4(bytes, true).tracks;
+  const { tracks:[track], sound } = mp4.parseMp4(bytes, true);
   const { width, height, timescale, codecCfg:cfg, samples } = track;
   const ticks = samples[0]?.dur;
   if (track.transformed || !timescale || !ticks || !samples[0].sync || timescale / ticks > 60 ||
@@ -70,7 +70,7 @@ function indexClip(mp4, bytes, skip) {
   }
   const codec = "avc1." + Array.from(cfg.subarray(9, 12), n => n.toString(16).padStart(2, "0")).join("");
   const drop = skip && samples.length > 1 ? 1 : 0;
-  return { bytes, track, config:{codec, description:cfg.subarray(8)}, drop, count:samples.length - drop,
+  return { bytes, track, sound, config:{codec, description:cfg.subarray(8)}, drop, count:samples.length - drop,
     fps:timescale / ticks, ticks };
 }
 
@@ -78,6 +78,83 @@ function append(buffers, chunk, dur) {
   const bytes = new Uint8Array(chunk.byteLength);
   chunk.copyTo(bytes);
   return { bufIdx:buffers.push(bytes)-1, offset:0, size:bytes.length, dur, cts:0, sync:chunk.type === "key" };
+}
+
+// Feed samples in decode order and consume frames in presentation order.
+// A frame belongs to the callback only until it returns, including on Stop.
+async function decodePictures(clip, signal, paint, encoder) {
+  const { samples, width, height } = clip.track;
+  let shown = 0, failure;
+  const decoder = new VideoDecoder({
+    error(e) { failure = e; },
+    output(frame) {
+      try {
+        if (signal?.aborted || failure) return;
+        const index = shown++;
+        if (index < clip.drop) return;
+        if (frame.displayWidth !== width || frame.displayHeight !== height) throw new Error("Unexpected display size");
+        paint(frame, index);
+      } catch (e) { failure = e; }
+      finally { frame.close(); }
+    },
+  });
+  try {
+    decoder.configure(clip.config);
+    const full = () => !failure && (decoder.decodeQueueSize > 8 || encoder?.encodeQueueSize > 8);
+    for (const [index,s] of samples.entries()) {
+      signal?.throwIfAborted();
+      if (full()) await waitForRoom(full, signal);
+      if (failure) throw failure;
+      const timestamp = s.timestamp ?? Math.round((index + (s.cts - samples[0].cts) / clip.ticks) * 1e6 / clip.fps);
+      decoder.decode(new EncodedVideoChunk({ timestamp, type:s.sync ? "key" : "delta",
+        data:clip.bytes.subarray(s.offset, s.offset+s.size) }));
+    }
+    await waitForMedia(decoder.flush(), signal, STALL_MS, () => shown);
+    signal?.throwIfAborted();
+    if (failure) throw failure;
+    if (shown !== samples.length) throw new Error("Some frames did not decode");
+  } finally { if (decoder.state !== "closed") decoder.close(); }
+}
+
+// Some paused WebKit video surfaces give Game the same green picture after
+// every seek. Read the original samples of short clips in a single pass.
+export async function gameVideoStills(mp4, bytes, { count, side, signal, parseWebM }) {
+  signal?.throwIfAborted();
+  if (!globalThis.VideoDecoder || bytes.length > 64 * 1024 * 1024) return null;
+  const webm = bytes[0] === 0x1a ? parseWebM(bytes) : null;
+  const clip = webm ? { bytes, track:webm, config:webm.webmConfig, sound:webm.sound, drop:0 } : indexClip(mp4, bytes, false);
+  const { width, height } = clip.track;
+  const duration = webm ? webm.editEnd / webm.timescale : clip.count / clip.fps;
+  if (duration > 60) return null;
+  const scale = Math.min(1, side / Math.max(width, height));
+  const canvas = document.createElement("canvas"), stills = [];
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const ctx = canvas.getContext("2d", { willReadFrequently:true });
+  // Match native seeks at i * duration / count. A short clip can use a
+  // picture more than once, without retaining decoded frames or resizing twice.
+  let cursor = 0;
+  function wanted() {
+    if (!webm) return Math.floor(stills.length * clip.count / count);
+    // WebM need not have a constant frame rate. Move to the last picture
+    // at or before each requested time, walking the timeline only once.
+    const time = stills.length * webm.editEnd / count;
+    while (cursor + 1 < webm.samples.length && webm.samples[cursor + 1].timestamp <= time) cursor++;
+    return cursor;
+  }
+  await decodePictures(clip, signal, (frame, index) => {
+    // Decoding can continue after the last selected picture. Asking for
+    // time == duration would append a spurious final WebM frame and shift
+    // the timeline of every cue that uses the number of samples.
+    if (stills.length >= count || index !== wanted()) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+    if (!ctx.getImageData(0, 0, 1, 1).data[3]) throw new Error("Could not draw the decoded picture");
+    const picture = canvas.toDataURL("image/jpeg", 0.8);
+    do { stills.push(picture); } while (stills.length < count && index === wanted());
+  });
+  if (stills.length !== count) return null;
+  return { width, height, seconds:Math.round(duration * 100) / 100, sound:clip.sound, stills };
 }
 
 async function encodeShots(clips, buffers, writer, signal, progress) {
@@ -103,42 +180,20 @@ async function encodeShots(clips, buffers, writer, signal, progress) {
     for (const [i,clip] of clips.entries()) {
       signal?.throwIfAborted();
       progress?.(`combining clip ${i+1}/${clips.length}…`);
-      const { samples } = clip.track;
-      let shown = 0;
-      const decoder = new VideoDecoder({ error, output(frame) {
-        try {
-          if (signal?.aborted || failure || shown++ < clip.drop) return;
-          const w = frame.displayWidth, h = frame.displayHeight;
-          if (w !== clip.track.width || h !== clip.track.height) throw new Error("Unexpected display size");
-          if (w !== width || h !== height) {
-            const scale = Math.min(width / w, height / h);
-            ctx.fillRect(0,0,width,height);
-            ctx.drawImage(frame,(width-w*scale)/2,(height-h*scale)/2,w*scale,h*scale);
-          }
-          const source = w === width && h === height ? frame : canvas;
-          const next = new VideoFrame(source, { timestamp:time(frames), duration:time(frames+1)-time(frames) });
-          try { encoder.encode(next, { keyFrame:shown === clip.drop + 1 }); }
-          finally { next.close(); }
-          frames++;
-        } catch (e) { error(e); }
-        finally { frame.close(); }
-      }});
-      try {
-        decoder.configure(clip.config);
-        const full = () => !failure && (decoder.decodeQueueSize > 8 || encoder.encodeQueueSize > 8);
-        for (const [index,s] of samples.entries()) {
-          signal?.throwIfAborted();
-          // Limit memory on long shots. Never keep decoded frames in JS.
-          if (full()) await waitForRoom(full, signal);
-          if (failure) throw failure;
-          const ts = time(index + (s.cts - samples[0].cts) / ticks);
-          decoder.decode(new EncodedVideoChunk({timestamp:ts, type:s.sync ? "key" : "delta",
-            data:clip.bytes.subarray(s.offset, s.offset+s.size)}));
-        }
-        await waitForMedia(decoder.flush(), signal, STALL_MS, () => shown);
+      await decodePictures(clip, signal, (frame, index) => {
         if (failure) throw failure;
-        if (shown !== samples.length) throw new Error("Some frames did not decode");
-      } finally { if (decoder.state !== "closed") decoder.close(); }
+        const w = frame.displayWidth, h = frame.displayHeight;
+        if (w !== width || h !== height) {
+          const scale = Math.min(width / w, height / h);
+          ctx.fillRect(0,0,width,height);
+          ctx.drawImage(frame,(width-w*scale)/2,(height-h*scale)/2,w*scale,h*scale);
+        }
+        const source = w === width && h === height ? frame : canvas;
+        const next = new VideoFrame(source, { timestamp:time(frames), duration:time(frames+1)-time(frames) });
+        try { encoder.encode(next, { keyFrame:index === clip.drop }); }
+        finally { next.close(); }
+        frames++;
+      }, encoder);
     }
     await waitForMedia(encoder.flush(), signal, STALL_MS, () => output.length);
   } finally { if (encoder.state !== "closed") encoder.close(); }

@@ -8,6 +8,9 @@
 - **Game** exposes local measurements in `window.artInfo`, including visible image bounds and colors, 3D bounds and clip times, audio markers and estimated activity, and changes between sampled video frames.
 - **Draw 2D, Build 3D and Animated** share compact reference previews. Repairs keep the current result and the measurements they need. Inline media in editable drawing and model programs stay local.
 
+### Fixed
+- **Game** can read changing pictures and cue times from short H.264 MP4 and opaque VP8 or VP9 WebM clips even when a paused browser player repeatedly paints the same frame.
+
 ## 0.31.0 (2026-12-29)
 
 ### Added

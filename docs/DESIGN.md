@@ -160,7 +160,7 @@ Source, by task:
 | `documents`, `split-text`, `compare` | Reading and checking the file of a Document input, what a Split text step takes out of a text, and what a Compare answers |
 | `motion-director` | [Motion director](SPEC-motion-diff.md): what it refuses before the run, and its one request |
 | `motion-wires` | Checks picture and text wires, matches a director's target to the receiving step and converts saved plan objects to text for editable fields |
-| `browser-host`, `browser-local`, `browser-media`, `browser-mp4` | Pick the browser renderer, check the tools it needs, run media steps and return data URLs |
+| `browser-host`, `browser-local`, `browser-media`, `browser-mp4`, `browser-webm` | Pick the browser renderer, check the tools it needs, run media steps and return data URLs |
 | `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
 | `data-url` | Files as text, for Node and for pages |
 
@@ -207,6 +207,11 @@ All times are in seconds. Energy uses up to 16 equal bins from 0 to 9. Estimated
 short windows of signal power across channels and can miss soft events. Prefer authored cues when
 the file supplies them. Recordings over ten minutes use metadata alone. Unsupported formats can
 leave some fields absent. Read the original file locally when exact placement, timing or pixels matter.
+In a browser, a paused video can keep drawing the same frame after a seek. Game reads short,
+supported H.264 MP4 and opaque VP8 or VP9 WebM clips in one pass with WebCodecs. It keeps
+16 small stills, spaced by time even when the input frame rate varies. A missing decoder,
+unsupported track or failed decode falls back to the browser player. The pictures and estimated
+cue times come from the same samples. Playback uses the original file.
 The [shared specification](SPEC-engine.md#the-chat-requests-of-game-draw-2d-build-3d-and-animated)
 covers the request rules.
 

@@ -8,6 +8,58 @@ import { withBrowserWorkflow } from "./harness/browser-workflow.mjs";
 
 const media = new URL("../conformance/cases/media/", import.meta.url);
 const cases = ["craft.json", "animated.json"].flatMap(file => JSON.parse(readFileSync(new URL(file, media))));
+
+test("Game samples short videos on time even if the paused video always paints green", async t => {
+  if (!await findChromium()) return t.skip("no chromium discoverable");
+  // The two WebMs are silent VP8 and VP9 transcodes of the MP4 fixture.
+  const clips = [
+    new URL("fixtures/ramp-sound.mp4", media),
+    new URL("./fixtures/media/ramp-vp8.webm", import.meta.url),
+    new URL("./fixtures/media/ramp-vp9.webm", import.meta.url),
+  ];
+  await withBrowserWorkflow("Game reference videos", async evaluate => {
+    for (const clip of clips) {
+      const result = await evaluate(async url => {
+        const { browserStills } = await import("./browser-media.mjs");
+        const { assetSurvey } = await import("./asset-survey.mjs");
+        // WebKit can report a successful seek and still draw a solid green picture.
+        const proto = CanvasRenderingContext2D.prototype, draw = proto.drawImage;
+        proto.drawImage = function (source, ...args) {
+          if (!(source instanceof HTMLVideoElement)) return draw.call(this, source, ...args);
+          this.fillStyle = "#008800";
+          this.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        };
+        try {
+          const { stills, ...info } = await browserStills(url, { side:16 });
+          // Ten frames: ask for both more and fewer samples than the source.
+          const sparse = await browserStills(url, { side:16, count:4 });
+          window.art = {};
+          const { video } = await assetSurvey({}, { video:sparse });
+          const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
+          const pixels = [];
+          for (const data of [...stills, ...sparse.stills]) {
+            const image = new Image();
+            image.src = data;
+            await image.decode();
+            ctx.drawImage(image, 0, 0);
+            pixels.push([image.width, image.height, ...ctx.getImageData(8, 8, 1, 1).data]);
+          }
+          return { info, pixels, cues:video.changes.map(([time]) => time) };
+        } finally { proto.drawImage = draw; delete window.art; }
+      }, "data:video/" + clip.pathname.split(".").at(-1) + ";base64," + readFileSync(clip).toString("base64"));
+      assert.deepEqual(result.info, { width:32, height:32, seconds:1, sound:clip.pathname.endsWith(".mp4") });
+      assert.deepEqual(result.cues, [.25, .5, .75]);
+      const frames = [...Array.from({ length:16 }, (_, i) => Math.floor(i * 10 / 16)), 0, 2, 5, 7];
+      assert.equal(result.pixels.length, frames.length);
+      for (const [i, [w, h, r, g, b, a]] of result.pixels.entries()) {
+        assert.deepEqual([w, h, a], [16, 16, 255]);
+        const expected = 12 + 23 * frames[i];
+        assert.ok([r, g, b].every(x => Math.abs(x - expected) < 8), `${clip.pathname} picture ${i}: ${[r, g, b]}`);
+      }
+    }
+  });
+});
+
 async function runInPage({ graph, replies }) {
   const { Workflow } = await import("./browser.mjs");
   let calls = 0, frames = 0;
