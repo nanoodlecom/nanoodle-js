@@ -3,7 +3,8 @@
 import { MAX_FRAMES } from "./graph.mjs";
 import { dataUrlBytes } from "./media.mjs";
 import { MP4CAT as mp4 } from "./mp4cat.mjs";
-import { editMp4Timeline, MediaStallError, waitForMedia } from "./browser-mp4.mjs";
+import { editMp4Timeline, gameVideoStills, MediaStallError, waitForMedia } from "./browser-mp4.mjs";
+import { webmTrack } from "./browser-webm.mjs";
 
 /** An uploaded data URL is already local. fetch(data:...) can violate connect-src. */
 export async function mediaArrayBuffer(url, signal) {
@@ -169,7 +170,7 @@ export async function extractBrowserFrames(url, fields, {
     signal?.throwIfAborted();
     if (indexedFrames) {
       const frames = await indexedFrames(media.src, fields, {
-        parseMp4:mp4.parseMp4, decodeData:dataUrlBytes, count, signal, progress:onProgress || (() => {}),
+        parseMp4:mp4.parseMp4, parseWebM:webmTrack, decodeData:dataUrlBytes, count, signal, progress:onProgress || (() => {}),
       });
       if (frames) return frames;
     }
@@ -231,7 +232,15 @@ async function sampleByTime(video, fields, { count, onProgress, signal }) {
 /** Still pictures spread evenly over a clip, small, with what a page has to know of it. The twin of videoStills (video-ops.mjs). */
 export async function browserStills(url, { count = 16, side = 480, signal } = {}) {
   signal?.throwIfAborted();
-  const { bytes, mime } = dataUrlBytes(url), src = URL.createObjectURL(new Blob([bytes], { type: mime || "video/mp4" })), video = document.createElement("video");
+  const { bytes, mime } = dataUrlBytes(url);
+  try {
+    const frames = await gameVideoStills(mp4, bytes, { count, side, signal, parseWebM:webmTrack });
+    if (frames) return frames;
+  } catch {
+    // Unsupported timing, geometry or decoder. Reuse the bytes for native seeks.
+    signal?.throwIfAborted();
+  }
+  const src = URL.createObjectURL(new Blob([bytes], { type: mime || "video/mp4" })), video = document.createElement("video");
   try {
     video.muted = true; video.playsInline = true; video.preload = "auto";
     await waitForMedia(new Promise((resolve, reject) => {
