@@ -1,7 +1,7 @@
 import { isAnswer, isRunIf } from "./branches.mjs";
 import { model3dInputMods, modelId, modelOpts, takesNoPrompt } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { displayName, EDIT_IMG_RE, lockedNode, nodeName, optionalNode, outputPorts, topoSort, wiredFramesFloor, MAX_FRAMES, keyframePorts, soundPorts } from "./graph.mjs";
+import { displayName, EDIT_IMG_RE, lockedNode, nodeName, optionalNode, outputPorts, portIdx, topoSort, wiredFramesFloor, MAX_FRAMES, keyframePorts, soundPorts } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
 import { INK_DEFAULTS, INPUT_SPECS, SETTING_SPECS, keyframeSetting, mixSettings } from "./io-specs.mjs";
@@ -362,6 +362,7 @@ export function deriveSettings(graph) {
     if (n.unknown) continue;
     let specs = SETTING_SPECS[n.type];
     if (!specs) continue;
+    const isSet = (field) => String(n.fields[field] ?? "") !== "";
     if (n.type === "vedit") {
       // A saved graph may spell the same time as keyframe, keyframe0 and keyframe1.
       const times = new Map();
@@ -372,6 +373,22 @@ export function deriveSettings(graph) {
       specs = [...specs, ...times.values()];
     }
     if (n.type === "mixaudio") specs = [...specs, ...soundPorts(wires.ports(n.id)).flatMap(mixSettings)];
+    if (n.type === "composite") {
+      const slots = new Set(wires.ports(n.id).filter(p => EDIT_IMG_RE.test(p)).map(p => portIdx(p) || 1));
+      const overlays = [...slots].sort((a, b) => a - b).slice(1);
+      const layers = [];
+      for (const slot of overlays) {
+        const prefix = "Image " + slot + " · ";
+        for (const s of specs.filter(s => s.when)) {
+          const f = s.f + slot;
+          if (n.fields[f] == null && (overlays.length === 1 || wires.fed(n.id, s.f))) continue;
+          layers.push({ ...s, f, label: prefix + s.label, def: isSet(s.f) ? n.fields[s.f] : s.def });
+        }
+        if (overlays.length > 1) layers.push({ f: "z" + slot, label: prefix + "Stack order", kind: "number",
+          def: String(slot - 1), when: ["layout", "layer"] });
+      }
+      specs = [...specs, ...layers];
+    }
     const preset = n.type === "slice-3d" && fieldValue(n, "preset") === "character" ? CHARACTER_SLICE_DEFAULTS
       : n.type === "transitionimage" && n.fields.effect === "inktransition" ? INK_DEFAULTS : {};
     const writers = n.type === "animate2d" && planWriters.get(n.id);
@@ -381,7 +398,6 @@ export function deriveSettings(graph) {
       if (writers && s.f === "path" && writers.every(suppliesPath)) continue;
       if (writers && (s.f === "size" || s.f === "travel") && writers.every((source) => source.type === "motiondirector")) continue;
       if (n.type === "transitionimage" && s.f === "word" && fixedEnds.has(n.id)) continue;
-      const isSet = (field) => String(n.fields[field] ?? "") !== "";
       if ((s.onlySet && !isSet(s.f)) || s.unlessSet?.every((field) => isSet(field) || wires.fed(n.id, field))) continue;
       const cur = n.fields[s.f];
       const hasValue = n.type === "motiondirector" && s.f === "target" ? cur !== undefined : cur != null && String(cur) !== "";

@@ -580,10 +580,12 @@ export function compositePlan(sizes, layout = "over", gap = 0, place = {}) {
   const placements = [];
   if (layout === "layer") {
     // The order of the sums is that of the website: 45 pixels at 70 % are 31.499…, not 31.5.
-    const { scale = 50, x = 50, y = 50 } = place;
-    const [{ w: W, h: H }, ...rest] = sizes, size = Math.min(1000, Math.max(1, scale)) / 100, across = x / 100, down = y / 100;
+    const [{ w: W, h: H }, ...rest] = sizes;
     placements.push({ x: 0, y: 0, w: W, h: H });
-    for (const s of rest) {
+    for (const [i, s] of rest.entries()) {
+      const slot = s.slot ?? i + 2;
+      const read = key => jsNumber(place[key + slot]) ?? jsNumber(place[key]) ?? 50;
+      const size = Math.min(1000, Math.max(1, read("scale"))) / 100, across = read("x") / 100, down = read("y") / 100;
       const fit = Math.min(W / s.w, H / s.h) * size;
       const w = Math.max(1, Math.round(s.w * fit)), h = Math.max(1, Math.round(s.h * fit));
       placements.push({ x: Math.round((W - w) * across), y: Math.round((H - h) * down), w, h });
@@ -642,17 +644,22 @@ function compositeBackground(background) {
  * Composite 2+ images into one PNG (data URL): contact sheets, view
  * boards, before/after stacks. Source-over alpha compositing.
  */
-export async function compositeImages(urls, { layout = "over", gap = 0, background = "transparent", ...place } = {}, { fetch, signal } = {}) {
+export async function compositeImages(urls, { layout = "over", gap = 0, background = "transparent", slots, ...place } = {}, { fetch, signal } = {}) {
   if (!urls || urls.length < 2) throw new NanoodleError("Connect at least two pictures.", { code: "missing-input" });
   throwIfAborted(signal);
   const tooLarge = () => unreadable("composite: result would exceed the max image dimension");
   const breathe = breather(signal);
   if (layout === "layer") {
-    // The first picture is the canvas, so one after the other can be drawn and let go.
+    // Sort only the overlays. Keep port/list order for ties and decode one picture at a time.
+    const [base, ...overlays] = urls.map((url, i) => {
+      const slot = slots?.[i] ?? i + 1;
+      return { url, slot, rank: jsNumber(place["z" + slot]) ?? slot - 1 };
+    });
+    overlays.sort((a, b) => a.rank - b.rank);
     let canvas;
-    for (const url of urls) {
+    for (const { url, slot } of [base, ...overlays]) {
       const image = await loadPixels(url, { fetch, signal }, breathe);
-      const [first, laid] = compositePlan([canvas ?? image, image], layout, 0, place).placements;
+      const [first, laid] = compositePlan([canvas ?? image, { w: image.w, h: image.h, slot }], layout, 0, place).placements;
       const at = canvas ? laid : first;
       canvas ??= newCanvas(image.w, image.h, compositeBackground(background));
       await drawImage(canvas, image, at, { over: true, breathe });
