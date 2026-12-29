@@ -40,8 +40,45 @@ export function livePanel(host: HTMLElement, options?: {
   /** When the step began, as Date.now() gives it. */
   since?: number;
 }): { update(info: Record<string, any>): void; close(): void };
+/** Read a local asset plan or an Art Director starting plan. */
+export function designSettings(type: string, fields?: Record<string, unknown>, known?: (field: string) => boolean): Record<string, string | number>;
+/** Check a design plan or a parent connection against the effective node settings. */
+export function checkDesignLink(source: Pick<GraphNode, "type" | "fields">, from: string, target: Pick<GraphNode, "type" | "fields">, to: string): string | undefined;
 /** Validate an optional cue sheet and normalize local Lip Sync 3D settings. */
 export function lipSettings(fields: Record<string, unknown>): { take: number; strength: number; expression: string; blink: boolean; dialogue: string; cues: string };
+/** Install the embedded Game 3D toolkit on a window or a private scratch object. */
+export function stageKit(target: object): asserts target is { kit3d: object };
+export function stageKit(): void;
+export interface CreatureDNA {
+  kind: "creature"; v: 1; family: string; crown: string; ears: string; tail: string; color: string; traits: number[];
+}
+export interface SpellScore {
+  dna: { kind: "spell"; v: 1; spell: string; blendWith: string; blend: number; color: string; intensity: number; seed: number };
+  controls: ArrayLike<number>; colors: Record<string, string>; report: string;
+}
+export interface IslandMap {
+  version: 1;
+  /** First grid coordinate in metres on X and Z, followed by sample spacing in metres. */
+  origin: [number, number];
+  step: number;
+  /** Height in centimetres at each row and column. */
+  heights: number[][];
+  tiles: string[];
+  key: Record<string, string>;
+  river: [number, number, number][];
+  buildings: Array<{ name: string; at: [number, number, number] }>;
+  bridge: [number, number, number] | null;
+}
+export interface WorldDNA {
+  kind: "world"; v: 1; biome: string; seed: number; relief: number; forest: number;
+  village: number; river: number; color: string; particle: number;
+}
+/** Low-level local generators for games. Normalize user input first with designSettings. */
+export function generateCreature(settings?: Record<string, string | number>): { dna: CreatureDNA; report: string };
+export function buildCreature(kit3d: object, dna: CreatureDNA): Uint8Array;
+export function generateWorld(settings?: Record<string, string | number>): { dna: WorldDNA; model: Uint8Array; map: IslandMap; report: string };
+export function generateSpell(settings?: Record<string, string | number>): SpellScore;
+export function drawSpell(ctx: CanvasRenderingContext2D, phase: number, score: SpellScore): void;
 /** Show a GLB file in host: turn it with the pointer, pick one of its clips. Needs WebGL 2. */
 export function modelStage(host: HTMLElement, glb: string | Uint8Array, options?: StageOptions & { audio?: string }): Stage;
 /** Show the clips of a sprite sheet in host. `layout` is the parsed `layout` of a Draw 2D step. */

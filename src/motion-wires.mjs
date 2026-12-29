@@ -4,7 +4,8 @@
  */
 import { NanoodleError } from "./errors.mjs";
 import { RUN_IF } from "./branches.mjs";
-import { IMAGE_TRANSITIONS, MOTION_STEPS } from "./io-specs.mjs";
+import { ASSET_STEPS, IMAGE_TRANSITIONS, MOTION_STEPS } from "./io-specs.mjs";
+import { checkDesignLink } from "./atelier/settings.mjs";
 import { directorTarget } from "./values.mjs";
 
 const isMotionStep = ({ type }) => MOTION_STEPS.includes(type) || IMAGE_TRANSITIONS.includes(type);
@@ -19,6 +20,11 @@ function unlistedKind(source, port) {
 /** The website's words about a wire of the wrong kind into one of these steps, or undefined. `outputs`: those that the list of the source has. */
 export function wrongMotionWire({ from, to }, source, target, outputs) {
   if (to.port === RUN_IF) return undefined;
+  if (ASSET_STEPS.includes(target.type) || target.type === "artdirector") {
+    const kind = outputs.find(({ name }) => name === from.port)?.type ?? unlistedKind(source, from.port);
+    if (to.port === "image") return kind === "image" ? undefined : "Connect a picture to Palette image.";
+    return kind === "text" ? undefined : "Connect text to this design setting.";
+  }
   if (["animated", "facerig", "lipsync3d"].includes(target.type)) {
     const kind = outputs.find(({ name }) => name === from.port)?.type ?? (source.type === "model3d" && /^model\d+$/.test(from.port) ? "model3d" : unlistedKind(source, from.port));
     if (to.port === "mesh") return kind === "model3d" ? undefined : target.type === "facerig" ? "Connect a GLB model to Face Rig." : target.type === "lipsync3d" ? "Connect a face rig to Lip Sync 3D." : "Connect a GLB model to Animated.";
@@ -46,6 +52,11 @@ export function checkMotionTargets(type, fields, sources, effectKnown = true) {
       throw new NanoodleError("Connect Motion director to Motion plan.", { code: "invalid-input" });
     }
   }
+  for (const source of sources("plan")) {
+    if (source.conditional) continue;
+    const issue = checkDesignLink(source, source.port, { type, fields }, "plan");
+    if (issue) throw new NanoodleError(issue, { code: "invalid-setting" });
+  }
   if (type === "transitionimage" && !effectKnown) return;
   const target = type === "motiondirector" ? directorTarget(fields.target)
     : type === "transitionimage" ? fields.effect || "particlemorph" : type;
@@ -59,7 +70,7 @@ export function checkMotionTargets(type, fields, sources, effectKnown = true) {
 /** Keep an object in an editable plan field as its JSON text. */
 export function planAsText({ type, fields }) {
   const { plan } = fields;
-  if (["motiondirector", "transitionimage"].includes(type) && plan && typeof plan === "object" && !Array.isArray(plan)) {
+  if (["motiondirector", "transitionimage", "artdirector", ...ASSET_STEPS].includes(type) && plan && typeof plan === "object" && !Array.isArray(plan)) {
     fields.plan = JSON.stringify(plan);
   }
 }

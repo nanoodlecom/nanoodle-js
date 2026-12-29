@@ -280,9 +280,9 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | runs | node types |
 |---|---|
 | local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, compare, comment |
-| local 3D rendering | slice-3d, sprite-stack-render, render3d, lipsync3d |
+| local 3D rendering and game assets | slice-3d, sprite-stack-render, render3d, lipsync3d, creaturebreeder, spellforge, livingworlds |
 | local media† | resize, vframes, combine, soundtrack, trim, trimvideo, overlayvideo, extractaudio, mixaudio |
-| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, animated¶, facerig¶, motiondirector (edits the plan for an animation or transition) |
+| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, animated¶, facerig¶, artdirector (one design edit), motiondirector (edits the plan for an animation or transition) |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
@@ -385,6 +385,24 @@ nanoodle run knight.json --input "3D model=A stout knight. Clips: idle, walk, at
   other GLB file, also one with a skeleton, and adds parts and animations to it.
 
 With `google/gemini-4-helium`, one drawing or model cost 0.05 to 0.12 USD in our tests.
+
+### Make a game asset locally
+
+Save this as `gate.json` and run `nanoodle run gate.json --out art --save-step gate`. Spell Forge makes a transparent sprite sheet with a 2-second loop. Chromium does the rendering. You can run all three local generators without a key.
+
+```json
+{"v":1,"nodes":[{"id":"gate","type":"spellforge","fields":{
+  "spell":"portal","blendWith":"lightning","blend":20,"seed":17,
+  "intensity":82,"color":"#2ee6d6","duration":2,"frames":24
+}}],"links":[]}
+```
+
+- Feed `sheet` and `layout` into Animate 2D. A Game step reads the animation from the sheet itself.
+- Creature Breeder exports an animated GLB. Connect two `dna` outputs to `parentA` and `parentB` to cross them.
+- Living Worlds makes an island with a GLB and a height and collision map. Wire the portal's `image` to either maker's `image` input to match its colors.
+- To change settings in words, connect Art Director's `plan` to the matching asset's `plan`. One edit uses a paid chat. Patchling applies the change to a JSON plan locally. The model receives the brief and controls. Parent records and palette files stay on their own wires.
+
+See [the controls and outputs](docs/SPEC-engine.md#game-assets) and the [three recorded Google Helium examples](https://github.com/nanoodlecom/nanoodle/tree/main/examples/atelier). Files ending in `-local.json` reproduce the settings with zero model requests.
 
 ### Give a character a voice
 

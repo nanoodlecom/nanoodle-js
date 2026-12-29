@@ -4,7 +4,7 @@ import { NanoodleError } from "./errors.mjs";
 import { displayName, EDIT_IMG_RE, lockedNode, nodeName, optionalNode, outputPorts, portIdx, topoSort, wiredFramesFloor, MAX_FRAMES, keyframePorts, soundPorts } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
-import { INK_DEFAULTS, INPUT_SPECS, SETTING_SPECS, keyframeSetting, mixSettings } from "./io-specs.mjs";
+import { ASSET_STEPS, INK_DEFAULTS, INPUT_SPECS, SETTING_SPECS, keyframeSetting, mixSettings } from "./io-specs.mjs";
 import { savedFields } from "./texture-recipe.mjs";
 import { shotsForPrompt, videoEntry } from "./video-reference.mjs";
 import { MEDIA_INPUT_KINDS, choiceOptions, fieldValue, scalarText, wholeNumber } from "./values.mjs";
@@ -349,11 +349,13 @@ export function deriveSettings(graph) {
   const out = [];
   const wires = wireIndex(graph);
   // A second picture takes the place of the end word. An optional upload may be left empty.
-  const fixedEnds = new Set(), planWriters = new Map();
+  const fixedEnds = new Set(), planWriters = new Map(), fixedPalettes = new Set(), otherPlans = new Set();
   for (const source of graph.nodes) {
-    for (const { to } of wires.outgoing(source.id).links) {
+    for (const { from, to } of wires.outgoing(source.id).links) {
       if (to.port === "image2" && !(source.type === "upload" && optionalNode(source))) fixedEnds.add(to.node);
+      if (to.port === "image" && !(source.type === "upload" && optionalNode(source))) fixedPalettes.add(to.node);
       if (to.port !== "plan") continue;
+      if (from.port !== "plan") otherPlans.add(to.node);
       if (!planWriters.has(to.node)) planWriters.set(to.node, []);
       planWriters.get(to.node).push(source);
     }
@@ -391,16 +393,21 @@ export function deriveSettings(graph) {
     }
     const preset = n.type === "slice-3d" && fieldValue(n, "preset") === "character" ? CHARACTER_SLICE_DEFAULTS
       : n.type === "transitionimage" && n.fields.effect === "inktransition" ? INK_DEFAULTS : {};
+    const asset = ASSET_STEPS.includes(n.type);
+    const fullDesign = asset && !otherPlans.has(n.id) && planWriters.get(n.id)?.every((source) =>
+      source.type === "artdirector" || ASSET_STEPS.includes(source.type));
     const writers = n.type === "animate2d" && planWriters.get(n.id);
     for (const s of specs) {
       if (wires.fed(n.id, s.f)) continue; // wired knob is decided upstream
+      if (fullDesign && s.f !== "parentA" && s.f !== "parentB") continue;
+      if (asset && s.f === "color" && fixedPalettes.has(n.id)) continue;
       if (s.needs && !wires.fed(n.id, s.needs)) continue;
       if (writers && s.f === "path" && writers.every(suppliesPath)) continue;
       if (writers && (s.f === "size" || s.f === "travel") && writers.every((source) => source.type === "motiondirector")) continue;
       if (n.type === "transitionimage" && s.f === "word" && fixedEnds.has(n.id)) continue;
       if ((s.onlySet && !isSet(s.f)) || s.unlessSet?.every((field) => isSet(field) || wires.fed(n.id, field))) continue;
       const cur = n.fields[s.f];
-      const hasValue = n.type === "motiondirector" && s.f === "target" ? cur !== undefined : cur != null && String(cur) !== "";
+      const hasValue = (n.type === "motiondirector" || n.type === "artdirector") && s.f === "target" ? cur !== undefined : cur != null && String(cur) !== "";
       const fallback = s.kind === "number" && preset[s.f] != null ? String(preset[s.f]) : preset[s.f] ?? s.def;
       // vframes frames is shape-affecting — never offer a floor below the highest wired frameK
       const min = (n.type === "vframes" && s.f === "frames")

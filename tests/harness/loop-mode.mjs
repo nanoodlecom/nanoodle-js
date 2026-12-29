@@ -57,4 +57,4 @@ async function runBoth(type, n, inp, ctx) {
   return open(looped);
 }
 
-for (const type of ["game", "draw2d", "build3d", "animated", "facerig", "lipsync3d"]) RUNNERS[type] = (n, inp, ctx) => runBoth(type, n, inp, ctx);
+for (const type of ["game", "draw2d", "build3d", "animated", "facerig", "lipsync3d", "artdirector", "creaturebreeder", "spellforge", "livingworlds"]) RUNNERS[type] = (n, inp, ctx) => runBoth(type, n, inp, ctx);

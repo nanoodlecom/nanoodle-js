@@ -44,6 +44,7 @@
 // only when every price field that applies to its request was read by the
 // pricing path.
 
+import { designTarget } from "./atelier/settings.mjs";
 import { directorTarget, fieldValue } from "./values.mjs";
 import { EDIT_IMG_RE, isFieldWire } from "./graph.mjs";
 import { catItem, MODEL_KINDS, modelId, model3dInputMods, modelOpts } from "./catalog.mjs";
@@ -1637,7 +1638,7 @@ function nodeUnitUsd(node, catItem, graph) {
     const more = isUnset(f.reasoningEffort) || f.reasoningEffort === CRAFT_EFFORT ? 1 : 6;
     return chatUnitUsd(pricing, (changing ? 0 : EST.craftIn) + looks * EST.craftLookIn, more * ((changing ? 0 : EST.craftOut) + looks * EST.craftLookOut));
   }
-  if (node.type === "motiondirector") {
+  if (node.type === "motiondirector" || node.type === "artdirector") {
     // The brief of the step and the plan come to about 950 tokens. Like the editor, count a text that only the run can tell as its placeholder.
     const length = (field) => {
       const text = knownText(node, graph, field), held = text === null ? f[field] ?? "" : text ?? `<wired ${field}>`;
@@ -1966,7 +1967,10 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
   const strict = !!(opts && opts.strict);
   // A missing catalog or a wired plan must never turn an invalid target into a quote for Animate 2D.
   if (Array.isArray(graph?.nodes)) {
-    for (const n of graph.nodes) if (n?.type === "motiondirector") directorTarget(n.fields?.target, n.id);
+    for (const n of graph.nodes) {
+      if (n?.type === "motiondirector") directorTarget(n.fields?.target, n.id);
+      if (n?.type === "artdirector") designTarget(n.fields?.target, n.id);
+    }
   }
   // The texts on wires into settings are the saved ones. The run can be given others, so such a step stays a guess.
   const nodes = (graph && Array.isArray(graph.nodes)) ? withKnownSettings(graph, catalogs) : [];
