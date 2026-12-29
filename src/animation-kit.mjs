@@ -120,21 +120,39 @@ export function animationKit(kit) {
   // or a channel on an empty group must not count as an animation.
   function movement(m) {
     const { name, seconds, loop, peaks } = m.clips[0];
-    const points = (t) => kit.points(m, kit.pose(m, { clip: name, time: t * seconds, loop: false }), 96);
-    const start = Array.from(points(0)), size = Math.max(...m.size);
-    let peak = 0, pose = 0;
-    for (const t of new Set([.1, .25, .375, .5, .625, .75, .9, 1, ...peaks])) {
-      let i = 0, distance = 0;
-      for (const [x, y, z] of points(t)) {
-        const [a, b, c] = start[i++];
-        distance = Math.max(distance, Math.hypot(x - a, y - b, z - c) / size);
+    const poseAt = (t) => kit.pose(m, { clip: name, time: t * seconds, loop: false });
+    const start = poseAt(0), size = Math.max(...m.size);
+    const times = new Set([.1, .25, .375, .5, .625, .75, .9, 1, ...peaks]);
+    // A blink or a fingertip can move just a few vertices between samples.
+    // Before asking for a paid correction, check all vertices. Stream the
+    // full scan so large meshes need no second copy of their positions.
+    for (const samples of [96, Infinity]) {
+      const reference = samples === Infinity ? null : Array.from(kit.points(m, start, samples));
+      let peak = 0, pose = 0;
+      for (const t of times) {
+        const rest = reference?.values() ?? kit.points(m, start);
+        let distance = 0;
+        for (const [x, y, z] of kit.points(m, poseAt(t), samples)) {
+          const [a, b, c] = rest.next().value;
+          distance = Math.max(distance, Math.hypot(x - a, y - b, z - c) / size);
+        }
+        if (!Number.isFinite(distance)) throw new Error("The animation produced an invalid pose.");
+        if (loop && t === 1 && distance > .0001) throw new Error("The final pose must meet the first pose.");
+        if (distance > peak) { peak = distance; pose = t; }
       }
-      if (!Number.isFinite(distance)) throw new Error("The animation produced an invalid pose.");
-      if (loop && t === 1 && distance > .0001) throw new Error("The final pose must meet the first pose.");
-      if (distance > peak) { peak = distance; pose = t; }
+      if (peak >= .0001) return pose;
+      if (m.parts.every((p) => p.pos.length / 3 <= samples)) break;
     }
-    if (peak < .0001) throw new Error("No surface moved. Move a joint that carries the mesh, or use whole.");
-    return pose;
+    throw new Error("No surface moved. Move a joint that carries the mesh, or use whole.");
   }
-  return { targets, add, movement };
+
+  // Keep the first pose, the strongest gesture and, for one-shots, the
+  // exact end. Even a motion between the regular tiles should be visible.
+  function sheetTimes(loop, peak) {
+    const steps = loop ? 6 : 5;
+    const times = Array.from({ length: 6 }, (_, i) => i / steps);
+    if (peak > 0 && peak < 1) times[Math.max(1, Math.min(steps - 1, Math.round(peak * steps)))] = peak;
+    return times;
+  }
+  return { targets, add, movement, sheetTimes };
 }

@@ -81,7 +81,7 @@ export function craftKit(animation) {
         const image = snap(pose, 35, 1024).toDataURL("image/png");
         const rows = [12, 80].map((turn) => ({
           label: clip.name + " · " + plan.duration + " s · " + (clip.loop ? "loop" : "once") + " · " + turn + "°",
-          tiles: Array.from({ length: 6 }, (_, i) => snap(i / (clip.loop ? 6 : 5), turn, 240)),
+          tiles: tools.sheetTimes(clip.loop, pose).map((time) => snap(time, turn, 240)),
         }));
         return { model: base64(bytes), image, sheet: board(rows, 230, 230) };
       } finally { photo.close(); }

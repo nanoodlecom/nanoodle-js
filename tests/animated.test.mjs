@@ -77,6 +77,24 @@ test("a rigged upload keeps its skin, original mesh bytes, textures and clips, a
   assert.throws(() => anim.movement(kit.model(anim.add(source, { clip: "Still", duration: 2, loop: false, move: { [head.id]: turn(0) } }))), /No surface moved/);
 });
 
+test("a joint on a small detail counts even when the fast pose survey misses every vertex it controls", () => {
+  const source = kit.model(fox);
+  const tip = anim.targets(source).find(({ name }) => name === "b_Tail03_014");
+  const result = kit.model(anim.add(source, { clip: "Flick", duration: 1, loop: false,
+    move: { [tip.id]: { at: [[0, [0, 0, 0]], [1, [0, 10, 0]]] } } }));
+  // Give the tip only the last triangle of the skinned primitive. The
+  // rest of the mesh follows the root and does not move in this clip.
+  const part = result.parts[0], joints = result.skins[result.nodes[part.node].skin].joints;
+  const control = joints.indexOf(Number(tip.id.slice(1)));
+  part.weights.fill(0);
+  part.joints.fill(0);
+  for (let i = 0; i < part.weights.length; i += 4) part.weights[i] = 1;
+  for (const vertex of part.idx.slice(-3)) part.joints[vertex * 4] = control;
+  assert.equal(anim.movement(result), 1);
+  part.joints.fill(0);
+  assert.throws(() => anim.movement(result), /No surface moved/);
+});
+
 test("a whole-model jump moves a skeleton once and keeps a skinned mesh at scene level", () => {
   const source = kit.model(fox);
   const mesh = source.json.nodes.findIndex((n) => n.skin != null);
@@ -158,7 +176,15 @@ test("a quick gesture between nominal frames reaches its exact pose and returns"
   assert.equal(input.count, times.length);
   assert.deepEqual(input.max, [times.at(-1)]);
   assert.ok(times.every((v, i) => i === 0 || times[i - 1] < v));
-  assert.ok(Math.abs(anim.movement(m) - .025) < 1e-5);
+  const peak = anim.movement(m);
+  assert.ok(Math.abs(peak - .025) < 1e-5);
+  for (const loop of [true, false]) {
+    const times = anim.sheetTimes(loop, peak);
+    assert.equal(times[0], 0);
+    assert.ok(times.includes(peak));
+    assert.ok(times.every((t, i) => !i || t > times[i - 1]));
+    assert.equal(times.at(-1) === 1, !loop);
+  }
   assert.ok(m.clips[0].peaks.some((t) => Math.abs(t - .025) < 1e-5), "the camera samples the brief movement");
   assert.ok(Math.abs(kit.bounds(m, { clip: "Bounce", time: .025 * .25 }).min[1] - .12) < 1e-5);
 });
