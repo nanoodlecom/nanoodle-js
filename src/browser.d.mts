@@ -40,8 +40,10 @@ export function livePanel(host: HTMLElement, options?: {
   /** When the step began, as Date.now() gives it. */
   since?: number;
 }): { update(info: Record<string, any>): void; close(): void };
+/** Validate an optional cue sheet and normalize local Lip Sync 3D settings. */
+export function lipSettings(fields: Record<string, unknown>): { take: number; strength: number; expression: string; blink: boolean; dialogue: string; cues: string };
 /** Show a GLB file in host: turn it with the pointer, pick one of its clips. Needs WebGL 2. */
-export function modelStage(host: HTMLElement, glb: string | Uint8Array, options?: StageOptions): Stage;
+export function modelStage(host: HTMLElement, glb: string | Uint8Array, options?: StageOptions & { audio?: string }): Stage;
 /** Show the clips of a sprite sheet in host. `layout` is the parsed `layout` of a Draw 2D step. */
 export function sheetStage(host: HTMLElement, sheet: string, layout: { cell: [number, number]; clips: Record<string, { row: number; frames: number; seconds: number; loop?: boolean }> }, options?: StageOptions): Stage;
 /** false only when the catalog states that the model lacks the capability. */

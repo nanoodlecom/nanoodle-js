@@ -32,6 +32,7 @@ export { NODE_TYPES, displayName, materialize, topoSort, wiredFramesFloor, MAX_F
 export { RUNNERS, IMG_INPUT_ROLES } from "./nodes.mjs"; // per-node executors — the play delegation shim drives these directly
 export { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS } from "./model-rules.mjs"; // the model picker marks these
 export { liveLine, livePanel } from "./live-panel.mjs"; // how one of these steps is coming along
+export { lipSettings } from "./face/settings.mjs";
 export { modelStage, sheetStage } from "./craft-view.mjs"; // moving previews of Build 3D and Draw 2D
 export { catItem, chatModelCan } from "./catalog.mjs";
 export { deriveInputs, deriveOutputs, deriveSettings, INPUT_SPECS, SETTING_SPECS } from "./io.mjs";

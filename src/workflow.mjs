@@ -115,11 +115,11 @@ function isPlainObject(v) {
  */
 const CHECKED_LATER = {
   aupload: {
-    audio: ["trim", "mixaudio", "tts", "vlettering", "lipsync", "game", "transcribe", "remix", "vedit"],
+    audio: ["trim", "mixaudio", "tts", "vlettering", "lipsync", "lipsync3d", "game", "transcribe", "remix", "vedit"],
     refaudio: ["tvideo", "ivideo", "vedit"], presenter_audio: ["tvideo", "vedit"], guest_audio: ["tvideo", "vedit"],
   },
   vupload: { video: ["trimvideo", "transitionvideo", "overlayvideo", "extractaudio", "vframes", "vlettering"], top: ["overlayvideo"], vid: ["game"] },
-  mupload: { mesh: ["game", "build3d", "animated"] },
+  mupload: { mesh: ["game", "build3d", "animated", "facerig", "lipsync3d"] },
 };
 
 /** Does this file only feed such steps? */

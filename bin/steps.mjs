@@ -43,7 +43,7 @@ export function* stepResults(node, result, fetch) {
   const others = [...out.images ?? []];
   if (others.includes(value)) others.splice(others.indexOf(value), 1);
   for (const [i, link] of others.entries()) yield { port: `image${i + 2}`, value: media(link) };
-  for (const port of ["text", "layout", "report", "layers", "assets", "decision"]) {
+  for (const port of ["text", "layout", "report", "layers", "assets", "decision", "controls", "cues"]) {
     if (port !== main.name && out[port]) yield { port, value: wiredText(out[port]), text: true, json: !/^(?:text|report)$/.test(port) };
   }
 }

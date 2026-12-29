@@ -14,6 +14,7 @@ export const INPUT_SPECS = {
             { f: "game", label: "Game to change", kind: "textarea", optional: true }],
   draw2d:  [{ f: "prompt", label: "Drawing", kind: "textarea" }],
   build3d: [{ f: "prompt", label: "3D model", kind: "textarea" }],
+  facerig: [{ f: "prompt", label: "Face notes", kind: "textarea", optional: true }],
   animated: [{ f: "prompt", label: "How should it move?", kind: "textarea" }],
   motiondirector: [{ f: "prompt", label: "How should it move?", kind: "textarea" }],
   image:   [{ f: "prompt", label: "Image prompt", kind: "textarea" }],
@@ -93,6 +94,15 @@ export const SETTING_SPECS = {
   ],
   draw2d: CRAFT_SETTINGS,
   build3d: CRAFT_SETTINGS,
+  facerig: [CRAFT_SETTINGS[0], CRAFT_SETTINGS[2]],
+  lipsync3d: [
+    { f: "take", label: "Gesture take", kind: "number", min: 1, max: 8, def: "1" },
+    { f: "strength", label: "Speech strength", kind: "number", min: 0.25, max: 1.5, def: "1" },
+    { f: "expression", label: "Expression", kind: "select", options: ["neutral", "happy", "worried", "surprised", "focused"], def: "neutral" },
+    { f: "blink", label: "Blink", kind: "boolean", def: true },
+    { f: "dialogue", label: "English dialogue", kind: "textarea" },
+    { f: "cues", label: "Mouth cues (JSON)", kind: "textarea" },
+  ],
   animated: [
     CRAFT_SETTINGS[0],
     { f: "clip", label: "Clip name", kind: "text", def: "Motion" },

@@ -1624,6 +1624,10 @@ function nodeUnitUsd(node, catItem, graph) {
     const none = String(f.rounds ?? "").trim() !== "" && Number(f.rounds) === 0;
     return chatUnitUsd(pricing, (changing ? 0 : EST.gameIn) + (none ? 0 : EST.gameRepairIn), (changing ? 0 : EST.gameOut) + (none ? 0 : EST.gameRepairOut));
   }
+  if (node.type === "facerig") {
+    guess("Face Rig estimates one placement edit with a view of the face.");
+    return chatUnitUsd(pricing, EST.craftLookIn, EST.craftLookOut);
+  }
   if (node.type === "draw2d" || node.type === "build3d" || node.type === "animated") {
     guess(node.type === "animated" ? "Animated estimates one motion edit. A longer plan or a correction can cost more."
       : "a drawing or a 3D model takes as many tokens as its model needs");

@@ -154,7 +154,7 @@ test("no local step opens it either", async () => {
 });
 
 test("every port that takes a file checks who wrote the link", async () => {
-  const model = "data:model/gltf-binary;base64," + readFileSync(new URL("../conformance/cases/media/fixtures/block.glb", import.meta.url)).toString("base64");
+  const model = "data:model/gltf-binary;base64," + readFileSync(new URL("../conformance/cases/media/fixtures/jaw.glb", import.meta.url)).toString("base64");
   const kind = (port) => /audio/.test(port) ? "audio" : /vid|clip/.test(port) ? "video" : "image";
   const file = { audio: SOUND, video: "data:video/mp4;base64,AAAAGGZ0eXBtcDQy", image: PNG_URL }, TEXT = ["a", "b", "text", "document", "multi_prompt", "keyframes", "element_list"];
   const fields = { model: "m", prompt: "p", text: "a.b", width: "10", q: "?", question: "?" };
@@ -168,7 +168,8 @@ test("every port that takes a file checks who wrote the link", async () => {
       for (const names of [[], beside]) {
         // Transition video requires a video wire for the other clip.
         const out = type === "transitionvideo" ? "video" : "text";
-        const files = names.map((name, i) => type === "animated" ? name === "mesh" ? { id: "t" + i, type: "mupload", fields: { model } }
+        const files = names.map((name, i) => ["animated", "facerig", "lipsync3d"].includes(type) ? name === "mesh" ? { id: "t" + i, type: "mupload", fields: { model } }
+          : name === "audio" ? { id: "t" + i, type: "aupload", fields: { audio: SOUND } }
           : { id: "t" + i, type: "upload", fields: { image: PNG_URL } }
           : { id: "t" + i, type: out === "video" ? "vupload" : "text", fields: { [out]: file[kind(name)] } });
         const { opened, code } = await pass([endpoint("a", undefined, { mode: kind(port) }), { id: "s", type, fields: type === "tts" ? { ...fields, model: "f5-tts" } : fields }, ...files],
@@ -177,7 +178,7 @@ test("every port that takes a file checks who wrote the link", async () => {
         codes.push(code);
       }
       // Endpoints cannot output a 3D model. Its wire is refused even earlier.
-      const refusal = type === "animated" && port === "mesh" ? "invalid-target-port" : "download";
+      const refusal = ["animated", "facerig", "lipsync3d"].includes(type) && port === "mesh" ? "invalid-target-port" : "download";
       assert.ok(codes.includes(refusal), `${type}.${port}: ${codes}`);
     }
   }

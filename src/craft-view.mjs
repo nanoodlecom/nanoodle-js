@@ -1,5 +1,5 @@
 /**
- * Shows the results of Draw 2D, Build 3D and Animated moving, in the editor and the app player: a sprite sheet or a
+ * Shows the results of Draw 2D, Build 3D, Animated, Face Rig and Lip Sync 3D moving, in the editor and the app player: a sprite sheet or a
  * 3D model, with a list of its clips. All 3D stages share one WebGL canvas, because a page may only have a few.
  */
 import { stageKit } from "./stage-kit.mjs";
@@ -8,7 +8,7 @@ const mounted = new WeakMap();
 let shared;
 
 /** Draws on a canvas inside host while it is on the screen. draw(ctx, w, h, clip, seconds) */
-function stage(host, { clips, label, words = {}, size, draw, turnable }) {
+function stage(host, { clips, label, words = {}, size, draw, turnable, voice, speech }) {
   mounted.get(host)?.close();
   const doc = host.ownerDocument, view = doc.defaultView, canvas = doc.createElement("canvas"), ctx = canvas.getContext("2d");
   const still = view.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -22,18 +22,31 @@ function stage(host, { clips, label, words = {}, size, draw, turnable }) {
   for (const { name } of clips) { const option = doc.createElement("option"); option.value = option.textContent = name; pick.append(option); }
   button.type = "button";
   bar.append(button, pick);
+  const scrub = doc.createElement("input");
+  scrub.type = "range"; scrub.min = "0"; scrub.step = ".01"; scrub.value = "0";
+  scrub.setAttribute("aria-label", speech || "Speech");
+  scrub.style.cssText = "width:94px;min-width:42px;accent-color:#e19746";
+  const speaks = () => voice && pick.value === speech;
+  if (voice) bar.append(scrub);
+  scrub.hidden = !speaks();
   box.append(canvas);
   if (clips.length) box.append(bar);
   host.replaceChildren(box);
-  let playing = !still && clips.length > 0, ended = false, at = 0, last = 0, frame = 0, seen = true, closed = false, away = 0;
+  let playing = !still && clips.length > 0 && !speaks(), ended = false, at = 0, last = 0, frame = 0, seen = true, closed = false, away = 0;
   const say = () => { button.textContent = playing ? "⏸" : "▶"; button.setAttribute("aria-label", playing ? words.pause || "pause" : words.play || "play"); };
   const paint = (now) => {
     frame = 0;
     if (closed) return;
     // A page may take its cards out and put them back. After two seconds only coming into view wakes this one.
-    if (!host.isConnected) return void (++away < 120 && again());
+    if (!host.isConnected) {
+      if (speaks()) { voice.pause(); playing = false; say(); }
+      return void (++away < 120 && again());
+    }
     away = 0;
-    if (playing) at += Math.min(.1, (now - (last || now)) / 1000);
+    if (speaks()) {
+      at = voice.currentTime;
+      scrub.value = String(at);
+    } else if (playing) at += Math.min(.1, (now - (last || now)) / 1000);
     last = now;
     const [w, h] = size(canvas);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -51,18 +64,31 @@ function stage(host, { clips, label, words = {}, size, draw, turnable }) {
   const again = () => { if (!frame && !closed) frame = view.requestAnimationFrame(paint); };
   const watch = view.IntersectionObserver ? new view.IntersectionObserver((all) => { seen = all.at(-1).isIntersecting; last = 0; if (seen) again(); }) : null;
   const resize = view.ResizeObserver ? new view.ResizeObserver(again) : null;
-  function close() { closed = true; if (frame) view.cancelAnimationFrame(frame); watch?.disconnect(); resize?.disconnect(); if (mounted.get(host) === handle) mounted.delete(host); }
+  function close() { closed = true; voice?.pause(); if (frame) view.cancelAnimationFrame(frame); watch?.disconnect(); resize?.disconnect(); if (mounted.get(host) === handle) mounted.delete(host); }
   const handle = { close, destroy: close, again };
   // The card moves when someone drags it. These controls are not a handle for that.
   for (const el of [bar, ...(turnable ? [canvas] : [])]) el.addEventListener("pointerdown", (e) => e.stopPropagation());
   pick.addEventListener("change", () => {
+    if (voice) { voice.pause(); voice.currentTime = 0; scrub.hidden = !speaks(); }
     if (ended) playing = !still;
+    if (speaks()) playing = false;
     ended = false; at = 0; last = 0; say(); again();
   });
   button.addEventListener("click", () => {
-    if (ended) { at = 0; ended = false; }
-    playing = !playing; last = 0; say(); again();
+    if (ended) { at = 0; ended = false; if (speaks()) voice.currentTime = 0; }
+    playing = !playing; last = 0;
+    if (speaks()) {
+      if (playing) voice.play().catch(() => { if (speaks() && voice.paused) { playing = false; say(); } });
+      else voice.pause();
+    }
+    say(); again();
   });
+  if (voice) {
+    scrub.max = String(clips.find(c => c.name === speech).seconds);
+    scrub.addEventListener("input", () => { ended = false; voice.currentTime = +scrub.value; again(); });
+    voice.addEventListener("seeked", again);
+    voice.addEventListener("ended", () => { if (speaks()) { playing = false; ended = true; say(); again(); } });
+  }
   if (turnable) turnable(canvas, again);
   say(); watch?.observe(host); resize?.observe(host); mounted.set(host, handle); again();
   return handle;
@@ -72,7 +98,7 @@ function stage(host, { clips, label, words = {}, size, draw, turnable }) {
 const phase = (clip, seconds) => { const rest = clip.loop === false ? .6 : 0, t = seconds % (clip.seconds + rest); return Math.min(t, clip.seconds * .999); };
 
 /** A GLB file that can be turned with the pointer. → { close, clips } */
-export function modelStage(host, glb, { label = "3D model", words } = {}) {
+export function modelStage(host, glb, { label = "3D model", words, audio } = {}) {
   const view = host.ownerDocument.defaultView;
   if (!view.kit3d) stageKit();
   const kit = view.kit3d, model = kit.model(glb);
@@ -81,15 +107,37 @@ export function modelStage(host, glb, { label = "3D model", words } = {}) {
   for (const c of model.clips.slice(0, 12)) for (const t of new Set([0, .25, .5, .75, 1, ...c.peaks])) { const b = kit.bounds(model, { clip: c.name, time: t * c.seconds }); for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], b.min[i]); hi[i] = Math.max(hi[i], b.max[i]); } }
   const middle = lo.map((v, i) => (v + hi[i]) / 2), reach = Math.hypot(...hi.map((v, i) => v - lo[i])) / 2 || 1, b = kit.build;
   const floor = kit.make(b.tube(reach * 1.05, reach * 1.05, reach * .02, { color: "#8792a5", rough: 1 }, { at: [0, -reach * .0105, 0], detail: 64 }));
-  let turn = .6, lift = .25, away = 1;
+  const face = model.face, speech = face?.clip;
+  const voice = speech && typeof audio === "string" && /^(?:data:audio\/|blob:)/i.test(audio) ? new view.Audio(audio) : null;
+  const clips = model.clips.slice();
+  if (speech) clips.unshift(...clips.splice(clips.findIndex(c => c.name === speech), 1));
+  if (face) for (const name of face.gestures) clips.push({ name: "• " + name, seconds: 1, loop: false, face: { [name]: 1 } });
+  let turn = face ? ({ "+Z": 0, "-Z": Math.PI, "+X": Math.PI/2, "-X": -Math.PI/2 })[face.front] ?? 0 : .6;
+  const idle = face && model.clips.find(c => /^idle$/i.test(c.name));
+  const extent = hi.map((x, i) => x - lo[i]);
+  let lift = face ? 0 : .25, away = 1;
   const handle = stage(host, {
-    label, words, clips: model.clips,
+    label, words, clips, voice, speech,
     size: (canvas) => { const r = canvas.getBoundingClientRect(), dense = Math.min(2, view.devicePixelRatio || 1); return [Math.max(64, Math.min(1400, Math.round(canvas.clientWidth * dense || r.width))), Math.max(64, Math.min(1400, Math.round(canvas.clientHeight * dense || r.height)))]; },
     draw(ctx, w, h, clip, at) {
       if (shared.canvas.width !== w || shared.canvas.height !== h) { shared.canvas.width = w; shared.canvas.height = h; }
       const far = reach / Math.sin(15 * Math.PI / 180) * Math.max(1, h / w) * .92 * away;
-      shared.draw({ eye: [middle[0] + far * Math.sin(turn) * Math.cos(lift), middle[1] + far * Math.sin(lift), middle[2] + far * Math.cos(turn) * Math.cos(lift)], look: middle, fov: 30, near: far / 100, far: far * 4, sky: ["#dfe7f2", "#b9c3d3"], shadowSize: reach * 1.3,
-        sun: { from: [Math.sin(turn + .7) * 5, 7, Math.cos(turn + .7) * 5] }, things: [{ model, ...(clip && { clip: clip.name, time: at }) }, { model: floor, at: [middle[0], model.min[1], middle[2]] }] });
+      const eye = [middle[0] + far * Math.sin(turn) * Math.cos(lift), middle[1] + far * Math.sin(lift), middle[2] + far * Math.cos(turn) * Math.cos(lift)];
+      const actor = { model, ...(clip?.face ? { face: clip.face } : clip && { clip: clip.name, time: at }) };
+      if (face) {
+        // Use even light for the lips and lids, as on the Face Rig pose sheet.
+        // Keep the head inside the frame as the user turns or resizes it.
+        const width = Math.hypot(extent[0] * Math.cos(turn), extent[2] * Math.sin(turn));
+        const vertical = Math.hypot(extent[1] * Math.cos(lift), Math.max(extent[0], extent[2]) * Math.sin(lift));
+        const flat = Math.max(vertical, width * h / w) * 1.13 * away;
+        if (speech && clip?.name === speech) Object.assign(actor, { clip: idle?.name, speech: at });
+        shared.draw({ eye, look: middle, flat, near: far / 1000, far: far * 4, sky: ["#35456a", "#19243c"],
+          shadows: false, light: ["#dae5ff", "#b497a0"],
+          sun: { from: [Math.sin(turn - .55) * 5, 4, Math.cos(turn - .55) * 5], power: 1.9 }, things: [actor] });
+      } else {
+        shared.draw({ eye, look: middle, fov: 30, near: far / 100, far: far * 4, sky: ["#dfe7f2", "#b9c3d3"], shadowSize: reach * 1.3,
+          sun: { from: [Math.sin(turn + .7) * 5, 7, Math.cos(turn + .7) * 5] }, things: [actor, { model: floor, at: [middle[0], model.min[1], middle[2]] }] });
+      }
       ctx.drawImage(shared.canvas, 0, 0);
     },
     turnable(canvas, again) {
