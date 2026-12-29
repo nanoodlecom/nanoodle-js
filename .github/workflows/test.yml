@@ -127,7 +127,7 @@ jobs:
         timeout-minutes: 10
         run: |
           NANOODLE_CHROME="$(command -v google-chrome || command -v chromium)" \
-            node conformance/run.mjs --cmd "node --import $PWD/tests/harness/loop-mode.mjs -- bin/nanoodle.mjs" --name loop --filter media/craft --filter media/game
+            node conformance/run.mjs --cmd "node --import $PWD/tests/harness/loop-mode.mjs -- bin/nanoodle.mjs" --name loop --filter media/craft --filter media/game --filter media/animated
 
   package:
     name: Pack tested npm distribution

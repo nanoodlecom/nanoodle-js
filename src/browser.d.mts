@@ -24,17 +24,17 @@ export function catItem(catalog: Catalog | null | undefined, kind: keyof Catalog
 export const GAME_BUILDERS: Record<string, { games: number; repairs: number; effort?: string }>;
 /** Repairs a Game step may use when it does not say. */
 export const GAME_ROUNDS: number;
-/** Times a Draw 2D or Build 3D step may improve its own work when it does not say, and its reasoning effort then. */
+/** Default rounds and reasoning effort for Draw 2D, Build 3D and Animated. */
 export const CRAFT_ROUNDS: number;
 export const CRAFT_EFFORT: string;
 
 interface StageOptions { label?: string; words?: { clip?: string; play?: string; pause?: string } }
 interface Stage { clips: string[]; again(): void; close(): void; destroy(): void }
 /** What a step that writes code is doing, in one line. Give the fields of a "node-live" event. */
-export function liveLine(info: Record<string, any>, type: "game" | "draw2d" | "build3d", t?: (text: string) => string): string;
+export function liveLine(info: Record<string, any>, type: "game" | "draw2d" | "build3d" | "animated", t?: (text: string) => string): string;
 /** Shows in an empty element how such a step is coming along, with its own clock. */
 export function livePanel(host: HTMLElement, options?: {
-  type?: "game" | "draw2d" | "build3d";
+  type?: "game" | "draw2d" | "build3d" | "animated";
   /** Translates a text. {places} stay as they are. */
   t?: (text: string) => string;
   /** When the step began, as Date.now() gives it. */

@@ -3,10 +3,11 @@
  * says what holds, and takes the finished files out. craftKit is sent to the page as text, so it can
  * use nothing from outside itself.
  */
+import { animationKit } from "./animation-kit.mjs";
 import { GAME_CSP } from "./game-kit.mjs";
 import { stageKit } from "./stage-kit.mjs";
 
-export function craftKit() {
+export function craftKit(animation) {
   const errors = [], images = new Set(), wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const note = (m) => { m = String(m?.stack ? m.stack.split("\n").slice(0, 3).join(" | ") : m).slice(0, 400); if (errors.length < 12 && !errors.includes(m)) errors.push(m); };
   addEventListener("error", (e) => note((e.message || e.error) + (e.lineno ? " (line " + e.lineno + ":" + e.colno + ")" : "")), true);
@@ -64,16 +65,48 @@ export function craftKit() {
       for (const c of m.clips.slice(0, 7)) rows.push({ label: c.name + ", " + c.seconds.toFixed(2) + " s", tiles: [0, 1, 2, 3, 4, 5].map((i) => photo({ w: 220, h: 220, turn: 50, clip: c.name, time: c.seconds * i / (c.loop ? 6 : 5) * .999, loop: c.loop })) }); const look = board(rows, 230, 230); photo.close(); near.close();
       return { ...out, model: base64(made.bytes), image: image.toDataURL("image/png"), sheet: look, look, info: about(m) };
     },
+    /** Animated only receives a checked keyframe plan. No code from the GLB or the reply runs here. */
+    async animate(plan) {
+      const k = window.kit3d, tools = animation(k);
+      let bytes, m, pose;
+      try {
+        bytes = tools.add(k.model(window.art.model), plan);
+        m = k.model(bytes);
+        pose = tools.movement(m);
+      } catch (error) { return { problem: error.message }; }
+      await ready();
+      const clip = m.clips[0], photo = photos(m, true, [clip], pose);
+      try {
+        const snap = (t, turn, w) => photo({ w, h: w, turn, clip: clip.name, time: t * clip.seconds, loop: false });
+        const image = snap(pose, 35, 1024).toDataURL("image/png");
+        const rows = [12, 80].map((turn) => ({
+          label: clip.name + " · " + plan.duration + " s · " + (clip.loop ? "loop" : "once") + " · " + turn + "°",
+          tiles: Array.from({ length: 6 }, (_, i) => snap(i / (clip.loop ? 6 : 5), turn, 240)),
+        }));
+        return { model: base64(bytes), image, sheet: board(rows, 230, 230) };
+      } finally { photo.close(); }
+    },
     /** The 3D files in window.art, for a prompt: what is in them, and a picture of each. */
     async survey(names) {
-      await ready(); const rows = [], models = {}; for (const name of names) { const m = window.kit3d.model(window.art[name]); await ready(); const photo = photos(m), clips = m.clips.slice(0, 4); rows.push({ label: "art." + name, tiles: [photo({ w: 300, h: 300, turn: 0 }), photo({ w: 300, h: 300, turn: 90 }), ...clips.map((c) => photo({ w: 300, h: 300, turn: 50, clip: c.name, time: c.seconds * .3 }))] }); photo.close(); models[name] = about(m); }
+      await ready();
+      if (animation) {
+        const k = window.kit3d, m = k.model(window.art.model);
+        if (!m.triangles || !m.size.every(Number.isFinite) || Math.max(...m.size) <= 0) throw new Error("The GLB has no visible triangle mesh.");
+        await ready();
+        const photo = photos(m, false);
+        try {
+          const tiles = [0, 90, 180].map((turn) => photo({ w: 260, h: 260, turn }));
+          return { ...about(m), targets: animation(k).targets(m), look: board([{ label: "Front, side, back", tiles }], 250, 250) };
+        } finally { photo.close(); }
+      }
+      const rows = [], models = {}; for (const name of names) { const m = window.kit3d.model(window.art[name]); await ready(); const photo = photos(m), clips = m.clips.slice(0, 4); rows.push({ label: "art." + name, tiles: [photo({ w: 300, h: 300, turn: 0 }), photo({ w: 300, h: 300, turn: 90 }), ...clips.map((c) => photo({ w: 300, h: 300, turn: 50, clip: c.name, time: c.seconds * .3 }))] }); photo.close(); models[name] = about(m); }
       return { models, look: board(rows, 230, 230), errors };
     },
   };
   const about = (m) => ({ size: m.size.map((v) => +v.toFixed(3)), floor: +m.min[1].toFixed(3), triangles: m.triangles, clips: m.clips.map((c) => ({ name: c.name, seconds: +c.seconds.toFixed(3), ...(c.loop === false && { loop: false }) })), parts: [...new Set(m.names)].slice(0, 60) });
   /** Pictures of one model. The camera stands so that every pose of every clip fits, or only the model at rest. */
-  function photos(m, moving = true) {
-    const v = window.kit3d.view(16, 16), lo = [...m.min], hi = [...m.max]; if (moving) for (const c of m.clips.slice(0, 7)) for (const t of [.25, .5, .75]) { const b = window.kit3d.bounds(m, { clip: c.name, time: c.seconds * t }); for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], b.min[i]); hi[i] = Math.max(hi[i], b.max[i]); } }
+  function photos(m, moving = true, clips = m.clips.slice(0, 7), peak = 0) {
+    const v = window.kit3d.view(16, 16), lo = [...m.min], hi = [...m.max]; if (moving) for (const c of clips) for (const t of (animation ? new Set([0, .1, .25, .375, .5, .625, .75, .9, 1, peak, ...c.peaks]) : [.25, .5, .75])) { const b = window.kit3d.bounds(m, { clip: c.name, time: c.seconds * t }); for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], b.min[i]); hi[i] = Math.max(hi[i], b.max[i]); } }
     const mid = lo.map((x, i) => (x + hi[i]) / 2), reach = Math.hypot(...hi.map((x, i) => x - lo[i])) / 2 || 1, b = window.kit3d.build, floor = window.kit3d.make(b.tube(reach * 1.05, reach * 1.05, reach * .02, { color: "#8792a5", rough: 1 }, { at: [0, -reach * .0105, 0], detail: 64 }));
     const photo = ({ w, h, turn = 0, lift = 14, sky = null, clip, time, loop }) => { v.canvas.width = w; v.canvas.height = h; const a = turn * Math.PI / 180, e = lift * Math.PI / 180, slope = Math.tan(15 * Math.PI / 180) * .92; let far = reach * 1.2; for (let i = 0; i < 8; i++) { const [x, y, z] = [0, 1, 2].map((k) => (i >> k & 1 ? hi : lo)[k] - mid[k]), back = x * Math.sin(a) + z * Math.cos(a), near = y * Math.sin(e) + back * Math.cos(e); far = Math.max(far, near + Math.abs(x * Math.cos(a) - z * Math.sin(a)) / slope * h / w, near + Math.abs(y * Math.cos(e) - back * Math.sin(e)) / slope); }
        v.draw({ eye: [mid[0] + far * Math.sin(a) * Math.cos(e), mid[1] + far * Math.sin(e), mid[2] + far * Math.cos(a) * Math.cos(e)], look: mid, fov: 30, near: far / 100, far: far * 4, sky, shadowSize: reach * 1.3, sun: { from: [Math.sin(a + .7) * 5, 7, Math.cos(a + .7) * 5] }, things: [{ model: m, clip, time, loop }, sky && { model: floor, at: [mid[0], m.min[1], mid[2]] }] }); const c = surface(w, h); c.getContext("2d").drawImage(v.canvas, 0, 0); return c; };
@@ -88,5 +121,5 @@ export function craftKit() {
 }
 
 /** The page that runs the code. three: with the 3D kit. */
-export const craftPage = (code, { art = {}, three = false } = {}) => `<!doctype html><meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script>window.art=${JSON.stringify(art).replace(/</g, "\\u003c")};(${craftKit})()</script>${
+export const craftPage = (code, { art = {}, three = false, animation = false } = {}) => `<!doctype html><meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script>window.art=${JSON.stringify(art).replace(/</g, "\\u003c")};(${craftKit})(${animation ? animationKit : ""})</script>${
   three ? `<script>(${stageKit})()</script>` : ""}<script>\n${String(code).replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}\n</script>`;

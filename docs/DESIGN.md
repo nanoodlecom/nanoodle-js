@@ -170,6 +170,13 @@ Source, by task:
 
 ## Game, Draw 2D and Build 3D
 
+The same runner hosts `animated`. Its chat edits a single JSON file with Patchling.
+`animation-settings.mjs` checks values before any upstream spend and again at execution.
+`animated.mjs` checks the edit, caps repairs and reports what changed. `animation-kit.mjs`
+runs in the isolated page with `stage-kit.mjs` to identify joints, sample rest-relative
+motion, write standard glTF channels and measure surface motion after reading the GLB back.
+The original binary buffer is kept. No model-generated code runs for this step.
+
 [`makers.mjs`](../src/makers.mjs) holds these steps from their wired files to their outputs. It imports neither Node nor the network, and gets what it needs from a small host: `makerJob` in [`nodes.mjs`](../src/nodes.mjs).
 
 Python and Rust do not translate it. [`makers-page.mjs`](../src/makers-page.mjs) runs the same modules in a page and passes the host's questions on to the executor. The [protocol](../src/page-assets/makers/README.md) says what is asked, and what the executor refuses.
@@ -224,7 +231,7 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | `resume` | none | Of a 3D step: the `runId` of its job, to pick it up. See [below](#picking-up-a-3d-job). |
 | `inParts(job)` | in memory, for this step alone | Sends the parts of a long text, see `inParts` in [`paid-parts.mjs`](../src/paid-parts.mjs). A page that gives it a store of its own keeps paid parts for the next run. |
 | `findRow()`, `promptCaps`, `openFile(link)` | the `catalog`, the measured limits, `fetchMedia` | The catalog entry of the step's model, the limits that rejections taught, and the bytes of a result. A long text needs the first to know where to cut. |
-| `patchling()` | loads [`src/patchling`](../src/patchling/VENDORED.md) | A promise of Patchling, which applies the diffs of `motiondirector`, `game`, `draw2d` and `build3d`. A build in one file has to give it. |
+| `patchling()` | loads [`src/patchling`](../src/patchling/VENDORED.md) | A promise of Patchling, which applies the diffs of `motiondirector`, `game`, `draw2d`, `build3d` and `animated`. A build in one file has to give it. |
 | `audioFiles(model, input, extra)` | none, `splitsong` needs it | As `audio`, but returns `{ url, files: [{ stem, url }] }`. |
 | `cuts` | none | The inputs that a `trim` or `extractaudio` step made, as a `Set` of ports. A request gets a [smaller copy](SPEC-engine.md#sounds-that-share-a-request) of them. |
 | `trimAudio(url, start, seconds, rate)` | PCM WAV only, for a voice sample whatever the page can decode | The piece as a mono WAV data URL. |

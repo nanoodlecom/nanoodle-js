@@ -28,7 +28,7 @@ export function liveFraction({ stage, usual, round = 1, rounds = 1 }, since = 0)
   return from + (to - from) * (1 - Math.exp(-1.6 * since / typical));
 }
 
-/** @param {(info: object) => void} [send] @param {"game" | "draw2d" | "build3d"} type */
+/** @param {(info: object) => void} [send] @param {"game" | "draw2d" | "build3d" | "animated"} type */
 export function liveReport(send, type, { signal } = {}) {
   let now = { stage: null, usual: USUAL_SECONDS[type] }, last = 0, timer = null, waiting = null;
   const out = (info) => { last = Date.now(); if (!signal?.aborted) send?.(info); };

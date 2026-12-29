@@ -291,6 +291,7 @@ export function makerJob(type, n, inp, ctx) {
   return {
     job: {
       type, model, prompt: promptOf(n, inp), rounds: jsNumber(n.fields.rounds), effort: n.fields.reasoningEffort, sees: chatModelCan(ctx.catalog, model, "vision"),
+      ...(type === "animated" && { clip: n.fields.clip, duration: n.fields.duration, loop: n.fields.loop }),
       ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
     },
     host: {
@@ -312,7 +313,7 @@ export function makerJob(type, n, inp, ctx) {
   };
 }
 
-/** Game, Draw 2D and Build 3D: a chat model writes a program. A host brings ctx.playGame and ctx.patchling when it cannot start Chromium or import modules, as in a downloaded app. */
+/** The code and animation steps share a host. It brings ctx.playGame and ctx.patchling when it cannot start Chromium or import modules, as in a downloaded app. */
 function runMaker(type, n, inp, ctx) {
   const { job, host } = makerJob(type, n, inp, ctx);
   return make(job, host);
@@ -665,6 +666,8 @@ const STEPS = {
 
   /** A model builds an animated 3D model as code, or adds to a wired one, sees it, and improves it. */
   build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
+  /** A model edits keyframes for a GLB. Chromium checks the exported clip. */
+  animated: (n, inp, ctx) => runMaker("animated", n, inp, ctx),
 
   async motiondirector(n, inp, ctx) {
     const { prompt, plan, target } = n.fields;

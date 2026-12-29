@@ -108,9 +108,12 @@ export function prepareClip(json, accessor, clip, frames) {
   if (!tracks.length) throw new Error("Selected glTF clip has no supported node animation channels.");
   const duration = end - start;
   if (duration === 0 && frames > 1) throw badSetting("This glTF clip has zero duration. Use one frame.");
-  const times = Array.from({ length: frames }, (_, i) => start + (duration * i) / frames);
+  // A cycle omits the duplicate endpoint. A one-shot needs its exact last pose.
+  const once = animation.extras?.nanoodleAnimated === true && animation.extras.loop === false;
+  const intervals = once ? Math.max(1, frames - 1) : frames;
+  const times = Array.from({ length: frames }, (_, i) => start + (duration * i) / intervals);
   return {
-    info: { clip: labels[selected], frames, duration, times },
+    info: { clip: labels[selected], frames, duration, times, ...(once && { loop: false }) },
     sample(time) {
       const overrides = new Map();
       for (const track of tracks) {

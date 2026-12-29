@@ -2,6 +2,7 @@
  * What each step must be given before it can work. One set of rules, asked twice: by the preflight,
  * before a run sends anything, and by the step itself once its wires have delivered.
  */
+import { animationSettings } from "./animation-settings.mjs";
 import { airParams } from "./air.mjs";
 import { LONGEST_MIX, MIX_TOO_LONG, NO_SOUND, startOf } from "./audio-mix.mjs";
 import { extraParams, remixTrack } from "./audio-params.mjs";
@@ -73,6 +74,7 @@ const REQUIRED_PORTS = {
   videosound: { video: NO_CLIP },
   depthshift: { image: IMAGE, depth: "no depth input — wire a depth map (e.g. model3d's depth port from MoGe)" },
   render3d: { model: "render3d: connect a model first" },
+  animated: { mesh: "Connect a GLB model to Animated." },
   "slice-3d": { model: "Wire a 3D model into Slice 3D." },
   "sprite-stack-render": { sheet: "Wire the Slice 3D sheet into Sprite stack render." },
 };
@@ -90,6 +92,7 @@ const NO_PROMPT = {
   game: "no game idea — describe the game to build, or the change to make",
   draw2d: "nothing to draw — describe the drawing, or the change to make",
   build3d: "nothing to build — describe the 3D model, or the change to make",
+  animated: "Describe how the 3D model should move.",
   tvideo: "no prompt — describe the video to generate",
   inpaint: "no prompt — say what to paint into the masked area",
   music: "no prompt — describe the track",
@@ -217,6 +220,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
 
   if (MOTION_STEPS.includes(type)) checkMotionTargets(type, f, sources, known("effect"));
   if (type === "motiondirector") checkDirector(f, (field) => known(field) && !ports.has(field));
+  if (type === "animated") animationSettings(f, known);
   const spec = NODE_TYPES[type];
   if (spec?.network && !spec.defaultModel && known("model") && !filled(f.model)) {
     throw new NanoodleError(`pick a model first (node ${node.id})`, { code: "no-model" });
@@ -300,7 +304,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
 
   const step = { ...node, type, fields: f };
   // A chat model that cannot see or hear would be paid for an answer about nothing.
-  if (known("model") && (type === "vision" || (type === "llm" && count(IMG_PORT_RE)) || (["game", "draw2d", "build3d"].includes(type) && count(EDIT_IMG_RE))) && !chatModelCan(catalog, f.model, "vision")) {
+  if (known("model") && (type === "vision" || (type === "llm" && count(IMG_PORT_RE)) || (["game", "draw2d", "build3d", "animated"].includes(type) && count(EDIT_IMG_RE))) && !chatModelCan(catalog, f.model, "vision")) {
     throw unsupported(`${modelId(step)} cannot see images — pick a model that can, or remove the image wire`);
   }
   if (known("model") && type === "llm" && has("audio") && !chatModelCan(catalog, f.model, "audio_input")) {

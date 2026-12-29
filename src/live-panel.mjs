@@ -26,8 +26,8 @@ export function liveLine(info, type, t = (text) => text) {
   const doing = stage === "look" ? put(game ? "Playing the game to test it" : "Looking at the result")
     : stage === "again" ? put(game ? "Playing it again" : "Looking at it again")
     : stage === "change" ? put("Making the change")
-    : stage === "repair" ? put(game ? "Repair {n} of {m}" : "Improvement {n} of {m}", { n: round, m: rounds }) + (checks ? " · " + put("{n} of {m} checks hold", { n: passed, m: checks }) : "")
-    : lines ? put("Writing the code") : put("Planning");
+    : stage === "repair" ? put(game || type === "animated" ? "Repair {n} of {m}" : "Improvement {n} of {m}", { n: round, m: rounds }) + (checks ? " · " + put("{n} of {m} checks hold", { n: passed, m: checks }) : "")
+    : type === "animated" ? put("Planning the motion") : lines ? put("Writing the code") : put("Planning");
   return doing + (lines ? " · " + put("{n} lines", { n: lines }) : thinking ? " · " + put("{n} words of thought", { n: thinking }) : "");
 }
 
@@ -37,7 +37,7 @@ export function livePanel(host, { type = "game", t = (text) => text, since = Dat
   if (!doc.getElementById("nn-live-style")) { const style = make("style"); style.id = "nn-live-style"; style.textContent = STYLE; doc.head.append(style); }
   const box = make("div", "nn-live"), head = make("div", "nn-live-head"), title = make("b"), time = make("span", "nn-live-clock"), bar = make("div", "nn-live-bar"), fill = make("i");
   const steps = make("ol", "nn-live-steps"), text = make("pre", "nn-live-text"), pics = make("ul", "nn-live-pics"), note = make("p", "nn-live-note");
-  const names = { write: t("Write"), look: t("Test"), repair: t("Improve") }, stops = {};
+  const names = type === "animated" ? { write: t("Plan"), look: t("Test"), repair: t("Repair") } : { write: t("Write"), look: t("Test"), repair: t("Improve") }, stops = {};
   for (const key in names) steps.append(stops[key] = make("li", "", names[key]));
   bar.setAttribute("role", "progressbar"); bar.setAttribute("aria-label", t("Progress")); bar.append(fill); text.setAttribute("aria-hidden", "true"); text.hidden = pics.hidden = true;
   title.setAttribute("aria-live", "polite"); if (type !== "game") pics.dataset.wide = ""; head.append(title, time); box.append(head, bar, steps, text, pics, note); host.replaceChildren(box);

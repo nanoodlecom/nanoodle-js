@@ -1,5 +1,5 @@
 /**
- * Shows the results of Draw 2D and Build 3D moving, in the editor and the app player: a sprite sheet or a
+ * Shows the results of Draw 2D, Build 3D and Animated moving, in the editor and the app player: a sprite sheet or a
  * 3D model, with a list of its clips. All 3D stages share one WebGL canvas, because a page may only have a few.
  */
 import { stageKit } from "./stage-kit.mjs";
@@ -25,7 +25,7 @@ function stage(host, { clips, label, words = {}, size, draw, turnable }) {
   box.append(canvas);
   if (clips.length) box.append(bar);
   host.replaceChildren(box);
-  let playing = !still && clips.length > 0, at = 0, last = 0, frame = 0, seen = true, closed = false, away = 0;
+  let playing = !still && clips.length > 0, ended = false, at = 0, last = 0, frame = 0, seen = true, closed = false, away = 0;
   const say = () => { button.textContent = playing ? "⏸" : "▶"; button.setAttribute("aria-label", playing ? words.pause || "pause" : words.play || "play"); };
   const paint = (now) => {
     frame = 0;
@@ -38,7 +38,14 @@ function stage(host, { clips, label, words = {}, size, draw, turnable }) {
     const [w, h] = size(canvas);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     ctx.clearRect(0, 0, w, h);
-    draw(ctx, w, h, clips.find((c) => c.name === pick.value) || null, at);
+    const clip = clips.find((c) => c.name === pick.value) || null;
+    if (turnable && clip?.loop === false && at >= clip.seconds) {
+      at = clip.seconds;
+      playing = false;
+      ended = true;
+      say();
+    }
+    draw(ctx, w, h, clip, at);
     if (playing && seen) again();
   };
   const again = () => { if (!frame && !closed) frame = view.requestAnimationFrame(paint); };
@@ -48,14 +55,20 @@ function stage(host, { clips, label, words = {}, size, draw, turnable }) {
   const handle = { close, destroy: close, again };
   // The card moves when someone drags it. These controls are not a handle for that.
   for (const el of [bar, ...(turnable ? [canvas] : [])]) el.addEventListener("pointerdown", (e) => e.stopPropagation());
-  pick.addEventListener("change", () => { at = 0; last = 0; again(); });
-  button.addEventListener("click", () => { playing = !playing; last = 0; say(); again(); });
+  pick.addEventListener("change", () => {
+    if (ended) playing = !still;
+    ended = false; at = 0; last = 0; say(); again();
+  });
+  button.addEventListener("click", () => {
+    if (ended) { at = 0; ended = false; }
+    playing = !playing; last = 0; say(); again();
+  });
   if (turnable) turnable(canvas, again);
   say(); watch?.observe(host); resize?.observe(host); mounted.set(host, handle); again();
   return handle;
 }
 
-/** A clip that plays once rests for a moment before it starts again. */
+/** A sprite sheet rests for a moment before its preview starts again. */
 const phase = (clip, seconds) => { const rest = clip.loop === false ? .6 : 0, t = seconds % (clip.seconds + rest); return Math.min(t, clip.seconds * .999); };
 
 /** A GLB file that can be turned with the pointer. → { close, clips } */
@@ -65,7 +78,7 @@ export function modelStage(host, glb, { label = "3D model", words } = {}) {
   const kit = view.kit3d, model = kit.model(glb);
   shared ??= kit.view(16, 16);
   const lo = [...model.min], hi = [...model.max];
-  for (const c of model.clips.slice(0, 12)) for (const t of [.25, .5, .75]) { const b = kit.bounds(model, { clip: c.name, time: t * c.seconds }); for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], b.min[i]); hi[i] = Math.max(hi[i], b.max[i]); } }
+  for (const c of model.clips.slice(0, 12)) for (const t of new Set([0, .25, .5, .75, 1, ...c.peaks])) { const b = kit.bounds(model, { clip: c.name, time: t * c.seconds }); for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], b.min[i]); hi[i] = Math.max(hi[i], b.max[i]); } }
   const middle = lo.map((v, i) => (v + hi[i]) / 2), reach = Math.hypot(...hi.map((v, i) => v - lo[i])) / 2 || 1, b = kit.build;
   const floor = kit.make(b.tube(reach * 1.05, reach * 1.05, reach * .02, { color: "#8792a5", rough: 1 }, { at: [0, -reach * .0105, 0], detail: 64 }));
   let turn = .6, lift = .25, away = 1;
@@ -76,7 +89,7 @@ export function modelStage(host, glb, { label = "3D model", words } = {}) {
       if (shared.canvas.width !== w || shared.canvas.height !== h) { shared.canvas.width = w; shared.canvas.height = h; }
       const far = reach / Math.sin(15 * Math.PI / 180) * Math.max(1, h / w) * .92 * away;
       shared.draw({ eye: [middle[0] + far * Math.sin(turn) * Math.cos(lift), middle[1] + far * Math.sin(lift), middle[2] + far * Math.cos(turn) * Math.cos(lift)], look: middle, fov: 30, near: far / 100, far: far * 4, sky: ["#dfe7f2", "#b9c3d3"], shadowSize: reach * 1.3,
-        sun: { from: [Math.sin(turn + .7) * 5, 7, Math.cos(turn + .7) * 5] }, things: [{ model, ...(clip && { clip: clip.name, time: phase(clip, at) }) }, { model: floor, at: [middle[0], model.min[1], middle[2]] }] });
+        sun: { from: [Math.sin(turn + .7) * 5, 7, Math.cos(turn + .7) * 5] }, things: [{ model, ...(clip && { clip: clip.name, time: at }) }, { model: floor, at: [middle[0], model.min[1], middle[2]] }] });
       ctx.drawImage(shared.canvas, 0, 0);
     },
     turnable(canvas, again) {

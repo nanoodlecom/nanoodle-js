@@ -57,7 +57,7 @@ test("reader validates CRC, order, sequence numbers, uniform timing, limits and 
       if (t === "acTL") b.writeUInt32BE(65, 0);
     },
     (t, b) => {
-      if (t === "acTL") b.writeUInt32BE(1, 4);
+      if (t === "acTL") b.writeUInt32BE(2, 4);
     },
     (t, b) => {
       if (t === "IHDR") b.writeUInt32BE(129, 0);
