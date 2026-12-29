@@ -44,10 +44,15 @@ export function checkOverlayStart(start, below) {
  * a tall one may reach over the edge. `place` names one of nine spots. `x` and `y` take its place: 0 is the left or top
  * edge, 50 the middle, 100 the other edge.
  */
-export function overlayPlan(below, top, { place, x, y, scale } = {}) {
+export function overlayPlan(below, top, { place, x, y, scale, fitInside } = {}) {
   const spot = String(place || "bottom right");
   const share = (value, low, high) => clamp(jsNumber(value) ?? (low.test(spot) ? 0 : high.test(spot) ? 100 : 50), 0, 100) / 100;
-  const w = Math.max(1, Math.round(below.width * clamp(jsNumber(scale) ?? 30, 1, 400) / 100)), h = Math.max(1, Math.round(w * top.height / top.width));
+  let w = Math.max(1, Math.round(below.width * clamp(jsNumber(scale) ?? 30, 1, 400) / 100)), h = Math.max(1, Math.round(w * top.height / top.width));
+  if (/^(true|1)$/i.test(String(fitInside)) && (w > below.width || h > below.height)) {
+    const k = Math.min(below.width / top.width, below.height / top.height);
+    w = Math.max(1, Math.round(top.width * k));
+    h = Math.max(1, Math.round(top.height * k));
+  }
   return { x: Math.round((below.width - w) * share(x, /left/, /right/)), y: Math.round((below.height - h) * share(y, /top/, /bottom/)), w, h };
 }
 
@@ -222,7 +227,7 @@ async function soundOf(dir, low, high, sound, { start, ending }, signal) {
 
 /**
  * One video over another, as an MP4 data: URL.
- * @param {{ place?: any, x?: any, y?: any, scale?: any, start?: any, ending?: any, sound?: any }} how
+ * @param {{ place?: any, x?: any, y?: any, scale?: any, fitInside?: any, start?: any, ending?: any, sound?: any }} how
  *   ending: "stay", "loop" or "leave". sound: "below", "top" or "both"
  */
 export async function overlayVideo(below, top, how = {}, { fetch, onProgress, signal } = {}) {

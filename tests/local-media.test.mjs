@@ -57,6 +57,12 @@ test("resizePlan: fill covers and centers", () => {
   assert.equal(p.cw, 50);
   assert.equal(p.ch, 50);
   assert.ok(p.dw >= 50 && p.dh >= 50);
+  assert.equal(p.dx, -25);
+  for (const [value, expected] of [["", -25], ["bad", -25], [-3, 0], ["12.5", -6.25], [145, -50]]) {
+    assert.ok(resizePlan(200, 100, "fill", 50, 50, value).dx === expected);
+    assert.ok(resizePlan(100, 200, "fill", 50, 50, 50, value).dy === expected);
+  }
+  assert.equal(resizePlan(200, 100, "exact", 50, 50, 90).dx, 0);
 });
 
 test("resizePlan: missing both dims → null", () => {

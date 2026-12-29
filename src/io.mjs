@@ -110,6 +110,7 @@ export function deriveInputs(graph, catalog = null) {
       continue;
     }
     if (n.type === "choice") {
+      if (fed(n.id, "selected")) continue;
       // Options that arrive on a wire are not known yet, so neither is the choice.
       const wiredOptions = fed(n.id, "options");
       const options = wiredOptions ? [] : choiceOptions(n.fields);
@@ -361,7 +362,15 @@ export function deriveSettings(graph) {
     if (n.unknown) continue;
     let specs = SETTING_SPECS[n.type];
     if (!specs) continue;
-    if (n.type === "vedit") specs = [...specs, ...keyframePorts(wires.ports(n.id)).map(keyframeSetting)];
+    if (n.type === "vedit") {
+      // A saved graph may spell the same time as keyframe, keyframe0 and keyframe1.
+      const times = new Map();
+      for (const port of keyframePorts(wires.ports(n.id))) {
+        const item = keyframeSetting(port);
+        times.set(item.f, item);
+      }
+      specs = [...specs, ...times.values()];
+    }
     if (n.type === "mixaudio") specs = [...specs, ...soundPorts(wires.ports(n.id)).flatMap(mixSettings)];
     const preset = n.type === "slice-3d" && fieldValue(n, "preset") === "character" ? CHARACTER_SLICE_DEFAULTS
       : n.type === "transitionimage" && n.fields.effect === "inktransition" ? INK_DEFAULTS : {};
@@ -394,7 +403,8 @@ export function deriveSettings(graph) {
       });
     }
     if (n.type === "image" && n.fields && n.fields.model === "custom-civitai") {
-      out.push({ key: `${n.id}.customCivitaiAir`, nodeId: n.id, field: "customCivitaiAir", kind: "text", label: "CivitAI model", def: n.fields.customCivitaiAir || "", title: displayName(n) });
+      out.push({ key: `${n.id}.customCivitaiAir`, nodeId: n.id, field: "customCivitaiAir", kind: "text", label: "CivitAI model",
+        def: n.fields.customCivitaiAir || "", title: displayName(n), ...(lockedNode(n) ? { locked: true } : {}) });
     }
   }
   return out;

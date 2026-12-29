@@ -37,6 +37,16 @@ export const INPUT_SPECS = {
 // and endpoint modes that may carry a route. Every other select accepts only its options.
 const SIZES = ["1024x1024", "1024x1536", "1536x1024", "auto"];
 const DURATIONS = ["5", "10"];
+// With an existing clip or sound there is no fixed aspect or duration.
+// A missing override must leave the choice to the source and model.
+const EDIT_DIMENSIONS = [
+  { f: "size", label: "Size", kind: "select", def: "" },
+  { f: "resolution", label: "Resolution", kind: "select", def: "" },
+  { f: "aspect", label: "Aspect ratio", kind: "select", options: ["16:9", "9:16", "1:1", "4:3", "3:4"], open: true },
+  { f: "duration", label: "Duration", kind: "select", options: DURATIONS, open: true },
+  { f: "fps", label: "Frames per second", kind: "select", def: "" },
+  { f: "num_samples", label: "Samples", kind: "number" },
+];
 export const VIDEO_TRANSITIONS = ["crossfade", "wipeleft", "wiperight", "wipeup", "wipedown"];
 
 /** The materials of vendor/qr. "plain" is a color with no texture. */
@@ -169,16 +179,12 @@ export const SETTING_SPECS = {
   vedit: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Edit instruction", kind: "textarea" },
-    { f: "resolution", label: "Resolution", kind: "select", def: "" },
-    { f: "fps", label: "Frames per second", kind: "select", def: "" },
-    { f: "num_samples", label: "Samples", kind: "number" },
+    ...EDIT_DIMENSIONS,
   ],
   lipsync: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Guidance prompt", kind: "textarea" },
-    { f: "resolution", label: "Resolution", kind: "select", def: "" },
-    { f: "fps", label: "Frames per second", kind: "select", def: "" },
-    { f: "num_samples", label: "Samples", kind: "number" },
+    ...EDIT_DIMENSIONS,
   ],
   music: [
     { f: "model", label: "Model", kind: "model" },
@@ -271,6 +277,8 @@ export const SETTING_SPECS = {
     { f: "mode", label: "Mode", kind: "select", options: ["fit", "fill", "exact"], def: "fit" },
     { f: "width", label: "Width", kind: "number" },
     { f: "height", label: "Height", kind: "number" },
+    { f: "focusX", label: "Left to right (%)", kind: "number", min: 0, max: 100, def: "50", when: ["mode", "fill"] },
+    { f: "focusY", label: "Top to bottom (%)", kind: "number", min: 0, max: 100, def: "50", when: ["mode", "fill"] },
   ],
   vframes: [
     { f: "dir", label: "Start from", kind: "select", options: ["end", "start"], def: "end" },
@@ -408,6 +416,7 @@ export const SETTING_SPECS = {
     { f: "x", label: "Left to right (%)", kind: "number", onlySet: true },
     { f: "y", label: "Top to bottom (%)", kind: "number", onlySet: true },
     { f: "scale", label: "Size (%)", kind: "number", def: "30" },
+    { f: "fitInside", label: "Fit inside", kind: "boolean", def: false },
     { f: "start", label: "Start (s)", kind: "number", def: "0" },
     { f: "ending", label: "When it ends", kind: "select", options: ["stay", "loop", "leave"], def: "stay" },
     { f: "sound", label: "Sound", kind: "select", options: ["below", "top", "both"], def: "below" },

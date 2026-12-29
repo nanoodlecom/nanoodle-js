@@ -508,10 +508,8 @@ const STEPS = {
   // ---- local media (pure-JS first like the browser; ffmpeg soft fallback) ----
 
   async resize(n, inp, ctx) {
-    const media = mediaOpts(ctx);
-    return {
-      image: await resizeCropImage(inp.image, n.fields.mode || "fit", n.fields.width, n.fields.height, media),
-    };
+    const { mode, width, height, focusX, focusY } = n.fields;
+    return { image: await resizeCropImage(inp.image, mode || "fit", width, height, { ...mediaOpts(ctx), focusX, focusY }) };
   },
 
   async vframes(n, inp, ctx) {

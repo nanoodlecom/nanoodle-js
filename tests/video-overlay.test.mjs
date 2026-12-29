@@ -12,6 +12,10 @@ const skip = await h264Encoder() ? false : "no ffmpeg with an H.264 encoder on P
 test("where the upper video goes", () => {
   const below = { width: 640, height: 360 }, plan = (fields, top = { width: 320, height: 180 }) => { const { x, y, w, h } = overlayPlan(below, top, fields); return `${w}x${h} at ${x},${y}`; };
   assert.equal(plan({}), "192x108 at 448,252");
+  assert.equal(plan({ fitInside: true }), "192x108 at 448,252");
+  assert.equal(plan({ scale: 100, fitInside: "1", x: 50 }, { width: 90, height: 160 }), "203x360 at 219,0");
+  assert.equal(plan({ scale: 200, fitInside: true }), "640x360 at 0,0");
+  assert.equal(plan({ scale: 200, fitInside: "false" }), "1280x720 at -640,-360");
   assert.equal(plan({ place: "top left", scale: "50" }), "320x180 at 0,0");
   assert.equal(plan({ place: "middle", y: 0 }), "192x108 at 224,0");
   assert.equal(plan({ x: "0", y: "12.5" }), "192x108 at 0,32");

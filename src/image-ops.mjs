@@ -12,7 +12,7 @@ import { ffmpeg, ffprobe, headless, isFinal, readOutput, withTemp, writeInput } 
 import { bytesToDataUrl, dataUrlBytes, mediaBytes, sniffMime } from "./media.mjs";
 import { decodePngPixels } from "./png-decoder.mjs";
 import { orientImage, pngOrientation, takeJpegOrientation } from "./sprite-orientation.mjs";
-import { wholeNumber } from "./values.mjs";
+import { jsNumber, wholeNumber } from "./values.mjs";
 import { deflate } from "./zlib.mjs";
 
 /** Longest side of a picture that is read or made here. */
@@ -341,11 +341,13 @@ const canvasPng = async ({ w, h, data }) => bytesToDataUrl(await encodePngRgba(w
 
 /* ---------- resize ---------- */
 
+const focus = (v) => Math.max(0, Math.min(100, jsNumber(v) ?? 50)) / 100;
+
 /**
  * Geometry of a resize (verbatim from index.html / play.html).
  * @returns {{ cw, ch, dx, dy, dw, dh }|null}
  */
-export function resizePlan(sw, sh, mode, tw, th) {
+export function resizePlan(sw, sh, mode, tw, th, focusX, focusY) {
   if (!(tw > 0) && !(th > 0)) return null;
   if (mode === "fit") {
     let scale;
@@ -360,10 +362,10 @@ export function resizePlan(sw, sh, mode, tw, th) {
   const bw = tw > 0 ? tw : Math.max(1, Math.round(th * sw / sh));
   const bh = th > 0 ? th : Math.max(1, Math.round(tw * sh / sw));
   if (mode === "exact") return { cw: bw, ch: bh, dx: 0, dy: 0, dw: bw, dh: bh };
-  // fill & crop: cover, centered
+  // Fill and crop. A position is a percentage of the available travel on that axis.
   const scale = Math.max(bw / sw, bh / sh);
   const dw = sw * scale, dh = sh * scale;
-  return { cw: bw, ch: bh, dx: (bw - dw) / 2, dy: (bh - dh) / 2, dw, dh };
+  return { cw: bw, ch: bh, dx: (bw - dw) * focus(focusX), dy: (bh - dh) * focus(focusY), dw, dh };
 }
 
 /** The size a resize asks for, checked: { width, height }, where 0 means "not set". */
@@ -385,12 +387,12 @@ function assertOutputSize(w, h) {
  * Anything else comes back as a JPEG, or as a PNG when some of the result is see-through. The size is only
  * limited in pixels: whether the result fits into a request is up to the step that sends it.
  */
-export async function resizeCropImage(url, mode, width, height, { fetch, signal } = {}) {
+export async function resizeCropImage(url, mode, width, height, { fetch, signal, focusX, focusY } = {}) {
   throwIfAborted(signal);
   const target = resizeTarget(width, height);
   const bytes = await mediaBytes(url, { fetch, signal, noPage: true });
   const planFor = (w, h) => {
-    const plan = resizePlan(w, h, mode || "fit", target.width, target.height);
+    const plan = resizePlan(w, h, mode || "fit", target.width, target.height, focusX, focusY);
     assertOutputSize(plan.cw, plan.ch);
     return plan;
   };
@@ -409,7 +411,7 @@ export async function resizeCropImage(url, mode, width, height, { fetch, signal 
     const { file, turn, alpha, w, h } = await writePicture(dir, "image", bytes, String(url?.url ?? url), signal);
     const { cw, ch, dw, dh } = planFor(w, h);
     const scale = dw === cw && dh === ch ? [`scale=${cw}:${ch}`]
-      : [`scale=${cw}:${ch}:force_original_aspect_ratio=increase`, `crop=${cw}:${ch}:exact=1`];
+      : [`scale=${cw}:${ch}:force_original_aspect_ratio=increase`, `crop=${cw}:${ch}:(iw-ow)*${focus(focusX)}:(ih-oh)*${focus(focusY)}:exact=1`];
     const draw = async (ending, filters, ...more) => {
       const out = file + ending;
       await ffmpeg(["-i", file, "-vf", [...turn, ...filters].join(","), "-frames:v", "1", ...more, out], { signal });

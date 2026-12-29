@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.32.1 (2026-12-29)
+
+- Resize / crop now keeps the position chosen in the editor with `focusX` and `focusY`. Older workflows still crop the center.
+- Overlay video honors `fitInside` when a clip would extend beyond the frame. The default still allows clipping.
+- The report schema accepts Document inputs and outputs. The conformance runner checks each JSON report against that schema.
+- Ignore out-of-range frame numbers when showing the minimum frame count for a damaged workflow.
+- Video edit lists a keyframe time once even when several saved wire names refer to it.
+- Choice no longer asks callers for a selection that a wire already supplies.
+- Video edit and Avatar accept `size`, `aspect` and `duration` through `--set`. Omitting them still leaves the choice to the source and model.
+- Inspection marks the CivitAI setting of a locked Image step as locked.
+
 ## 0.32.0 (2026-12-29)
 
 ### Added

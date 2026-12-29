@@ -93,9 +93,11 @@ export function wiredFramesFloor(graph, nodeId) {
   for (const l of (graph && graph.links) || []) {
     if (l.from.node !== nodeId) continue;
     const port = String(l.from.port);
-    if (FRAME_PORT_RE.test(port)) floor = Math.max(floor, Number(port.slice(5)));
+    // Inspection retains broken wires for repair. Only real ports set a minimum.
+    const index = FRAME_PORT_RE.test(port) ? Number(port.slice(5)) : 0;
+    if (index <= MAX_FRAMES) floor = Math.max(floor, index);
   }
-  return Math.min(floor, MAX_FRAMES);
+  return floor;
 }
 
 /**

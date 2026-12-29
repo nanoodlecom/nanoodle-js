@@ -76,9 +76,10 @@ export function runResumableMedia(options: {
 
 export interface ResizePlan { cw: number; ch: number; dx: number; dy: number; dw: number; dh: number }
 /** `mode` is "fit", "fill" or "exact". null when neither side is set. */
-export function resizePlan(sourceWidth: number, sourceHeight: number, mode: string, width: number, height: number): ResizePlan | null;
+export function resizePlan(sourceWidth: number, sourceHeight: number, mode: string, width: number, height: number,
+  focusX?: number | string, focusY?: number | string): ResizePlan | null;
 export function resizeCropImage(url: string, mode: string, width: number | string, height: number | string,
-  options?: { fetch?: typeof fetch; signal?: AbortSignal }): Promise<string>;
+  options?: { fetch?: typeof fetch; signal?: AbortSignal; focusX?: number | string; focusY?: number | string }): Promise<string>;
 /** The mask on black at the size of the source picture, as a PNG data: URL. */
 export function maskToSource(maskUrl: string, sourceUrl: string, options?: { fetch?: typeof fetch; signal?: AbortSignal }): Promise<string>;
 /** 16-bit WAV, mono unless `channels` says otherwise. The samples of the channels take turns. */
