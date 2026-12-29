@@ -234,6 +234,40 @@ test("Patchling gets the pose reference after a picture of the model, never the 
   assert.doesNotMatch(JSON.stringify(content), /data:model|never load me/);
 });
 
+test("a rejected animation still needs the pose, a valid plan with a failed check needs only a correction", async () => {
+  const look = "data:image/jpeg;base64,AAAA", calls = [];
+  const info = { min: [-1, 0, 0], max: [1, 1, 1], size: [2, 1, 1], triangles: 3, look,
+    targets: [{ id: "n1", name: "Body", parent: "whole", pivot: [0, 0, 0], kind: "mesh" }],
+    clips: [{ name: "Bow", seconds: .75, loop: false }] };
+  let checks = 0;
+  const stop = new Error("done");
+  await assert.rejects(RUNNERS.animated(job({ rounds: 2 }), { mesh: glb(original), image: PNG_DATA_URL }, {
+    playGame: async (_html, method, args) => {
+      if (method === "survey") return Array.isArray(args[0]) ? info : { image: { width: 50, height: 25 } };
+      checks++;
+      return { problem: "stood still" };
+    },
+    chat: async (messages) => {
+      calls.push(messages.flatMap((m) => m.content));
+      if (calls.length === 1) return diff({ unknown: turn(90) });
+      if (calls.length === 2) return diff({ whole: turn(0) });
+      throw stop;
+    },
+  }), (error) => error === stop);
+  assert.equal(checks, 1);
+  assert.deepEqual(calls.map((parts) => parts.filter((p) => p.type === "image_url").map((p) => p.image_url.url)),
+    [[look, PNG_DATA_URL], [look, PNG_DATA_URL], []]);
+  for (const parts of calls) {
+    const text = JSON.stringify(parts);
+    assert.match(text, /Rest bounds XYZ min \[-1,0,0\]/);
+    assert.match(text, /Bow.*0\.75 s, once/);
+    assert.match(text, /Reference 1: 50 × 25 px/);
+    assert.doesNotMatch(text, /never load me|gltf-binary/);
+  }
+  assert.match(JSON.stringify(calls[2]), /stood still/);
+  assert.doesNotMatch(JSON.stringify(calls[2]), /picture \d/);
+});
+
 test("a paid error, a stop, a missing browser or rejected plan never triggers an unrequested retry", async () => {
   const playGame = async (_page, method) => {
     assert.equal(method, "survey");

@@ -1,5 +1,7 @@
 /** Animate a GLB by editing one keyframe file. No geometry, saved script or
  * provider URL belongs in that file or in a chat request. */
+import { attachments, describeClips, patchPictures, pictureNotes, restBounds } from "./asset-references.mjs";
+import { withoutMedia } from "./edit-source.mjs";
 import { craftPage } from "./craft-kit.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { liveReport } from "./live.mjs";
@@ -62,10 +64,9 @@ Use the listed joints and groups for articulated motion. Follow the hierarchy. G
 }
 
 function describe(info) {
-  const names = info.clips.slice(0, 32).map((c) => String(c.name).slice(0, 64));
-  return `Size XYZ: ${info.size.join(" × ")}. Existing clips: ${JSON.stringify(names)}.
+  return `Size XYZ: ${info.size.join(" × ")}.${restBounds(info)} Existing clips: ${describeClips(info.clips)}.
 Targets: whole and the following controls. Pivots and local axis vectors (X, Y, Z, where listed) are in world space at rest. Use them to choose the correct rotation axis.
-${info.targets.map(({ id, kind, name, parent, pivot, basis }) => `${id} ${kind} ${JSON.stringify(name)} under ${parent} at ${pivot.join(",")}${basis ? " axes " + JSON.stringify(basis) : ""}`).join("\n")}`;
+${info.targets.map(({ id, kind, name, parent, pivot, basis }) => `${id} ${kind} ${JSON.stringify(withoutMedia(name))} under ${parent} at ${pivot.join(",")}${basis ? " axes " + JSON.stringify(basis) : ""}`).join("\n")}`;
 }
 
 function uniqueName(requested, clips) {
@@ -75,21 +76,20 @@ function uniqueName(requested, clips) {
   return name;
 }
 
-export async function animateModel({ url, settings, prompt, model, images, sees, rounds, effort }, host, play) {
+export async function animateModel({ url, settings, prompt, model, references, sees, rounds, effort }, host, play) {
   const { signal } = host, live = liveReport(host.live, "animated", { signal });
   const html = craftPage("", { art: { model: url }, three: true, animation: true });
   host.progress("checking the 3D model…");
   let info;
-  try { info = await play(html, "survey", [["model"]]); }
+  try { info = await play(html, "survey", [["model"], sees ? ["model"] : []]); }
   catch (cause) {
     signal?.throwIfAborted();
     if (cause?.code) throw cause;
     throw invalid("Animated could not open the GLB. " + cause.message, cause);
   }
-  if (!info?.triangles || !Array.isArray(info.targets) || !safeImage(info.look)) throw invalid("Animated could not read the model or its parts.");
+  if (!info?.triangles || !Array.isArray(info.targets) || (sees && !safeImage(info.look))) throw invalid("Animated could not read the model or its parts.");
   const clip = uniqueName(settings.clip, info.clips);
-  const refs = sees ? [info.look, ...images].map((url) => ({ media_type: /^data:([^;,]+)/.exec(url)[1], data: url.split(",")[1] })) : [];
-  const task = prompt.trim() + "\n\n" + describe(info) + (sees ? "\nThe first picture shows the model at rest." + (images.length ? " The others are pose references." : "") : "");
+  const task = prompt.trim() + "\n\n" + describe(info);
   signal?.throwIfAborted();
   const patchling = await host.patchling();
   let feedback = "", before = EMPTY;
@@ -100,8 +100,14 @@ export async function animateModel({ url, settings, prompt, model, images, sees,
       host.progress(round ? `repair ${round} of ${rounds}…` : "planning the motion…");
       let received = false, move;
       try {
+        // Before there is a usable plan a fresh call needs the pose target.
+        // Once a plan exists its keys and the failed check describe the fix.
+        const { urls, present } = attachments(sees && before === EMPTY);
+        const look = present(info.look);
+        let views = look ? "\nThe model at rest is " + look + "." : "";
+        if (references.length) views += "\nUse these pose references:\n" + pictureNotes(references, present);
         const text = await patchMotionFile({
-          step: "Animated", before, instructions: brief(settings, before !== EMPTY), prompt: task + feedback, model, patchling, signal, images: refs, limit: 65536,
+          step: "Animated", before, instructions: brief(settings, before !== EMPTY), prompt: task + views + withoutMedia(feedback), model, patchling, signal, images: patchPictures(urls), limit: 65536,
           chat: async (messages) => {
             const reply = await host.chat(messages, { effort, repair: false }, live.text);
             received = true;

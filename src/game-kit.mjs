@@ -1,5 +1,11 @@
+import { assetSurvey } from "./asset-survey.mjs";
+import { spriteKit } from "./sprite-kit.mjs";
 import { stageKit } from "./stage-kit.mjs";
 import { videoKit } from "./video-kit.mjs";
+
+/** The host sends the whole page as base64 in a 100 MB Chromium message.
+ * Leave space for the game and its kits alongside the files. */
+export const GAME_FILES_MAX = 78_000_000;
 
 /**
  * The play kit: runs inside a game's page, before the game's own code. It collects errors, and for a
@@ -8,7 +14,7 @@ import { videoKit } from "./video-kit.mjs";
  *
  * It is sent to the page as text, so it can use nothing from outside this function.
  */
-export function playKit(playtest) {
+export function playKit(playtest, survey) {
   const errors = [], real = { raf: requestAnimationFrame.bind(window), now: performance.now.bind(performance), st: setTimeout.bind(window), DateNow: Date.now };
   const note = m => { m = String(m).slice(0, 400); if (errors.length < 12 && !errors.includes(m)) errors.push(m); };
   addEventListener("error", e => note(e.target && e.target !== window ? "failed to load " + (e.target.src || e.target.href || e.target.tagName).slice(0, 120) : (e.message || e.error) + (e.lineno ? " (line " + e.lineno + ":" + e.colno + ")" : "")), true);
@@ -115,6 +121,7 @@ export function playKit(playtest) {
     // The recorded keys again on a fresh page, without the autopilot: a win that was not played does not repeat.
     async replay(log, every = 0) { await ready(); const film = []; await drive(i => { if (every && i % every === 0) film.push(shot().toDataURL("image/jpeg", .8)); return i < log.length ? log[i] : null; }, log.length / 10 + 1, every); return { state: state(), picture: shot()?.toDataURL("image/jpeg", .85), film, errors }; },
     async view(name) { await ready(); let ok = true; try { const r = window.game.show(name); if (r?.then) await r; } catch (e) { ok = false; note("show(" + name + ") threw " + e); } if (frames.size && ok) { /* the picture is what show() left on the canvas */ } return { name, ok, picture: shot(960)?.toDataURL("image/jpeg", .88), colors: look(shot()).colors, errors }; },
+    ...(survey && { survey }),
     // One picture of everything a playtest saw: [label, data URL] pairs.
     async sheet(tiles, width = 520) {
       const all = (await Promise.all(tiles.map(async ([label, src]) => { const image = new Image(); image.src = src; try { await image.decode(); return { label, image }; } catch { return null; } }))).filter(Boolean);
@@ -142,6 +149,8 @@ export const GAME_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-s
 
 /** The names in window.art that hold 3D files. A page that has any also gets the 3D kit. */
 export const modelNames = (art) => Object.keys(art).filter((name) => /^model\d*$/.test(name));
+const KIT_INFO = '<script id="nanoodle-info">';
+const KIT_SPRITE = '<script id="nanoodle-sprite">';
 const KIT_3D = '<script id="nanoodle-3d">', KIT_VIDEO = '<script id="nanoodle-video">', END = "</script>";
 /** The names in window.art that hold videos. */
 export const videoNames = (art) => Object.keys(art).filter((name) => /^video\d*$/.test(name));
@@ -165,11 +174,13 @@ function afterDoctype(html) {
  * The page with the kit, or only its wired files under window.art, in front of everything else.
  * videos: name → { width, height, seconds, stills }, for the videos in art. A playtest shows the stills and never gets the files.
  */
-export function gamePage(html, { art = {}, videos = {}, playtest = false } = {}) {
+export function gamePage(html, { art = {}, videos = {}, sprites = {}, artInfo = {}, playtest = false, survey = false } = {}) {
   const text = (value) => JSON.stringify(value).replace(/</g, "\\u003c"), clips = videoNames(art).filter((name) => videos[name]);
   const files = text(playtest ? { ...art, ...Object.fromEntries(clips.map((name) => [name, "data:video/mp4;base64," + name])) } : art);
   const facts = Object.fromEntries(clips.map((name) => { const { stills, ...plain } = videos[name]; return [name, playtest ? { ...plain, stills } : plain]; }));
-  const head = `<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true)` : ""}</script>${modelNames(art).length ? `<script id="nanoodle-3d">(${stageKit})()</script>` : ""}${clips.length ? `<script id="nanoodle-video">(${videoKit})(${text(facts)})</script>` : ""}`;
+  const info = Object.keys(artInfo).length ? `${KIT_INFO}window.artInfo=${text(artInfo)};</script>` : "";
+  const sheets = Object.keys(sprites).length ? `${KIT_SPRITE}(${spriteKit})(${text(sprites)})</script>` : "";
+  const head = `<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true${survey ? ", " + assetSurvey : ""})` : ""}</script>${info}${sheets}${modelNames(art).length ? `<script id="nanoodle-3d">(${stageKit})()</script>` : ""}${clips.length ? `<script id="nanoodle-video">(${videoKit})(${text(facts)})</script>` : ""}`;
   html = html.replace(/^\ufeff/, ""); // the mark of a text file. Inside a page it would be a character
   const cut = afterDoctype(html);
   return (cut ? html.slice(0, cut) : "<!doctype html>") + head + html.slice(cut);
@@ -184,6 +195,8 @@ export function unpackGame(page) {
   try { art = JSON.parse(page.slice(from, to)) ?? {}; } catch { /* not ours after all */ }
   const without = (html, start) => { const at = html.indexOf(start), end = at < 0 ? -1 : html.indexOf(END, at); return end < 0 ? html : html.slice(0, at) + html.slice(end + END.length); };
   let html = page.slice(0, head.index) + page.slice(to + 1 + END.length);
+  if (html.startsWith(KIT_INFO, head.index)) html = without(html, KIT_INFO);
+  if (html.startsWith(KIT_SPRITE, head.index)) html = without(html, KIT_SPRITE);
   if (modelNames(art).length) html = without(html, KIT_3D);
   if (videoNames(art).length) html = without(html, KIT_VIDEO);
   return { html, art };

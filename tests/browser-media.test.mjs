@@ -7,6 +7,7 @@ import {
   mediaArrayBuffer, watchLocalVideo, extractBrowserFrames, combineBrowserVideos, tryTimedSoundtrack, recordCombinedVideo, MP4CAT, NanoClient, RUNNERS,
 } from "../src/browser.mjs";
 import { editMp4Timeline, waitForMedia } from "../src/browser-mp4.mjs";
+import { browserStills } from "../src/browser-media.mjs";
 
 const clips = await Promise.all(["clipA", "clipB"].map(async name => {
   const file = await readFile(new URL("./fixtures/media/" + name + ".mp4", import.meta.url));
@@ -502,7 +503,7 @@ function mockPicture(t, overrides = {}) {
   const draws = [];
   const video = {
     videoWidth:32, videoHeight:32, duration:1, readyState:4,
-    set src(value) { this.onloadedmetadata(); },
+    set src(value) { this.onloadedmetadata?.(); this.onloadeddata?.(); },
     removeAttribute() {},
     load() {},
     set currentTime(value) { time = value; this.onseeked?.(); },
@@ -544,6 +545,33 @@ function mockPicture(t, overrides = {}) {
     sample:(fields, options) => extractBrowserFrames("blob:movie", fields, { localize:async src=>({ src }), ...options }),
   };
 }
+
+test("Game frees decoded frames, retries failed codecs with native seeks and honors Stop", async t => {
+  const { video } = mockPicture(t);
+  const release = t.mock.method(video, "load");
+  const stop = new AbortController(), { signal } = stop;
+  let closed = 0, frames = 0, cancel = false;
+  installPlatform(t, {
+    EncodedVideoChunk: class {},
+    VideoDecoder: class {
+      constructor({ output }) { this.output = output; }
+      configure() {}
+      decode() {
+        if (cancel) stop.abort();
+        this.output({ displayWidth:160, displayHeight:120, close() { frames++; } });
+        if (!cancel) throw new Error("decoder unavailable");
+      }
+      close() { closed++; }
+    },
+  });
+  const result = await browserStills(clips[0], { count:2, signal });
+  assert.deepEqual(result.stills, ["image:0", "image:30"]);
+  assert.deepEqual([closed, frames, release.mock.callCount()], [1, 1, 1]);
+  cancel = true;
+  await assert.rejects(browserStills(clips[0], { count:2, signal }), { name:"AbortError" });
+  assert.deepEqual([closed, frames, release.mock.callCount()], [2, 2, 1]);
+  assert.equal(getEventListeners(signal, "abort").length, 0);
+});
 
 test("native seeks wait for paint and a zero gap or clamped time reuses the picture", async t => {
   const { sample, draws } = mockPicture(t);

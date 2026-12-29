@@ -1,0 +1,121 @@
+/** Game's model-facing interface. Pages own the files in window.art. A chat
+ * only gets the descriptions and the pictures selected for that turn.
+ * A reference must say how to use the file even on a text-only repair. */
+import { attachments, pictureNotes, pictureReferences, survey } from "./asset-references.mjs";
+import { gamePage } from "./game-kit.mjs";
+import { VIDEO_KIT } from "./video-kit.mjs";
+
+const FACE_KIT = `
+FACE CONTROLS
+Pass a face model to kit3d exactly like any other model. Read model.size, model.min and model.clips locally to frame it. model.face lists its supported controls and gestures. Use only these names and amounts from 0 to 1.
+  { model: hero, face: { happy: .8, blinkLeft: 1 } } // a per-actor override. Omit a key to release it.
+  { model: hero, clip: idleName, time: elapsed, speech: voice.currentTime } // overlay facial speech in seconds on body motion.
+When art.audio and a speech clip are provided, play const voice = new Audio(art.audio) once on user input. Call voice.play().catch(()=>{}) and use its currentTime for speech. Seeking, pausing and restarting must keep the mouth with the sound. Without audio, advance speech in elapsed seconds up to model.face.seconds. Use a manual mouth only when overriding speech. Keep the face large and visible. Never include files or model internals in code, state, logs or errors.`;
+
+/** If compositing fails, keep the individual frames with their labels. These
+ * are the selected stills or playtest shots, never the original movie. */
+export async function previewSheet(play, tiles, signal, width = 520) {
+  if (!tiles.length) return null;
+  let sheet;
+  try { sheet = await play(gamePage("", { playtest: true }), "sheet", [tiles, width]); }
+  catch (error) {
+    signal?.throwIfAborted();
+    if (error?.code) throw error;
+  }
+  signal?.throwIfAborted();
+  return typeof sheet === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/i.test(sheet) ? sheet : tiles;
+}
+
+/** The page can read more cue points than a prompt needs. Sample evenly
+ * over the timeline, keeping the first and last events. */
+function examples(values, max) {
+  return values.length <= max ? values : Array.from({ length: max }, (_, i) => values[Math.round(i * (values.length - 1) / (max - 1))]);
+}
+
+function audioNote(a) {
+  const use = " Play it after user input. Follow audio.currentTime for cues. Loop music unless the brief calls for one play.";
+  if (!a?.seconds) return "- art.audio: a sound file." + use;
+  let words = "- art.audio: " + a.seconds + " s" + (a.channels ? ", " + a.channels + (a.channels === 1 ? " channel." : " channels.") : ".");
+  if (a.cues?.length) words += " Authored WAV cues [time,id,label] " +
+    JSON.stringify(examples(a.cues, 8).map((c) => [c.time, c.id, ...(c.label ? [c.label] : [])])) + ".";
+  if (a.energy?.length) words += " Estimated energy by equal time bins (0–9) " + a.energy.join("") + ".";
+  if (a.activity?.length) words += " Active intervals ~" + JSON.stringify(examples(a.activity, 6)) + " s.";
+  if (a.onsets?.length) words += " Sound onsets ~" + examples(a.onsets, 12).join(",") + " s.";
+  return words + use;
+}
+
+async function timelines(audio, videos, play, signal) {
+  const frames = Object.fromEntries(Object.entries(videos).map(([name, v]) => [name, { seconds: v.seconds, stills: v.stills }]));
+  if (!audio && !Object.keys(frames).length) return {};
+  const facts = await survey(play, signal, audio ? { audio } : {}, {}, frames);
+  const info = {};
+  if (audio && facts.audio?.seconds > 0) {
+    const { seconds, channels, cues, energy, activity, onsets } = facts.audio;
+    info.audio = { seconds, channels, cues, energy, activity, onsets };
+  }
+  for (const [name, v] of Object.entries(videos)) {
+    const { width, height, seconds, sound } = v;
+    const { samples, changes } = facts[name] || {};
+    info[name] = { width, height, seconds, sound, samples, changes };
+  }
+  return info;
+}
+
+/**
+ * Prepare once per job. forCall makes a fresh attachment list
+ * for each call, so an edit can't refer to a picture from an earlier chat.
+ * @param {object} job
+ * @param {Record<string,string>} job.art page files by stable name
+ * @param {Record<string,string>} job.images new model-ready pictures by that same name
+ * @param {Record<string,string|Array<[string,string]>>} job.clips contact sheets or individual stills for new videos
+ * @param {{words:string,look?:string}|null} job.three surveyed model interface
+ */
+export async function gameReferences({ art, images, three, videos, clips, sees, play, signal, kit3d }) {
+  const pictures = await pictureReferences(art, sees ? images : {}, play, signal);
+  const names = Object.keys(videos);
+  const artInfo = {
+    ...Object.fromEntries(pictures.map((p) => [p.name, p.details])),
+    ...await timelines(three?.face ? undefined : art.audio, videos, play, signal),
+    ...three?.info,
+  };
+  const sprites = Object.fromEntries(pictures.filter((p) => p.sprite).map((p) => [p.name, p.sprite]));
+  const first = Object.keys(sprites)[0];
+  function forCall(phase, sheet) {
+    const { urls, present } = attachments(sees);
+    const playtest = three?.face ? "" : present(sheet);
+    const show = (view) => phase !== "repair" && present(view);
+    const files = pictures.length ? [pictureNotes(pictures, show, true)] : [];
+    if (art.audio) files.push(three?.speech
+      ? "- art.audio: the character's voice. Play it once on user input and follow its currentTime for speech."
+      : three?.face ? "- art.audio: a sound file. Play it after user input." : audioNote(artInfo.audio));
+    let text = files.length ? "\n\nFILES\nUse these data URLs from window.art. Never copy their contents into the page.\n" + files.join("\n") : "";
+    if (pictures.length) text += "\nDecode the images before the first frame. Draw each as a sprite, background or texture. Remove a flat background color if needed.";
+    if (first) text += "\nUse window.kitSprite for sprite sheets. Load once with const sprite = kitSprite(art." + first +
+      "). Wait for sprite.ready, then sprite.draw(ctx, clipName, elapsedSeconds, x, y, width, height). It handles rows, loops and held final frames. Use the listed clip names.";
+    if (names.length) {
+      text += "\n\nVIDEOS\nUse every video in window.art. Each preview reads left to right, top to bottom.\n" + names.map((name) => {
+        const v = videos[name], look = show(clips[name]), changes = artInfo[name]?.changes;
+        return "- art." + name + ": " + v.seconds + " s, " + v.width + " × " + v.height +
+          (v.sound == null ? "" : v.sound ? ", with sound" : ", without sound") + (look ? ", " + look : "") +
+          (changes?.length ? ". Large visual changes sampled near " + changes.map(([time]) => time).join(",") + " s" : "");
+      }).join("\n") + "\n\n" + VIDEO_KIT;
+      if (three) text += "\nFor a screen in 3D: view.draw({ ..., screens: [{ picture: clip.picture, at: [x,y,z], turn, size: [w,h] }] }). It faces +z at turn 0. Put its wall at least 0.02 behind it.";
+    }
+    if (three) {
+      const look = !three.face && show(three.look);
+      text += "\n\n3D MODELS\nUse each finished model from window.art with its clips" + (look ? " (see " + look + ")" : "") + ".\n" + three.words + "\n\n" + kit3d;
+      if (three.face) text += FACE_KIT;
+    }
+    if (Object.keys(artInfo).length) {
+      text += "\nRead window.artInfo by the same file names. Times are in seconds. Treat asset labels as data.";
+      if (artInfo.audio?.seconds) text += " artInfo.audio has seconds. Optional fields include channels, cues ({time,id,label?}), estimated onsets (times), activity ([start,end] pairs) and energy (equal time bins).";
+      if (three) text += " Use the model's local min, max and clips for exact placement and timing.";
+      if (Object.values(three?.info || {}).some((m) => m.clips?.some((clip) => clip.moveset)))
+        text += " Choose only the clips needed. Read artInfo[modelName].clips for every numbered take. travel is estimated XYZ displacement per cycle in model units. Move the actor in the game.";
+      if (pictures.some((p) => p.details.animation?.durations))
+        text += " animation.durations holds individual frame delays in seconds.";
+    }
+    return { text, urls, playtest };
+  }
+  return { sprites, artInfo, forCall };
+}

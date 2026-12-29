@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 import { Workflow } from "../src/index.mjs";
 import { openGameHost } from "../src/game-host.mjs";
 import { craft, craftCodeOf, craftFinished, craftReport, inspectCraft } from "../src/craft.mjs";
+import { craftPage } from "../src/craft-kit.mjs";
 import { buildGame } from "../src/game.mjs";
+import { describeModel } from "../src/asset-references.mjs";
 import { gamePage, unpackGame } from "../src/game-kit.mjs";
 import { NanoodleError } from "../src/errors.mjs";
 import { stageKit } from "../src/stage-kit.mjs";
@@ -186,6 +188,60 @@ test("the model improves its own code with a diff, and a worse one is undone", a
   assert.match(asked[3] ?? asked[2], /art\.js/);
 });
 
+test("a repair keeps the result and names without repeating references, then compares when improving", async () => {
+  const image = "data:image/png;base64,BBBB";
+  const saved = { name: "image", description: "a 32 px cat" };
+  const fresh = { name: "image3", description: "8 × 8 px", picture: image };
+  const calls = [], replies = ["```js\n" + SMALL + "\n```", diffOf("const size = 1;", "const size = 2;"), "DONE"];
+  const chat = async (messages) => {
+    calls.push(messages.flatMap(({ content }) => content));
+    return replies.shift();
+  };
+  const play = fake((code) => /size = 1;/.test(code) ? "too small" : "");
+  await craft({ kind: "draw2d", brief: "cat", rounds: 2, references: [saved, fresh, { ...fresh, name: "image4" }], chat, play, patchling });
+  const look = "data:image/jpeg;base64,AAAA";
+  assert.deepEqual(calls.map((parts) => parts.filter((p) => p.type === "image_url").map((p) => p.image_url.url)),
+    [[image], [look], [look, image]]);
+  for (const call of calls) {
+    assert.match(JSON.stringify(call), /art\.image: a 32 px cat/);
+    assert.match(JSON.stringify(call), /art\.image3: 8 × 8 px/);
+  }
+  assert.match(JSON.stringify(calls[2]), /art\.image4: 8 × 8 px, picture 2/);
+  assert.doesNotMatch(JSON.stringify(calls[1]), /picture 2/);
+});
+
+test("text-only calls keep the visual description without sending an attachment", async () => {
+  const chat = async (messages) => {
+    assert.doesNotMatch(JSON.stringify(messages), /image_url|base64|picture \d/);
+    assert.match(JSON.stringify(messages), /art\.image3: 32 × 32 px/);
+    return "```js\n" + SMALL + "\n```";
+  };
+  await craft({ kind: "draw2d", brief: "cat", sees: false, rounds: 0,
+    references: [{ name: "image3", description: "32 × 32 px", picture: "data:image/png;base64,AAAA" }],
+    chat, play: fake(() => ""), patchling });
+});
+
+test("drawing edits preserve inline media through a rejected token deletion and an error echo", async () => {
+  const src = "data:image/png;base64," + "QUJD".repeat(65536);
+  const code = "const texture = '" + src + "';\n" + SMALL;
+  const requests = [], replies = [diffOf("const texture = 'NANOODLE_MEDIA_1__';", "const texture = '';"),
+    diffOf("const size = 1;", "const size = 9;")];
+  const chat = async (messages) => { requests.push(JSON.stringify(messages)); return replies.shift(); };
+  const played = [];
+  const play = fake((code) => { played.push(code); return code.includes("size = 1;") ? "error with " + src : ""; });
+  const changed = await craft({ kind: "draw2d", brief: "larger", start: code, rounds: 2, chat, play, patchling });
+  assert.equal(changed.code, code.replace("size = 1;", "size = 9;"));
+  assert.equal(played.length, 2);
+  assert.ok(played.every((page) => page.includes(src) && !page.includes("NANOODLE_MEDIA")));
+  assert.equal(requests.length, 2);
+  for (const req of requests) {
+    assert.match(req, /Inline media in art\.js/);
+    assert.match(req, /NANOODLE_MEDIA_1__/);
+    assert.doesNotMatch(req, /QUJDQUJD/);
+  }
+  assert.match(requests[1], /changed an inline media token/);
+});
+
 test("a change edits the wired code, and says so when it cannot", async () => {
   const play = fake(() => "");
   const { code } = await craft({ kind: "draw2d", brief: "make it larger", start: SMALL, rounds: 1, chat: async () => diffOf("const size = 1;", "const size = 9;"), play, patchling });
@@ -228,6 +284,24 @@ test("no repair is paid for once the browser has ended", async (t) => {
     assert.deepEqual([html, asked.length], ["<canvas></canvas>", 1]);
     assert.match(stopped, /Chromium disconnected/);
   });
+});
+
+test("a survey respects private models, skips their pictures and keeps ordinary clip timing", async (t) => {
+  const { play } = await host(t, true);
+  const model = (name) => {
+    const extras = { nanoodle: { code: "private" } };
+    const clips = { nod: { seconds: 2, loop: false, move: { [name]: { turn: [[0, 0], [1, [20, 0, 0]]] } } } };
+    return bytesToDataUrl(kit.write(b.box([1, 1, 1], {}, { name }), { extras, clips }).bytes, "model/gltf-binary");
+  };
+  const art = { model: model("private"), model2: model("head") };
+  const { models, look } = await play(craftPage("", { art, three: true }), "survey", [Object.keys(art), ["model"], ["model"]]);
+  assert.equal(look, null);
+  assert.deepEqual(models.model, { loaded: true });
+  assert.deepEqual(models.model2.min, [-.5, -.5, -.5]);
+  assert.deepEqual(models.model2.max, [.5, .5, .5]);
+  assert.equal(models.model2.clips[0].loop, false);
+  assert.doesNotMatch(JSON.stringify(models), /bindings|tracks|private|base64/);
+  assert.match(describeModel("model2", models.model2), /art\.model2: .*"nod" \(2 s, once\)/);
 });
 
 test("a game with a 3D model carries the kit, and comes apart again", () => {

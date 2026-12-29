@@ -86,24 +86,64 @@ export function craftKit(animation) {
         return { model: base64(bytes), image, sheet: board(rows, 230, 230) };
       } finally { photo.close(); }
     },
-    /** The 3D files in window.art, for a prompt: what is in them, and a picture of each. */
-    async survey(names) {
+    /** Describe all the models, but render only the ones that need a preview. */
+    async survey(names, show = names, privateModels = []) {
       await ready();
       if (animation) {
         const k = window.kit3d, m = k.model(window.art.model);
         if (!m.triangles || !m.size.every(Number.isFinite) || Math.max(...m.size) <= 0) throw new Error("The GLB has no visible triangle mesh.");
         await ready();
+        if (!show.length) return { ...about(m), targets: animation(k).targets(m), look: null };
         const photo = photos(m, false);
         try {
           const tiles = [0, 90, 180].map((turn) => photo({ w: 260, h: 260, turn }));
           return { ...about(m), targets: animation(k).targets(m), look: board([{ label: "Front, side, back", tiles }], 250, 250) };
         } finally { photo.close(); }
       }
-      const rows = [], models = {}; for (const name of names) { const m = window.kit3d.model(window.art[name]); await ready(); const photo = photos(m), clips = m.clips.slice(0, 4); rows.push({ label: "art." + name, tiles: [photo({ w: 300, h: 300, turn: 0 }), photo({ w: 300, h: 300, turn: 90 }), ...clips.map((c) => photo({ w: 300, h: 300, turn: 50, clip: c.name, time: c.seconds * .3 }))] }); photo.close(); models[name] = about(m); }
-      return { models, look: board(rows, 230, 230), errors };
+      const rows = [], models = {};
+      for (const name of names) {
+        const m = window.kit3d.model(window.art[name]);
+        if (privateModels.includes(name)) { models[name] = { loaded: true }; continue; }
+        models[name] = about(m);
+        if (!show.includes(name)) continue;
+        await ready();
+        const photo = photos(m);
+        try {
+          rows.push({ label: "art." + name, tiles: [photo({ w: 300, h: 300, turn: 0 }), photo({ w: 300, h: 300, turn: 90 }),
+            ...m.clips.slice(0, 4).map((c) => photo({ w: 300, h: 300, turn: 50, clip: c.name, time: c.seconds * .3 }))] });
+        } finally { photo.close(); }
+      }
+      return { models, look: rows.length ? board(rows, 230, 230) : null, errors };
     },
   };
-  const about = (m) => ({ size: m.size.map((v) => +v.toFixed(3)), floor: +m.min[1].toFixed(3), triangles: m.triangles, clips: m.clips.map((c) => ({ name: c.name, seconds: +c.seconds.toFixed(3), ...(c.loop === false && { loop: false }) })), parts: [...new Set(m.names)].slice(0, 60) });
+  const rounded = (v) => +v.toFixed(4);
+  // Sparse imported clips often have authored holds or contacts but no
+  // nanoodlePoses. List distinct key times only while that list is short.
+  function keyTimes(tracks) {
+    const times = new Set();
+    for (const track of tracks) {
+      if (track.times.length > 8) return;
+      for (const t of track.times) times.add(rounded(t));
+      if (times.size > 8) return;
+    }
+    if (times.size > 2) return [...times].sort((a, b) => a - b);
+  }
+  const about = (m) => ({
+    min: m.min.map(rounded), max: m.max.map(rounded), size: m.size.map(rounded),
+    floor: rounded(m.min[1]), triangles: m.triangles,
+    joints: new Set(m.skins.flatMap((s) => s.joints)).size,
+    clips: m.clips.map((c, i) => {
+      const extra = m.json.animations[i].extras;
+      const travel = extra?.nanoodleMoveset === 1 && extra.travel;
+      const keys = !c.peaks?.length && keyTimes(c.tracks);
+      return { name: c.name, seconds: rounded(c.seconds), loop: c.loop !== false,
+        ...(keys && { keyTimes: keys }),
+        ...(c.peaks?.length && { poses: c.peaks.map((t) => rounded(c.seconds * t)).sort((a, b) => a - b) }),
+        ...(extra?.nanoodleMoveset === 1 && { moveset: true }),
+        ...(Array.isArray(travel) && travel.length === 3 && travel.every(Number.isFinite) && { travel: travel.map(rounded) }) };
+    }),
+    parts: [...new Set(m.names)].slice(0, 60),
+  });
   /** Pictures of one model. The camera stands so that every pose of every clip fits, or only the model at rest. */
   function photos(m, moving = true, clips = m.clips.slice(0, 7), peak = 0) {
     const v = window.kit3d.view(16, 16), lo = [...m.min], hi = [...m.max]; if (moving) for (const c of clips) for (const t of (animation ? new Set([0, .1, .25, .375, .5, .625, .75, .9, 1, peak, ...c.peaks]) : [.25, .5, .75])) { const b = window.kit3d.bounds(m, { clip: c.name, time: c.seconds * t }); for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], b.min[i]); hi[i] = Math.max(hi[i], b.max[i]); } }

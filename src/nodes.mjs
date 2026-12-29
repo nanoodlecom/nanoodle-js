@@ -300,8 +300,12 @@ export function makerJob(type, n, inp, ctx) {
       file: (port) => each(port, (url) => (port === "game" && /^\s*</.test(url) ? url : inline(url, port === "game"))),
       picture: async (port) => {
         const what = type === "game" ? "game picture" : "reference picture";
-        const pictures = await modelPictures(n, (await each(port, (url) => inline(url))).map((url) => ({ url, what })), ctx);
-        return Promise.all(pictures.map(({ url }) => fitImage(url, ctx, what)));
+        const files = await each(port, (url) => inline(url));
+        const pictures = await modelPictures(n, files.map((url) => ({ url, what })), ctx);
+        return Promise.all(pictures.map(async ({ url }, i) => {
+          const picture = await fitImage(url, ctx, what);
+          return files[i] !== picture ? { file: files[i], picture } : picture;
+        }));
       },
       stills: (url) => (canPlayInFrame() ? browserStills(url, { signal: ctx.signal }) : videoStills(url, { fetch: ctx.fetch, signal: ctx.signal })),
       open: async (three, size) => (ctx.playGame ? { play: ctx.playGame, close() {} } : openHost(ctx, type === "game" ? "game" : NODE_TYPES[type].title, three, size)),

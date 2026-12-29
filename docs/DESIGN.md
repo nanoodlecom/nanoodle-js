@@ -160,7 +160,7 @@ Source, by task:
 | `documents`, `split-text`, `compare` | Reading and checking the file of a Document input, what a Split text step takes out of a text, and what a Compare answers |
 | `motion-director` | [Motion director](SPEC-motion-diff.md): what it refuses before the run, and its one request |
 | `motion-wires` | Checks picture and text wires, matches a director's target to the receiving step and converts saved plan objects to text for editable fields |
-| `browser-host`, `browser-local`, `browser-media`, `browser-mp4` | Pick the browser renderer, check the tools it needs, run media steps and return data URLs |
+| `browser-host`, `browser-local`, `browser-media`, `browser-mp4`, `browser-webm` | Pick the browser renderer, check the tools it needs, run media steps and return data URLs |
 | `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
 | `data-url` | Files as text, for Node and for pages |
 
@@ -180,6 +180,55 @@ motion, write standard glTF channels and measure surface motion after reading th
 The original binary buffer is kept. No model-generated code runs for this step.
 
 [`makers.mjs`](../src/makers.mjs) holds these steps from their wired files to their outputs. It imports neither Node nor the network, and gets what it needs from a small host: `makerJob` in [`nodes.mjs`](../src/nodes.mjs).
+
+### Asset references
+
+Game, Draw 2D, Build 3D and Animated share [`asset-references.mjs`](../src/asset-references.mjs).
+A local [survey](../src/asset-survey.mjs) measures files in an empty page with no generated code.
+It draws pictures on a small canvas and samples sound and video over time. It needs no provider
+request. Game saves the measurements in `window.artInfo` under the names used in `window.art`.
+Playtests and the exported game read the same data. An edit measures the files again so an old
+description cannot override a new file.
+
+| Input or step | What the model can use | What stays with the executor or page |
+| --- | --- | --- |
+| Pictures | Source dimensions, up to four colors, approximate visible bounds and coverage, optional compact preview | Full file when it fits, drawing program and source images |
+| Sprite sheets and animated pictures | Validated cell size, clip names, rows, frame counts, duration and play mode, uneven frame delays | Original pixels, `kitSprite` for sheets, per-frame `animation.durations` for up to 256 frames |
+| 3D models | Rest bounds, floor, size, triangle and joint counts, named parts, clip durations, loops, pose times or sparse key times, preview when useful | Mesh, skins, textures, channels and per-take details. `kit3d.bounds(model, {clip, time})` measures a particular pose |
+| Audio | Length, channel count, authored WAV cues, short energy profile, sampled onsets and active intervals | Sound and decoded samples. The game can read up to 256 markers, 256 onsets and 128 intervals |
+| Video | Duration, dimensions, sound flag, labelled stills and times of large visual changes | Original movie and playtest frames. `changes` pairs estimated seconds with relative RGB differences |
+| Draw 2D and Build 3D | Editable `art.js`, current result, clip checks and named references. An imported base model also has a part and clip summary | Embedded media and the complete base GLB |
+| Animated | Target IDs, hierarchy, pivots and axes, existing clip timings, pose references while forming a plan | Rest transforms, vertex data and animation export. A valid plan with a failed check can be corrected from its keys |
+| Face Rig and Lip Sync 3D | One fitting request with a measured proposal, labels and up to four views. Lip Sync 3D runs locally. Game receives the public face interface and check results | Face geometry, private labels and poses, voice, speech curves, playtest images and state from a game with a face rig |
+| Motion director | The selected motion plan and instructions | Rendering and the wired media |
+| A model asked to see, hear, edit or generate from a file directly | The actual model input required by that step, subject to its existing format and size rules | Any local copies used to prepare the request |
+
+All times are in seconds. Energy uses up to 16 equal bins from 0 to 9. Estimated cues come from
+short windows of signal power across channels and can miss soft events. Prefer authored cues when
+the file supplies them. Recordings over ten minutes use metadata alone. Unsupported formats can
+leave some fields absent. Read the original file locally when exact placement, timing or pixels matter.
+In a browser, a paused video can keep drawing the same frame after a seek. Game reads short,
+supported H.264 MP4 and opaque VP8 or VP9 WebM clips in one pass with WebCodecs. It keeps
+16 small stills, spaced by time even when the input frame rate varies. A missing decoder,
+unsupported track or failed decode falls back to the browser player. The pictures and estimated
+cue times come from the same samples. Playback uses the original file.
+The [shared specification](SPEC-engine.md#the-chat-requests-of-game-draw-2d-build-3d-and-animated)
+covers the request rules.
+
+In Game, [`game-references.mjs`](../src/game-references.mjs) describes the files in `window.art`.
+Give a new kind of animation a stable name in `art`, a playback method in a kit and a short description
+derived from the file. Select the fields that the game can use. Keep the program, mesh and motion
+data in the file. For example, [`sprite-kit.mjs`](../src/sprite-kit.mjs) checks the rows and timing
+from a Draw 2D sheet and exposes `kitSprite` in both playtests and saved games. Read timing from
+the original [PNG](../src/png-note.mjs), [GIF or WebP](../src/picture-animation.mjs) before
+using a still preview. A GIF repeat count excludes the first play. WebP and PNG count all plays.
+
+`forCall` numbers the pictures afresh for each chat. New references can have previews on the build
+or requested change. Repairs use the playtest. If the host cannot make a smaller view, keep the
+prepared picture or the selected frames. [`edit-source.mjs`](../src/edit-source.mjs) also gives
+Patchling and its hunk helper the same editable view of inline media in HTML, CSS and `art.js`.
+Each media token must occur exactly once before restoration. An edit that loses a file or
+duplicates a token is rejected. Opaque formats and editable data such as JSON stay intact.
 
 Python and Rust do not translate it. [`makers-page.mjs`](../src/makers-page.mjs) runs the same modules in a page and passes the host's questions on to the executor. The [protocol](../src/page-assets/makers/README.md) says what is asked, and what the executor refuses.
 

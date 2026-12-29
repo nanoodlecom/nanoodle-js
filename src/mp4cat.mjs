@@ -182,6 +182,16 @@ function parseMp4(u8, indexed){
       break;
     }
   }
+  // Indexed reads stop after the picture track. For a Game reference,
+  // check the remaining track headers without parsing any audio samples.
+  if(indexed) try {
+    const sound = traks.some(trak=>{
+      const mdia = find(walk(dv, trak.body, trak.end), "mdia");
+      const hdlr = find(walk(dv, mdia.body, mdia.end), "hdlr");
+      return hdlr.body + 12 <= hdlr.end && fourcc(dv, hdlr.body + 8)==="soun";
+    });
+    return { tracks, sound };
+  } catch { /* an unreadable sound flag does not invalidate the picture */ }
   return { tracks };
 }
 
