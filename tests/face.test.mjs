@@ -345,6 +345,19 @@ function native(bytes = plain, names = ["jawOpen", "mouthSmileLeft", "eyeBlinkLe
   return { file, id };
 }
 
+test("native targets derived from decoded coordinates are stored at glTF float precision", () => {
+  const { file, id } = native();
+  const out = faceFile(file.finish());
+  const { p, positions } = out.nodes.get(id).parts[0];
+  const pos = p.targets[0].POSITION;
+  const target = out.accessor(pos, ["VEC3"]).data;
+  assert.equal(out.g.bufferViews[out.g.accessors[pos].bufferView].byteLength, positions.length * 4);
+  assert.deepEqual(
+    [...target],
+    Array.from(positions, (v, i) => (i % 3 === 0 ? Math.fround(v * 0.05) : 0)),
+  );
+});
+
 test("named native keys keep an uploaded skin, its clips and unrelated controls intact", () => {
   const fox = readFileSync(new URL("./fixtures/fox/Fox.glb", import.meta.url));
   const { file, id } = native(fox),
@@ -370,6 +383,57 @@ test("named native keys keep an uploaded skin, its clips and unrelated controls 
   const drop = faceFile(bytes);
   drop.g.asset.extras.nanoodleFace.bindings[0][1][0] = "Hat tilt";
   assert.throws(() => readRig(drop));
+});
+
+test("nested eyelids are immune to importers broadcasting parent morph tracks to descendants", () => {
+  const file = faceFile(fitted.bytes),
+    { g } = file;
+  const { bindings } = readRig(file);
+  const [mouth, keys] = bindings.find(([i, labels]) => g.nodes[i].name === "Mouth" && labels.includes("jawOpen"));
+  const [lid] = bindings.find(([, labels]) => labels.includes("blinkLeft"));
+  const group = g.nodes.find((n) => n.children?.includes(lid));
+  group.children = group.children.filter((i) => i !== lid);
+  const spacer = g.nodes.push({ children: [lid] }) - 1;
+  g.nodes[mouth].children = [spacer];
+  const neutral = keys.map((_, i) => (i === 0 ? 0.125 : 0));
+  g.nodes[mouth].weights = neutral;
+  g.animations.push({
+    name: "Existing",
+    channels: [{ sampler: 0, target: { node: mouth, path: "weights" } }],
+    samplers: [
+      {
+        input: file.append(new Float32Array([0, 1])),
+        output: file.append(new Float32Array([...neutral, ...keys.map(() => 0.5)])),
+      },
+    ],
+  });
+  const input = file.finish(),
+    before = kit.model(input);
+  const result = bake(input),
+    after = kit.model(result.bytes);
+  const leaf = readRig(faceFile(result.bytes)).bindings[bindings.findIndex(([id]) => id === mouth)][0];
+  assert.equal(leaf, g.nodes.length);
+  const { nodes, animations } = after.json;
+  assert.equal(nodes[mouth].mesh, undefined);
+  assert.deepEqual(nodes[mouth].children, [leaf, spacer]);
+  assert.deepEqual(nodes[leaf], { mesh: g.nodes[mouth].mesh, weights: neutral });
+  assert.equal(animations.at(-2).channels[0].target.node, leaf);
+  assert.ok(animations.at(-1).channels.every((c) => !nodes[c.target.node].children));
+  for (const clip of ["Existing", "Idle"]) {
+    const pose = { clip, time: 0.31 };
+    const a = kit.pose(before, pose),
+      b = kit.pose(after, pose);
+    assert.deepEqual(a[mouth], b[leaf]);
+    assert.deepEqual(a[lid], b[lid]);
+    assert.deepEqual(a.morph.get(mouth), b.morph.get(leaf));
+  }
+  assert.ok(kit.pose(after, { speech: 0.2 }).morph.get(leaf)[keys.indexOf("jawOpen")] > 0.5);
+  assert.equal(
+    channel(after, { speech: 0.2 }, "blinkLeft"),
+    channel(kit.model(voiced.bytes), { speech: 0.2 }, "blinkLeft"),
+  );
+  const again = bake(result.bytes);
+  assert.equal(kit.model(again.bytes).json.nodes.length, nodes.length);
 });
 
 test("native visemes do not add a second jaw opening", () => {

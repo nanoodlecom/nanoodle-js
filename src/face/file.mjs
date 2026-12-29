@@ -116,6 +116,9 @@ function readFile(bytes) {
     return view;
   }
   function append(array, width = 1, target) {
+    // Decoded accessors use double precision for calculations. Store exactly
+    // the 32-bit floats declared by the GLB, including their min and max.
+    if (!(array instanceof Float32Array || array instanceof Uint16Array)) array = Float32Array.from(array);
     const count = array.length / width,
       type = width === 3 ? "VEC3" : "SCALAR";
     if (!whole(count) || !count || !array.every(Number.isFinite)) invalid("Invalid values in a face animation.");

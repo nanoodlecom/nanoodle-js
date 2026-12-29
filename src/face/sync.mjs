@@ -43,6 +43,48 @@ export function moments(cues, count = 8) {
   return selected.sort((a, b) => a.start - b.start).map((c) => ({ value: c.value, time: (c.start + c.end) / 2 }));
 }
 
+// glTF weights apply only to the target node's mesh. Some importers traverse
+// its entire subtree instead (including Three.js r180). On a head with a
+// morphing child, this can feed jaw weights to the eyelids. Give only the
+// affected meshes a separate leaf. Preserve the parent transform, body
+// animation and children, and redirect existing weight animation as well.
+function isolateNestedWeights(file, rig) {
+  const { nodes, animations } = file.g;
+  const below = new Set(),
+    moved = new Map();
+  const controls = new Set(rig.bindings.map(([id]) => id));
+  // world is in parent-first order. Visit each active node just once.
+  for (const id of [...file.world.keys()].reverse()) {
+    const node = nodes[id];
+    const nested = node.children?.some((child) => below.has(child));
+    if (nested || file.nodes.get(id)?.targets) below.add(id);
+    if (!nested || !controls.has(id)) continue;
+    if (nodes.length >= 10000) invalid("The face needs room for separate mouth and eyelid meshes.");
+    const surface = { mesh: node.mesh };
+    delete node.mesh;
+    for (const key of ["skin", "weights"])
+      if (node[key] != null) {
+        surface[key] = node[key];
+        delete node[key];
+      }
+    // Keep optional mesh instances on the surface that owns the geometry.
+    if (node.extensions?.EXT_mesh_gpu_instancing) {
+      surface.extensions = { EXT_mesh_gpu_instancing: node.extensions.EXT_mesh_gpu_instancing };
+      delete node.extensions.EXT_mesh_gpu_instancing;
+      if (!Object.keys(node.extensions).length) delete node.extensions;
+    }
+    const leaf = nodes.push(surface) - 1;
+    node.children.unshift(leaf);
+    moved.set(id, leaf);
+  }
+  if (!moved.size) return;
+  for (const row of rig.bindings) if (moved.has(row[0])) row[0] = moved.get(row[0]);
+  for (const clip of animations)
+    for (const { target } of clip.channels) {
+      if (target.path === "weights" && moved.has(target.node)) target.node = moved.get(target.node);
+    }
+}
+
 // glTF weights are SCALAR in frame-major order. Share samplers when several
 // nodes have the same channel layout and neutral values, e.g. the two lids.
 export function bakeSpeech(file, rig, { performance, poses, frame }, signal) {
@@ -85,6 +127,7 @@ export function bakeSpeech(file, rig, { performance, poses, frame }, signal) {
   }
   const peaks = moments(mouthCues).map(({ time }) => time / duration);
   clips.push({ name, samplers, channels, extras: { nanoodleFace: true, loop: false, nanoodlePoses: peaks } });
+  isolateNestedWeights(file, rig);
   Object.assign(rig, { poses, clip: name, seconds: duration });
   return { bytes: file.finish(), rig };
 }
