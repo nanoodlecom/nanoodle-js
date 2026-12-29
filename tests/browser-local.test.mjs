@@ -95,6 +95,38 @@ test("local steps run in a browser workflow without a key", { timeout: 240000 },
         assert.equal(result.type, "data:" + mime + ";base64");
       });
     }
+    for (const mode of ["stream", "automatic"]) await t.test("Combine with " + mode + " canvas capture", async () => {
+      await evaluate(mode => {
+        const canvas = HTMLCanvasElement.prototype, capture = canvas.captureStream;
+        const tracks = [];
+        let paints = 0, automatic = false;
+        window.restoreCapture = () => {
+          canvas.captureStream = capture;
+          delete window.restoreCapture;
+          return { paints, automatic, stopped: tracks.every(t => t.readyState === "ended") };
+        };
+        canvas.captureStream = function (...args) {
+          const stream = capture.apply(this, args);
+          const [track] = stream.getVideoTracks(), draw = track.requestFrame.bind(track);
+          tracks.push(track);
+          if (args[0] !== 0) automatic = true;
+          if (mode === "stream") stream.requestFrame = () => { paints++; draw(); };
+          Object.defineProperty(track, "requestFrame", { value: undefined });
+          return stream;
+        };
+      }, mode);
+      let stats;
+      try {
+        const graph = wired("combine", {}, { vid1: webm, vid2: video });
+        const result = await evaluate(runInPage, { graph, port: "video" });
+        assert.equal(result.status, "done");
+        assert.equal(result.costUsd, 0);
+        assert.match(result.type, /^data:video\/(mp4|webm);base64$/);
+      } finally { stats = await evaluate(() => window.restoreCapture()); }
+      assert.equal(stats.automatic, mode === "automatic");
+      assert.equal(stats.stopped, true);
+      if (mode === "stream") assert.ok(stats.paints > 1);
+    });
     await t.test("the output of a drawing can feed an edit, a movie and a frame reader", async () => {
       const nodes = [
         { id: "title", type: "lettering", fields: { text: "Open" } },

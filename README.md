@@ -518,6 +518,8 @@ Keep the package’s renderer assets next to their modules when bundling.
 The page can draw pictures with canvas, decode sound with Web Audio and playtest
 Game, Draw 2D and Build 3D in sandboxed frames. Rendering 3D scenes needs WebGL 2.
 Use a secure context and a browser with the relevant WebCodecs encoders for video.
+Combine and Soundtrack can fall back to MediaRecorder for other playable clips.
+In browsers without a recorder, use short H.264 MP4 clips.
 Files returned by local rendering are data URLs. Remote files need to allow the
 page to read them. A key embedded in a public page is visible to visitors.
 

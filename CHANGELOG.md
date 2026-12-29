@@ -8,6 +8,7 @@
 
 ### Fixed
 - **Game, Draw 2D and Build 3D** now run through `Workflow.run()` in a browser. They use sandboxed frames and the browser’s video decoder. The CLI still checks for sandboxed Chromium before any model call.
+- **Combine and Soundtrack** can record clips in Firefox, where the canvas stream controls frame capture. Browsers without manual frame controls capture canvas changes automatically.
 - Game, Lettering and other Chromium steps can start even when the system temporary directory is too long for a Unix socket. The runner uses a short, private directory and removes it when the browser closes.
 - On Linux the runner prefers the installed Chrome over a Playwright download so Game can use its sandbox. An explicit `NANOODLE_CHROME` path still wins and is checked before model calls.
 
