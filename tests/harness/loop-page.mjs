@@ -4,14 +4,12 @@
  * The answers come from the same functions that nanoodle-js uses without the page, so what differs is the page.
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
 import { abortReason } from "../../src/deadline.mjs";
 import { NanoodleError } from "../../src/errors.mjs";
 import { chatLimit, pickedEffort } from "../../src/makers.mjs";
 import { makerJob } from "../../src/nodes.mjs";
-import { Cdp, chromiumClosed, ENDS_WITH_US, findChromium, lockIn, REMOVE_PROFILE, waitForDevTools } from "../../src/chromium.mjs";
+import { Cdp, chromiumClosed, chromiumProfile, ENDS_WITH_US, findChromium, REMOVE_PROFILE, waitForDevTools } from "../../src/chromium.mjs";
 
 export const LOOP_PAGE = readFileSync(new URL("../../src/page-assets/makers/page.html", import.meta.url), "utf8");
 const ADDRESS = "http://makers.invalid/";
@@ -32,9 +30,9 @@ const only = (value, keys) => isRecord(value) && Object.keys(value).every((key) 
 
 /** The loop page in a Chromium that reaches nothing. → evaluate(expression), and close() */
 export async function openLoop(html, signal) {
-  const profile = mkdtempSync(join(tmpdir(), "nanoodle-loop-"));
+  const profile = await chromiumProfile("nanoodle-loop-");
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/key|token|secret|passw|credential/i.test(name)));
-  Object.assign(env, lockIn(profile));
+  env.TMPDIR = profile;
   const child = spawn(await findChromium(), ["--headless=new", ...ENDS_WITH_US.flags, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`,
     ...(process.env.NANOODLE_CHROME_NO_SANDBOX === "1" ? ["--no-sandbox"] : []), "--no-first-run", "--disable-background-networking", "--disable-gpu",
     "--host-resolver-rules=MAP * ~NOTFOUND", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "about:blank"], { env, stdio: ["ignore", "ignore", "pipe", ...ENDS_WITH_US.pipes] });

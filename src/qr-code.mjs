@@ -5,7 +5,6 @@
  */
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { headless } from "./ffmpeg.mjs";
 import { isNode } from "./http.mjs";
 import { drawnPicture, encodePngRgba, loadPixels } from "./image-ops.mjs";
 import { bytesToDataUrl } from "./media.mjs";
@@ -57,7 +56,7 @@ export function checkSides(fields, has) {
 
 /** The error of a look that lacks its browser, with the way out that needs none. */
 export function orPlain(error) {
-  if (!isNode()) return error; // plain is not drawn in a page either
+  if (!isNode()) return error;
   return new NanoodleError(`${error.message.replace(/[^.]$/, "$&.")} Or set look to plain: that QR code needs no other program, unless it lies on an SVG.`, { code: error.code });
 }
 
@@ -113,7 +112,7 @@ async function setOn({ w, h, rgba }, squares, n, place, breathe) {
 
 /** The black and white look: a PNG of 1024 × 1024 pixels, or the picture it is set on, as large and as `drawnPicture` writes it. */
 export async function plainQr(text, picture, place, { fetch, signal } = {}) {
-  const { qr, squaresFor } = await headless(() => import("./page-assets/qr/qr.mjs"));
+  const { qr, squaresFor } = await import("./page-assets/qr/qr.mjs");
   throwIfAborted(signal);
   const squares = squaresFor(qr(qrContents(text))), n = Math.sqrt(squares.length), breathe = breather(signal);
   if (picture) {

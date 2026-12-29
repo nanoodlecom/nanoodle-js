@@ -1,6 +1,8 @@
 /** Which programs a local step needs on this computer, and whether they are there. */
 import { modelId } from "./catalog.mjs";
 import { findProgram, h264Args, headless, missingProgram } from "./ffmpeg.mjs";
+import { browserLocal, inBrowserPage } from "./browser-host.mjs";
+import { canPlayInFrame } from "./game-frame.mjs";
 import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE } from "./graph.mjs";
 import { isSvgUrl } from "./media.mjs";
 import { ownSides } from "./qr-code.mjs";
@@ -55,8 +57,17 @@ const PICTURE_FIELDS = { inpaint: ["image", "mask"], model3d: ["image"] };
  *   checkRequirements. taken: the outputs that lead to another step. shrinks: whether it has to make a smaller copy of a sound that is no WAV, or parts of it. svg: the ports that are sure to get an SVG, and whether the graph holds the file
  */
 export function neededTools(type, fields, { ports, pending = new Set(), svg = new Map(), ...given }) {
+  // The same host handles the sandbox, video frames and reference pictures in a browser.
+  if (["game", "draw2d", "build3d"].includes(type) && canPlayInFrame()) return [];
+  if (browserLocal(type, fields)) return ["browser:" + type + (type === "render3d" && fields.mode === "video" ? "-video" : "")];
   const tools = NEEDS[type]?.(fields, { ...given, ports, known: (field) => !pending.has(field) }) ?? [];
   if (given.shrinks) tools.push("ffmpeg");
+  if (inBrowserPage()) {
+    // Web Audio decodes compressed samples and the sound of a video. Pictures use canvas.
+    if (given.shrinks || (["extractaudio", "videosound", "tts"].includes(type) && tools.includes("ffmpeg"))) return ["browser:audio"];
+    if (type === "decide") return [];
+    return tools;
+  }
   const drawn = ([port, from]) => (DRAWS[type] ? DRAWS[type].test(port) : NODE_TYPES[type].network && from === "file" && SENDS.test(port));
   const saved = PICTURE_FIELDS[type]?.some((port) => !ports.has(port) && isSvgUrl(fields[port]));
   return saved || [...svg].some(drawn) ? [...tools, CHROMIUM] : tools;
@@ -64,6 +75,10 @@ export function neededTools(type, fields, { ports, pending = new Set(), svg = ne
 
 /** The error that a step with the name `step` would end in without this tool, or null when it is there. */
 export async function missingTool(tool, { signal, step } = {}) {
+  if (tool.startsWith("browser:")) {
+    const { missingBrowserTool } = await import("./browser-local.mjs");
+    return missingBrowserTool(tool.slice("browser:".length));
+  }
   if (![H264, CHROMIUM, SANDBOX].includes(tool)) return (await findProgram(tool)) ? null : missingProgram(tool);
   try {
     if (tool === CHROMIUM) return (await headless(() => import("./chromium.mjs"))).missingChromium();

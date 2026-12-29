@@ -6,7 +6,7 @@ import { mixSoundtrack } from "./audio-mix.mjs";
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { ffmpeg, ffprobe, h264Args, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
-import { MAX_FRAMES } from "./graph.mjs";
+import { CLIP_PORT_RE, MAX_FRAMES, VID_PORT_RE, portIdx } from "./graph.mjs";
 import { decodePng, encodePngRgba, loadPixels, seeThrough, WITH_ALPHA } from "./image-ops.mjs";
 import { bytesToDataUrl, mediaBytes } from "./media.mjs";
 import { MP4CAT } from "./mp4cat.mjs";
@@ -354,6 +354,14 @@ export async function videoStills(url, { count = 16, side = 480, fetch, signal }
 
 /** Does a join leave out the first picture of each later clip? Yes unless the step says no. */
 export const dropsSeam = (dedup) => dedup == null || String(dedup).trim() === "" || /^(true|1)$/i.test(String(dedup).trim());
+
+/** Combine accepts vid1 and clip1. Keep every take in port order, including repeats and mixed names. */
+export function wiredClips(inp) {
+  return Object.keys(inp)
+    .filter(k => CLIP_PORT_RE.test(k) || VID_PORT_RE.test(k))
+    .sort((a, b) => portIdx(a) - portIdx(b) || a.localeCompare(b))
+    .map(k => inp[k]).filter(Boolean);
+}
 
 /**
  * Concatenate clips in order — same dispatcher shape as play.html concatVideos.

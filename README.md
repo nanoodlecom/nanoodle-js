@@ -509,6 +509,21 @@ Wire `slice-3d.sheet` to `sprite-stack-render.sheet`. The slicer reads GLB, glTF
 file, and uncompressed Gaussian PLY.
 [All settings](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#local-media).
 
+## Run a workflow in a browser
+
+Import `Workflow` from `nanoodle/browser` in a web page and pass the saved graph to
+`Workflow.fromJSON(graph)`. Call `await workflow.run()` as in the library quickstart.
+Keep the package’s renderer assets next to their modules when bundling.
+
+The page can draw pictures with canvas, decode sound with Web Audio and playtest
+Game, Draw 2D and Build 3D in sandboxed frames. Rendering 3D scenes needs WebGL 2.
+Use a secure context and a browser with WebCodecs support for your video.
+For browser editing, prefer H.264 video with AAC audio in an MP4 file.
+Combine and Soundtrack can fall back to MediaRecorder for other playable clips.
+In browsers without a recorder, use short H.264 MP4 clips.
+Files returned by local rendering are data URLs. Remote files need to allow the
+page to read them. A key embedded in a public page is visible to visitors.
+
 ## Use it as an agent skill
 
 An agent skill combines the saved graph with instructions for a coding

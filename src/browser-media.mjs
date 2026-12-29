@@ -261,7 +261,7 @@ export async function browserStills(url, { count = 16, side = 480, signal } = {}
 /** Paint one prepared clip onto the shared recording canvas, fitting the first
  * clip's aspect ratio without stretching the next shot. The editor can start a
  * decoded audio buffer here. The player mixes audio from the element directly. */
-function recordCanvasClip(video, ctx, track, { skipFirst, onFirstFrame, signal } = {}) {
+function recordCanvasClip(video, ctx, requestFrame, { skipFirst, onFirstFrame, signal } = {}) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const { width, height } = ctx.canvas;
@@ -284,7 +284,7 @@ function recordCanvasClip(video, ctx, track, { skipFirst, onFirstFrame, signal }
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, width, height);
       ctx.drawImage(video, (width-w)/2, (height-h)/2, w, h);
-      track.requestFrame();
+      requestFrame?.();
     };
     const next = (_, metadata) => {
       if (finished) return;
@@ -348,15 +348,22 @@ async function verifiedVideoUrl(blob, signal) {
 
 /** Join preloaded clips in real time. A silent keep-alive on the destination
  * guarantees the audio clock runs even across shots with no soundtrack. */
-export async function recordCombinedVideo(clips, { mime, destination, buffers, dedup, onProgress, signal }) {
+export async function recordCombinedVideo(clips, { mime, destination, buffers, loop = false, dedup, onProgress, signal }) {
   signal?.throwIfAborted();
   const canvas = document.createElement("canvas");
   canvas.width = clips[0].videoWidth;
   canvas.height = clips[0].videoHeight;
   const ctx = canvas.getContext("2d", { alpha:false });
   if (!ctx || !canvas.captureStream) throw new Error("This browser can’t record a canvas.");
-  const stream = canvas.captureStream(0);
-  const track = stream.getVideoTracks()[0];
+  let stream = canvas.captureStream(0);
+  // Firefox exposes requestFrame on the stream, Chromium on the track.
+  // Without either method, let canvas changes drive the capture.
+  const [track] = stream.getVideoTracks();
+  const requestFrame = track?.requestFrame?.bind(track) ?? stream.requestFrame?.bind(stream);
+  if (!requestFrame) {
+    for (const t of stream.getTracks()) t.stop();
+    stream = canvas.captureStream();
+  }
   let recorder;
   try {
     const audio = destination?.stream.getAudioTracks()[0];
@@ -376,12 +383,13 @@ export async function recordCombinedVideo(clips, { mime, destination, buffers, d
       const onFirstFrame = buffers?.[i] && audio ? () => {
         source = destination.context.createBufferSource();
         source.buffer = buffers[i];
+        source.loop = loop;
         source.connect(destination);
         source.start();
       } : null;
       try {
-        await recordCanvasClip(video, ctx, track, { skipFirst:dedup && i > 0, onFirstFrame, signal });
-      } finally { source?.disconnect(); }
+        await recordCanvasClip(video, ctx, requestFrame, { skipFirst:dedup && i > 0, onFirstFrame, signal });
+      } finally { source?.stop(); source?.disconnect(); }
       if (failure) throw failure;
     }
     recorder.stop();
