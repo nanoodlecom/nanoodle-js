@@ -292,6 +292,7 @@ export function makerJob(type, n, inp, ctx) {
   return {
     job: {
       type, model, prompt: promptOf(n, inp), rounds: jsNumber(n.fields.rounds), effort: n.fields.reasoningEffort, sees: chatModelCan(ctx.catalog, model, "vision"),
+      ...(type === "lipsync3d" && { take: n.fields.take, strength: n.fields.strength, expression: n.fields.expression, blink: n.fields.blink, dialogue: n.fields.dialogue, cues: n.fields.cues }),
       ...(type === "animated" && { clip: n.fields.clip, duration: n.fields.duration, loop: n.fields.loop }),
       ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
     },
@@ -662,6 +663,8 @@ const STEPS = {
   /** A model builds an animated 3D model as code, or adds to a wired one, sees it, and improves it. */
   build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
   /** A model edits keyframes for a GLB. Chromium checks the exported clip. */
+  facerig: (n, inp, ctx) => runMaker("facerig", n, inp, ctx),
+  lipsync3d: (n, inp, ctx) => runMaker("lipsync3d", n, inp, ctx),
   animated: (n, inp, ctx) => runMaker("animated", n, inp, ctx),
 
   async motiondirector(n, inp, ctx) {

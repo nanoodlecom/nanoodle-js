@@ -122,6 +122,24 @@ export function stageKit() {
     (json.nodes || []).forEach((n, i) => (n.children || []).forEach((c) => { nodes[c].parent = i; }));
     const order = [], visit = (i) => { order.push(i); (json.nodes[i].children || []).forEach(visit); };
     (json.scenes?.[json.scene || 0]?.nodes || nodes.map((_, i) => i).filter((i) => nodes[i].parent < 0)).forEach(visit);
+    let morphSize = 0;
+    function morphs(p, count, i) {
+      const targets = p.targets || [];
+      if (!targets.length) return null;
+      if (targets.length > 128 || (morphSize += targets.length * count * 3) > 24000000)
+        throw new Error("kit3d: too many morph targets");
+      const n = nodes[i], w = json.nodes[i].weights ?? json.meshes[n.mesh].weights ?? Array(targets.length).fill(0);
+      if (w.length !== targets.length || !w.every(Number.isFinite) || n.morph && n.morph.length !== w.length)
+        throw new Error("kit3d: invalid morph weights");
+      n.morph = w;
+      const delta = id => {
+        if (id == null) return null;
+        const a = json.accessors[id];
+        if (a.type !== "VEC3" || a.count !== count) throw new Error("kit3d: invalid morph data");
+        return read(id);
+      };
+      return targets.map(t => ({ pos: delta(t.POSITION), nor: delta(t.NORMAL) }));
+    }
     const parts = [];
     for (const i of order) for (const p of json.meshes?.[nodes[i].mesh]?.primitives || []) {
       if ((p.mode ?? 4) !== 4 || p.attributes.POSITION == null) continue;
@@ -129,7 +147,7 @@ export function stageKit() {
       const m = json.materials?.[p.material] || {}, pbr = m.pbrMetallicRoughness || {}, map = pbr.baseColorTexture || m.extensions?.KHR_materials_pbrSpecularGlossiness?.diffuseTexture, a = p.attributes;
       let color = a.COLOR_0 != null ? read(a.COLOR_0) : null;
       if (color && json.accessors[a.COLOR_0].type === "VEC3") color = Float32Array.from({ length: count * 4 }, (_, k) => (k % 4 === 3 ? 1 : color[floor(k / 4) * 3 + k % 4]));
-      parts.push({ node: i, pos, idx, nor: a.NORMAL != null ? read(a.NORMAL) : smooth(pos, idx), uv: map && a["TEXCOORD_" + (map.texCoord || 0)] != null ? read(a["TEXCOORD_" + (map.texCoord || 0)]) : null, color,
+      parts.push({ node: i, pos, idx, morphs: morphs(p, count, i), nor: a.NORMAL != null ? read(a.NORMAL) : smooth(pos, idx), uv: map && a["TEXCOORD_" + (map.texCoord || 0)] != null ? read(a["TEXCOORD_" + (map.texCoord || 0)]) : null, color,
         joints: nodes[i].skin != null && a.JOINTS_0 != null ? Float32Array.from(read(a.JOINTS_0)) : null, weights: a.WEIGHTS_0 != null ? read(a.WEIGHTS_0) : null,
         look: { color: pbr.baseColorFactor || [1, 1, 1, 1], metal: pbr.metallicFactor ?? (pbr.metallicRoughnessTexture ? 0 : 1), rough: pbr.roughnessFactor ?? 1, glow: (m.emissiveFactor || [0, 0, 0]).map((v) => v * (m.extensions?.KHR_materials_emissive_strength?.emissiveStrength ?? 1)),
           picture: picture(map), alpha: m.alphaMode || "OPAQUE", cut: m.alphaCutoff ?? .5, both: !!m.doubleSided } });
@@ -138,9 +156,11 @@ export function stageKit() {
     const clipNames = new Set();
     const clips = (json.animations || []).map((a, i) => {
       let seconds = 0;
-      const tracks = a.channels.filter((c) => c.target.node != null && /^(translation|rotation|scale)$/.test(c.target.path)).map((c) => {
-        const s = a.samplers[c.sampler], times = read(s.input), values = read(s.output), w = c.target.path === "rotation" ? 4 : 3; seconds = max(seconds, times[times.length - 1] || 0);
-        return { node: c.target.node, path: c.target.path, times, w, step: s.interpolation === "STEP", values: s.interpolation === "CUBICSPLINE" ? Float32Array.from({ length: times.length * w }, (_, k) => values[(floor(k / w) * 3 + 1) * w + k % w]) : values };
+      const tracks = a.channels.filter((c) => c.target.node != null && /^(translation|rotation|scale|weights)$/.test(c.target.path)).map((c) => {
+        const s = a.samplers[c.sampler], times = read(s.input), values = read(s.output), w = c.target.path === "weights" ? nodes[c.target.node]?.morph?.length : c.target.path === "rotation" ? 4 : 3;
+        if (!w || c.target.path === "weights" && values.length !== w * times.length * (s.interpolation === "CUBICSPLINE" ? 3 : 1)) throw new Error("kit3d: invalid animation weights");
+        seconds = max(seconds, times[times.length - 1] || 0);
+        return { node: c.target.node, path: c.target.path, times, w, step: s.interpolation === "STEP", cubic: c.target.path === "weights" && s.interpolation === "CUBICSPLINE", values: c.target.path !== "weights" && s.interpolation === "CUBICSPLINE" ? Float32Array.from({ length: times.length * w }, (_, k) => values[(floor(k / w) * 3 + 1) * w + k % w]) : values };
       });
       // The selector and pose() use labels. Distinguish an unnamed or repeated
       // clip without changing any of the original animation records.
@@ -153,6 +173,18 @@ export function stageKit() {
       return { name, seconds: seconds || 1, loop: a.extras?.loop !== false, tracks, peaks };
     });
     const made = { nodes, order, parts: joined(nodes, order, parts, clips), skins, clips, json, bin: file.bin, triangles: parts.reduce((n, p) => n + p.idx.length / 3, 0), names: nodes.map((n) => n.name).filter(Boolean) };
+    const rig = json.asset?.extras?.nanoodleFace;
+    if (rig?.version === 1 && Array.isArray(rig.bindings)) {
+      const keys = new Set();
+      for (const [id, labels] of rig.bindings) {
+        if (!Array.isArray(labels) || labels.length !== nodes[id]?.morph?.length) throw new Error("kit3d: invalid face controls");
+        nodes[id].controls = labels;
+        for (const key of labels) if (typeof key === "string") keys.add(key);
+      }
+      const line = clips.find(c => c.name === rig.clip && c.tracks.some(t => t.path === "weights"));
+      made.face = { version: 1, front: rig.front, controls: [...keys], gestures: Object.keys(rig.poses || {}),
+        ...(line && { clip: line.name, seconds: line.seconds }) };
+    }
     Object.assign(made, bounds(made)); if (typeof source === "string") { files.set(source, made); made.source = source; } return made;
   }
 
@@ -162,7 +194,7 @@ export function stageKit() {
     for (const i of order) { const n = nodes[i], local = n.matrix || trs(n.t, n.r, n.s); world[i] = n.parent >= 0 ? mul(world[n.parent], local) : local; carrier[i] = moves.has(i) ? i : n.parent >= 0 ? carrier[n.parent] : -1; here[i] = moves.has(i) ? IDENT : n.parent >= 0 ? mul(here[n.parent], local) : local; }
     let root = -1; const out = [], groups = new Map();
     for (const p of parts) {
-      if (p.joints) { out.push(p); continue; }
+      if (p.joints || p.morphs) { out.push(p); continue; }
       const c = carrier[p.node], { picture, ...plain } = p.look, key = [c, picture ? parts.findIndex((q) => q.look.picture === picture) : "", !!p.uv, !!p.color, JSON.stringify(plain)].join("|"), blend = p.look.alpha === "BLEND"; // see-through parts are sorted one by one
       if (!groups.has(key) || blend) { const g = []; groups.set(key, g); out.push(g); g.carrier = c; } groups.get(key).push(p);
     }
@@ -178,22 +210,70 @@ export function stageKit() {
     });
   }
 
+  // Pose data is per actor. A second actor can use the same model at another
+  // time, or wink while the first actor speaks.
+  function facial(m, face) {
+    if (!face || !m.face) return null;
+    const manual = new Map(), poses = m.json.asset.extras.nanoodleFace.poses;
+    const clamp = v => Number.isFinite(v) ? min(1, max(0, v)) : 0;
+    const active = m.face.gestures.filter(name => Object.hasOwn(face, name) && poses[name] && typeof poses[name] === "object");
+    const mouth = name => /^(aa|ee|ih|oh|ou|mbp|fv|ss|sh|l|dd|rr)$/.test(name);
+    const total = names => names.reduce((s, name) => s + clamp(face[name]), 0);
+    const seal = active.includes("mbp") ? clamp(face.mbp) : 0;
+    const lips = total(active.filter(name => mouth(name) && name !== "mbp"));
+    const mood = total(active.filter(name => !mouth(name) && name !== "blink"));
+    // Cross-fade competing shapes. A full M/B/P must close even if an
+    // open vowel was left active. The last layer can close either eye.
+    for (const name of active) {
+      if (name === "blink") continue;
+      const gain = clamp(face[name]) * (name === "mbp" ? 1 : mouth(name)
+        ? min(1, (1 - seal) / max(1e-8, lips)) : 1 / max(1, mood));
+      for (const [key, v] of Object.entries(poses[name]))
+        manual.set(key, clamp((manual.get(key) || 0) + gain * clamp(v)));
+    }
+    if (active.includes("blink")) for (const [key, v] of Object.entries(poses.blink))
+      manual.set(key, max(manual.get(key) || 0, clamp(face.blink) * clamp(v)));
+    for (const key of m.face.controls) if (Object.hasOwn(face, key) && !active.includes(key)) manual.set(key, clamp(face[key]));
+    return manual;
+  }
+  function sample(k,t) {
+    let lo = 0, hi = k.times.length;
+    while (lo < hi) { const at = (lo + hi) >>> 1; if (k.times[at] <= t) lo = at + 1; else hi = at; }
+    const a = max(0, lo - 1), b = min(k.times.length - 1, lo), span = k.times[b] - k.times[a];
+    const u = k.step || span <= 0 ? 0 : min(1, max(0, (t - k.times[a]) / span));
+    const row = (i, part = 1) => { const j = (k.cubic ? i * 3 + part : i) * k.w; return Array.from(k.values.subarray(j, j+k.w)); };
+    const left = row(a);
+    if (!u) return left;
+    const right = row(b);
+    if (k.path === "rotation") return slerp(left, right, u);
+    if (!k.cubic) return left.map((x,i) => x + u * (right[i] - x));
+    const out = row(a,2), into = row(b,0), q = u*u, r = q*u;
+    return left.map((x,i) => (2*r-3*q+1)*x + (r-2*q+u)*span*out[i] + (3*q-2*r)*right[i] + (r-q)*span*into[i]);
+  }
   /** Where every node is at one moment of a clip. Two clips can be blended. */
-  function pose(m, { clip, time = 0, loop: asked, from, blend = 1 } = {}) {
-    const moved = (name, t) => {
-      const c = name == null ? null : m.clips.find((x) => x.name === name) || null, out = new Map(); if (!c) return out; const loop = asked ?? c.loop;
+  function pose(m, { clip, time = 0, loop: asked, from, blend = 1, face, speech } = {}) {
+    const moved = (name, t, once = false) => {
+      const c = name == null ? null : m.clips.find((x) => x.name === name) || null, out = new Map(); if (!c) return out; const loop = once ? false : asked ?? c.loop;
       t = loop ? ((t % c.seconds) + c.seconds) % c.seconds : min(max(0, t), c.seconds);
       for (const k of c.tracks) {
-        const n = k.times.length; let hi = 0; while (hi < n && k.times[hi] <= t) hi++;
-        const a = max(0, hi - 1), b = min(n - 1, hi), span = k.times[b] - k.times[a], u = k.step || span <= 0 ? 0 : min(1, max(0, (t - k.times[a]) / span)), v = (i) => Array.from(k.values.subarray(i * k.w, i * k.w + k.w));
-        if (!out.has(k.node)) out.set(k.node, {}); out.get(k.node)[k.path] = u === 0 ? v(a) : k.w === 4 ? slerp(v(a), v(b), u) : v(a).map((x, i) => x + u * (v(b)[i] - x));
+        if (!out.has(k.node)) out.set(k.node, {}); out.get(k.node)[k.path] = sample(k,t);
       }
       return out;
     };
     const now = moved(clip, time), before = from && blend < 1 ? moved(from.clip, from.time || 0) : null, world = new Array(m.nodes.length).fill(IDENT);
+    const speaking = m.face?.clip && Number.isFinite(speech) ? moved(m.face.clip, speech, true) : null;
+    const manual = facial(m, face);
     for (const i of m.order) {
       const n = m.nodes[i], a = now.get(i), b = before?.get(i); let local;
-      if (n.matrix && !a && !b) local = n.matrix; else {
+      if (n.morph) {
+        let values = a?.weights || n.morph;
+        if (before) values = (b?.weights || n.morph).map((v,j) => v + blend * (values[j] - v));
+        const voice = speaking?.get(i)?.weights;
+        if (voice && n.controls) values = values.map((v,j) => n.controls[j] ? voice[j] : v);
+        if (manual && n.controls) values = values.map((v,j) => manual.get(n.controls[j]) ?? v);
+        (world.morph ??= new Map()).set(i, values);
+      }
+      if (n.matrix) local = n.matrix; else {
         let [t, r, s] = [a?.translation || n.t, a?.rotation || n.r, a?.scale || n.s];
         if (before) { const [t0, r0, s0] = [b?.translation || n.t, b?.rotation || n.r, b?.scale || n.s], mix = (x, y) => x.map((v, k) => v + blend * (y[k] - v)); t = mix(t0, t); s = mix(s0, s); r = slerp(r0, r, blend); }
         local = trs(t, r, s);
@@ -203,12 +283,34 @@ export function stageKit() {
     return world;
   }
   const bones = (m, world, skin) => m.skins[skin].joints.map((j, i) => mul(world[j], m.skins[skin].inverse[i]));
+  // Morph in mesh space, before the skin. Cache just one pose per primitive,
+  // including for the depth pass. Do not allocate a GL buffer on each frame.
+  const morphCache = new WeakMap();
+  function shape(p, weights) {
+    if (!p.morphs || !weights) return p;
+    let pose = morphCache.get(p);
+    if (pose && weights.every((x,i) => x === pose.last[i])) return pose;
+    if (!pose) {
+      pose = { pos: new Float32Array(p.pos.length), nor: new Float32Array(p.nor.length), revision: 0 };
+      morphCache.set(p, pose);
+    }
+    pose.last = [...weights]; pose.revision++;
+    pose.pos.set(p.pos); pose.nor.set(p.nor);
+    for (let i=0;i<weights.length;i++) {
+      const v = weights[i], t = p.morphs[i];
+      if (!v) continue;
+      if (t.pos) for (let j=0;j<t.pos.length;j++) pose.pos[j] += v * t.pos[j];
+      if (t.nor) for (let j=0;j<t.nor.length;j++) pose.nor[j] += v * t.nor[j];
+    }
+    return pose;
+  }
   function* points(m, world, samples = Infinity) { // every corner as it stands in this pose
     for (const p of m.parts) {
       const b = p.joints && bones(m, world, m.nodes[p.node].skin);
-      const stride = max(1, floor(p.pos.length / 3 / samples));
+      const pos = shape(p, world.morph?.get(p.node)).pos;
+      const stride = max(1, floor(pos.length / 3 / samples));
       for (let i = 0; i < p.pos.length / 3; i += stride) {
-        const v = [p.pos[i * 3], p.pos[i * 3 + 1], p.pos[i * 3 + 2]];
+        const v = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
         if (!b) { yield at(world[p.node], v); continue; }
         const o = [0, 0, 0]; for (let k = 0; k < 4; k++) { const w = p.weights[i * 4 + k]; if (w) { const q = at(b[p.joints[i * 4 + k]], v); for (let r = 0; r < 3; r++) o[r] += w * q[r]; } } yield o;
       }
@@ -253,12 +355,21 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
     for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0); gl.drawBuffers([gl.NONE]); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     const boneMap = gl.createTexture(), ready = new WeakMap(), maps = new WeakMap();
-    function upload(part) {
-      if (ready.has(part)) return ready.get(part);
+    function upload(part, weights) {
+      const known = ready.get(part), geometry = shape(part, weights);
+      if (known) {
+        if (known.revision !== geometry.revision) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, known.buffers[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, geometry.pos);
+          gl.bindBuffer(gl.ARRAY_BUFFER, known.buffers[1]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, geometry.nor);
+          known.revision = geometry.revision;
+        }
+        return known.vao;
+      }
+      const buffers = [];
       const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-      const put = (slot, data, size, otherwise) => { if (!data) { gl.disableVertexAttribArray(slot); gl.vertexAttrib4f(slot, ...otherwise); return; } gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, data instanceof Float32Array ? data : Float32Array.from(data), gl.STATIC_DRAW); gl.enableVertexAttribArray(slot); gl.vertexAttribPointer(slot, size, gl.FLOAT, false, 0, 0); };
-      put(0, part.pos, 3); put(1, part.nor, 3); put(2, part.uv, 2, [0, 0, 0, 0]); put(3, part.color, 4, [1, 1, 1, 1]); put(4, part.joints, 4, [0, 0, 0, 0]); put(5, part.weights, 4, [1, 0, 0, 0]);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, part.idx, gl.STATIC_DRAW); ready.set(part, vao); return vao;
+      const put = (slot, data, size, otherwise) => { if (!data) { gl.disableVertexAttribArray(slot); gl.vertexAttrib4f(slot, ...otherwise); return; } gl.bindBuffer(gl.ARRAY_BUFFER, buffers[slot] = gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, data instanceof Float32Array ? data : Float32Array.from(data), gl.STATIC_DRAW); gl.enableVertexAttribArray(slot); gl.vertexAttribPointer(slot, size, gl.FLOAT, false, 0, 0); };
+      put(0, geometry.pos, 3); put(1, geometry.nor, 3); put(2, part.uv, 2, [0, 0, 0, 0]); put(3, part.color, 4, [1, 1, 1, 1]); put(4, part.joints, 4, [0, 0, 0, 0]); put(5, part.weights, 4, [1, 0, 0, 0]);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, part.idx, gl.STATIC_DRAW); ready.set(part, { vao, buffers, revision: geometry.revision }); return vao;
     }
     function pictureOf(image) {
       if (image?.getContext) { // a canvas: its picture changes from frame to frame
@@ -275,7 +386,7 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
     let last = IDENT;
     /**
      * scene: { eye, look, fov, flat (a flat view this many units tall), sky: "#hex" | [top, bottom] | null, sun: { from, color, power }, light: "#hex" | [above, below],
-     *   fog: { color, near, far }, shadows, shadowSize, screens: [{ picture, at, turn, scale, size: [w, h], tint, alpha, hide }], things: [{ model, at, turn, scale, clip, time, loop, from, blend, tint, alpha, hide }] }
+     *   fog: { color, near, far }, shadows, shadowSize, screens: [{ picture, at, turn, scale, size: [w, h], tint, alpha, hide }], things: [{ model, at, turn, scale, clip, time, loop, from, blend, face, speech, tint, alpha, hide }] }
      */
     function draw(scene = {}) {
       for (const thing of scene.things || []) if (thing?.model?.source && !thing.hide) drawn.add(thing.model.source);
@@ -289,15 +400,15 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
       const jobs = []; for (const thing of scene.things || []) {
         if (!thing || thing.hide || !thing.model) continue; const m = thing.model, place = trs(thing.at || [0, 0, 0], quat(thing.turn), scaleOf(thing.scale)), world = pose(m, thing), skins = new Map();
         for (const part of m.parts) { const skin = part.joints ? m.nodes[part.node].skin : null; if (skin != null && !skins.has(skin)) skins.set(skin, Float32Array.from(bones(m, world, skin).flat())); const clear = part.look.alpha === "BLEND" || (thing.alpha ?? 1) < 1, where = skin == null ? mul(place, world[part.node]) : place;
-          jobs.push({ part, thing, where, bones: skins.get(skin), clear, away: clear ? hypot(...sub([where[12], where[13], where[14]], eye)) : 0 }); }
+          jobs.push({ part, thing, where, weights: world.morph?.get(part.node), bones: skins.get(skin), clear, away: clear ? hypot(...sub([where[12], where[13], where[14]], eye)) : 0 }); }
       }
       for (const s of scene.screens || []) if (s && !s.hide && s.picture) {
         const [w, h] = s.size || [1.6, .9], where = mul(trs(s.at || [0, 0, 0], quat(s.turn), scaleOf(s.scale)), [w, 0, 0, 0, 0, h, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), clear = (s.alpha ?? 1) < 1;
         jobs.push({ part: PANE, thing: s, where, picture: s.picture, clear, away: clear ? hypot(...sub([where[12], where[13], where[14]], eye)) : 0 });
       }
       jobs.sort((a, b) => a.clear - b.clear || b.away - a.away); gl.useProgram(program); gl.enable(gl.DEPTH_TEST); gl.uniform1i(u.uMap, 0); gl.uniform1i(u.uShadow, 1); gl.uniform1i(u.uBones, 2); gl.uniformMatrix4fv(u.uSun, false, sunView);
-      const pass = (shade) => { for (const { part, thing, where, bones: b, clear, picture } of jobs) {
-        if (!shade && clear) continue; const k = part.look; gl.bindVertexArray(upload(part)); gl.uniformMatrix4fv(u.uModel, false, where); gl.uniform1i(u.uSkin, b ? 1 : 0);
+      const pass = (shade) => { for (const { part, thing, where, bones: b, clear, picture, weights } of jobs) {
+        if (!shade && clear) continue; const k = part.look; gl.bindVertexArray(upload(part, weights)); gl.uniformMatrix4fv(u.uModel, false, where); gl.uniform1i(u.uSkin, b ? 1 : 0);
         if (b) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, boneMap); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 4, b.length / 16, 0, gl.RGBA, gl.FLOAT, b); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); }
         gl.activeTexture(gl.TEXTURE0); const map = pictureOf(picture || k.picture); gl.bindTexture(gl.TEXTURE_2D, map); gl.uniform1i(u.uHasMap, map ? 1 : 0); gl.uniform1i(u.uShine, picture ? 1 : 0); gl.uniform4f(u.uColor, k.color[0], k.color[1], k.color[2], k.color[3] * (thing.alpha ?? 1)); gl.uniform3fv(u.uTint, rgb(thing.tint)); gl.uniform3fv(u.uGlow, k.glow); gl.uniform1f(u.uMetal, k.metal); gl.uniform1f(u.uRough, k.rough); gl.uniform1f(u.uCut, k.alpha === "MASK" ? k.cut : 0); gl.uniform1f(u.uSolid, clear ? 1 : 0);
         if (k.both || !shade) gl.disable(gl.CULL_FACE); else { gl.enable(gl.CULL_FACE); const d = where[0] * (where[5] * where[10] - where[6] * where[9]) - where[4] * (where[1] * where[10] - where[2] * where[9]) + where[8] * (where[1] * where[6] - where[2] * where[5]); gl.frontFace(d < 0 ? gl.CW : gl.CCW); }
