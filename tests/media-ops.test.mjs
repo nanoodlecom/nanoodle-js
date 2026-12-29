@@ -184,11 +184,14 @@ test("a join of clips with different frame rates keeps the last picture and the 
   assert.ok(Math.abs(seconds(video) - 2) < 0.01);
 });
 
-test("a soundtrack can be laid under a video whose size H.264 cannot store", needsFfmpeg, async () => {
-  const odd = bytesToDataUrl(await made("a.mkv", ["-f", "lavfi", "-i", "color=red:s=40x20:r=5:d=1,format=yuv444p,crop=33:17", "-c:v", "ffv1", "OUT"]), "video/x-matroska");
+test("Soundtrack pads an odd-sized clip when MP4 requires H.264 encoding", needsFfmpeg, async () => {
+  // FFmpeg 8 can copy FFV1 into MP4. Use the Rust test's HuffYUV input to force the conversion.
+  const odd = bytesToDataUrl(await made("a.avi", ["-f", "lavfi", "-i", "color=red:s=40x20:r=5:d=1",
+    "-vf", "scale=33:17,setsar=1", "-c:v", "huffyuv", "-pix_fmt", "rgb24", "OUT"]), "video/x-msvideo");
   const out = await muxSoundtrack(odd, bytesToDataUrl(encodeWavMono(new Float32Array(16000), 16000), "audio/wav"));
   const video = tracks(out).find((t) => t.kind === "video");
-  assert.deepEqual([video.width, video.height], [34, 18]);
+  assert.deepEqual([video.width, video.height, video.samples.length], [34, 18, 5]);
+  assert.equal(String.fromCharCode(...video.codecCfg.subarray(4, 8)), "avcC");
 });
 
 /* ---- frames ---- */
