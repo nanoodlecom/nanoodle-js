@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { buildGame, GAME_REPAIR_MODEL } from "../src/game.mjs";
-import { gameReferences, patchPictures, previewSheet } from "../src/game-references.mjs";
-import { gameSource } from "../src/game-source.mjs";
+import { patchPictures } from "../src/asset-references.mjs";
+import { gameReferences, previewSheet } from "../src/game-references.mjs";
+import { editableSource } from "../src/edit-source.mjs";
 import { bytesToDataUrl, dataUrlBytes } from "../src/media.mjs";
 import { writeNote } from "../src/png-note.mjs";
 import { spriteKit } from "../src/sprite-kit.mjs";
@@ -22,11 +23,16 @@ test("the model sees named, numbered views of files, with only the playtest repe
     clips: { video: jpeg("stills") }, three: { words: '- art.model: "Blink" (0.5 s, once)', look: jpeg("poses") }, kit3d: "Use kit3d.",
     play: async (html, method) => {
       assert.equal(method, "survey");
-      assert.ok(!html.includes(art.model) && !html.includes(art.video) && !html.includes(art.audio));
+      assert.ok(!html.includes(art.model) && !html.includes(art.video));
+      if (html.includes(art.audio)) {
+        assert.ok(!html.includes(art.image3), "sound runs separately from picture analysis");
+        return {};
+      }
       return { image: { width: 1, height: 1 }, image3: { width: 16, height: 16, preview } };
     },
   };
-  const { forCall: present } = await references(job);
+  const { forCall: present, artInfo } = await references(job);
+  assert.deepEqual(artInfo.image3.animation.durations, [.1, .1, .1]);
   const change = present("change", screenshot);
   assert.deepEqual(change.urls, [screenshot, preview, job.clips.video, job.three.look]);
   assert.equal(change.playtest, "picture 1");
@@ -74,7 +80,9 @@ test("GIF and WebP timing follows the playable file even when the provider accep
     assert.deepEqual(Object.keys(previews), ["image", "image2"]);
     return { image: { width: 23, height: 17 }, image2: { width: 8, height: 8, preview } };
   };
-  const { forCall } = await references({ art, images, play });
+  const { forCall, artInfo } = await references({ art, images, play });
+  assert.deepEqual(artInfo.image.animation.durations, [.1, .1]);
+  assert.deepEqual(artInfo.image2.animation.durations, [.1, .1]);
   const build = forCall("build");
   assert.deepEqual(build.urls, [PNG_DATA_URL, preview, cut]);
   for (const { text } of [build, forCall("repair")]) {
@@ -120,6 +128,21 @@ test("a speaking rig sends public controls and checks without the character, voi
   assert.match(sent[1], /FAIL.*the canvas is painted/);
 });
 
+test("an independently wired backdrop stays visible while the voice, face and playtest stay private", async () => {
+  const art = { image: PNG_DATA_URL, model: data("model/gltf-binary"), audio: data("audio/wav") };
+  const three = { face: true, speech: true, words: "face controls", look: screenshot };
+  const { forCall, artInfo } = await references({ art, images: { image: PNG_DATA_URL }, three, play: async (html) => {
+    assert.doesNotMatch(html, /YWJjYWJj|data:audio|data:model/);
+    return { image: { width: 1, height: 1 } };
+  } });
+  assert.ok(!artInfo.audio);
+  const change = forCall("change", screenshot);
+  assert.deepEqual(change.urls, [PNG_DATA_URL]);
+  assert.match(change.text, /art.image: 1 × 1 px, picture 1/);
+  assert.equal(change.playtest, "");
+  assert.deepEqual(forCall("repair", screenshot).urls, []);
+});
+
 test("a PNG brings its visible pixels and a checked sprite layout, never the embedded program or its photos", async () => {
   const code = JSON.stringify({ code: "do not include the script", art: { image: data("image/png") } });
   const drawing = writeNote(dataUrlBytes(PNG_DATA_URL).bytes, "nanoodle", code);
@@ -161,7 +184,7 @@ test("the sprite helper loads once and draws the right row, repeated frames and 
 test("inline media round trips byte for byte without hiding an opaque game format or colliding with game text", () => {
   const raw = "data:application/json;base64," + Buffer.from(JSON.stringify({ keys: [0, 1, 2] })).toString("base64");
   const page = '<p>NANOODLE_MEDIA_1__</p>\n<style>body{background:url(' + data("image/png") + ')}</style>\n<script>let x = "' + data("audio/wav") + '", keys = "' + raw + '"</script>';
-  const source = gameSource(page);
+  const source = editableSource(page);
   assert.ok(source.text.length < 512);
   assert.match(source.text, /^<p>NANOODLE_MEDIA_1__<\/p>/);
   assert.ok(source.text.includes(raw));
@@ -170,9 +193,9 @@ test("inline media round trips byte for byte without hiding an opaque game forma
   for (const changed of ["", token + token, "missing", token.replace("1__", "99__")]) {
     assert.equal(source.restore(source.text.replace(token, changed)), null);
   }
-  assert.equal(gameSource(raw).text, raw);
+  assert.equal(editableSource(raw).text, raw);
   const multiline = '<img src="data:image/gif;base64,YWJj\r\n  YWJj\n YQ==">';
-  const inline = gameSource(multiline);
+  const inline = editableSource(multiline);
   assert.equal(inline.text, '<img src="NANOODLE_MEDIA_1__">');
   assert.equal(inline.restore(inline.text), multiline);
 });

@@ -3,15 +3,17 @@
 const tag = (bytes, at, n) => String.fromCharCode(...bytes.subarray(at, at + n));
 
 function gif(bytes, view) {
+  const durations = [];
   const palette = (flags) => flags & 128 ? 6 << (flags & 7) : 0;
   let at = 13 + palette(bytes[10]), frames = 0, plays = 1, delay = 0, ticks = 0;
   while (at < bytes.length) {
     const kind = bytes[at++];
-    if (kind === 0x3b) return frames > 1 ? { format: "GIF", frames, plays, seconds: ticks / 100 } : null;
+    if (kind === 0x3b) return frames > 1 ? { format: "GIF", frames, plays, durations, seconds: ticks / 100 } : null;
     if (kind === 0x2c) { // image descriptor, optional local palette, LZW code size
       at += 10 + palette(bytes[at + 8]);
       frames++;
       ticks += delay;
+      if (frames <= 256) durations.push(delay / 100);
       delay = 0;
     } else if (kind === 0x21) {
       const type = bytes[at++];
@@ -31,6 +33,7 @@ function gif(bytes, view) {
 }
 
 function webp(bytes, view) {
+  const durations = [];
   const end = view.getUint32(4, true) + 8;
   if (end > bytes.length) return null;
   let at = 12, frames = 0, plays, ms = 0;
@@ -42,11 +45,13 @@ function webp(bytes, view) {
     if (kind === "ANMF") {
       if (size < 16 || plays === undefined) return null;
       frames++;
-      ms += view.getUint16(at + 12, true) + bytes[at + 14] * 65536;
+      const delay = view.getUint16(at + 12, true) + bytes[at + 14] * 65536;
+      ms += delay;
+      if (frames <= 256) durations.push(delay / 1000);
     }
     at += size + (size & 1);
   }
-  return at === end && frames > 1 ? { format: "WebP", frames, plays, seconds: ms / 1000 } : null;
+  return at === end && frames > 1 ? { format: "WebP", frames, plays, durations, seconds: ms / 1000 } : null;
 }
 
 export function pictureAnimation(bytes) {

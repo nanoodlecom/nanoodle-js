@@ -55,7 +55,7 @@ export function readNote(bytes, key) {
 export function pngReference(bytes) {
   if (!isPng(bytes)) return null;
   let start = 0, length = 0, layout, frames, plays, seconds = 0;
-  const parts = [];
+  const parts = [], durations = [];
   for (const { type, data, at, end } of chunks(bytes)) {
     if (type === "acTL" && data.length === 8) {
       const view = new DataView(data.buffer, data.byteOffset, data.length);
@@ -64,7 +64,9 @@ export function pngReference(bytes) {
     }
     if (type === "fcTL" && data.length === 26) {
       const view = new DataView(data.buffer, data.byteOffset, data.length);
-      seconds += view.getUint16(20) / (view.getUint16(22) || 100);
+      const delay = view.getUint16(20) / (view.getUint16(22) || 100);
+      seconds += delay;
+      if (durations.length < 256) durations.push(+delay.toFixed(6));
     }
     if (type === "iTXt" && data.length < 16384) layout ??= noteOf(data, "nanoodle.sheet");
     if (type === "iTXt" || type === "zTXt" || type === "tEXt") {
@@ -79,5 +81,5 @@ export function pngReference(bytes) {
     let pos = 0;
     for (const part of parts) { bytes.set(part, pos); pos += part.length; }
   }
-  return { bytes, layout, frames, plays, seconds };
+  return { bytes, layout, frames, plays, seconds, durations };
 }

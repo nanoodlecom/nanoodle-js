@@ -304,7 +304,7 @@ export function makerJob(type, n, inp, ctx) {
         const pictures = await modelPictures(n, files.map((url) => ({ url, what })), ctx);
         return Promise.all(pictures.map(async ({ url }, i) => {
           const picture = await fitImage(url, ctx, what);
-          return type === "game" && files[i] !== picture ? { file: files[i], picture } : picture;
+          return files[i] !== picture ? { file: files[i], picture } : picture;
         }));
       },
       stills: (url) => (canPlayInFrame() ? browserStills(url, { signal: ctx.signal }) : videoStills(url, { fetch: ctx.fetch, signal: ctx.signal })),

@@ -5,6 +5,8 @@
  *
  * The host supplies `chat` and `play(html, method, args)`, as for the Game step (game.mjs).
  */
+import { attachments, patchPictures, pictureNotes, restBounds } from "./asset-references.mjs";
+import { editableSource, withoutMedia } from "./edit-source.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { craftPage } from "./craft-kit.mjs";
 import { applyParts, EMPTY, GAME_REPAIR_MODEL } from "./game.mjs";
@@ -87,12 +89,20 @@ export function craftReport(r, kind) {
   return lines.join("\n");
 }
 
-function picturesNote(count, inArt) {
-  if (!count) return "";
-  const many = count > 1, names = Array.from({ length: count }, (_, i) => "art.image" + (i ? i + 1 : "")).join(", ");
-  const [show, them, are] = many ? ["s show", "them", "are"] : [" shows", "it", "is"];
-  return `\n\nThe attached picture${show} what it should look like.` + (inArt ? ` The code can also draw ${them}: ${names} ${are} in window.art as a data: URL for an Image.` : "");
+function views(sees, references, inArt, baseLook, result, compare) {
+  const { urls, present } = attachments(sees);
+  const current = present(result?.look);
+  const show = (view) => (compare || !current) && present(view);
+  let text = current ? "\n\nThe current result is " + current + "." : "";
+  if (references.length) {
+    text += "\n\nVISUAL REFERENCES\n" + pictureNotes(references, show, inArt);
+    if (inArt) text += "\nThe code can draw these data URLs from window.art with an Image. Never copy the file contents.";
+  }
+  const model = show(baseLook);
+  if (model) text += "\nThe base model from the front, side and in its clips is " + model + ".";
+  return { urls, text, current };
 }
+
 const goal = (k, brief, result, kind, { wish, failing, about, trouble, sees }) => `${FILE} makes a ${k.what} for the brief below. It was run, and this is what came out.
 
 BRIEF
@@ -101,7 +111,7 @@ ${brief}${about}
 ${k.contract}
 
 RESULT
-${craftReport(result, kind)}${trouble}
+${withoutMedia(craftReport(result, kind))}${result.info ? restBounds(result.info) : ""}${trouble}
 ${wish ? `\nREQUESTED CHANGE\n${wish}\n\nMake the requested change completely and keep everything else as it is. Fix every failure.` : failing ? "\nFix every failure. Then improve what looks weakest." : "\nEverything runs. Now make it better to look at."}
 ${sees ? k.look + (wish ? "" : " Name for yourself the three weakest things, then change exactly those.") : ""}
 Send small diffs of ${FILE}. If nothing needs to change, reply DONE.`;
@@ -113,22 +123,24 @@ Send small diffs of ${FILE}. If nothing needs to change, reply DONE.`;
  * @param {string} [job.start] code to change instead of writing new code
  * @param {string} [job.about] what the wired file holds, for the prompt
  * @param {Record<string, string>} [job.art] name → data: URL, for the page
- * @param {string[]} [job.images] pictures the model sees
- * @param {number} [job.pictures] how many of them, from the front, show what it should look like
+ * @param {object[]} [job.references] measured pictures with optional previews
+ * @param {string} [job.baseLook] views of the model to build on
  * @param {number} [job.rounds] looks and repairs at most
  * @param {(info: object) => void} [job.live] hears how it is coming along (live.mjs)
  * @param {(messages: object[], model?: string, onText?: Function) => Promise<string>} job.chat
  */
-export async function craft({ kind, brief, start, about = "", art = {}, images = [], pictures = images.length, rounds = CRAFT_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, live: tell, signal, extras }) {
-  const live = liveReport(tell, kind, { signal }), k = KINDS[kind], see = images.map((url) => ({ type: "image_url", image_url: { url } }));
+export async function craft({ kind, brief, start, about = "", art = {}, references = [], baseLook, rounds = CRAFT_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, live: tell, signal, extras }) {
+  const live = liveReport(tell, kind, { signal }), k = KINDS[kind];
   const chat = async (messages, other) => {
     try { return await send(messages, other, other ? undefined : live.text); } catch (error) { throw error?.code === "empty-result" ? new NanoodleError(EMPTY, { code: error.code, cause: error }) : error; }
   };
-  const seen = picturesNote(pictures, kind === "draw2d");
+  const describe = (result, compare) => views(sees, references, !k.three, baseLook, result, compare);
   const test = async (code) => { const result = await inspectCraft(play, code, kind, { art, extras: extras?.(code) }); live.picture(k.what, result.look); return result; };
   let code = start;
   if (!code) {
     progress(`making the ${k.what}…`); live.stage("write");
+    const { urls, text: seen } = describe();
+    const see = urls.map((url) => ({ type: "image_url", image_url: { url } }));
     const text = "BRIEF\n" + brief + about + seen;
     const system = `${k.build}\n\n${k.contract}\n\nReply with the complete code in one \`\`\`js block and nothing after it.`;
     const reply = await chat([
@@ -150,12 +162,14 @@ export async function craft({ kind, brief, start, about = "", art = {}, images =
     progress(wish ? "making the change…" : failing ? `repair ${round} of ${rounds}…` : "improving it…"); live.stage(wish && round === 1 ? "change" : "repair", { round, rounds });
     const { buildEnvironment, generateDiff, smartapply } = await patchling();
     const answers = [], ask = (model) => async ({ messages }) => { const text = await chat(messages, model); answers.push(text); return { choices: [{ message: { content: text } }] }; };
+    const source = editableSource(best.code, FILE);
     let diff;
     try {
-      const look = sees && best.result.look ? [{ media_type: "image/jpeg", data: best.result.look.split(",")[1] }] : [];
-      const refs = sees ? images.map((url) => ({ media_type: /^data:([^;,]+)/.exec(url)?.[1] || "image/png", data: url.split(",")[1] })) : [];
-      diff = await generateDiff(buildEnvironment({ [FILE]: best.code }), goal(k, start ? "Keep it as it is, except for the requested change." : brief, best.result, kind, { wish, failing, about: about + seen, trouble, sees }),
-        { model: "craft", apiKey: "host", callLlm: ask(), signal, images: look.length + refs.length ? [...look, ...refs] : null });
+      const { urls, text, current } = describe(best.result, wish || !failing);
+      const task = goal(k, start ? "Keep it as it is, except for the requested change." : brief, best.result, kind,
+        { wish, failing, about: about + text + source.note, trouble, sees: !!current });
+      diff = await generateDiff(buildEnvironment({ [FILE]: source.text }), task,
+        { model: "craft", apiKey: "host", callLlm: ask(), signal, images: patchPictures(urls) });
     } catch (error) {
       signal?.throwIfAborted();
       if (wish) throw error;
@@ -163,15 +177,17 @@ export async function craft({ kind, brief, start, about = "", art = {}, images =
       break;
     }
     if (!diff.trim()) { if (/\bDONE\b/.test(answers[0] || "") && !wish) break; trouble = "\nYour last reply held no diff."; continue; }
-    const { html: next, missed } = await applyParts(diff, best.code, smartapply, ask(GAME_REPAIR_MODEL), FILE);
+    const { html: edited, missed } = await applyParts(source.patch(diff), source.text, smartapply, ask(GAME_REPAIR_MODEL), FILE);
+    const next = source.restore(edited);
+    if (next === null) { trouble = "\nYour last diff changed an inline media token. Keep each one exactly once."; continue; }
     signal?.throwIfAborted();
-    const left = missed.length ? "\nThese parts of your last diff match no lines of the file and are not in it. Copy the lines from the file exactly:\n" + missed.join("\n").slice(0, 6000) : "";
+    const left = missed.length ? "\nThese parts of your last diff match no lines of the file and are not in it. Copy the lines from the file exactly:\n" + withoutMedia(missed.join("\n")).slice(0, 6000) : "";
     if (!next || next === best.code) { trouble = left || "\nYour last diff changed nothing."; continue; }
     progress("looking at it again…"); live.stage(wish && round === 1 ? "look" : "again", { round, rounds });
     const result = await test(next);
     stopped = result.gone;
     if (result.score >= best.result.score || (wish && result.checks.runs)) { best = { code: next, result }; trouble = left; wish = ""; }
-    else trouble = "\nYour last diff made it worse and was undone:\n" + craftReport(result, kind).split("\n").filter((line) => /^(?:FAIL|error)/.test(line)).join("\n");
+    else trouble = "\nYour last diff made it worse and was undone:\n" + withoutMedia(craftReport(result, kind)).split("\n").filter((line) => /^(?:FAIL|error)/.test(line)).join("\n");
   }
   live.end();
   if (wish) throw new NanoodleError("the change could not be made: " + (stopped || trouble.trim() || "the model sent no edit"), { code: stopped ? "media-failed" : "empty-result" });

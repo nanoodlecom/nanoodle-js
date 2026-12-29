@@ -1,5 +1,6 @@
 /** Patchling edits a small placement plan. Geometry, stored Build 3D code,
  * animation curves and any trained parameters stay outside this edit. */
+import { withoutMedia } from "../edit-source.mjs";
 import { NanoodleError } from "../errors.mjs";
 import { patchMotionFile } from "../page-assets/motion/patch.mjs";
 import { invalid } from "./file.mjs";
@@ -257,18 +258,17 @@ export async function fitFace(file, job, host, sheet) {
     .filter((id) => file.g.nodes[id].name || file.nodes.has(id))
     .map((id) => [
       id,
-      String(file.g.nodes[id].name || "")
+      withoutMedia(String(file.g.nodes[id].name || ""))
         .replace(/[\x00-\x1f]/g, " ")
         .slice(0, 40),
     ])
     .sort((a, b) => Number(!a[1]) - Number(!b[1]))
     .slice(0, 120);
   const prompt = [
-    "Measured proposal: " + JSON.stringify(plan),
     "Parts [id, label]: " + JSON.stringify(labels),
     sheet && "Four front candidates are labelled with their axes.",
     job.prompt && "Notes: " + job.prompt,
-    'Include BOTH file headers. Return exactly this diff with any corrections on the final line:\n--- a/motion.json\n+++ b/motion.json\n@@ -1 +1 @@\n-{"fit":null}\n+' +
+    'Include BOTH file headers. The last line is the measured proposal. Return this diff with any corrections on that line:\n--- a/motion.json\n+++ b/motion.json\n@@ -1 +1 @@\n-{"fit":null}\n+' +
       JSON.stringify({ fit: plan }),
   ]
     .filter(Boolean)

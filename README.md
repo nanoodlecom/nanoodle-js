@@ -358,6 +358,13 @@ The model gets the clip names, frame counts and timing, plus a preview when it c
 see pictures. If a smaller preview is unavailable, it gets the whole prepared picture.
 Later repairs use the playtest and the file descriptions.
 
+Inside the game, `window.art` holds the files and `window.artInfo` describes them.
+For example, `artInfo.model.min` and `artInfo.model.max` give the resting 3D bounds.
+Time a move with `artInfo.model.clips` or follow an audio player's `currentTime`
+through the markers in `artInfo.audio.cues`. When available, `onsets` and `activity`
+estimate when sounds start and stop. These measurements are local and optional.
+See [asset references](docs/DESIGN.md#asset-references) for the fields and fallbacks.
+
 Wire 3D models (GLB files) into `mesh`, `mesh2` and so on for a 3D game. It uses their
 animations. Wire videos into `vid1`, `vid2` and so on: behind the title, as a cutscene, or on a
 screen in the game's world. That needs `ffmpeg`.

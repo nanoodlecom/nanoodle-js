@@ -24,7 +24,7 @@
  *
  * @typedef {object} Host
  * @property {(port: string) => Promise<string|string[]>} file what came in there, as a data: URL. A saved game can also be the text of its page
- * @property {(port: string) => Promise<string|Array<string|{file:string,picture:string}>>} picture a model-ready copy. Game also keeps the original if different
+ * @property {(port: string) => Promise<string|Array<string|{file:string,picture:string}>>} picture a model-ready copy. also keep the original if different
  * @property {(video: string) => Promise<object>} stills { width, height, seconds, sound, stills } of a data: URL
  * @property {(three: boolean, size: number) => Promise<{ play: Function, close: Function }>} open gets ready to play pages with files of so many characters, or fails before anything is paid for
  * @property {(messages: object[], how: { repair: boolean, effort?: string }, onText?: Function) => Promise<string>} chat repair: ask the small model for repairs, not the step's own
@@ -43,7 +43,8 @@ import { makeFace } from "./face/maker.mjs";
 import { faceInterface } from "./face/sync.mjs";
 import { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } from "./game.mjs";
 import { GAME_FILES_MAX, gamePage, modelNames, unpackGame, videoNames } from "./game-kit.mjs";
-import { describeModel, previewSheet } from "./game-references.mjs";
+import { describeModel, pictureReferences } from "./asset-references.mjs";
+import { previewSheet } from "./game-references.mjs";
 import { unpackGlb } from "./gltf-scene.mjs";
 import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS } from "./model-rules.mjs";
 import { writeNote } from "./png-note.mjs";
@@ -92,6 +93,23 @@ function nameFiles(art, family, files) {
     art[name] = url;
     return name;
   });
+}
+
+/** Keep originals in a drawing or game within the play host's page limit.
+ * A purely visual reference can be surveyed in a separate page. */
+async function wiredPictures(job, host, art, inPage = true) {
+  const pictures = await all(portsOf(job, "image"), host.picture);
+  const ready = pictures.map((p) => p.picture ?? p);
+  const names = nameFiles(art, "image", ready);
+  const images = Object.fromEntries(names.map((name, i) => [name, ready[i]]));
+  let room = inPage ? GAME_FILES_MAX - playedSize(art) : Infinity;
+  pictures.forEach(({ file }, i) => {
+    if (file && /^data:image\/(?:png|apng|gif|webp|jpe?g)[;,]/i.test(file) && file.length - ready[i].length <= room) {
+      room -= file.length - ready[i].length;
+      art[names[i]] = file;
+    }
+  });
+  return images;
 }
 
 /** Wired 3D files as data: URLs, checked before anything is paid for. */
@@ -143,9 +161,10 @@ async function surveyMeshes(play, art, names, show, game = false) {
   const { models = {}, look, errors = [] } = (await play(craftPage("", { art: files, three: true }), "survey", [names, visible, [...faces.keys()]])) || {};
   const broken = names.find((name) => !models[name]);
   if (broken) throw new NanoodleError("the wired 3D model could not be read: " + (errors[0] || "no answer"), { code: "invalid-input" });
-  return { face: faces.size > 0, speech: [...faces.values()].some((f) => f.clip),
+  const info = Object.fromEntries(names.map((name) => [name, faces.has(name) ? { face: faces.get(name) } : models[name]]));
+  return { info, face: faces.size > 0, speech: [...faces.values()].some((f) => f.clip),
     look: visible.length && /^data:image\/jpeg;base64,/.test(look) ? look : null,
-    words: names.map((name) => describeModel(name, faces.has(name) ? { face: faces.get(name) } : models[name])).join("\n") };
+    words: names.map((name) => describeModel(name, info[name])).join("\n") };
 }
 
 /** Live reports of one step. Nothing follows once the step has ended. */
@@ -168,19 +187,7 @@ async function makeGame(job, host) {
     throw new NanoodleError("Connect the original Game page and wire 3D models to its mesh input.", { code: "invalid-input" });
   if (ports.includes("audio")) [art.audio] = [await host.file("audio")].flat();
   const newModels = nameFiles(art, "model", (await meshes(portsOf(job, "mesh"), host)).map(({ url }) => url));
-  const pictures = await all(portsOf(job, "image"), host.picture);
-  const ready = pictures.map((p) => p.picture ?? p);
-  const names = nameFiles(art, "image", ready);
-  const images = Object.fromEntries(names.map((name, i) => [name, ready[i]]));
-  // Keep full resolution and animation in the game. If that would exceed
-  // the play host's page limit, the fitted copy still works as before.
-  let room = GAME_FILES_MAX - playedSize(art);
-  pictures.forEach(({ file }, i) => {
-    if (file && /^data:image\/(?:png|apng|gif|webp|jpe?g)[;,]/i.test(file) && file.length - ready[i].length <= room) {
-      room -= file.length - ready[i].length;
-      art[names[i]] = file;
-    }
-  });
+  const images = await wiredPictures(job, host, art);
   const films = await all(portsOf(job, "vid"), host.file), size = films.reduce((sum, url) => sum + url.length * 0.75, 0);
   if (size > VIDEO_MAX) throw new NanoodleError(`the wired videos are too large (${Math.ceil(size / 1048576)} MB, 60 MB fit in a game). Trim them or make them smaller first`, { code: "body-too-large" });
   const newVideos = nameFiles(art, "video", films);
@@ -191,13 +198,13 @@ async function makeGame(job, host) {
   try {
     if (films.length) host.progress("looking at the videos…");
     const three = models.length ? await surveyMeshes(play, art, models, sees ? newModels : [], true) : null;
-    const { videos, clips } = await surveyVideos(play, art, newVideos, host, sees && !three?.face);
-    const { html, result, stopped, sprites } = await buildGame({
+    const { videos, clips } = await surveyVideos(play, art, newVideos, host, sees);
+    const { html, result, stopped, sprites, artInfo } = await buildGame({
       brief: prompt, start: before?.html, art, images, three, videos, clips, signal: host.signal, progress: host.progress, live, play, sees, rounds: roundsOf(job, !!before),
       chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
     });
     return {
-      game: "data:text/html;base64," + bytesToBase64(new TextEncoder().encode(gamePage(html, { art, videos, sprites }))),
+      game: "data:text/html;base64," + bytesToBase64(new TextEncoder().encode(gamePage(html, { art, videos, sprites, artInfo }))),
       image: result.basics.start || result.basics.title, map: result.map.picture, cast: result.cast.picture,
       report: reportOf(gameFinished(result), gameReport(result), stopped),
     };
@@ -220,22 +227,22 @@ async function makeCraft(job, host) {
     const kept = json.asset?.extras?.nanoodleFace || json.animations?.some((clip) => clip.extras?.nanoodleAnimated) ? null : json.asset?.extras?.nanoodle?.code;
     if (typeof kept === "string") start = kept; else { base = true; art.model = file.url; }
   }
-  const images = await all(portsOf(job, "image"), host.picture);
-  if (!three) nameFiles(art, "image", images);
+  const files = three ? {} : art;
+  const images = await wiredPictures(job, host, files, !three);
   const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort);
   const { live, hush } = liveOf(host), { play, close } = await host.open(three, playedSize(art));
   try {
-    const looks = [...images];
+    const references = await pictureReferences(files, sees ? images : {}, play, host.signal);
+    let baseLook;
     if (base) {
       const { words, look } = await surveyMeshes(play, art, ["model"], sees ? ["model"] : []);
       about = "\n\nTHE WIRED MODEL\nbase() is a finished model. Put base() into your group, keep its size and place, and add to it. Do not build it again.\n" + words +
-        '\nA new part whose how has on: "part name" follows that part of base(): { on: "head", at: [x, y, z] }. Its place is still given in the space of the whole model at rest. Clips can move the named parts of base() and your own. The clips it has stay.' +
-        (look ? "\nThe last attached picture shows it from the front, from the side, and in its clips." : "");
-      if (look) looks.push(look);
+        '\nA new part whose how has on: "part name" follows that part of base(): { on: "head", at: [x, y, z] }. Its place is still given in the space of the whole model at rest. Clips can move the named parts of base() and your own. The clips it has stay.';
+      baseLook = look;
     }
     const keep = (code) => (three ? { nanoodle: base ? null : { code } } : undefined);
     const { code, result, stopped } = await craft({
-      kind: type, brief: prompt, start, about, art, images: looks, pictures: images.length, sees, signal: host.signal, progress: host.progress, live, play, extras: keep, rounds: roundsOf(job, !!start),
+      kind: type, brief: prompt, start, about, art, references, baseLook, sees, signal: host.signal, progress: host.progress, live, play, extras: keep, rounds: roundsOf(job, !!start),
       chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
     });
     const report = reportOf(craftFinished(result), craftReport(result, type), stopped);
@@ -256,11 +263,12 @@ async function makeAnimation(job, host) {
   if (files.length !== 1) throw new NanoodleError("Connect one GLB to Animated.", { code: "invalid-input" });
   const [{ contents, url }] = files;
   animationSource(contents);
-  const images = await all(portsOf(job, "image"), host.picture);
+  const poses = {}, images = await wiredPictures(job, host, poses, false);
   const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort);
   const { play, close } = await host.open(true, url.length);
   try {
-    return await animateModel({ ...job, url, settings, images, effort, rounds: roundsOf(job, false) }, host, play);
+    const references = await pictureReferences(poses, job.sees ? images : {}, play, host.signal);
+    return await animateModel({ ...job, url, settings, references, effort, rounds: roundsOf(job, false) }, host, play);
   } finally { await close(); }
 }
 

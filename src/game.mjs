@@ -11,8 +11,9 @@ import { gamePage, modelNames, videoNames } from "./game-kit.mjs";
 import { liveReport } from "./live.mjs";
 import { GAME_ROUNDS } from "./model-rules.mjs";
 import { CLIPS, SOLIDS } from "./stage-kit.mjs";
-import { gameReferences, patchPictures, previewSheet } from "./game-references.mjs";
-import { gameSource, withoutMedia } from "./game-source.mjs";
+import { patchPictures } from "./asset-references.mjs";
+import { gameReferences, previewSheet } from "./game-references.mjs";
+import { editableSource, withoutMedia } from "./edit-source.mjs";
 
 export const GAME_ROUNDS_MAX = 8;
 /** Mends a hunk that no longer fits its place. It gets a few lines, never the whole job. */
@@ -64,6 +65,7 @@ const CHECKS = {
 const KIT_3D = `3D KIT
 The page already has window.kit3d. Draw the world in 3D with it and copy its picture onto the canvas. Text, bars and buttons go on top in 2D.
   const hero = kit3d.model(art.model);      // { size: [w, h, d], min, max, clips: [{ name, seconds, loop }] }. Read each file once
+  kit3d.bounds(hero, { clip: "walk", time: seconds })      // local pose min, max, size. Sample sparingly for reach and hitboxes
   const view = kit3d.view(960, 540);      // one for the whole game
   ctx.drawImage(view.draw({ eye: [x, y, z], look: [x, y, z], fov: 45, sky: ["#top", "#bottom"], sun: { from: [4, 7, 5], color: "#fff1dc", power: 2.2 }, light: ["#from above", "#from below"],
     fog: { color: "#hex", near, far }, shadowSize: 20,      // how far around look shadows reach
@@ -89,8 +91,8 @@ export function gamePageOf(reply) {
 }
 
 /** Play a page and say what holds. `play` is the host's. seen(label, picture) hears of each picture as it comes in. */
-export async function playtestGame(play, html, { art = {}, videos = {}, sprites = {}, speech, signal, seen } = {}) {
-  const page = gamePage(html, { art, videos, sprites, playtest: true });
+export async function playtestGame(play, html, { art = {}, videos = {}, sprites = {}, artInfo = {}, speech, signal, seen } = {}) {
+  const page = gamePage(html, { art, videos, sprites, artInfo, playtest: true });
   let gone = "";
   const call = async (method, ...args) => {
     signal?.throwIfAborted();
@@ -197,7 +199,7 @@ FILE ${file}
 ${html}
 
 PARTS THAT DO NOT FIT
-${missed.join("\n")}`;
+${withoutMedia(missed.join("\n"))}`;
   try {
     const reply = await ask({ messages: [{ role: "user", content }] });
     const again = partsOf(reply.choices[0].message.content);
@@ -227,11 +229,11 @@ export async function buildGame({ brief, start, art = {}, images = {}, three = n
   const changing = !!start, live = liveReport(tell, "game", { signal });
   // A playtest can echo the whole character via pictures, names, errors or
   // state. A face rig has a closed set of public controls and yes/no checks.
-  if (three?.face) sees = false;
+  const showPlay = sees && !three?.face;
   const feedback = (r) => three?.face ? {
     checks: Object.fromEntries(Object.keys(CHECKS).map(k => [k, r.checks[k] === true])), plays: [], errors: [],
   } : r;
-  const { sprites, forCall } = await gameReferences({ art, images, three, videos, clips, sees, play, signal, kit3d: KIT_3D });
+  const { sprites, artInfo, forCall } = await gameReferences({ art, images, three, videos, clips, sees, play, signal, kit3d: KIT_3D });
   const chat = (...request) => send(...request).catch((error) => {
     if (error?.code === "empty-result") error.message = EMPTY; // it keeps what the error knows about the bill
     throw error;
@@ -246,7 +248,7 @@ export async function buildGame({ brief, start, art = {}, images = {}, three = n
     html = gamePageOf(reply);
     if (!html) throw new NanoodleError(reply.trim() ? "the model answered without a page. Choose a model that builds games on its own" : EMPTY, { code: "empty-result" });
   }
-  const test = (page) => playtestGame(play, page, { art, videos, sprites, speech: three?.speech, signal, seen: live.picture });
+  const test = (page) => playtestGame(play, page, { art, videos, sprites, artInfo, speech: three?.speech, signal, seen: live.picture });
   progress("playing it…"); live.stage("look");
   let best = { html, result: await test(html) }, trouble = "", wish = changing ? brief : "";
   // Without the browser no repair can be checked, so none is paid for.
@@ -262,10 +264,10 @@ export async function buildGame({ brief, start, art = {}, images = {}, three = n
       answers.push(text);
       return { choices: [{ message: { content: text } }] };
     };
-    const source = gameSource(best.html);
+    const source = editableSource(best.html);
     let diff;
     try {
-      if (sees && best.result.sheet === undefined) best.result.sheet = await previewSheet(play, pictures(best.result), signal);
+      if (showPlay && best.result.sheet === undefined) best.result.sheet = await previewSheet(play, pictures(best.result), signal);
       const { text: files, urls, playtest } = forCall(wish ? "change" : "repair", best.result.sheet);
       const goal = fixGoal(changing ? "Keep the game as it is, except for the requested change." : brief, files + source.note, feedback(best.result), trouble, wish, playtest);
       diff = await generateDiff(buildEnvironment({ "index.html": source.text }), goal,
@@ -298,5 +300,5 @@ export async function buildGame({ brief, start, art = {}, images = {}, three = n
   }
   live.end();
   if (wish) throw new NanoodleError("the change could not be made: " + (stopped || trouble.trim() || "the model sent no edit"), { code: stopped ? "media-failed" : "empty-result" });
-  return { ...best, stopped, sprites };
+  return { ...best, stopped, sprites, artInfo };
 }
