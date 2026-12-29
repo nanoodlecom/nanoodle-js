@@ -3,7 +3,8 @@
 import { MAX_FRAMES } from "./graph.mjs";
 import { dataUrlBytes } from "./media.mjs";
 import { MP4CAT as mp4 } from "./mp4cat.mjs";
-import { editMp4Timeline, gameMp4Stills, MediaStallError, waitForMedia } from "./browser-mp4.mjs";
+import { editMp4Timeline, gameVideoStills, MediaStallError, waitForMedia } from "./browser-mp4.mjs";
+import { webmTrack } from "./browser-webm.mjs";
 
 /** An uploaded data URL is already local. fetch(data:...) can violate connect-src. */
 export async function mediaArrayBuffer(url, signal) {
@@ -169,7 +170,7 @@ export async function extractBrowserFrames(url, fields, {
     signal?.throwIfAborted();
     if (indexedFrames) {
       const frames = await indexedFrames(media.src, fields, {
-        parseMp4:mp4.parseMp4, decodeData:dataUrlBytes, count, signal, progress:onProgress || (() => {}),
+        parseMp4:mp4.parseMp4, parseWebM:webmTrack, decodeData:dataUrlBytes, count, signal, progress:onProgress || (() => {}),
       });
       if (frames) return frames;
     }
@@ -233,7 +234,7 @@ export async function browserStills(url, { count = 16, side = 480, signal } = {}
   signal?.throwIfAborted();
   const { bytes, mime } = dataUrlBytes(url);
   try {
-    const frames = await gameMp4Stills(mp4, bytes, { count, side, signal });
+    const frames = await gameVideoStills(mp4, bytes, { count, side, signal, parseWebM:webmTrack });
     if (frames) return frames;
   } catch {
     // Unsupported timing, geometry or decoder. Reuse the bytes for native seeks.

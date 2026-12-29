@@ -105,8 +105,8 @@ async function decodePictures(clip, signal, paint, encoder) {
       signal?.throwIfAborted();
       if (full()) await waitForRoom(full, signal);
       if (failure) throw failure;
-      const picture = index + (s.cts - samples[0].cts) / clip.ticks;
-      decoder.decode(new EncodedVideoChunk({ timestamp:Math.round(picture * 1e6 / clip.fps), type:s.sync ? "key" : "delta",
+      const timestamp = s.timestamp ?? Math.round((index + (s.cts - samples[0].cts) / clip.ticks) * 1e6 / clip.fps);
+      decoder.decode(new EncodedVideoChunk({ timestamp, type:s.sync ? "key" : "delta",
         data:clip.bytes.subarray(s.offset, s.offset+s.size) }));
     }
     await waitForMedia(decoder.flush(), signal, STALL_MS, () => shown);
@@ -117,12 +117,14 @@ async function decodePictures(clip, signal, paint, encoder) {
 }
 
 // Some paused WebKit video surfaces give Game the same green picture after
-// every seek. For short H.264 clips, read the original samples in one pass.
-export async function gameMp4Stills(mp4, bytes, { count, side, signal }) {
+// every seek. Read the original samples of short clips in a single pass.
+export async function gameVideoStills(mp4, bytes, { count, side, signal, parseWebM }) {
   signal?.throwIfAborted();
   if (!globalThis.VideoDecoder || bytes.length > 64 * 1024 * 1024) return null;
-  const clip = indexClip(mp4, bytes, false);
-  const { width, height } = clip.track, duration = clip.count / clip.fps;
+  const webm = bytes[0] === 0x1a ? parseWebM(bytes) : null;
+  const clip = webm ? { bytes, track:webm, config:webm.webmConfig, drop:0 } : indexClip(mp4, bytes, false);
+  const { width, height } = clip.track;
+  const duration = webm ? webm.editEnd / webm.timescale : clip.count / clip.fps;
   if (duration > 60) return null;
   const scale = Math.min(1, side / Math.max(width, height));
   const canvas = document.createElement("canvas"), stills = [];
@@ -131,7 +133,15 @@ export async function gameMp4Stills(mp4, bytes, { count, side, signal }) {
   const ctx = canvas.getContext("2d", { willReadFrequently:true });
   // Match native seeks at i * duration / count. A short clip can use a
   // picture more than once, without retaining decoded frames or resizing twice.
-  const wanted = () => Math.floor(stills.length * clip.count / count);
+  let cursor = 0;
+  function wanted() {
+    if (!webm) return Math.floor(stills.length * clip.count / count);
+    // WebM need not have a constant frame rate. Move to the last picture
+    // at or before each requested time, walking the timeline only once.
+    const time = stills.length * webm.editEnd / count;
+    while (cursor + 1 < webm.samples.length && webm.samples[cursor + 1].timestamp <= time) cursor++;
+    return cursor;
+  }
   await decodePictures(clip, signal, (frame, index) => {
     if (index !== wanted()) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);

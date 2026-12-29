@@ -3,7 +3,7 @@
 ## 0.30.1 (2026-12-29)
 
 ### Fixed
-- **Game** can read motion from short H.264 MP4 references in WebKit even when seeking through a paused video returns the same green picture every time. Browsers can still use native playback for other formats.
+- **Game** can read motion from short H.264 MP4 and opaque VP8 or VP9 WebM references even when WebKit paints the same green picture after each seek. **Video → frames** also reads timestamps directly from those WebM clips. Other formats still use native playback.
 
 ## 0.30.0 (2026-12-29)
 
