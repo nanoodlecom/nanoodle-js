@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 import { Workflow } from "../src/index.mjs";
 import { openGameHost } from "../src/game-host.mjs";
 import { craft, craftCodeOf, craftFinished, craftReport, inspectCraft } from "../src/craft.mjs";
+import { craftPage } from "../src/craft-kit.mjs";
 import { buildGame } from "../src/game.mjs";
+import { describeModel } from "../src/game-references.mjs";
 import { gamePage, unpackGame } from "../src/game-kit.mjs";
 import { NanoodleError } from "../src/errors.mjs";
 import { stageKit } from "../src/stage-kit.mjs";
@@ -228,6 +230,25 @@ test("no repair is paid for once the browser has ended", async (t) => {
     assert.deepEqual([html, asked.length], ["<canvas></canvas>", 1]);
     assert.match(stopped, /Chromium disconnected/);
   });
+});
+
+test("a model survey exposes the face interface and clip timing, without the bindings, keyframes or source", async (t) => {
+  const { play } = await host(t, true);
+  const model = (bindings) => {
+    const extras = { ...(bindings && { nanoodleFace: { version: 1, front: "-Z", bindings, data: "private",
+      poses: { blink: { blinkLeft: 1 }, private: {} }, clip: "Speech 2", seconds: 2.3 } }), nanoodle: { code: "private" } };
+    const clips = { nod: { seconds: 2, loop: false, move: { head: { turn: [[0, 0], [1, [20, 0, 0]]] } } } };
+    return bytesToDataUrl(kit.write(b.box([1, 1, 1], {}, { name: "head" }), { extras, clips }).bytes, "model/gltf-binary");
+  };
+  const art = { model: model([[0, ["jawOpen", null, "blinkLeft", "jawOpen", "private"]]]),
+    model2: model([[0, ["data:image/png;base64,AAAA"]]]), model3: model() };
+  const { models, look } = await play(craftPage("", { art, three: true }), "survey", [Object.keys(art), []]);
+  assert.equal(look, null);
+  assert.deepEqual(models.model, { face: { version: 1, front: "-Z", controls: ["jawOpen", "blinkLeft"], gestures: ["blink"], clip: "Speech 2", seconds: 2.3 } });
+  assert.deepEqual(models.model2.face.controls, []);
+  assert.doesNotMatch(JSON.stringify(models), /bindings|tracks|private|base64/);
+  assert.match(describeModel("model", models.model), /art\.model .*"-Z".*"jawOpen","blinkLeft"/);
+  assert.match(describeModel("model3", models.model3), /art\.model3: .*"nod" \(2 s, once\)/);
 });
 
 test("a game with a 3D model carries the kit, and comes apart again", () => {

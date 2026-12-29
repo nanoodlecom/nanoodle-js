@@ -18,7 +18,7 @@
  *
  * @typedef {object} Host
  * @property {(port: string) => Promise<string|string[]>} file what came in there, as a data: URL. A saved game can also be the text of its page
- * @property {(port: string) => Promise<string|string[]>} picture the same, small enough for a request
+ * @property {(port: string) => Promise<string|Array<string|{file:string,picture:string}>>} picture a model-ready copy. Game also keeps the original if different
  * @property {(video: string) => Promise<object>} stills { width, height, seconds, sound, stills } of a data: URL
  * @property {(three: boolean, size: number) => Promise<{ play: Function, close: Function }>} open gets ready to play pages with files of so many characters, or fails before anything is paid for
  * @property {(messages: object[], how: { repair: boolean, effort?: string }, onText?: Function) => Promise<string>} chat repair: ask the small model for repairs, not the step's own
@@ -34,9 +34,11 @@ import { craftPage } from "./craft-kit.mjs";
 import { bytesToBase64, dataUrlBytes, isDataUrl } from "./data-url.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } from "./game.mjs";
-import { gamePage, modelNames, unpackGame, videoNames } from "./game-kit.mjs";
+import { GAME_FILES_MAX, gamePage, modelNames, unpackGame, videoNames } from "./game-kit.mjs";
+import { describeModel, previewSheet } from "./game-references.mjs";
 import { unpackGlb } from "./gltf-scene.mjs";
 import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS } from "./model-rules.mjs";
+import { writeNote } from "./png-note.mjs";
 import { savedDrawing, withDrawing } from "./saved-drawing.mjs";
 import { isUnset } from "./unset.mjs";
 
@@ -76,10 +78,12 @@ const all = async (ports, read) => (await Promise.all(ports.map((port) => read(p
 /** Give files the first free names. A change may bring new ones, and they must not take the names that the page already uses. */
 function nameFiles(art, family, files) {
   let slot = 1;
-  for (const url of files) {
+  return files.map((url) => {
     while (Object.hasOwn(art, slot === 1 ? family : family + slot)) slot++;
-    art[slot === 1 ? family : family + slot] = url;
-  }
+    const name = slot === 1 ? family : family + slot;
+    art[name] = url;
+    return name;
+  });
 }
 
 /** Wired 3D files as data: URLs, checked before anything is paid for. */
@@ -103,29 +107,30 @@ async function meshes(ports, host) {
 }
 
 /** What the game's videos are, with still pictures of each, and one labelled sheet of them for the model. */
-async function surveyVideos(play, art, names, host, sees) {
-  const videos = {}, clips = [];
-  for (const name of names) {
+async function surveyVideos(play, art, fresh, host, sees) {
+  const videos = {}, clips = {};
+  for (const name of videoNames(art)) {
     host.signal?.throwIfAborted();
     videos[name] = await host.stills(art[name]);
-    if (!sees) continue;
+    if (!sees || !fresh.includes(name)) continue;
     const { stills, seconds } = videos[name], every = Math.max(1, Math.ceil(stills.length / 6));
     const tiles = stills.map((src, i) => [`art.${name} at ${(seconds * i / stills.length).toFixed(1)} s`, src]).filter((_, i) => i % every === 0);
-    const sheet = await play(gamePage("", { playtest: true }), "sheet", [tiles, 340]);
-    if (sheet) clips.push(sheet);
+    const sheet = await previewSheet(play, tiles, host.signal, 340);
+    if (sheet) clips[name] = sheet;
   }
   return { videos, clips };
 }
 
 /** What is in the 3D files, in words and as a picture for the model. */
-async function surveyMeshes(play, art, names, sees) {
-  const { models = {}, look, errors = [] } = (await play(craftPage("", { art: Object.fromEntries(names.map((n) => [n, art[n]])), three: true }), "survey", [names])) || {};
+async function surveyMeshes(play, art, names, show) {
+  const files = Object.fromEntries(names.map((n) => [n, art[n]]));
+  const { models = {}, look, errors = [] } = (await play(craftPage("", { art: files, three: true }), "survey", [names, show])) || {};
   const broken = names.find((name) => !models[name]);
   if (broken) throw new NanoodleError("the wired 3D model could not be read: " + (errors[0] || "no answer"), { code: "invalid-input" });
-  return { look: sees && /^data:image\/jpeg;base64,/.test(look) ? look : null, words: names.map((name) => {
-    const m = models[name];
-    return `- art.${name}: ${m.size.join(" × ")} units (width, height, depth), its lowest point at y = ${m.floor}, ${m.triangles} triangles. Clips: ${m.clips.map((c) => `"${c.name}" (${c.seconds} s)`).join(", ") || "none"}. Parts: ${m.parts.map((p) => JSON.stringify(p)).join(", ") || "without names"}`;
-  }).join("\n") };
+  const face = names.some((name) => models[name].face);
+  return { face, speech: names.some((name) => models[name].face?.clip),
+    look: !face && show.length && /^data:image\/jpeg;base64,/.test(look) ? look : null,
+    words: names.map((name) => describeModel(name, models[name])).join("\n") };
 }
 
 /** Live reports of one step. Nothing follows once the step has ended. */
@@ -142,27 +147,38 @@ async function makeGame(job, host) {
   const start = ports.includes("game") ? [await host.file("game")].flat()[0] : "";
   const page = /^\s*</.test(start) ? start : start && new TextDecoder().decode(dataUrlBytes(start).bytes);
   const before = page ? unpackGame(page) : null, art = filesIn(before?.art);
-  const images = await all(portsOf(job, "image"), host.picture);
-  nameFiles(art, "image", images);
   if (ports.includes("audio")) [art.audio] = [await host.file("audio")].flat();
-  nameFiles(art, "model", (await meshes(portsOf(job, "mesh"), host)).map(({ url }) => url));
+  const newModels = nameFiles(art, "model", (await meshes(portsOf(job, "mesh"), host)).map(({ url }) => url));
+  const pictures = await all(portsOf(job, "image"), host.picture);
+  const ready = pictures.map((p) => p.picture ?? p);
+  const names = nameFiles(art, "image", ready);
+  const images = Object.fromEntries(names.map((name, i) => [name, ready[i]]));
+  // Keep full resolution and animation in the game. If that would exceed
+  // the play host's page limit, the fitted copy still works as before.
+  let room = GAME_FILES_MAX - playedSize(art);
+  pictures.forEach(({ file }, i) => {
+    if (file && /^data:image\/(?:png|apng|gif|webp|jpe?g)[;,]/i.test(file) && file.length - ready[i].length <= room) {
+      room -= file.length - ready[i].length;
+      art[names[i]] = file;
+    }
+  });
   const films = await all(portsOf(job, "vid"), host.file), size = films.reduce((sum, url) => sum + url.length * 0.75, 0);
   if (size > VIDEO_MAX) throw new NanoodleError(`the wired videos are too large (${Math.ceil(size / 1048576)} MB, 60 MB fit in a game). Trim them or make them smaller first`, { code: "body-too-large" });
-  nameFiles(art, "video", films);
+  const newVideos = nameFiles(art, "video", films);
   const models = modelNames(art), known = Object.hasOwn(GAME_BUILDERS, model) ? GAME_BUILDERS[model] : null;
   if (!known) host.progress(`${model} is not on the list of models that finish a game on their own`);
   const effort = pickedEffort(job.effort) || known?.effort;
   const { live, hush } = liveOf(host), { play, close } = await host.open(models.length > 0, playedSize(art));
   try {
     if (films.length) host.progress("looking at the videos…");
-    const { videos, clips } = await surveyVideos(play, art, videoNames(art), host, sees);
-    const three = models.length ? await surveyMeshes(play, art, models, sees) : null;
-    const { html, result, stopped } = await buildGame({
+    const three = models.length ? await surveyMeshes(play, art, models, sees ? newModels : []) : null;
+    const { videos, clips } = await surveyVideos(play, art, newVideos, host, sees && !three?.face);
+    const { html, result, stopped, sprites } = await buildGame({
       brief: prompt, start: before?.html, art, images, three, videos, clips, signal: host.signal, progress: host.progress, live, play, sees, rounds: roundsOf(job, !!before),
       chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
     });
     return {
-      game: "data:text/html;base64," + bytesToBase64(new TextEncoder().encode(gamePage(html, { art, videos }))),
+      game: "data:text/html;base64," + bytesToBase64(new TextEncoder().encode(gamePage(html, { art, videos, sprites }))),
       image: result.basics.start || result.basics.title, map: result.map.picture, cast: result.cast.picture,
       report: reportOf(gameFinished(result), gameReport(result), stopped),
     };
@@ -192,7 +208,7 @@ async function makeCraft(job, host) {
   try {
     const looks = [...images];
     if (base) {
-      const { words, look } = await surveyMeshes(play, art, ["model"], sees);
+      const { words, look } = await surveyMeshes(play, art, ["model"], sees ? ["model"] : []);
       about = "\n\nTHE WIRED MODEL\nbase() is a finished model. Put base() into your group, keep its size and place, and add to it. Do not build it again.\n" + words +
         '\nA new part whose how has on: "part name" follows that part of base(): { on: "head", at: [x, y, z] }. Its place is still given in the space of the whole model at rest. Clips can move the named parts of base() and your own. The clips it has stay.' +
         (look ? "\nThe last attached picture shows it from the front, from the side, and in its clips." : "");
@@ -207,7 +223,9 @@ async function makeCraft(job, host) {
     if (three) return { model: "data:model/gltf-binary;base64," + result.model, image: result.image, sheet: result.sheet, report };
     const used = Object.fromEntries(Object.entries(art).filter(([name]) => new RegExp(`\\b${name}\\b`).test(code)));
     const image = "data:image/png;base64," + bytesToBase64(withDrawing(dataUrlBytes(result.image).bytes, { code, ...(Object.keys(used).length && { art: used }) }));
-    return { image, sheet: result.sheet, layout: JSON.stringify(result.layout), report };
+    const layout = JSON.stringify(result.layout);
+    const sheet = "data:image/png;base64," + bytesToBase64(writeNote(dataUrlBytes(result.sheet).bytes, "nanoodle.sheet", layout));
+    return { image, sheet, layout, report };
   } finally { hush(); await close(); }
 }
 

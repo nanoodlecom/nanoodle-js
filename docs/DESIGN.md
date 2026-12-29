@@ -181,6 +181,18 @@ The original binary buffer is kept. No model-generated code runs for this step.
 
 [`makers.mjs`](../src/makers.mjs) holds these steps from their wired files to their outputs. It imports neither Node nor the network, and gets what it needs from a small host: `makerJob` in [`nodes.mjs`](../src/nodes.mjs).
 
+In Game, [`game-references.mjs`](../src/game-references.mjs) describes the files in `window.art`.
+Give a new kind of animation a stable name in `art`, a playback method in a kit and a short description
+derived from the file. Select the fields that the game can use. Keep the program, mesh and motion
+data in the file. For example, [`sprite-kit.mjs`](../src/sprite-kit.mjs) checks the rows and timing
+from a Draw 2D sheet and exposes `kitSprite` in both playtests and saved games.
+
+`forCall` numbers the pictures afresh for each chat. New references can have previews on the build
+or requested change. Repairs use the playtest. If the host cannot make a smaller view, keep the
+prepared picture or the selected frames. [`game-source.mjs`](../src/game-source.mjs) also gives
+Patchling and its hunk helper the same editable view of inline media in an imported page. It checks
+and restores the tokens before the next playtest. Other data in the source stays editable in full.
+
 Python and Rust do not translate it. [`makers-page.mjs`](../src/makers-page.mjs) runs the same modules in a page and passes the host's questions on to the executor. The [protocol](../src/page-assets/makers/README.md) says what is asked, and what the executor refuses.
 
 - After a change to one of these modules, run `node scripts/makers-page.mjs` and `node conformance/sync.mjs`. `npm test` fails until then.

@@ -48,3 +48,36 @@ export function readNote(bytes, key) {
   for (const c of chunks(bytes)) if (c.type === "iTXt") { const text = noteOf(c.data, key); if (text !== null) return text; }
   return null;
 }
+
+/** What a game can use from a PNG. The drawing program and the files it
+ * carries need never leave with a picture, even when no thumbnail is made.
+ * Keep image data (including animation) byte for byte. */
+export function pngReference(bytes) {
+  if (!isPng(bytes)) return null;
+  let start = 0, length = 0, layout, frames, plays, seconds = 0;
+  const parts = [];
+  for (const { type, data, at, end } of chunks(bytes)) {
+    if (type === "acTL" && data.length === 8) {
+      const view = new DataView(data.buffer, data.byteOffset, data.length);
+      frames = view.getUint32(0);
+      plays = view.getUint32(4);
+    }
+    if (type === "fcTL" && data.length === 26) {
+      const view = new DataView(data.buffer, data.byteOffset, data.length);
+      seconds += view.getUint16(20) / (view.getUint16(22) || 100);
+    }
+    if (type === "iTXt" && data.length < 16384) layout ??= noteOf(data, "nanoodle.sheet");
+    if (type === "iTXt" || type === "zTXt" || type === "tEXt") {
+      parts.push(bytes.subarray(start, at));
+      length += at - start;
+      start = end;
+    }
+  }
+  if (parts.length) {
+    parts.push(bytes.subarray(start));
+    bytes = new Uint8Array(length + bytes.length - start);
+    let pos = 0;
+    for (const part of parts) { bytes.set(part, pos); pos += part.length; }
+  }
+  return { bytes, layout, frames, plays, seconds };
+}

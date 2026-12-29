@@ -86,8 +86,8 @@ export function craftKit(animation) {
         return { model: base64(bytes), image, sheet: board(rows, 230, 230) };
       } finally { photo.close(); }
     },
-    /** The 3D files in window.art, for a prompt: what is in them, and a picture of each. */
-    async survey(names) {
+    /** Describe all the models, but render only the ones that need a preview. */
+    async survey(names, show = names) {
       await ready();
       if (animation) {
         const k = window.kit3d, m = k.model(window.art.model);
@@ -99,10 +99,50 @@ export function craftKit(animation) {
           return { ...about(m), targets: animation(k).targets(m), look: board([{ label: "Front, side, back", tiles }], 250, 250) };
         } finally { photo.close(); }
       }
-      const rows = [], models = {}; for (const name of names) { const m = window.kit3d.model(window.art[name]); await ready(); const photo = photos(m), clips = m.clips.slice(0, 4); rows.push({ label: "art." + name, tiles: [photo({ w: 300, h: 300, turn: 0 }), photo({ w: 300, h: 300, turn: 90 }), ...clips.map((c) => photo({ w: 300, h: 300, turn: 50, clip: c.name, time: c.seconds * .3 }))] }); photo.close(); models[name] = about(m); }
-      return { models, look: board(rows, 230, 230), errors };
+      const rows = [], models = {};
+      for (const name of names) {
+        const m = window.kit3d.model(window.art[name]);
+        const face = faceOf(m.json.asset?.extras?.nanoodleFace);
+        if (face) {
+          // A rig exposes only its controls. Node labels, ordinary clip names
+          // and even a rendered preview can disclose the original character.
+          models[name] = { face };
+          continue;
+        }
+        models[name] = about(m);
+        if (!show.includes(name)) continue;
+        await ready();
+        const photo = photos(m);
+        try {
+          rows.push({ label: "art." + name, tiles: [photo({ w: 300, h: 300, turn: 0 }), photo({ w: 300, h: 300, turn: 90 }),
+            ...m.clips.slice(0, 4).map((c) => photo({ w: 300, h: 300, turn: 50, clip: c.name, time: c.seconds * .3 }))] });
+        } finally { photo.close(); }
+      }
+      return { models, look: rows.length ? board(rows, 230, 230) : null, errors };
     },
   };
+  // Face Rig v1 stores morph targets per node and numeric poses per gesture.
+  // Restrict both lists to public names, even in a GLB from outside the app.
+  function faceOf(rig) {
+    if (rig == null) return;
+    const empty = { controls: [], gestures: [] };
+    if (rig.version !== 1 || !["+Z", "-Z", "+X", "-X"].includes(rig.front) ||
+        !Array.isArray(rig.bindings) || rig.bindings.length > 128) return empty;
+    const mouths = ["aa", "ee", "ih", "oh", "ou", "mbp", "fv", "ss", "sh", "l", "dd", "rr"];
+    const labels = ["jawOpen", "mouthStretch", "mouthPucker", "mouthPress", "lipBite", "tongueUp", "upperLipRaise",
+      "smile", "frown", "blinkLeft", "blinkRight", "browUp", "browDown", ...mouths];
+    const keys = new Set();
+    for (const row of rig.bindings) {
+      if (!Array.isArray(row) || row.length !== 2 || !Number.isInteger(row[0]) || row[0] < 0 ||
+          !Array.isArray(row[1]) || row[1].length > 128) return empty;
+      for (const name of row[1]) keys.add(name);
+    }
+    const controls = labels.filter((name) => keys.has(name));
+    const gestures = [...mouths, "happy", "worried", "surprised", "focused", "blink", "wink"].filter((name) => Object.hasOwn(rig.poses ?? {}, name));
+    const line = typeof rig.clip === "string" && /^Speech(?: [1-9]\d{0,3})?$/.test(rig.clip) &&
+      Number.isFinite(rig.seconds) && rig.seconds > 0 && rig.seconds <= 60;
+    return { version: 1, front: rig.front, controls, gestures, ...(line && { clip: rig.clip, seconds: +rig.seconds.toFixed(5) }) };
+  }
   const about = (m) => ({ size: m.size.map((v) => +v.toFixed(3)), floor: +m.min[1].toFixed(3), triangles: m.triangles, clips: m.clips.map((c) => ({ name: c.name, seconds: +c.seconds.toFixed(3), ...(c.loop === false && { loop: false }) })), parts: [...new Set(m.names)].slice(0, 60) });
   /** Pictures of one model. The camera stands so that every pose of every clip fits, or only the model at rest. */
   function photos(m, moving = true, clips = m.clips.slice(0, 7), peak = 0) {

@@ -11,7 +11,8 @@ import { gamePage, modelNames, videoNames } from "./game-kit.mjs";
 import { liveReport } from "./live.mjs";
 import { GAME_ROUNDS } from "./model-rules.mjs";
 import { CLIPS, SOLIDS } from "./stage-kit.mjs";
-import { VIDEO_KIT } from "./video-kit.mjs";
+import { gameReferences, patchPictures, previewSheet } from "./game-references.mjs";
+import { gameSource, withoutMedia } from "./game-source.mjs";
 
 export const GAME_ROUNDS_MAX = 8;
 /** Mends a hunk that no longer fits its place. It gets a few lines, never the whole job. */
@@ -62,7 +63,7 @@ const CHECKS = {
 
 const KIT_3D = `3D KIT
 The page already has window.kit3d. Draw the world in 3D with it and copy its picture onto the canvas. Text, bars and buttons go on top in 2D.
-  const hero = kit3d.model(art.model);      // { size: [w, h, d], min, max, clips: [{ name, seconds }] }. Read each file once
+  const hero = kit3d.model(art.model);      // { size: [w, h, d], min, max, clips: [{ name, seconds, loop }] }. Read each file once
   const view = kit3d.view(960, 540);      // one for the whole game
   ctx.drawImage(view.draw({ eye: [x, y, z], look: [x, y, z], fov: 45, sky: ["#top", "#bottom"], sun: { from: [4, 7, 5], color: "#fff1dc", power: 2.2 }, light: ["#from above", "#from below"],
     fog: { color: "#hex", near, far }, shadowSize: 20,      // how far around look shadows reach
@@ -78,22 +79,6 @@ const { group, box, ball, tube, lathe, extrude, pipe, ring, mesh } = kit3d.build
 ${CLIPS}
 show("map") draws the world with this kit from high above (flat: metres makes a view without perspective), and show("cast") places the characters in rows.`;
 
-/** Videos, as the model reads about them. It sees a few pictures of each, never the file. */
-function videoNote(videos, looks, three) {
-  const names = Object.keys(videos);
-  return names.length ? `\n\nVIDEOS\nwindow.art also holds videos. Use every one of them:\n${names.map((name) => { const v = videos[name];
-    return `- art.${name}: ${v.seconds} s, ${v.width} × ${v.height}${v.sound == null ? "" : v.sound ? ", with sound" : ", without sound"}`; }).join("\n")}${looks ? `\n${looks === 1 ? "The picture" : "The pictures"} labelled with these names show${looks === 1 ? "s" : ""} what happens in them, from left to right and top to bottom.` : ""}\n\n${VIDEO_KIT}${three ? "\nOn a screen in the 3D world: view.draw({ ..., screens: [{ picture: clip.picture, at: [x, y, z], turn, size: [w, h] }] }). A screen is flat, faces +z at turn 0, stands centred on `at` and shines by itself. Put its frame or wall at least 0.02 behind it." : ""}` : "";
-}
-
-/** The files a game can use, as the model reads about them. three: what surveying the 3D ones found. */
-function artNote(art, three) {
-  const names = Object.keys(art).filter((name) => !/^(?:model|video)\d*$/.test(name));
-  const models = three ? `\n\n3D MODELS\nwindow.art also holds finished 3D models as data: URLs. Use every one of them, with its clips:\n${three.words}${three.look ? "\nThe last attached picture shows them." : ""}\n\n${KIT_3D}` : "";
-  if (!names.length) return models;
-  return `\n\nFILES\nThe page already has window.art, an object of data: URLs. Use every one of these:\n${names.map((name) =>
-    `- art.${name}: ${name === "audio" ? "a sound file. Loop it quietly as music after the first key press." : "a picture, attached in this order. Draw it in the game (as a sprite, a background or a texture), or cut parts out of it. If its background is one flat color, make that color transparent."}`).join("\n")}\nWait until pictures are decoded before the first frame. Never copy the data into the page.${models}`;
-}
-
 /** The page inside a reply: the longest fenced block that looks like one, or a bare document. */
 export function gamePageOf(reply) {
   const blocks = [...String(reply).matchAll(/```(?:html)?[ \t]*\r?\n([\s\S]*?)(?:\r?\n```|$)/g)].map((m) => m[1])
@@ -104,8 +89,8 @@ export function gamePageOf(reply) {
 }
 
 /** Play a page and say what holds. `play` is the host's. seen(label, picture) hears of each picture as it comes in. */
-export async function playtestGame(play, html, { art = {}, videos = {}, signal, seen } = {}) {
-  const page = gamePage(html, { art, videos, playtest: true });
+export async function playtestGame(play, html, { art = {}, videos = {}, sprites = {}, speech, signal, seen } = {}) {
+  const page = gamePage(html, { art, videos, sprites, playtest: true });
   let gone = "";
   const call = async (method, ...args) => {
     signal?.throwIfAborted();
@@ -134,7 +119,9 @@ export async function playtestGame(play, html, { art = {}, videos = {}, signal, 
   const again = pilot && await call("replay", pilot.log);
   const winnable = again?.state?.scene === "won";
   const errors = [...new Set([info, basics, map, cast, ...plays].flatMap((r) => r.errors || []))].slice(0, 12);
-  if (art.audio && !basics.failed && ![basics, ...plays].some((r) => r.sound)) errors.push("art.audio is there and no playtest heard it: play it in a loop after the first key press");
+  if (art.audio && !basics.failed && ![basics, ...plays].some((r) => r.sound)) errors.push(speech
+    ? "no playtest heard art.audio: play the voice once on user input and sync speech to its clock"
+    : "art.audio is there and no playtest heard it: play it in a loop after the first key press");
   for (const name of modelNames(art)) if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes(name))) errors.push(`art.${name} is there and no playtest saw it: draw it with kit3d`);
   for (const name of videoNames(art)) if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes(name))) errors.push(`art.${name} is there and no playtest saw it: show it with kitVideo(art.${name}) and draw its picture`);
   const part = (share, name) => `for ${Math.round(share * 100)}% of the play "${name}"`;
@@ -170,7 +157,7 @@ function pictures(result, max = 9) {
   return all.length > max ? [...all.slice(0, max - 2), ...all.slice(-2)] : all;
 }
 
-const fixGoal = (brief, files, result, trouble, wish, sees) => `This page is a game made for the brief below. It was played in a real browser. ${wish ? "Make the requested change." : "Improve it."}
+const fixGoal = (brief, files, result, trouble, wish, playtest) => `This page is a game made for the brief below. It was played in a real browser. ${wish ? "Make the requested change." : "Improve it."}
 
 BRIEF
 ${brief}${files}
@@ -178,9 +165,9 @@ ${brief}${files}
 ${CONTRACT}
 
 PLAYTEST
-${gameReport(result)}${result.plays.filter((p) => !p.ok && p.after).map((p) => `\nstate after "${p.name}": ${JSON.stringify(p.after).slice(0, 700)}`).join("")}${trouble}
+${withoutMedia(gameReport(result))}${result.plays.filter((p) => !p.ok && p.after).map((p) => `\nstate after "${withoutMedia(p.name)}": ${withoutMedia(JSON.stringify(p.after)).slice(0, 700)}`).join("")}${trouble}
 ${wish ? `\nREQUESTED CHANGE\n${wish}\n` : ""}
-${sees ? "The picture shows what the playtest saw. Look at it as a player would. " : ""}${wish ? "Make the requested change completely, and add or adjust the plays so that they prove it. Fix every failure." : "First fix every failure. Then improve the one or two things that hurt the game most: a map that is hard to read, stiff or missing animation, weak drawing, unclear goals, poor feel."} Keep what already works. Change index.html with small hunks and copy the context lines exactly. If nothing is worth changing, answer DONE without a diff.`;
+${playtest ? "The playtest is in " + playtest + ". Look at it as a player would. " : ""}${wish ? "Make the requested change completely, and add or adjust the plays so that they prove it. Fix every failure." : "First fix every failure. Then improve the one or two things that hurt the game most: a map that is hard to read, stiff or missing animation, weak drawing, unclear goals, poor feel."} Keep what already works. Change index.html with small hunks and copy the context lines exactly. If nothing is worth changing, answer DONE without a diff.`;
 
 /**
  * Apply a diff to the page. When one part does not fit, the others go in without it, and a small
@@ -225,10 +212,10 @@ ${missed.join("\n")}`;
  * @param {string} job.brief what to build. With `start`, what to change.
  * @param {string} [job.start] a finished page to change instead of building one
  * @param {Record<string, string>} [job.art] name → data: URL, for the page
- * @param {string[]} [job.images] what the model sees of them
- * @param {{ words: string, look: string | null }} [job.three] what the 3D models in art hold. The page then has the 3D kit
+ * @param {Record<string, string>} [job.images] new pictures prepared for the model, by name in art
+ * @param {{ words: string, look: string | null, face?: boolean, speech?: boolean }} [job.three] what the 3D models in art hold. The page then has the 3D kit
  * @param {Record<string, { width: number, height: number, seconds: number, sound?: boolean, stills: string[] }>} [job.videos] what the videos in art are. The page then has the video kit
- * @param {string[]} [job.clips] pictures that show the model what happens in them
+ * @param {Record<string, string|Array<[string,string]>>} [job.clips] previews by name in art
  * @param {(info: object) => void} [job.live] hears how it is coming along (live.mjs)
  * @param {boolean} [job.sees] the model can look at pictures
  * @param {number} [job.rounds] how many repairs at most. It stops as soon as every check holds.
@@ -236,8 +223,13 @@ ${missed.join("\n")}`;
  * @param {(html: string, method: string, args: any[]) => Promise<any>} job.play
  * @param {() => Promise<object>} job.patchling
  */
-export async function buildGame({ brief, start, art = {}, images = [], three = null, videos = {}, clips = [], rounds = GAME_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, live: tell, signal }) {
-  const files = artNote(art, three) + videoNote(videos, clips.length, three), changing = !!start, look = [...images, ...clips, three?.look].filter(Boolean), live = liveReport(tell, "game", { signal });
+export async function buildGame({ brief, start, art = {}, images = {}, three = null, videos = {}, clips = {}, rounds = GAME_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, live: tell, signal }) {
+  const changing = !!start, live = liveReport(tell, "game", { signal });
+  // A playtest can echo the whole character via pictures, names, errors or
+  // state. A face rig has a closed set of public controls and yes/no checks.
+  if (three?.face) sees = false;
+  const feedback = (r) => three?.face ? { checks: r.checks, plays: [], errors: [] } : r;
+  const { sprites, forCall } = await gameReferences({ art, images, three, videos, clips, sees, play, signal, kit3d: KIT_3D });
   const chat = (...request) => send(...request).catch((error) => {
     if (error?.code === "empty-result") error.message = EMPTY; // it keeps what the error knows about the bill
     throw error;
@@ -245,17 +237,14 @@ export async function buildGame({ brief, start, art = {}, images = [], three = n
   let html = start;
   if (!html) {
     progress("building the game…"); live.stage("write");
+    const { text: files, urls: look } = forCall("build");
     const text = "BRIEF\n" + brief + files;
     const reply = await chat([{ role: "system", content: BUILD }, { role: "user", content: look.length
       ? [{ type: "text", text }, ...look.map((url) => ({ type: "image_url", image_url: { url } }))] : text }], undefined, live.text);
     html = gamePageOf(reply);
     if (!html) throw new NanoodleError(reply.trim() ? "the model answered without a page. Choose a model that builds games on its own" : EMPTY, { code: "empty-result" });
   }
-  const test = async (page) => {
-    const result = await playtestGame(play, page, { art, videos, signal, seen: live.picture });
-    result.sheet = await Promise.resolve(play(gamePage("", { playtest: true }), "sheet", [pictures(result)])).catch(() => null);
-    return result;
-  };
+  const test = (page) => playtestGame(play, page, { art, videos, sprites, speech: three?.speech, signal, seen: live.picture });
   progress("playing it…"); live.stage("look");
   let best = { html, result: await test(html) }, trouble = "", wish = changing ? brief : "";
   // Without the browser no repair can be checked, so none is paid for.
@@ -271,11 +260,14 @@ export async function buildGame({ brief, start, art = {}, images = [], three = n
       answers.push(text);
       return { choices: [{ message: { content: text } }] };
     };
-    const seen = sees ? [best.result.sheet, ...(wish ? [...clips, three?.look] : [])].filter(Boolean).map((url) => ({ media_type: "image/jpeg", data: url.split(",")[1] })) : [];
+    const source = gameSource(best.html);
     let diff;
     try {
-      diff = await generateDiff(buildEnvironment({ "index.html": best.html }), fixGoal(changing ? "Keep the game as it is, except for the requested change." : brief, files, best.result, trouble, wish, sees),
-      { model: "game", apiKey: "host", callLlm: ask(), signal, images: seen.length ? seen : null });
+      if (sees && best.result.sheet === undefined) best.result.sheet = await previewSheet(play, pictures(best.result), signal);
+      const { text: files, urls, playtest } = forCall(wish ? "change" : "repair", best.result.sheet);
+      const goal = fixGoal(changing ? "Keep the game as it is, except for the requested change." : brief, files + source.note, feedback(best.result), trouble, wish, playtest);
+      diff = await generateDiff(buildEnvironment({ "index.html": source.text }), goal,
+        { model: "game", apiKey: "host", callLlm: ask(), signal, images: patchPictures(urls) });
     } catch (error) {
       signal?.throwIfAborted();
       // The game so far is paid for. A repair that cannot be asked for does not lose it.
@@ -288,9 +280,11 @@ export async function buildGame({ brief, start, art = {}, images = [], three = n
       trouble = "\nYour last reply held no diff.";
       continue;
     }
-    const { html: next, missed } = await applyParts(diff, best.html, smartapply, ask(GAME_REPAIR_MODEL));
+    const { html: edited, missed } = await applyParts(source.patch(diff), source.text, smartapply, ask(GAME_REPAIR_MODEL));
+    const next = source.restore(edited);
+    if (next === null) { trouble = "\nYour last diff changed an inline media token. Keep each one exactly once."; continue; }
     signal?.throwIfAborted();
-    const left = missed.length ? "\nThese parts of your last diff match no lines of the file and are not in it. Copy the lines from the file exactly:\n" + missed.join("\n").slice(0, 6000) : "";
+    const left = missed.length ? "\nThese parts of your last diff match no lines of the file and are not in it. Copy the lines from the file exactly:\n" + withoutMedia(missed.join("\n")).slice(0, 6000) : "";
     if (left && next === best.html) { trouble = left; continue; }
     if (!next || next === best.html) { trouble = "\nYour last diff changed nothing in index.html."; continue; }
     progress("playing it again…"); live.stage(wish && round === 1 ? "look" : "again", at);
@@ -298,9 +292,9 @@ export async function buildGame({ brief, start, art = {}, images = [], three = n
     stopped = result.gone;
     // A wish may cost a check for one round; the repairs that follow bring it back.
     if (result.score >= best.result.score || (wish && result.checks.runs)) { best = { html: next, result }; trouble = left; wish = ""; }
-    else trouble = "\nYour last diff made it worse and was undone:\n" + gameReport(result).split("\n").filter((line) => /^(?:FAIL|error)/.test(line)).join("\n");
+    else trouble = "\nYour last diff made it worse and was undone:\n" + withoutMedia(gameReport(feedback(result))).split("\n").filter((line) => /^(?:FAIL|error)/.test(line)).join("\n");
   }
   live.end();
   if (wish) throw new NanoodleError("the change could not be made: " + (stopped || trouble.trim() || "the model sent no edit"), { code: stopped ? "media-failed" : "empty-result" });
-  return { ...best, stopped };
+  return { ...best, stopped, sprites };
 }
