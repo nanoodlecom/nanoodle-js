@@ -54,6 +54,8 @@ import { withVoiceSample } from "./voice-sample.mjs";
 import { browserLocal } from "./browser-host.mjs";
 import { canPlayInFrame, framePlayer } from "./game-frame.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
+import { SETTING_SPECS } from "./io-specs.mjs";
+import { DESIGN_STEPS } from "./atelier/settings.mjs";
 import { make } from "./makers.mjs";
 import { runDirector } from "./motion-director.mjs";
 import { browserStills } from "./browser-media.mjs";
@@ -284,7 +286,7 @@ const MAKER_PORTS = /^(?:image|mesh|vid)\d*$|^(?:audio|game|drawing)$/;
 
 /** One step of makers.mjs: what it has to make, and the host that answers its questions. */
 export function makerJob(type, n, inp, ctx) {
-  const model = mdl(n), opts = chatOpts(n, ctx), files = { ...inp };
+  const model = mdl(n), opts = type === "artdirector" ? { temperature: 0 } : chatOpts(n, ctx), files = { ...inp };
   const inline = async (url, page = false) => (isDataUrl(url) ? url : ctx.fetchMedia(url, { page }));
   // The game to change is wired in, or kept in the step: as a data URL, or as the text of a saved page.
   if (type === "game" && !files.game && filledText(n.fields.game)) files.game = String(n.fields.game);
@@ -292,6 +294,7 @@ export function makerJob(type, n, inp, ctx) {
   return {
     job: {
       type, model, prompt: promptOf(n, inp), rounds: jsNumber(n.fields.rounds), effort: n.fields.reasoningEffort, sees: chatModelCan(ctx.catalog, model, "vision"),
+      ...(DESIGN_STEPS.includes(type) && Object.fromEntries(SETTING_SPECS[type].filter(({ f }) => f !== "model").map(({ f }) => [f, n.fields[f]]))),
       ...(type === "lipsync3d" && { take: n.fields.take, strength: n.fields.strength, expression: n.fields.expression, blink: n.fields.blink, dialogue: n.fields.dialogue, cues: n.fields.cues }),
       ...(type === "animated" && { clip: n.fields.clip, duration: n.fields.duration, loop: n.fields.loop }),
       ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
@@ -667,6 +670,10 @@ const STEPS = {
   /** A model builds an animated 3D model as code, or adds to a wired one, sees it, and improves it. */
   build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
   /** A model edits keyframes for a GLB. Chromium checks the exported clip. */
+  artdirector: (n, inp, ctx) => runMaker("artdirector", n, inp, ctx),
+  creaturebreeder: (n, inp, ctx) => runMaker("creaturebreeder", n, inp, ctx),
+  spellforge: (n, inp, ctx) => runMaker("spellforge", n, inp, ctx),
+  livingworlds: (n, inp, ctx) => runMaker("livingworlds", n, inp, ctx),
   facerig: (n, inp, ctx) => runMaker("facerig", n, inp, ctx),
   lipsync3d: (n, inp, ctx) => runMaker("lipsync3d", n, inp, ctx),
   animated: (n, inp, ctx) => runMaker("animated", n, inp, ctx),
@@ -922,6 +929,13 @@ const STEPS = {
  * Every runner checks its requirements first, so callers that drive one directly are covered too.
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
+  // A browser host can supply settings on input wires without running the graph scheduler.
+  if (DESIGN_STEPS.includes(type)) {
+    const fields = { ...n.fields };
+    for (const { f } of SETTING_SPECS[type]) if (f !== "target" && inp[f] != null) fields[f] = inp[f];
+    if (type === "artdirector" && inp.prompt != null) fields.prompt = inp.prompt;
+    n = { ...n, fields };
+  }
   // A job that is only picked up was checked when it was sent, and a page that was opened again has no more than its id.
   if (type === "model3d" && ctx?.resume) return run(n, inp, ctx);
   const hosted = ctx?.hostMedia ? new Set() : null;

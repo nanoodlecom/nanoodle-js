@@ -1,5 +1,5 @@
 import { NanoodleError } from "./errors.mjs";
-import { INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
+import { ASSET_STEPS, INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { RUN_IF, planBranches, takesRunIf } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
@@ -124,6 +124,10 @@ export const NODE_TYPES = {
   game:    { title: "Game",            inputs: ["game", "audio"], outputs: [{ name: "game", type: "game" }, { name: "image", type: "image" }, { name: "map", type: "image" }, { name: "cast", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … pictures to use (EDIT_IMG_RE), mesh, mesh2, … 3D models (MESH_PORT_RE), vid1, vid2, … videos (VID_PORT_RE)
   draw2d:  { title: "Draw 2D",         inputs: ["drawing"], outputs: [{ name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "layout", type: "text" }, { name: "report", type: "text" }], network: true }, // image, image2, … what it should look like (EDIT_IMG_RE)
   build3d: { title: "Build 3D",        inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … what it should look like (EDIT_IMG_RE)
+  artdirector: { title: "Art Director", inputs: [], outputs: [{ name: "plan", type: "text" }], network: true },
+  creaturebreeder: { title: "Creature Breeder", inputs: ["image"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "dna", type: "text" }, { name: "plan", type: "text" }, { name: "report", type: "text" }], local: true },
+  spellforge: { title: "Spell Forge", inputs: ["image"], outputs: [{ name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "layout", type: "text" }, { name: "plan", type: "text" }, { name: "report", type: "text" }], local: true },
+  livingworlds: { title: "Living Worlds", inputs: ["image"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "map", type: "text" }, { name: "plan", type: "text" }, { name: "report", type: "text" }], local: true },
   facerig: { title: "Face Rig",        inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "controls", type: "text" }, { name: "report", type: "text" }], network: true },
   lipsync3d: { title: "Lip Sync 3D",    inputs: ["mesh", "audio"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "controls", type: "text" }, { name: "report", type: "text" }, { name: "audio", type: "audio" }, { name: "cues", type: "text" }], local: true },
   animated: { title: "Animated",       inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], network: true },
@@ -234,9 +238,11 @@ export function sourcesOf(links, port, stepOf, fieldsOf, isCertain = () => true)
   return links.filter(({ to }) => to.port === port).map(({ from }) => {
     const step = stepOf(from.node);
     const source = { ...from, type: step.type };
-    if (step.type === "motiondirector") {
+    if (step.type === "motiondirector" || step.type === "artdirector") {
       if (isCertain(step)) source.target = fieldsOf(from.node).target;
       else source.conditional = true;
+    } else if (ASSET_STEPS.includes(step.type) && !isCertain(step)) {
+      source.conditional = true;
     }
     return source;
   });
@@ -263,7 +269,7 @@ export function wireIssue({ from, to }, byId) {
   }
   // Planning needs these settings before any wire has delivered.
   if (!target.unknown && (to.port === "onError" || (to.port === "branch" && target.type === "decide") ||
-    (to.port === "target" && target.type === "motiondirector"))) {
+    (to.port === "target" && (target.type === "motiondirector" || target.type === "artdirector")))) {
     return { code: "unsupported-target-port", message: `${wire} uses unsupported target port "${to.port}" — it has to be fixed in the graph and cannot come from a wire` };
   }
   if (!target.unknown && !isTargetPort(target, to.port)) {

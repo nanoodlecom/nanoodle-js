@@ -27,6 +27,7 @@ import { noEntry } from "./model-lists.mjs";
 import { checkNeeds, checkPortCap } from "./model-needs.mjs";
 import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, PROMPT_OPTIONAL_RE, ruleFor } from "./model-rules.mjs";
 import { checkMotion } from "./motion.mjs";
+import { DESIGN_STEPS, checkDesignSources, designSettings } from "./atelier/settings.mjs";
 import { checkDirector } from "./motion-director.mjs";
 import { checkMotionTargets } from "./motion-wires.mjs";
 import { checkMusicFiles } from "./music-files.mjs";
@@ -223,6 +224,12 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
 
   if (MOTION_STEPS.includes(type)) checkMotionTargets(type, f, sources, known("effect"));
   if (type === "motiondirector") checkDirector(f, (field) => known(field) && !ports.has(field));
+  if (DESIGN_STEPS.includes(type)) {
+    checkDesignSources(type, f, sources);
+    const writers = known("plan") ? [] : sources("plan");
+    const full = type !== "artdirector" && writers.length && writers.every((s) => DESIGN_STEPS.includes(s.type) && s.port === "plan");
+    designSettings(type, f, (key) => (!full || key === "parentA" || key === "parentB") && known(key) && !ports.has(key));
+  }
   if (type === "facerig") faceSettings(f, known);
   if (type === "lipsync3d") lipSettings(f, known);
   if (type === "animated") animationSettings(f, known);
@@ -336,7 +343,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     if (known("finish")) checkFinish(f.finish);
   }
   if (MOTION_FILMS.includes(type)) checkMotion(type, f, { known, has, sources, surePicture });
-  else checkLimits(type, f, known);
+  else if (!DESIGN_STEPS.includes(type)) checkLimits(type, f, known);
   const [fields, check] = SETTINGS_CHECK[type] || [];
   if (check && known(...fields)) check(f);
   if (type === "qr") {

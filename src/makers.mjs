@@ -5,7 +5,7 @@
  * a page of its own and answer for the host there (makers-page.mjs, page-assets/makers/README.md).
  *
  * @typedef {object} Job
- * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"} type
+ * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"|"artdirector"|"creaturebreeder"|"livingworlds"|"spellforge"} type
  * @property {string} model the step's chat model
  * @property {string} prompt
  * @property {string} [clip] name for the new animation
@@ -33,6 +33,9 @@
  * @property {() => Promise<object>} patchling
  * @property {AbortSignal} [signal]
  */
+import { ASSET_STEPS } from "./io-specs.mjs";
+import { directDesign } from "./atelier/director.mjs";
+import { makeAsset } from "./atelier/maker.mjs";
 import { animateModel, animationSource } from "./animated.mjs";
 import { animationSettings } from "./animation-settings.mjs";
 import { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } from "./craft.mjs";
@@ -68,7 +71,11 @@ function roundsOf({ type, rounds }, changes) {
 
 /** One build followed by a diff and possible repair per round.
  * Animated only corrects failed edits, once per round on its own model. */
-export const chatLimit = (job) => job.type === "lipsync3d" ? 0 : job.type === "facerig" ? 1 : 1 + (job.type === "animated" ? roundsOf(job, false) : 2 * roundsOf(job, true));
+export function chatLimit(job) {
+  if (job.type === "lipsync3d" || ASSET_STEPS.includes(job.type)) return 0;
+  if (job.type === "facerig" || job.type === "artdirector") return 1;
+  return 1 + (job.type === "animated" ? roundsOf(job, false) : 2 * roundsOf(job, true));
+}
 
 /** The ports of a family that bring something, in the order of their numbers: image, image2, … */
 function portsOf({ ports }, family) {
@@ -273,4 +280,16 @@ async function makeAnimation(job, host) {
 }
 
 /** @param {Job} job @param {Host} host → the outputs by port */
-export const make = (job, host) => (job.type === "game" ? makeGame : job.type === "animated" ? makeAnimation : job.type === "facerig" || job.type === "lipsync3d" ? makeFace : makeCraft)(job, host);
+export function make(job, host) {
+  switch (job.type) {
+    case "artdirector": return directDesign(job, host);
+    case "creaturebreeder":
+    case "livingworlds":
+    case "spellforge": return makeAsset(job, host);
+    case "game": return makeGame(job, host);
+    case "animated": return makeAnimation(job, host);
+    case "facerig":
+    case "lipsync3d": return makeFace(job, host);
+    default: return makeCraft(job, host);
+  }
+}

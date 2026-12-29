@@ -14,6 +14,7 @@ export const INPUT_SPECS = {
             { f: "game", label: "Game to change", kind: "textarea", optional: true }],
   draw2d:  [{ f: "prompt", label: "Drawing", kind: "textarea" }],
   build3d: [{ f: "prompt", label: "3D model", kind: "textarea" }],
+  artdirector: [{ f: "prompt", label: "Design brief", kind: "textarea" }],
   facerig: [{ f: "prompt", label: "Face notes", kind: "textarea", optional: true }],
   animated: [{ f: "prompt", label: "How should it move?", kind: "textarea" }],
   motiondirector: [{ f: "prompt", label: "How should it move?", kind: "textarea" }],
@@ -66,6 +67,13 @@ const SCENE_SETTINGS = [
   { f: "seed", label: "Pattern seed", kind: "number", min: 0, max: 9999, def: "1" },
 ];
 
+export const ASSET_STEPS = ["creaturebreeder", "spellforge", "livingworlds"];
+const SEED = { f: "seed", label: "Seed", kind: "number", min: 0, max: 9999, def: "1" };
+const COLOR = { f: "color", label: "Accent color", kind: "text", def: "" };
+const PLAN = { f: "plan", label: "Design plan", kind: "textarea" };
+const SPELLS = ["portal", "fireball", "lightning", "bloom", "frost", "nova", "void", "tide"];
+const percent = (f, label, def) => ({ f, label, kind: "number", min: 0, max: 100, def: String(def) });
+
 const CRAFT_SETTINGS = [
   { f: "model", label: "Model", kind: "model" },
   { f: "rounds", label: "Improvements at most", kind: "number", def: String(CRAFT_ROUNDS) },
@@ -94,6 +102,40 @@ export const SETTING_SPECS = {
   ],
   draw2d: CRAFT_SETTINGS,
   build3d: CRAFT_SETTINGS,
+  artdirector: [
+    CRAFT_SETTINGS[0],
+    { f: "target", label: "Design for", kind: "select", options: ASSET_STEPS, def: "creaturebreeder" },
+    { f: "plan", label: "Starting plan", kind: "textarea" },
+  ],
+  creaturebreeder: [
+    { f: "family", label: "Family", kind: "select", options: ["grove", "reef", "ember", "frost", "dusk", "storm"], def: "grove" },
+    SEED,
+    { f: "parentA", label: "Parent A DNA", kind: "textarea" },
+    { f: "parentB", label: "Parent B DNA", kind: "textarea" },
+    percent("blend", "Parent B (%)", 50),
+    percent("mutation", "Mutation (%)", 20),
+    percent("ears", "Ear length (%)", 50),
+    COLOR, PLAN,
+  ],
+  spellforge: [
+    { f: "spell", label: "Spell", kind: "select", options: SPELLS, def: "portal" },
+    { f: "blendWith", label: "Second spell", kind: "select", options: SPELLS, def: "void" },
+    percent("blend", "Second spell (%)", 0),
+    percent("intensity", "Intensity (%)", 65),
+    SEED,
+    { f: "duration", label: "Length (s)", kind: "number", min: 0.5, max: 8, def: "2" },
+    { f: "frames", label: "Frames", kind: "number", min: 4, max: 32, def: "16" },
+    COLOR, PLAN,
+  ],
+  livingworlds: [
+    { f: "biome", label: "Biome", kind: "select", options: ["meadow", "alpine", "sakura", "ember", "lagoon", "frost"], def: "meadow" },
+    SEED,
+    percent("relief", "Relief (%)", 55),
+    percent("forest", "Forest (%)", 55),
+    percent("village", "Village (%)", 55),
+    percent("river", "River (%)", 55),
+    COLOR, PLAN,
+  ],
   facerig: [CRAFT_SETTINGS[0], CRAFT_SETTINGS[2]],
   lipsync3d: [
     { f: "take", label: "Gesture take", kind: "number", min: 1, max: 8, def: "1" },

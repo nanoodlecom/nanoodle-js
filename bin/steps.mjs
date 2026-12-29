@@ -28,7 +28,7 @@ export function* stepResults(node, result, fetch) {
   if (value == null) return;
   const media = (link) => link && new MediaRef(link, { fetch });
   const text = main.type === "text";
-  yield { port: main.name, value: text ? value : media(value), text };
+  yield { port: main.name, value: text ? value : media(value), text, ...(node.type === "artdirector" && { json: true }) };
   if (node.type === "split") {
     for (const { name: port } of outputPorts(node).slice(1)) yield { port, value: out[port], text: true };
     return;
@@ -43,7 +43,7 @@ export function* stepResults(node, result, fetch) {
   const others = [...out.images ?? []];
   if (others.includes(value)) others.splice(others.indexOf(value), 1);
   for (const [i, link] of others.entries()) yield { port: `image${i + 2}`, value: media(link) };
-  for (const port of ["text", "layout", "report", "layers", "assets", "decision", "controls", "cues"]) {
+  for (const port of ["text", "layout", "report", "layers", "assets", "decision", "controls", "cues", "dna", "plan", ...(node.type === "livingworlds" ? ["map"] : [])]) {
     if (port !== main.name && out[port]) yield { port, value: wiredText(out[port]), text: true, json: !/^(?:text|report)$/.test(port) };
   }
 }
