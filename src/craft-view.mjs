@@ -107,17 +107,16 @@ export function modelStage(host, glb, { label = "3D model", words, audio } = {})
   for (const c of model.clips.slice(0, 12)) for (const t of new Set([0, .25, .5, .75, 1, ...c.peaks])) { const b = kit.bounds(model, { clip: c.name, time: t * c.seconds }); for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], b.min[i]); hi[i] = Math.max(hi[i], b.max[i]); } }
   const middle = lo.map((v, i) => (v + hi[i]) / 2), reach = Math.hypot(...hi.map((v, i) => v - lo[i])) / 2 || 1, b = kit.build;
   const world = model.json?.asset?.extras?.nanoodleWorld?.kind === "world";
-  const creature = model.json?.asset?.extras?.nanoodleCreature?.kind === "creature";
-  const floor = !world && !creature && kit.make(b.tube(reach * 1.05, reach * 1.05, reach * .02, { color: "#8792a5", rough: 1 }, { at: [0, -reach * .0105, 0], detail: 64 }));
+  const floor = !world && kit.make(b.tube(reach * 1.05, reach * 1.05, reach * .02, { color: "#8792a5", rough: 1 }, { at: [0, -reach * .0105, 0], detail: 64 }));
   const face = model.face, speech = face?.clip;
   const voice = speech && typeof audio === "string" && /^(?:data:audio\/|blob:)/i.test(audio) ? new view.Audio(audio) : null;
   const clips = model.clips.slice();
   if (speech) clips.unshift(...clips.splice(clips.findIndex(c => c.name === speech), 1));
   if (face) for (const name of face.gestures) clips.push({ name: "• " + name, seconds: 1, loop: false, face: { [name]: 1 } });
-  let turn = face ? ({ "+Z": 0, "-Z": Math.PI, "+X": Math.PI/2, "-X": -Math.PI/2 })[face.front] ?? 0 : world || creature ? .4 : .6;
+  let turn = face ? ({ "+Z": 0, "-Z": Math.PI, "+X": Math.PI/2, "-X": -Math.PI/2 })[face.front] ?? 0 : world ? .4 : .6;
   const idle = face && model.clips.find(c => /^idle$/i.test(c.name));
   const extent = hi.map((x, i) => x - lo[i]);
-  let lift = face ? 0 : world ? .53 : creature ? .15 : .25, away = 1;
+  let lift = face ? 0 : world ? .53 : .25, away = 1;
   const handle = stage(host, {
     label, words, clips, voice, speech,
     size: (canvas) => { const r = canvas.getBoundingClientRect(), dense = Math.min(2, view.devicePixelRatio || 1); return [Math.max(64, Math.min(1400, Math.round(canvas.clientWidth * dense || r.width))), Math.max(64, Math.min(1400, Math.round(canvas.clientHeight * dense || r.height)))]; },
@@ -136,16 +135,15 @@ export function modelStage(host, glb, { label = "3D model", words, audio } = {})
         shared.draw({ eye, look: middle, flat, near: far / 1000, far: far * 4, sky: ["#35456a", "#19243c"],
           shadows: false, light: ["#dae5ff", "#b497a0"],
           sun: { from: [Math.sin(turn - .55) * 5, 4, Math.cos(turn - .55) * 5], power: 1.9 }, things: [actor] });
-      } else if (world || creature) {
+      } else if (world) {
         // Islands have their own base and a wide horizon. Let it float.
-        // The creature's rest pose leaves room above it for Jump.
         const width = Math.hypot(extent[0] * Math.cos(turn), extent[2] * Math.sin(turn));
         const rise = Math.hypot(extent[1] * Math.cos(lift), Math.max(extent[0], extent[2]) * Math.sin(lift));
-        const flat = Math.max(rise, width * h / w) * (world ? 1.12 : 1.15) * away;
-        shared.draw({ eye, look: middle, flat, near: far / 1000, far: far * 4, shadowSize: world ? 8 : reach * 1.36,
-          sky: world ? ["#263c61", "#132039"] : ["#38435f", "#1a2036"],
-          light: world ? ["#a8bfce", "#97827e"] : ["#e2eafa", "#b79d9d"],
-          sun: { from: [Math.sin(turn + .65) * 5, 7, Math.cos(turn + .65) * 5], power: world ? 1.6 : 1.55 }, things: [actor] });
+        const flat = Math.max(rise, width * h / w) * 1.12 * away;
+        shared.draw({ eye, look: middle, flat, near: far / 1000, far: far * 4, shadowSize: 8,
+          sky: ["#263c61", "#132039"],
+          light: ["#a8bfce", "#97827e"],
+          sun: { from: [Math.sin(turn + .65) * 5, 7, Math.cos(turn + .65) * 5], power: 1.6 }, things: [actor] });
       } else {
         shared.draw({ eye, look: middle, fov: 30, near: far / 100, far: far * 4, sky: ["#dfe7f2", "#b9c3d3"], shadowSize: reach * 1.3,
           sun: { from: [Math.sin(turn + .7) * 5, 7, Math.cos(turn + .7) * 5] }, things: [actor, { model: floor, at: [middle[0], model.min[1], middle[2]] }] });

@@ -158,7 +158,7 @@ Source, by task:
 | `motion` | Checks Particle backdrop, Animate 2D and both effects of Transition image with the editor's modules in `page-assets/motion/`. These also read the plan and the answer of Motion director |
 | `qr-code` | What the code of a `qr` step holds, and its black and white look |
 | `documents`, `split-text`, `compare` | Reading and checking the file of a Document input, what a Split text step takes out of a text, and what a Compare answers |
-| `atelier/` | [Game assets](SPEC-engine.md#game-assets). Shared input checks in `settings`, a single Patchling edit in `director`, and three small local generators. `maker` returns GLB or PNG data URLs and text ports. `render` supplies the isolated preview pages. |
+| `atelier/` | [Game assets](SPEC-engine.md#game-assets). Shared input checks in `settings`, a single Patchling edit in `director`, and two small local generators. `maker` returns GLB or PNG data URLs and text ports. `render` supplies the isolated preview pages. |
 | `motion-director` | [Motion director](SPEC-motion-diff.md): what it refuses before the run, and its one request |
 | `motion-wires` | Checks picture and text wires, matches a director's target to the receiving step and converts saved plan objects to text for editable fields |
 | `browser-host`, `browser-local`, `browser-media`, `browser-mp4`, `browser-webm` | Pick the browser renderer, check the tools it needs, run media steps and return data URLs |
@@ -201,7 +201,7 @@ description cannot override a new file.
 | Draw 2D and Build 3D | Editable `art.js`, current result, clip checks and named references. An imported base model also has a part and clip summary | Embedded media and the complete base GLB |
 | Animated | Target IDs, hierarchy, pivots and axes, existing clip timings, pose references while forming a plan | Rest transforms, vertex data and animation export. A valid plan with a failed check can be corrected from its keys |
 | Face Rig and Lip Sync 3D | One fitting request with a measured proposal, labels and up to four views. Lip Sync 3D runs locally. Game receives the public face interface and check results | Face geometry, private labels and poses, voice, speech curves, playtest images and state from a game with a face rig |
-| Art Director | Asset schema, text brief and starting controls | Parent DNA, swatch, learned samples, GLBs and PNGs |
+| Art Director | Asset schema, text brief and starting controls | Local swatch, learned samples, GLBs and PNGs |
 | Motion director | The selected motion plan and instructions | Rendering and the wired media |
 | A model asked to see, hear, edit or generate from a file directly | The actual model input required by that step, subject to its existing format and size rules | Any local copies used to prepare the request |
 

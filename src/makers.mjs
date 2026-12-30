@@ -5,7 +5,7 @@
  * a page of its own and answer for the host there (makers-page.mjs, page-assets/makers/README.md).
  *
  * @typedef {object} Job
- * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"|"artdirector"|"creaturebreeder"|"livingworlds"|"spellforge"} type
+ * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"|"artdirector"|"livingworlds"|"spellforge"} type
  * @property {string} model the step's chat model
  * @property {string} prompt
  * @property {string} [clip] name for the new animation
@@ -283,7 +283,6 @@ async function makeAnimation(job, host) {
 export function make(job, host) {
   switch (job.type) {
     case "artdirector": return directDesign(job, host);
-    case "creaturebreeder":
     case "livingworlds":
     case "spellforge": return makeAsset(job, host);
     case "game": return makeGame(job, host);
