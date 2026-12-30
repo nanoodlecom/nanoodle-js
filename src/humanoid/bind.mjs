@@ -360,7 +360,9 @@ function armRegions({ pos, idx }, fit, seamOrigin) {
   // far apart along the surface. Keep tiny rigid parts and T poses local.
   const hanging = fit.pts[5][1] - fit.pts[7][1] > 0.08;
   const mask = fit.close || (hanging && n > 50) ? new Float32Array(n) : null;
-  const graph = mask || seamOrigin ? skinGraph(pos, idx, fit.height, seamOrigin) : null;
+  // Even a 24-vertex clasp has three copies of each corner. Smooth the
+  // connected surface whether or not the wrist detector needs a mask.
+  const graph = skinGraph(pos, idx, fit.height, seamOrigin);
   if (!mask) return { graph, evidence: 0 };
   const wrist = fit.pts[7][1],
     span = Math.abs(fit.pts[7][0]);
@@ -385,7 +387,7 @@ function armRegions({ pos, idx }, fit, seamOrigin) {
   return { graph, mask, bands, evidence: regions(graph, bands) };
 }
 
-function skin({ pos, idx }, fit, used, { graph, mask, bands }, protect) {
+function skin({ pos }, fit, used, { graph, mask, bands }, protect) {
   const n = pos.length / 3,
     w = new Float32Array(n * joints);
   const ids = new Uint8Array(n * 4),
@@ -403,7 +405,7 @@ function skin({ pos, idx }, fit, used, { graph, mask, bands }, protect) {
     }
     diffuse(pos, graph.links, fit.height, mask);
   }
-  const connected = joinedThighs(pos, graph?.links ?? idx, fit);
+  const connected = joinedThighs(pos, graph.links, fit);
   const broad = (fit.pts[5][0] - fit.pts[12][0]) * 0.5 > 0.17;
   for (let i = 0; i < n; i++) {
     const [x, y, z] = fit.local(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]);
@@ -418,7 +420,7 @@ function skin({ pos, idx }, fit, used, { graph, mask, bands }, protect) {
           : ramp(fit.pts[5][1] - 0.02, fit.pts[5][1] - 0.1, y)
         : 0;
     envelope(
-      connected?.side[graph ? graph.canonical[i] : i] ? fit.seam : null,
+      connected?.side[graph.canonical[i]] ? fit.seam : null,
       fit.pts,
       x,
       y,
@@ -428,12 +430,11 @@ function skin({ pos, idx }, fit, used, { graph, mask, bands }, protect) {
       arm * (1 - mix) + ramp(0.17, 0.82, arm) * mix,
     );
   }
-  smooth(pos, graph?.links ?? idx, fit, w, connected);
-  if (graph)
-    for (let k = 0; k < n; k++) {
-      const id = graph.canonical[k];
-      if (id !== k) w.copyWithin(k * joints, id * joints, (id + 1) * joints);
-    }
+  smooth(pos, graph.links, fit, w, connected);
+  for (let k = 0; k < n; k++) {
+    const id = graph.canonical[k];
+    if (id !== k) w.copyWithin(k * joints, id * joints, (id + 1) * joints);
+  }
   const best = new Float32Array(4);
   for (let i = 0; i < n; i++) {
     const offset = 4 * i;
@@ -517,11 +518,11 @@ function repairNormals({ idx, p }, file, normals) {
 // solid makes the player compute thousands of joint matrices for each pose.
 // Here the reader has already transformed the vertices into world space.
 // Store the matching normals there as well, so every solid can use one skin.
-function commonSpace({ g, pieces, vertices }) {
+function commonSpace({ g, pieces, vertices }, packed) {
   if (g.asset.generator !== "nanoodle" || typeof g.asset.extras?.nanoodle?.code !== "string" || pieces.length < 2) return false;
-  // Each vertex would need 24 bytes for position and normal plus 12 for
-  // joints and weights. Leave room for the JSON and subsequent clips.
-  if (g.buffers[0].byteLength + vertices * 36 > LIMIT * 0.8) return false;
+  // Two float vectors if copied, plus four joint and weight bytes each.
+  // Leave room for JSON and clips.
+  if (g.buffers[0].byteLength + vertices * (packed ? 8 : 32) > LIMIT * 0.8) return false;
   return pieces.every(({ parts, world }) => {
     // Keep the original inverse binds for reflections and ill-conditioned bases.
     const det = dot(world.slice(0, 3), normalBasis(world)[0]);
@@ -534,6 +535,30 @@ function commonSpace({ g, pieces, vertices }) {
   });
 }
 
+// The Build 3D writer stores one position, normal and index array per
+// solid, in that order. Reuse their space only when every view is
+// dedicated. Instanced, interleaved or textured meshes use the copy path.
+function packedSolids({ g, pieces }) {
+  if (g.images?.length || g.extensionsUsed?.length || g.bufferViews.length !== g.accessors.length) return false;
+  let next = 0,
+    end = 0;
+  for (const { parts } of pieces) {
+    for (const { p } of parts) {
+      if (Object.keys(p.attributes).length !== 2) return false;
+      for (const i of [p.attributes.POSITION, p.attributes.NORMAL, p.indices]) {
+        if (i !== next++) return false;
+        const a = g.accessors[i],
+          b = g.bufferViews[i];
+        if (a.bufferView !== i || a.byteOffset || b.byteStride || (b.byteOffset ?? 0) < end) return false;
+        if (i !== p.indices && (a.componentType !== 5126 || a.type !== "VEC3" || b.byteLength !== a.count * 12))
+          return false;
+        end = (b.byteOffset ?? 0) + b.byteLength;
+      }
+    }
+  }
+  return next === g.accessors.length;
+}
+
 function normalBasis(m) {
   // For positive determinants these cofactors differ from the inverse
   // transpose by a common scale, which drops out when normalizing.
@@ -543,7 +568,7 @@ function normalBasis(m) {
   return [cross(y, z), cross(z, x), cross(x, y)];
 }
 
-function inWorld({ pos }, file, normals, world) {
+function inWorld({ pos, p }, file, normals, world, replacements) {
   const min = [Infinity, Infinity, Infinity],
     max = [-Infinity, -Infinity, -Infinity];
   const [x, y, z] = normalBasis(world);
@@ -556,12 +581,22 @@ function inWorld({ pos }, file, normals, world) {
     const length = Math.hypot(...n);
     for (let k = 0; k < 3; k++) normals[i + k] = n[k] / length;
   }
+  if (replacements) {
+    const { POSITION, NORMAL } = p.attributes;
+    const { accessors, bufferViews } = file.g;
+    Object.assign(accessors[POSITION], { min, max });
+    delete accessors[NORMAL].min;
+    delete accessors[NORMAL].max;
+    replacements.set(bufferViews[POSITION].byteOffset ?? 0, pos);
+    replacements.set(bufferViews[NORMAL].byteOffset ?? 0, normals);
+    return { POSITION, NORMAL };
+  }
   return { POSITION: file.append(pos, "VEC3", { min, max }, 34962), NORMAL: file.append(normals, "VEC3", {}, 34962) };
 }
 
 // Retain the original attributes when the skin carries the transform. A
 // zero-length UV tangent needs a new perpendicular to the repaired normal.
-function surface(part, file, cache, world) {
+function surface(part, file, cache, world, replacements) {
   const { POSITION, NORMAL, TANGENT } = part.p.attributes;
   if (NORMAL == null) return {};
   const key = [POSITION, NORMAL, TANGENT, part.p.indices, world].join("/");
@@ -574,7 +609,7 @@ function surface(part, file, cache, world) {
   if (floats(NORMAL)) {
     normals = file.read(NORMAL, "VEC3");
     normalFixes = repairNormals(part, file, normals);
-    if (world) Object.assign(attributes, inWorld(part, file, normals, world));
+    if (world) Object.assign(attributes, inWorld(part, file, normals, world, replacements));
     else if (normalFixes) attributes.NORMAL = file.append(normals, "VEC3", {}, 34962);
   }
   if (floats(TANGENT)) {
@@ -629,7 +664,9 @@ export function bind(file, plan) {
     used = new Float64Array(joints),
     known = new Map();
   const skinsByPart = skinParts(pieces, fit, used);
-  const shared = commonSpace(file);
+  const packed = packedSolids(file);
+  const shared = commonSpace(file, packed);
+  const replacements = shared && packed ? new Map() : null;
   for (const { mesh, world, parts, node } of pieces) {
     const matrix = shared ? facing : mul(facing, world),
       key = matrix.join(",");
@@ -666,7 +703,7 @@ export function bind(file, plan) {
         ...part.p,
         attributes: {
           ...part.p.attributes,
-          ...surface(part, file, surfaces, shared ? world : null),
+          ...surface(part, file, surfaces, shared ? world : null, replacements),
           JOINTS_0: append(ids, "VEC4", {}, 34962),
           WEIGHTS_0: append(weights, "VEC4", { normalized: true }, 34962),
         },
@@ -689,7 +726,7 @@ export function bind(file, plan) {
   if (g.asset.extras?.nanoodle) delete g.asset.extras.nanoodle;
   const fixes = (key) => Array.from(surfaces.values()).reduce((sum, entry) => sum + entry[key], 0);
   return {
-    bytes: file.finish(),
+    bytes: file.finish(replacements),
     pivots,
     used: Array.from(used),
     normalFixes: fixes("normalFixes"),

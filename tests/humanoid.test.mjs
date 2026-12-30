@@ -62,7 +62,13 @@ test("Skeleton preserves the surface at rest, transforms the joints and drops st
     assert.equal(saved.ids.length, 19);
     assert.equal(saved.soles.length, 2);
     assert.equal(file.g.asset.extras?.nanoodle, undefined);
-    assert.ok(Buffer.from(unpackGlb(bytes).bin).subarray(0, unpackGlb(inFile).bin.length).equals(unpackGlb(inFile).bin));
+    const input = modelFile(inFile);
+    for (const [i, { parts }] of file.pieces.entries()) {
+      for (const [j, { pos, idx }] of parts.entries()) {
+        assert.deepEqual(pos, input.pieces[i].parts[j].pos);
+        assert.deepEqual(idx, input.pieces[i].parts[j].idx);
+      }
+    }
     assert.equal(model.triangles, ground.triangles);
     assert.ok(Math.abs(model.min[1]) < 1e-4);
     assert.ok(model.size.every((v, i) => Math.abs(v - 1.7 * ground.size[i]) < 1e-4));
@@ -74,33 +80,66 @@ test("Skeleton preserves the surface at rest, transforms the joints and drops st
   }
 });
 
-function workshopFigure() {
+test("an imported standing mesh keeps its original binary data", () => {
+  const input = change(standing, (g) => {
+    g.asset.generator = "Imported";
+    delete g.asset.extras;
+  });
+  const { bytes } = bind(modelFile(input), fit);
+  const bin = unpackGlb(input).bin;
+  assert.ok(Buffer.from(unpackGlb(bytes).bin).subarray(0, bin.length).equals(bin));
+});
+
+function workshopFigure(details = [], spread = 0) {
   const { box, group } = kit.build;
   const block = (x, y, z, w, h, d, round) => box([w, h, d], {}, { at: [x, y, z], round });
   const actor = group(
     { at: [4, 7, 8] },
     block(0, 60, 0, 24, 32, 16),
     block(0, 89, 0, 21, 22, 20),
+    ...details,
     // The tiny scale makes even a nonzero cofactor vector shorter than 1e-7.
     box([40000, 40000, 20000], {}, { name: "Pin", at: [2, 64, 8], turn: [0, 0, 90], scale: [1e-4, 0.5e-4, 1e-4] }),
     ...[-1, 1].flatMap((s) => [
       block(9 * s, 2, 3, 12, 4, 20, 1.85),
       block(9 * s, 14, 0, 8, 22, 10),
       block(8 * s, 36, 0, 11, 26, 11),
-      block(16 * s, 66, 0, 9, 21, 11),
-      block(18 * s, 47, 0, 8, 18, 9),
-      block(19 * s, 34, 0, 8, 9, 10),
+      block((16 + spread * 0.5) * s, 66, 0, 9, 21, 11),
+      block((18 + spread) * s, 47, 0, 8, 18, 9),
+      block((19 + spread) * s, 34, 0, 8, 9, 10),
     ]),
   );
   return kit.write(actor, { clips: {}, extras: { nanoodle: { code: "Unused Build 3D source" } } }).bytes;
 }
 
+test("all faces of a small belt buckle share corner weights even when each has its own normals", () => {
+  const buckle = kit.build.box([2.8, 1.2, 0.6], {}, { name: "Clasp", at: [0, 52, 8.5], round: 0 });
+  const file = modelFile(workshopFigure([buckle], 12));
+  const output = modelFile(bind(file, survey(file).fit).bytes, true);
+  const { p, pos } = output.pieces.find(({ node }) => node.name === "Clasp").parts[0];
+  const joints = output.read(p.attributes.JOINTS_0, "VEC4");
+  const weights = output.read(p.attributes.WEIGHTS_0, "VEC4");
+  const corners = new Map();
+  assert.equal(pos.length, 24 * 3);
+  for (let i = 0; i < 24; i++) {
+    const key = pos.subarray(3 * i, 3 * i + 3).join();
+    const data = [joints, weights].map((a) => a.slice(4 * i, 4 * i + 4));
+    if (corners.has(key)) assert.deepEqual(data, corners.get(key));
+    else corners.set(key, data);
+  }
+  assert.equal(corners.size, 8);
+});
+
 test("Build 3D solids share one skin while keeping their transforms, surface directions and materials", () => {
   const bytes = workshopFigure();
+  const before = Uint8Array.from(bytes);
   const original = modelFile(bytes);
   const { fit: plan } = survey(original);
   const rigged = bind(modelFile(bytes), plan).bytes;
+  assert.ok(before.every((v, i) => v === bytes[i]));
   const out = modelFile(rigged, true);
+  // Positions and normals have dedicated views. Keep one copy of each.
+  assert.equal(out.g.accessors.length, original.g.accessors.length + 1 + 2 * out.pieces.length);
   assert.equal(out.g.skins.length, 1);
   assert.equal(out.g.asset.extras?.nanoodle, undefined);
   assert.equal(out.pieces.length, original.pieces.length);
@@ -111,6 +150,10 @@ test("Build 3D solids share one skin while keeping their transforms, surface dir
     for (const [j, { p, pos }] of parts.entries()) {
       const old = src.parts[j];
       assert.deepEqual(pos, old.pos);
+      assert.equal(p.indices, old.p.indices);
+      assert.deepEqual(out.read(p.indices, "SCALAR"), original.read(old.p.indices, "SCALAR"));
+      assert.equal(p.attributes.POSITION, old.p.attributes.POSITION);
+      assert.equal(p.attributes.NORMAL, old.p.attributes.NORMAL);
       assert.equal(p.material, old.p.material);
       assert.equal(p.attributes.TEXCOORD_0, old.p.attributes.TEXCOORD_0);
       if (node.name !== "Pin") continue;
@@ -124,7 +167,7 @@ test("Build 3D solids share one skin while keeping their transforms, surface dir
     }
   }
   assert.ok(out.pieces.some(({ node }) => node.name === "Pin"));
-  assert.ok(Buffer.from(unpackGlb(rigged).bin).subarray(0, unpackGlb(bytes).bin.length).equals(unpackGlb(bytes).bin));
+  assert.ok(Buffer.from(bind(modelFile(bytes), plan).bytes).equals(rigged));
   const expected = kit.model(bytes).size,
     after = kit.model(rigged);
   assert.ok(Math.abs(after.min[1]) < 1e-5);
@@ -138,12 +181,27 @@ test("mirrored Build 3D parts retain their original vertex attributes and invers
   const bytes = raw.finish();
   const file = modelFile(bytes);
   const ids = file.pieces.map(({ parts }) => parts[0].p.attributes.POSITION);
-  const out = modelFile(bind(file, survey(file).fit).bytes, true);
+  const rigged = bind(file, survey(file).fit).bytes;
+  assert.ok(Buffer.from(unpackGlb(rigged).bin).subarray(0, unpackGlb(bytes).bin.length).equals(unpackGlb(bytes).bin));
+  const out = modelFile(rigged, true);
   assert.ok(out.g.skins.length > 1);
   assert.deepEqual(
     out.pieces.map(({ parts }) => parts[0].p.attributes.POSITION),
     ids,
   );
+});
+
+test("a repeated Build 3D mesh at two offsets keeps both sets of world positions", () => {
+  const file = modelFile(workshopFigure());
+  const pin = file.g.nodes.findIndex((n) => n.name === "Pin");
+  const first = file.g.nodes[pin];
+  const other = file.g.nodes.push({ ...first, name: "Clip", translation: [-2, 64, 8] }) - 1;
+  file.g.nodes.find((n) => n.children?.includes(pin)).children.push(other);
+  const input = modelFile(file.finish());
+  const output = modelFile(bind(input, survey(input).fit).bytes, true);
+  const position = (m, label) => m.pieces.find(({ node }) => node.name === label).parts[0].pos;
+  assert.notDeepEqual(position(input, "Pin"), position(input, "Clip"));
+  for (const name of ["Pin", "Clip"]) assert.deepEqual(position(output, name), position(input, name));
 });
 
 test("flat boots with rounded sides keep all four corners at floor level", () => {

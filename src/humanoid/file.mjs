@@ -1,5 +1,5 @@
 /** The two nodes share the same self-contained GLB contract as Game. Keep images,
- * materials and the original buffers intact. Only append aligned binary data. */
+ * materials and the input bytes intact. Append aligned binary data. */
 import { NanoodleError } from "../errors.mjs";
 import { ident, mul, trs, unpackGlb, xform } from "../gltf-scene.mjs";
 
@@ -228,7 +228,7 @@ export function modelFile(bytes, rigged = false) {
     if (length > LIMIT) tooBig();
     return g.accessors.push({ bufferView, componentType, count: array.length / lanes[type], type, ...extra }) - 1;
   }
-  function finish() {
+  function finish(replacements) {
     g.buffers[0].byteLength = length;
     const text = new TextEncoder().encode(JSON.stringify(g)),
       n = aligned(text.length),
@@ -251,6 +251,11 @@ export function modelFile(bytes, rigged = false) {
       out.set(chunk, q);
       q += aligned(chunk.length);
     }
+    // Dedicated Build 3D views can hold the world-space data in the output.
+    // The caller's original GLB may be used again for another fit.
+    if (replacements)
+      for (const [offset, values] of replacements)
+        out.set(new Uint8Array(values.buffer, values.byteOffset, values.byteLength), 28 + n + offset);
     return out;
   }
   return { g, append, finish, read, pieces, lo, hi, height, vertices, triangles, seen, parentWorld };
