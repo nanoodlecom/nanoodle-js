@@ -29,6 +29,7 @@ import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, PROMPT_OPTION
 import { checkMotion } from "./motion.mjs";
 import { DESIGN_STEPS, checkDesignSources, designSettings } from "./atelier/settings.mjs";
 import { checkDirector } from "./motion-director.mjs";
+import { checkFitFields, moveOptions } from "./humanoid/catalog.mjs";
 import { checkMotionTargets } from "./motion-wires.mjs";
 import { checkMusicFiles } from "./music-files.mjs";
 import { checkMaskSource } from "./mask.mjs";
@@ -58,6 +59,9 @@ const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio inpu
 
 /** Ports that must carry a value, with the message when one does not. */
 const REQUIRED_PORTS = {
+  skeleton: { mesh: "Connect a standing character GLB to Skeleton." },
+  localskeleton: { mesh: "Connect a standing character GLB to Skeleton." },
+  moveset: { mesh: "Connect the model from Skeleton to Moveset." },
   resize: { image: IMAGE },
   mask: { image: IMAGE },
   vision: { image: IMAGE },
@@ -222,6 +226,8 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   // A wire decides the value even when it delivers a blank; only an unwired port falls back to the field.
   const hasPortOrField = (name) => !known(name) || (ports.get(name) ?? filled(f[name]));
 
+  if (type === "skeleton" || type === "localskeleton") checkFitFields(f, known);
+  if (type === "moveset") moveOptions(f, known);
   if (MOTION_STEPS.includes(type)) checkMotionTargets(type, f, sources, known("effect"));
   if (type === "motiondirector") checkDirector(f, (field) => known(field) && !ports.has(field));
   if (DESIGN_STEPS.includes(type)) {

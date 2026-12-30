@@ -1,5 +1,5 @@
 import { GAME_CSP } from "../game-kit.mjs";
-import { stageKit } from "../stage-kit.mjs";
+import { stageKitSource } from "../stage-kit.mjs";
 
 function portrait() {
   const preview = async ({ survey, front = "+Z", poses }) => {
@@ -70,9 +70,9 @@ export async function preview(play, url, options) {
     GAME_CSP +
     '"><script>window.art={model:' +
     JSON.stringify(url).replace(/</g, "\\u003c") +
-    "};(" +
-    stageKit +
-    ")();(" +
+    "};" +
+    stageKitSource() +
+    ";(" +
     portrait +
     ")()</script>";
   const result = await play(html, "preview", [options]);

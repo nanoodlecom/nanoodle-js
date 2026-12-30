@@ -111,7 +111,7 @@ export async function gameReferences({ art, images, three, videos, clips, sees, 
       if (artInfo.audio?.seconds) text += " artInfo.audio has seconds. Optional fields include channels, cues ({time,id,label?}), estimated onsets (times), activity ([start,end] pairs) and energy (equal time bins).";
       if (three) text += " Use the model's local min, max and clips for exact placement and timing.";
       if (Object.values(three?.info || {}).some((m) => m.clips?.some((clip) => clip.moveset)))
-        text += " Choose only the clips needed. Read artInfo[modelName].clips for every numbered take. travel is estimated XYZ displacement per cycle in model units. Move the actor in the game.";
+        text += " Choose only the clips needed. Moveset characters face +Z and move in place. Start a one-shot at time 0 and blend back after its duration. Jump already lifts the body. Read artInfo[modelName].clips for every numbered take. travel is estimated XYZ displacement per cycle in model units. Move the actor in the game. Rotate the displacement by the facing angle, multiply it by the model scale and divide by the duration for velocity.";
       if (pictures.some((p) => p.details.animation?.durations))
         text += " animation.durations holds individual frame delays in seconds.";
     }

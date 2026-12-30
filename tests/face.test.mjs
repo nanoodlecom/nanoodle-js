@@ -1,4 +1,5 @@
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { acousticPath } from "../src/face/acoustic.mjs";
@@ -8,6 +9,7 @@ import { GENERATORS } from "../src/page-assets/face/gestures.mjs";
 import { faceFile } from "../src/face/file.mjs";
 import { checkedPlan, fitFace, MOODS, MOUTHS, proposal, UNITS } from "../src/face/fit.mjs";
 import { generate, retarget } from "../src/face/generate.mjs";
+import { preview } from "../src/face/preview.mjs";
 import { rigFace, readRig } from "../src/face/rig.mjs";
 import { cueList, lipSettings } from "../src/face/settings.mjs";
 import { bakeSpeech, faceInterface } from "../src/face/sync.mjs";
@@ -60,6 +62,20 @@ const channel = (m, how, name) => {
   return kit.pose(m, how).morph.get(id)[names.indexOf(name)];
 };
 const url = (bytes) => "data:model/gltf-binary;base64," + Buffer.from(bytes).toString("base64");
+
+test("the saved face preview starts the 3D player without any module imports", async () => {
+  const play = async (html, method) => {
+    const script = html.match(/<script>([\s\S]+?)<\/script>/)[1];
+    const window = {};
+    runInNewContext(script, { window, parent: window, TextDecoder, atob });
+    assert.equal(typeof window.__kit[method], "function");
+    const model = window.kit3d.model(window.art.model);
+    assert.ok(model.parts.length > 0);
+    return { sheet: "data:image/jpeg;base64,AA==", image: "data:image/png;base64,AA==" };
+  };
+  await preview(play, url(original), { survey: true });
+  await preview(play, url(fitted.bytes), { poses: [{ label: "Rest" }] });
+});
 
 test("a missing or duplicate rig points to the 3D step, separate from video lip sync", () => {
   assert.throws(() => readRig(faceFile(original)), /Face Rig to Lip Sync 3D/);

@@ -125,6 +125,8 @@ export function normalizeFields(node, fields, wired) {
       throw new NanoodleError("node " + node.id + ": Lip Sync 3D needs a number for " + field + ".", { code: "invalid-setting", nodeId: node.id });
     if (node.type === "animated" && kind === "number" && read == null && (isObject(value) || String(value ?? "").trim()))
       throw new NanoodleError("node " + node.id + ": Animated needs a number for " + field + ".", { code: "invalid-setting", nodeId: node.id });
+    if (node.type === "moveset" && kind === "number" && read == null && String(value ?? "").trim())
+      throw new NanoodleError("node " + node.id + ": Moveset needs a number for " + field + ".", { code: "invalid-setting", nodeId: node.id });
     if (read == null && kind !== "text") delete fields[field];
     else fields[field] = read;
   }

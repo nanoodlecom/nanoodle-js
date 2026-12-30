@@ -37,6 +37,9 @@ const NEEDS = {
   // The model and the playtest see still pictures of a video.
   game: (f, { ports }) => [SANDBOX, ...([...ports.keys()].some((port) => VID_PORT_RE.test(port)) ? ["ffmpeg", "ffprobe"] : [])],
   draw2d: () => [SANDBOX],
+  skeleton: () => [SANDBOX],
+  localskeleton: () => [SANDBOX],
+  moveset: () => [SANDBOX],
   build3d: () => [SANDBOX],
   animated: () => [SANDBOX],
   facerig: () => [SANDBOX],
@@ -63,7 +66,7 @@ const PICTURE_FIELDS = { inpaint: ["image", "mask"], model3d: ["image"] };
  */
 export function neededTools(type, fields, { ports, pending = new Set(), svg = new Map(), ...given }) {
   // The same host handles the sandbox, video frames and reference pictures in a browser.
-  if (["game", "draw2d", "build3d", "animated", "facerig", "lipsync3d", "spellforge", "livingworlds"].includes(type) && canPlayInFrame()) return [];
+  if (["game", "draw2d", "build3d", "skeleton", "localskeleton", "moveset", "animated", "facerig", "lipsync3d", "spellforge", "livingworlds"].includes(type) && canPlayInFrame()) return [];
   if (browserLocal(type, fields)) return ["browser:" + type + (type === "render3d" && fields.mode === "video" ? "-video" : "")];
   const tools = NEEDS[type]?.(fields, { ...given, ports, known: (field) => !pending.has(field) }) ?? [];
   if (given.shrinks) tools.push("ffmpeg");

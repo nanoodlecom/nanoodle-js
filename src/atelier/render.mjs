@@ -1,7 +1,7 @@
 /** Only these functions travel to the sandbox. The host passes files and numbers
  * as play arguments, so neither a design brief nor a file becomes executable code. */
 import { GAME_CSP } from "../game-kit.mjs";
-import { stageKit } from "../stage-kit.mjs";
+import { stageKitSource } from "../stage-kit.mjs";
 
 function install(method, run) {
   window.__kit = { [method]: run };
@@ -108,5 +108,5 @@ function sprites(draw, data, frames) {
 }
 
 export const readPalette = (play, url) => play(page("palette", swatch), "palette", [url]);
-export const renderIsland = (play, url) => play(page("preview", "(() => { (" + stageKit + ")(); return " + islandPictures + "; })()"), "preview", [url]);
+export const renderIsland = (play, url) => play(page("preview", "(() => { " + stageKitSource() + "; return " + islandPictures + "; })()"), "preview", [url]);
 export const renderSpell = (play, draw, data, frames) => play(page("preview", "(" + sprites + ").bind(null, " + draw + ")"), "preview", [data, frames]);

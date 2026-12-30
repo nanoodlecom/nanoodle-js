@@ -297,6 +297,7 @@ export function makerJob(type, n, inp, ctx) {
       ...(DESIGN_STEPS.includes(type) && Object.fromEntries(SETTING_SPECS[type].filter(({ f }) => f !== "model").map(({ f }) => [f, n.fields[f]]))),
       ...(type === "lipsync3d" && { take: n.fields.take, strength: n.fields.strength, expression: n.fields.expression, blink: n.fields.blink, dialogue: n.fields.dialogue, cues: n.fields.cues }),
       ...(type === "animated" && { clip: n.fields.clip, duration: n.fields.duration, loop: n.fields.loop }),
+      ...(type === "moveset" && { moves: n.fields.moves, take: n.fields.take, speed: n.fields.speed }),
       ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
     },
     host: {
@@ -667,6 +668,11 @@ const STEPS = {
   /** A model draws a picture or an animated sprite sheet as code, sees it, and improves it. */
   draw2d: (n, inp, ctx) => runMaker("draw2d", n, inp, ctx),
 
+  /** One Patchling edit directs a 19-joint fit on a standing character. */
+  skeleton: (n, inp, ctx) => runMaker("skeleton", n, inp, ctx),
+  localskeleton: (n, inp, ctx) => runMaker("localskeleton", n, inp, ctx),
+  /** Local neural motion generation needs just the saved character. */
+  moveset: (n, inp, ctx) => runMaker("moveset", n, inp, ctx),
   /** A model builds an animated 3D model as code, or adds to a wired one, sees it, and improves it. */
   build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
   /** A model edits keyframes for a GLB. Chromium checks the exported clip. */

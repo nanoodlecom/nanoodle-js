@@ -125,6 +125,7 @@ test("the loader accepts every input port in the node tables", () => {
       for (const port of ports) {
         // Supply a document, a picture or a video to a port that checks the wire's type.
         const from = port === "document" ? { node: "file", port }
+          : ["skeleton", "localskeleton", "moveset"].includes(type) ? { node: "model", port: "model" }
           : type === "transitionvideo" ? { node: "clip", port: "video" }
             : type === "lipsync3d" && port === "audio" ? { node: "voice", port: "audio" }
             : ["animated", "facerig", "lipsync3d"].includes(type) && port === "mesh" ? { node: "model", port: "model" }

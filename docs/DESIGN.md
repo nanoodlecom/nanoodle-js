@@ -126,7 +126,7 @@ console.log(result.get("Greeting"));
 
 The console shows `Hello, reader!`. This entry loads no Node.js modules. Use a file input or a data URL for a local file. A key in a public page can be read by every visitor.
 
-In a page, `tools.mjs` checks the browser’s capabilities before a run. `nodes.mjs` makes the same choice of renderer. Game, Draw 2D and Build 3D use sandboxed frames. Local renders use the page’s canvas, Web Audio, WebCodecs and WebGL as needed. The modules and their relative assets must be served together. The CLI keeps its own checks for Chromium, its sandbox, ffmpeg and ffprobe.
+In a page, `tools.mjs` checks the browser’s capabilities before a run. `nodes.mjs` makes the same choice of renderer. Game, Draw 2D, Build 3D, Animated, Skeleton and Moveset use sandboxed frames. Local renders use the page’s canvas, Web Audio, WebCodecs and WebGL as needed. The modules and their relative assets must be served together. The CLI keeps its own checks for Chromium, its sandbox, ffmpeg and ffprobe.
 
 ## Files
 
@@ -214,7 +214,7 @@ supported H.264 MP4 and opaque VP8 or VP9 WebM clips in one pass with WebCodecs.
 16 small stills, spaced by time even when the input frame rate varies. A missing decoder,
 unsupported track or failed decode falls back to the browser player. The pictures and estimated
 cue times come from the same samples. Playback uses the original file.
-The [shared specification](SPEC-engine.md#the-chat-requests-of-game-draw-2d-build-3d-and-animated)
+The [shared specification](SPEC-engine.md#the-chat-requests-of-game-draw-2d-build-3d-animated-skeleton-and-moveset)
 covers the request rules.
 
 In Game, [`game-references.mjs`](../src/game-references.mjs) describes the files in `window.art`.
@@ -294,3 +294,12 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 `RUNNERS.model3d(n, inp, ctx)` sends its request through `ctx.video(model, prompt, opts, image)` and nowhere else. When a page is opened again, a job that was paid for may still be running, and its inputs are gone. Then `ctx.resume` holds its `runId`. The step checks no input, reads nothing but its `model`, and calls `ctx.video(model, "", { …, resume }, null)`. `NanoClient.video` sends no request that can bill when it gets a `resume` there or among its hooks. It asks for the job until that has finished, and the outputs are the same as after a run.
 
 The page keeps the jobs. `runResumableMedia` writes them into any `Map`, or whatever has its `get`, `set` and `delete`: an entry when the request was accepted, gone once the result has arrived or the job has failed for good. An answer that is only late, a check that fails and a stop keep it. A `Workflow` has no list of jobs. Its [report](SPEC-report.md#the-run-report) has the `runId`, also after a stop.
+
+### Local humanoid motion
+
+The host passes one `mesh` into [the character maker](../src/humanoid/maker.mjs). Only
+Skeleton invokes Patchling. Moveset can re-use a saved skin in a new workflow. Browser,
+Node and both ports share the mesh reader, binding, inference, retargeting and previews.
+The move names and ordered packs live in [catalog.mjs](../src/humanoid/catalog.mjs). The
+generated network arrives through `scripts/page-assets.mjs`. Changing it also requires
+regenerating the makers page and syncing the conformance kit.

@@ -8,6 +8,7 @@ import { withBrowserWorkflow } from "./harness/browser-workflow.mjs";
 
 const media = new URL("../conformance/cases/media/", import.meta.url);
 const cases = ["craft.json", "animated.json"].flatMap(file => JSON.parse(readFileSync(new URL(file, media))));
+cases.push(...JSON.parse(readFileSync(new URL("humanoid.json", media))));
 
 test("Game samples short videos on time even if the paused video always paints green", async t => {
   if (!await findChromium()) return t.skip("no chromium discoverable");
@@ -71,7 +72,7 @@ async function runInPage({ graph, replies }) {
   observer.observe(document.body, { childList: true });
   try {
     const workflow = Workflow.fromJSON(graph, {
-      apiKey: "test-key",
+      ...(replies.length && { apiKey: "test-key" }),
       fetch: async (url, options) => {
         if (!url.endsWith("/chat/completions") || options.method !== "POST" || !replies[calls]) throw Error("unexpected request");
         return Response.json(replies[calls++]);
@@ -86,7 +87,7 @@ async function runInPage({ graph, replies }) {
   } finally { observer.disconnect(); }
 }
 
-test("the browser workflow API plays Game, Draw 2D, Build 3D and Animated in sandboxed frames", { timeout: 120000 }, async t => {
+test("the browser workflow API plays Game, Draw 2D, Build 3D, Animated, Skeleton and Moveset in sandboxed frames", { timeout: 120000 }, async t => {
   if (!await findChromium()) return t.skip("no chromium discoverable");
   await withBrowserWorkflow("browser makers", async evaluate => {
     for (const [name, mime, calls] of [
@@ -94,16 +95,23 @@ test("the browser workflow API plays Game, Draw 2D, Build 3D and Animated in san
       ["game-video", "text/html", 1],
       ["draw2d", "image/png", 2],
       ["build3d", "model/gltf-binary", 2],
+      ["fit-and-generate", "model/gltf-binary", 1],
+      ["local-only", "model/gltf-binary", 0],
+      ["eight-takes", "model/gltf-binary", 0],
       ["build-and-bow", "model/gltf-binary", 2],
     ]) {
       await t.test(name, async () => {
         const { graph, routes, assets, expect } = structuredClone(cases.find(c => c.name === name));
         if (assets?.clip) graph.nodes[0].fields.video = "data:video/mp4;base64," + readFileSync(new URL(assets.clip.fixture, media)).toString("base64");
-        const input = { graph, replies: routes.map(r => r.json) };
+        if (assets?.data) graph.nodes[0].fields.model = "data:model/gltf-binary;base64," + readFileSync(new URL(assets.data.fixture, media)).toString("base64");
+        const input = { graph, replies: (routes ?? []).map(r => r.json) };
         const got = await evaluate(runInPage, input);
         assert.equal(got.status, "done");
         assert.equal(got.file, "data:" + mime + ";base64");
-        assert.match(got.report, name === "build3d" ? /walk/ : /^finished: every check holds/);
+        if (name === "fit-and-generate") assert.match(got.report, /3 clips · take 3[\s\S]*Idle, Walk, Run/);
+        else if (name === "eight-takes") assert.match(got.report, /192 clips · all 8 takes · 1\.5×[\s\S]*Bow 8/);
+        else if (name === "local-only") assert.match(got.report, /7 clips · take 1 · 1\.5×/);
+        else assert.match(got.report, name === "build3d" ? /walk/ : /^finished: every check holds/);
         if (name === "build-and-bow") assert.match(got.report, /clip Bow, 1\.25 s, plays once[\s\S]*earlier clips: walk/);
         assert.equal(got.cost, expect.costUsd);
         assert.equal(got.calls, calls);
