@@ -42,16 +42,13 @@ export function livePanel(host: HTMLElement, options?: {
 }): { update(info: Record<string, any>): void; close(): void };
 /** Read a local asset plan or an Art Director starting plan. */
 export function designSettings(type: string, fields?: Record<string, unknown>, known?: (field: string) => boolean): Record<string, string | number>;
-/** Check a design plan or a parent connection against the effective node settings. */
+/** Check a design plan connection against the effective node settings. */
 export function checkDesignLink(source: Pick<GraphNode, "type" | "fields">, from: string, target: Pick<GraphNode, "type" | "fields">, to: string): string | undefined;
 /** Validate an optional cue sheet and normalize local Lip Sync 3D settings. */
 export function lipSettings(fields: Record<string, unknown>): { take: number; strength: number; expression: string; blink: boolean; dialogue: string; cues: string };
 /** Install the embedded Game 3D toolkit on a window or a private scratch object. */
 export function stageKit(target: object): asserts target is { kit3d: object };
 export function stageKit(): void;
-export interface CreatureDNA {
-  kind: "creature"; v: 1; family: string; crown: string; ears: string; tail: string; color: string; traits: number[];
-}
 export interface SpellScore {
   dna: { kind: "spell"; v: 1; spell: string; blendWith: string; blend: number; color: string; intensity: number; seed: number };
   controls: ArrayLike<number>; colors: Record<string, string>; report: string;
@@ -74,8 +71,6 @@ export interface WorldDNA {
   village: number; river: number; color: string; particle: number;
 }
 /** Low-level local generators for games. Normalize user input first with designSettings. */
-export function generateCreature(settings?: Record<string, string | number>): { dna: CreatureDNA; report: string };
-export function buildCreature(kit3d: object, dna: CreatureDNA): Uint8Array;
 export function generateWorld(settings?: Record<string, string | number>): { dna: WorldDNA; model: Uint8Array; map: IslandMap; report: string };
 export function generateSpell(settings?: Record<string, string | number>): SpellScore;
 export function drawSpell(ctx: CanvasRenderingContext2D, phase: number, score: SpellScore): void;

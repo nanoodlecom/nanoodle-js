@@ -3,7 +3,6 @@ import { patchMotionFile } from "../page-assets/motion/patch.mjs";
 import { designFields, designSettings, designTarget } from "./settings.mjs";
 
 const about = {
-  creaturebreeder: "Creature Breeder. The families are grove (moss fawn), reef (gilled dragon), ember (fire drake), frost (snow hare), dusk (bat cat) and storm (thunder fox). The two optional parents arrive separately. blend is the percentage of B when both are connected. mutation brings in traits from the selected family. ears selects compact to long, 50 keeps the natural length.",
   spellforge: "Spell Forge. One seamless loop on transparent pixels. blend is the percent of blendWith, 0 uses only spell. intensity sets the strength of the effect. duration is seconds per loop. frames is the number of cells on a single sheet.",
   livingworlds: "Living Worlds. A miniature island. relief adjusts the hills, forest controls tree cover, village controls settlement size and river controls the stream.",
 };

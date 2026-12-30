@@ -667,7 +667,6 @@ const STEPS = {
   build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
   /** A model edits keyframes for a GLB. Chromium checks the exported clip. */
   artdirector: (n, inp, ctx) => runMaker("artdirector", n, inp, ctx),
-  creaturebreeder: (n, inp, ctx) => runMaker("creaturebreeder", n, inp, ctx),
   spellforge: (n, inp, ctx) => runMaker("spellforge", n, inp, ctx),
   livingworlds: (n, inp, ctx) => runMaker("livingworlds", n, inp, ctx),
   facerig: (n, inp, ctx) => runMaker("facerig", n, inp, ctx),

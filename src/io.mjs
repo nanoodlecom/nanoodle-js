@@ -396,10 +396,10 @@ export function deriveSettings(graph) {
     const asset = ASSET_STEPS.includes(n.type);
     const fullDesign = asset && !otherPlans.has(n.id) && planWriters.get(n.id)?.every((source) =>
       source.type === "artdirector" || ASSET_STEPS.includes(source.type));
+    if (fullDesign) continue;
     const writers = n.type === "animate2d" && planWriters.get(n.id);
     for (const s of specs) {
       if (wires.fed(n.id, s.f)) continue; // wired knob is decided upstream
-      if (fullDesign && s.f !== "parentA" && s.f !== "parentB") continue;
       if (asset && s.f === "color" && fixedPalettes.has(n.id)) continue;
       if (s.needs && !wires.fed(n.id, s.needs)) continue;
       if (writers && s.f === "path" && writers.every(suppliesPath)) continue;

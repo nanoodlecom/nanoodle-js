@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.33.1 (2026-12-29)
+## 0.34.1 (2026-12-30)
 
 - Resize / crop now keeps the position chosen in the editor with `focusX` and `focusY`. Older workflows still crop the center.
 - Overlay video honors `fitInside` when a clip would extend beyond the frame. The default still allows clipping.
@@ -11,6 +11,12 @@
 - Choice no longer asks callers for a selection that a wire already supplies.
 - Video edit and Avatar accept `size`, `aspect` and `duration` through `--set`. Omitting them still leaves the choice to the source and model.
 - Inspection marks the CivitAI setting of a locked Image step as locked.
+
+## 0.34.0 (2026-12-30)
+
+### Changed
+- Use **Build 3D** for characters. It takes a brief and optional reference pictures, and uses a paid chat. The experimental Creature Breeder node, parent inputs and browser helpers have been removed. Workflows that still contain the old node stop before a request. Replace it explicitly or reuse a saved GLB through a 3D input.
+- **Art Director** now defaults to Spell Forge and can also target Living Worlds. Both local makers still run without a key.
 
 ## 0.33.0 (2026-12-29)
 

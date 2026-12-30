@@ -228,7 +228,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     checkDesignSources(type, f, sources);
     const writers = known("plan") ? [] : sources("plan");
     const full = type !== "artdirector" && writers.length && writers.every((s) => DESIGN_STEPS.includes(s.type) && s.port === "plan");
-    designSettings(type, f, (key) => (!full || key === "parentA" || key === "parentB") && known(key) && !ports.has(key));
+    designSettings(type, f, (key) => !full && known(key) && !ports.has(key));
   }
   if (type === "facerig") faceSettings(f, known);
   if (type === "lipsync3d") lipSettings(f, known);
