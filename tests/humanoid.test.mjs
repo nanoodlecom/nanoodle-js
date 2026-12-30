@@ -74,6 +74,91 @@ test("Skeleton preserves the surface at rest, transforms the joints and drops st
   }
 });
 
+function workshopFigure() {
+  const { box, group } = kit.build;
+  const block = (x, y, z, w, h, d, round) => box([w, h, d], {}, { at: [x, y, z], round });
+  const actor = group(
+    { at: [4, 7, 8] },
+    block(0, 60, 0, 24, 32, 16),
+    block(0, 89, 0, 21, 22, 20),
+    // The tiny scale makes even a nonzero cofactor vector shorter than 1e-7.
+    box([40000, 40000, 20000], {}, { name: "Pin", at: [2, 64, 8], turn: [0, 0, 90], scale: [1e-4, 0.5e-4, 1e-4] }),
+    ...[-1, 1].flatMap((s) => [
+      block(9 * s, 2, 3, 12, 4, 20, 1.85),
+      block(9 * s, 14, 0, 8, 22, 10),
+      block(8 * s, 36, 0, 11, 26, 11),
+      block(16 * s, 66, 0, 9, 21, 11),
+      block(18 * s, 47, 0, 8, 18, 9),
+      block(19 * s, 34, 0, 8, 9, 10),
+    ]),
+  );
+  return kit.write(actor, { clips: {}, extras: { nanoodle: { code: "Unused Build 3D source" } } }).bytes;
+}
+
+test("Build 3D solids share one skin while keeping their transforms, surface directions and materials", () => {
+  const bytes = workshopFigure();
+  const original = modelFile(bytes);
+  const { fit: plan } = survey(original);
+  const rigged = bind(modelFile(bytes), plan).bytes;
+  const out = modelFile(rigged, true);
+  assert.equal(out.g.skins.length, 1);
+  assert.equal(out.g.asset.extras?.nanoodle, undefined);
+  assert.equal(out.pieces.length, original.pieces.length);
+  for (const [i, { node, parts }] of out.pieces.entries()) {
+    assert.equal(node.skin, 0);
+    const src = original.pieces[i];
+    assert.equal(node.name, src.node.name);
+    for (const [j, { p, pos }] of parts.entries()) {
+      const old = src.parts[j];
+      assert.deepEqual(pos, old.pos);
+      assert.equal(p.material, old.p.material);
+      assert.equal(p.attributes.TEXCOORD_0, old.p.attributes.TEXCOORD_0);
+      if (node.name !== "Pin") continue;
+      const a = original.read(old.p.attributes.NORMAL, "VEC3");
+      const b = out.read(p.attributes.NORMAL, "VEC3");
+      for (let k = 0; k < b.length; k += 3) {
+        const expected = [-2 * a[k + 1], a[k], a[k + 2]];
+        const length = Math.hypot(...expected);
+        assert.ok(expected.every((x, q) => Math.abs(b[k + q] - x / length) < 1e-5));
+      }
+    }
+  }
+  assert.ok(out.pieces.some(({ node }) => node.name === "Pin"));
+  assert.ok(Buffer.from(unpackGlb(rigged).bin).subarray(0, unpackGlb(bytes).bin.length).equals(unpackGlb(bytes).bin));
+  const expected = kit.model(bytes).size,
+    after = kit.model(rigged);
+  assert.ok(Math.abs(after.min[1]) < 1e-5);
+  assert.ok(after.size.every((v, k) => Math.abs(v - expected[k]) < 1e-5));
+  assert.deepEqual(run("Walk, Punch", 1, 1, rigged).names, ["Walk", "Punch"]);
+});
+
+test("mirrored Build 3D parts retain their original vertex attributes and inverse binds", () => {
+  const raw = modelFile(workshopFigure());
+  raw.g.nodes.find((n) => n.name === "Pin").scale[0] *= -1;
+  const bytes = raw.finish();
+  const file = modelFile(bytes);
+  const ids = file.pieces.map(({ parts }) => parts[0].p.attributes.POSITION);
+  const out = modelFile(bind(file, survey(file).fit).bytes, true);
+  assert.ok(out.g.skins.length > 1);
+  assert.deepEqual(
+    out.pieces.map(({ parts }) => parts[0].p.attributes.POSITION),
+    ids,
+  );
+});
+
+test("flat boots with rounded sides keep all four corners at floor level", () => {
+  const file = modelFile(workshopFigure());
+  const saved = readRig(modelFile(bind(file, survey(file).fit).bytes, true));
+  for (const [i, points] of saved.soles.entries()) {
+    const altitude = saved.pivots[10 + i * 7][1];
+    const flat = points.filter((p) => Math.abs(p[1] + altitude) < 1e-6);
+    assert.ok(flat.length >= 4, JSON.stringify(flat));
+    const span = (k) => Math.max(...flat.map((p) => p[k])) - Math.min(...flat.map((p) => p[k]));
+    assert.ok(Math.abs(span(0) - 0.083) < 1e-5);
+    assert.ok(Math.abs(span(2) - 0.163) < 1e-5);
+  }
+});
+
 test("the fit has exactly six numeric or axis fields and never accepts model code", () => {
   for (const f of [
     null,

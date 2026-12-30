@@ -589,6 +589,9 @@ The page can draw pictures with canvas, decode sound with Web Audio and run
 Game, Draw 2D, Build 3D, Animated, Skeleton, Local Skeleton and Moveset in sandboxed frames.
 Rendering 3D scenes needs WebGL 2. Skeleton asks a chat model for a fit. Local Skeleton and
 Moveset run without an API key, including in the browser package.
+For a Build 3D input, ask for a standing humanoid with feet apart, hands clear
+of the waist, no base and `clips: {}`. Connect its model to Local Skeleton and
+send the rig to Moveset. Connect the animated GLB to Game.
 For a mixed set, use `All, Walk@3, Kick@7` in Moveset's Clips field. Walk uses
 take 3, Kick uses take 7 and the rest use the card's take (1 to 8). Game can still
 ask for `Walk` and `Kick`. Use `All` with take 0 to export all 192 performances.

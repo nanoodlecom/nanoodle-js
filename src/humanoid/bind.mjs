@@ -1,6 +1,8 @@
 /** Fit anatomical envelopes in the standing pose. Smooth weights over the
  * surface, so a hand close to a leg cannot pull it around by proximity alone. */
 import { ident, mul } from "../gltf-scene.mjs";
+import { LIMIT } from "./file.mjs";
+import { cross, dot } from "./rotation.mjs";
 import { bootRise, landmarks, NAMES, PARENTS } from "./fit.mjs";
 
 const joints = NAMES.length;
@@ -328,8 +330,7 @@ function joinedThighs(pos, links, fit) {
   for (let i = 0; i < links.length; i++) {
     const a = links[i],
       b = links[i % 3 === 2 ? i - 2 : i + 1];
-    if (side[a] && side[b] && belt[a] && belt[b])
-      spacing = Math.max(spacing, Math.abs(pos[3 * a + 1] - pos[3 * b + 1]));
+    if (side[a] && side[b] && belt[a] && belt[b]) spacing = Math.max(spacing, Math.abs(pos[3 * a + 1] - pos[3 * b + 1]));
   }
   return { side, belt, spacing };
 }
@@ -512,12 +513,58 @@ function repairNormals({ idx, p }, file, normals) {
   return fixed;
 }
 
-// Reuse the original buffers unless we found invalid directions. A
+// Build 3D draws a character as independently placed solids. One skin per
+// solid makes the player compute thousands of joint matrices for each pose.
+// Here the reader has already transformed the vertices into world space.
+// Store the matching normals there as well, so every solid can use one skin.
+function commonSpace({ g, pieces, vertices }) {
+  if (g.asset.generator !== "nanoodle" || typeof g.asset.extras?.nanoodle?.code !== "string" || pieces.length < 2) return false;
+  // Each vertex would need 24 bytes for position and normal plus 12 for
+  // joints and weights. Leave room for the JSON and subsequent clips.
+  if (g.buffers[0].byteLength + vertices * 36 > LIMIT * 0.8) return false;
+  return pieces.every(({ parts, world }) => {
+    // Keep the original inverse binds for reflections and ill-conditioned bases.
+    const det = dot(world.slice(0, 3), normalBasis(world)[0]);
+    const s = Math.max(...world.slice(0, 12).map(Math.abs));
+    if (!Number.isFinite(det) || det <= 1e-12 * s ** 3) return false;
+    return parts.every(({ p }) => {
+      const { NORMAL, TANGENT } = p.attributes;
+      return TANGENT == null && g.accessors[NORMAL]?.componentType === 5126;
+    });
+  });
+}
+
+function normalBasis(m) {
+  // For positive determinants these cofactors differ from the inverse
+  // transpose by a common scale, which drops out when normalizing.
+  const x = m.slice(0, 3),
+    y = m.slice(4, 7),
+    z = m.slice(8, 11);
+  return [cross(y, z), cross(z, x), cross(x, y)];
+}
+
+function inWorld({ pos }, file, normals, world) {
+  const min = [Infinity, Infinity, Infinity],
+    max = [-Infinity, -Infinity, -Infinity];
+  const [x, y, z] = normalBasis(world);
+  for (let i = 0; i < pos.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], pos[i + k]);
+      max[k] = Math.max(max[k], pos[i + k]);
+    }
+    const n = [0, 1, 2].map((k) => x[k] * normals[i] + y[k] * normals[i + 1] + z[k] * normals[i + 2]);
+    const length = Math.hypot(...n);
+    for (let k = 0; k < 3; k++) normals[i + k] = n[k] / length;
+  }
+  return { POSITION: file.append(pos, "VEC3", { min, max }, 34962), NORMAL: file.append(normals, "VEC3", {}, 34962) };
+}
+
+// Retain the original attributes when the skin carries the transform. A
 // zero-length UV tangent needs a new perpendicular to the repaired normal.
-function surface(part, file, cache) {
+function surface(part, file, cache, world) {
   const { POSITION, NORMAL, TANGENT } = part.p.attributes;
   if (NORMAL == null) return {};
-  const key = [POSITION, NORMAL, TANGENT, part.p.indices].join("/");
+  const key = [POSITION, NORMAL, TANGENT, part.p.indices, world].join("/");
   if (cache.has(key)) return cache.get(key).attributes;
   const floats = (i) => file.g.accessors[i]?.componentType === 5126;
   const attributes = {};
@@ -527,7 +574,8 @@ function surface(part, file, cache) {
   if (floats(NORMAL)) {
     normals = file.read(NORMAL, "VEC3");
     normalFixes = repairNormals(part, file, normals);
-    if (normalFixes) attributes.NORMAL = file.append(normals, "VEC3", {}, 34962);
+    if (world) Object.assign(attributes, inWorld(part, file, normals, world));
+    else if (normalFixes) attributes.NORMAL = file.append(normals, "VEC3", {}, 34962);
   }
   if (floats(TANGENT)) {
     const tangents = file.read(TANGENT, "VEC4");
@@ -561,9 +609,8 @@ export function bind(file, plan) {
     translation: p.map((v, k) => v - (pivots[PARENTS[i]]?.[k] ?? 0)),
   }));
   for (let i = 1; i < joints; i++) (nodes[PARENTS[i]].children ??= []).push(i);
-  // The standing character is centered at floor level, facing +Z. Bake each
-  // original mesh's transform into its inverse binds, keeping vertex buffers,
-  // valid normals, texture coordinates and images byte for byte.
+  // Center the standing character at floor level, facing +Z. Apply this
+  // transform in the inverse binds. Texture coordinates and images stay intact.
   const facing = ident();
   const { c, sn } = fit,
     depth = 2 - axis;
@@ -582,8 +629,9 @@ export function bind(file, plan) {
     used = new Float64Array(joints),
     known = new Map();
   const skinsByPart = skinParts(pieces, fit, used);
+  const shared = commonSpace(file);
   for (const { mesh, world, parts, node } of pieces) {
-    const matrix = mul(facing, world),
+    const matrix = shared ? facing : mul(facing, world),
       key = matrix.join(",");
     if (!known.has(key)) {
       const inv = pivots.flatMap((p) => {
@@ -618,7 +666,7 @@ export function bind(file, plan) {
         ...part.p,
         attributes: {
           ...part.p.attributes,
-          ...surface(part, file, surfaces),
+          ...surface(part, file, surfaces, shared ? world : null),
           JOINTS_0: append(ids, "VEC4", {}, 34962),
           WEIGHTS_0: append(weights, "VEC4", { normalized: true }, 34962),
         },

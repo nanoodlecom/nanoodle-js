@@ -44,6 +44,18 @@ function sole(points, pivots, foot) {
       chosen.add(pick);
     }
   }
+  // At zero pitch the first minimum can be any point on a flat sole.
+  // Keep the contact patch's corners too. With a rounded rim the next
+  // angular sample may already be partway up the side of the boot.
+  let bottom = Infinity;
+  for (const p of chosen) bottom = Math.min(bottom, p[1]);
+  const flat = points.filter((p) => p[1] <= bottom + 1e-7);
+  if (flat.length >= 3) {
+    for (const x of [-1, 0, 1])
+      for (const z of [-1, 0, 1]) {
+        if (x || z) chosen.add(flat.reduce((a, b) => ((b[0] - a[0]) * x + (b[2] - a[2]) * z > 0 ? b : a)));
+      }
+  }
   return Array.from(chosen, (p) => p.map((v, i) => v - ankle[i]));
 }
 
