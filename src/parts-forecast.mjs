@@ -37,17 +37,18 @@ export function stepBefore(node, graph, ...ports) {
  * The length of what a step hands on: { seconds, known }, `seconds` being null when nothing tells it. It is as long as its
  * `duration` says, a file as its bytes say, and a cut as long as it is set to, if its source is not shorter.
  * @param {Set<string>} graph.ofKnownLength the steps whose `duration` is sure to be right
+ * @param {Function} readDuration how to read a hint when the file gives no length
  */
-export function lengthOf(source, graph, seen = []) {
+export function lengthOf(source, graph, readDuration = parseFloat, seen = []) {
   const fields = source?.fields ?? {};
   if (isCut(source) && !seen.includes(source)) {
-    const whole = lengthOf(stepBefore(source, graph, "audio", "video"), graph, [...seen, source]);
+    const whole = lengthOf(stepBefore(source, graph, "audio", "video"), graph, readDuration, [...seen, source]);
     const seconds = cutLength(source.type, fields, whole.seconds ?? Infinity);
     return { seconds: seconds > 0 && seconds < Infinity ? seconds : null, known: whole.known && ["start", "length"].every((port) => knownText(source, graph, port) !== undefined) };
   }
   const file = fields[{ aupload: "audio", vupload: "video" }[source?.type]], held = isDataUrl(file) && !wiresInto(graph, source.id).length ? statedSeconds(dataUrlBytes(file).bytes) : null;
   if (held) return { seconds: held, known: true };
-  const seconds = isUnset(fields.duration) ? 0 : parseFloat(fields.duration);
+  const seconds = isUnset(fields.duration) ? 0 : readDuration(fields.duration);
   return seconds > 0 ? { seconds, known: graph.ofKnownLength.has(source.id) } : { seconds: null, known: false };
 }
 

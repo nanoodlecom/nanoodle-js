@@ -2,20 +2,44 @@
  * What the inputs and the job of a video add to its price: references, a source clip, an edit, a longer clip,
  * borrowed motion. Newer catalog entries spell each rate out, so these functions read them by name.
  *
- * Twin of the website's scripts/lib/video-reference.js. Two things differ: where an entry has no price for the tier
- * of the run, pickByRes takes the dearest and notes a guess; and a price that rests on the length of a clip that goes
- * in is a guess too.
+ * Twin of the website's scripts/lib/video-reference.js. A job with an explicit source formula needs its own rate.
+ * Other tables can use pickByRes to take the dearest rate as a guess. An uncertain source length also gives a guess.
  */
 import { _num, guess, pickByRes, pickObjByRes, videoLoraOn } from "./price-tables.mjs";
 
-/** The length of a wired clip is not known before the run. */
+/** Seedance 2.6 lists a formula per job. Older entries use different terms for the same mode names. */
+export function videoSourceJob(p, opts) {
+  const mode = opts?.mode && opts.mode !== "auto" ? opts.mode : opts?.task || "";
+  const key = /^(video-)?extend$/.test(mode) ? "video_extend" : mode === "motion-control" ? "motion_control"
+    : /^(auto|(video-)?edit)?$/.test(mode) ? "video_edit" : null;
+  const rule = key && p?.[key]?.billing;
+  if (typeof rule !== "string") return null;
+  const expected = key === "video_extend" ? "new+max(ceil(2*new/3),min(30,ceil(source)))" : "max(4,ceil(source))";
+  return rule.replace(/\s/g, "") === expected ? key : null;
+}
+
+/** The output length sets only the new segment. Never use it as a substitute for the clip. */
+export function videoSourceUsd(p, f, dur) {
+  const rate = _num(p[f.sourceJob]?.per_second_by_resolution?.[f.resolution || p.default_resolution]);
+  const seconds = _num(f.inputVideoSeconds);
+  if (!(rate > 0 && seconds > 0)) return null;
+  // Read: the selected job replaces generation, reference and generic edit rates.
+  void p.per_second_by_resolution, p.with_video_reference, p.video_edit;
+  const source = Math.ceil(seconds);
+  if (f.sourceJob !== "video_extend") return rate * Math.max(4, source);
+  const low = _num(p.min_duration), high = _num(p.max_duration);
+  if (!Number.isInteger(dur) || dur < (low || 1) || (high != null && dur > high)) return null;
+  return rate * (dur + Math.max(Math.ceil(2 * dur / 3), Math.min(30, source)));
+}
+
+/** Other billing rules can require a length the estimate cannot measure. */
 export const guessClipLength = () => guess("the catalog bills the length of an input the estimate cannot measure");
 const OUTPUT_ONLY_RE = /^(?:\d+ reference seconds plus )?generated output seconds$/i;
 
 /**
  * The price of a video with a source clip or references, or null when the entry has no rule for them, so that the
- * new video alone is billed. The length of a clip that goes in is not known before the run: each counts as long as
- * the new video, up to the combined seconds the entry states.
+ * new video alone is billed. Without a source formula, each input clip counts as long as the new video, up to
+ * the combined seconds the entry states.
  * @param {object} p pricing
  * @param {object} f the step's fields, with `refs` and `refVideos`: how many references are wired
  * @param {number} dur seconds of the new video

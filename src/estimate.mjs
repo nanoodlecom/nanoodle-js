@@ -65,7 +65,7 @@ import { MAX_PICTURES, picturesAsked, picturesPlanned } from "./picture-sets.mjs
 import { sureText, withKnownSettings } from "./planned-settings.mjs";
 import { optionKey } from "./setting-ports.mjs";
 import { _num, guess, pickByRes, pickObjByRes, probed, quietly, tierEntry, videoLoraOn } from "./price-tables.mjs";
-import { guessClipLength, videoJobUsd, videoListedUsd, videoRefFeeUsd } from "./video-price.mjs";
+import { guessClipLength, videoJobUsd, videoListedUsd, videoRefFeeUsd, videoSourceJob, videoSourceUsd } from "./video-price.mjs";
 import { isSoundJob, jobOptions, talkKey, videoJobRow } from "./video-jobs.mjs";
 import { REF_KEYS, shotsForPrompt, videoEntry, videoJobOpts, videoPorts, videoRefCounts, videoSentKeys, withShotSecs } from "./video-reference.mjs";
 
@@ -435,6 +435,7 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx, nodeType, endFr
     return seconds > 0 && (max == null || seconds <= max) && rate != null ? (min > 0 ? Math.max(min, Math.ceil(seconds)) : seconds) * rate : null;
   }
   const dur = pickDur(p, raw, f);
+  if (f.sourceJob) return videoSourceUsd(p, f, dur);
   const frameBill = frameLimitedBilling(p, f, dur);
   // A minimum only the pricing block gives (MiniMax H3 bills at least 5 s
   // without a LoRA) holds on every per-second path below; the LoRA path keeps
@@ -1452,7 +1453,14 @@ function nodeUnitUsd(node, catItem, graph) {
     const sourceLink = (graph?.links || []).find(l => l.to?.node === node.id && l.to.port === "video");
     const source = sourceLink && (graph.nodes || []).find(n => n.id === sourceLink.from.node);
     // An avatar lasts as long as its voice, a lip-sync model on a clip bills that too, and an edit that is sent no length lasts as long as its clip.
-    let quoteFields = { ...inputVideoPriceFields(pricing, videoRequestFields(m, f, node.type, send), source, null), modelOpts: jobOpts, ...counts, clip: node.type === "vedit" };
+    const sourceJob = node.type === "vedit" && videoSourceJob(lp, jobOpts);
+    let quoteFields = { ...inputVideoPriceFields(pricing, videoRequestFields(m, f, node.type, send), source, null), modelOpts: jobOpts, ...counts, clip: node.type === "vedit", sourceJob };
+    if (sourceJob) {
+      const { seconds, known } = lengthOf(source, graph, _num);
+      if (!(seconds > 0 && Number.isFinite(seconds))) return null;
+      if (!known) guess("the length of the source video is uncertain");
+      quoteFields.inputVideoSeconds = seconds;
+    }
     // New lips for a clip last as long as the shorter of the clip and its sound.
     const dubs = node.type === "vedit" && isSoundJob(jobOpts, entry), clip = dubs && sourceSeconds(node, graph, "video");
     const bySource = lp.unit === "input_video_second", voiced = node.type === "lipsync" || dubs || /input_audio/.test(lp.unit || "");
