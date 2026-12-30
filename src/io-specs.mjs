@@ -67,7 +67,7 @@ const SCENE_SETTINGS = [
   { f: "seed", label: "Pattern seed", kind: "number", min: 0, max: 9999, def: "1" },
 ];
 
-export const ASSET_STEPS = ["creaturebreeder", "spellforge", "livingworlds"];
+export const ASSET_STEPS = ["spellforge", "livingworlds"];
 const SEED = { f: "seed", label: "Seed", kind: "number", min: 0, max: 9999, def: "1" };
 const COLOR = { f: "color", label: "Accent color", kind: "text", def: "" };
 const PLAN = { f: "plan", label: "Design plan", kind: "textarea" };
@@ -104,18 +104,8 @@ export const SETTING_SPECS = {
   build3d: CRAFT_SETTINGS,
   artdirector: [
     CRAFT_SETTINGS[0],
-    { f: "target", label: "Design for", kind: "select", options: ASSET_STEPS, def: "creaturebreeder" },
+    { f: "target", label: "Design for", kind: "select", options: ASSET_STEPS, def: "spellforge" },
     { f: "plan", label: "Starting plan", kind: "textarea" },
-  ],
-  creaturebreeder: [
-    { f: "family", label: "Family", kind: "select", options: ["grove", "reef", "ember", "frost", "dusk", "storm"], def: "grove" },
-    SEED,
-    { f: "parentA", label: "Parent A DNA", kind: "textarea" },
-    { f: "parentB", label: "Parent B DNA", kind: "textarea" },
-    percent("blend", "Parent B (%)", 50),
-    percent("mutation", "Mutation (%)", 20),
-    percent("ears", "Ear length (%)", 50),
-    COLOR, PLAN,
   ],
   spellforge: [
     { f: "spell", label: "Spell", kind: "select", options: SPELLS, def: "portal" },

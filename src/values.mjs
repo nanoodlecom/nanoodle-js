@@ -118,7 +118,7 @@ export function normalizeFields(node, fields, wired) {
     const read = fieldValue(node, field, value);
     // A malformed repair count must not turn a single edit into several paid calls.
     if (ASSET_STEPS.includes(node.type) && kind === "number" && read == null && (isObject(value) || String(value ?? "").trim())) {
-      const title = { creaturebreeder: "Creature Breeder", spellforge: "Spell Forge", livingworlds: "Living Worlds" }[node.type];
+      const title = { spellforge: "Spell Forge", livingworlds: "Living Worlds" }[node.type];
       throw new NanoodleError("node " + node.id + ": " + title + " needs a number for " + field + ".", { code: "invalid-setting", nodeId: node.id });
     }
     if (node.type === "lipsync3d" && kind === "number" && read == null && (isObject(value) || String(value ?? "").trim()))

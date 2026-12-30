@@ -35,7 +35,6 @@ export { liveLine, livePanel } from "./live-panel.mjs"; // how one of these step
 export { designSettings, checkDesignLink } from "./atelier/settings.mjs";
 export { lipSettings } from "./face/settings.mjs";
 export { stageKit } from "./stage-kit.mjs";
-export { generate as generateCreature, build as buildCreature } from "./atelier/creature/index.mjs";
 export { generate as generateSpell, draw as drawSpell } from "./atelier/spell/index.mjs";
 export { generate as generateWorld } from "./atelier/world/index.mjs";
 export { modelStage, sheetStage } from "./craft-view.mjs"; // moving previews of Build 3D and Draw 2D

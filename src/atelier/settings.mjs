@@ -1,26 +1,21 @@
-/** The three local generators and Art Director speak the same small design language.
- * Files and parent DNA stay on their own wires, outside the editable JSON. */
 import { NanoodleError } from "../errors.mjs";
 import { ASSET_STEPS, MOTION_STEPS, SETTING_SPECS } from "../io-specs.mjs";
-import { readParent } from "./creature/parent.mjs";
 
 const refuse = (message, code = "invalid-setting") => { throw new NanoodleError(message, { code }); };
 export const DESIGN_STEPS = ["artdirector", ...ASSET_STEPS];
-const parents = ["parentA", "parentB"];
-const nonPlan = new Set(["plan", ...parents]);
-export const targetProblem = "Choose Creature Breeder, Spell Forge or Living Worlds.";
+export const targetProblem = "Choose Spell Forge or Living Worlds.";
 const wrongPlan = "Use a JSON design plan for the selected asset.";
 const missingBrief = "Describe the design change for Art Director.";
-const rawAsset = /data:[^:,\s]*,|blob:|"kind"\s*:\s*"creature"/i;
+const rawAsset = /data:[^:,\s]*,|blob:/i;
 
-export function designTarget(value = "creaturebreeder", nodeId) {
+export function designTarget(value = "spellforge", nodeId) {
   const target = typeof value === "string" ? value.trim().toLowerCase() : "";
   if (!ASSET_STEPS.includes(target)) throw new NanoodleError(nodeId == null ? targetProblem : `${targetProblem} (node ${nodeId})`, { code: "invalid-setting", nodeId });
   return target;
 }
 
 export function designFields(type) {
-  return SETTING_SPECS[designTarget(type)].filter(({ f }) => !nonPlan.has(f));
+  return SETTING_SPECS[designTarget(type)].filter(({ f }) => f !== "plan");
 }
 
 function readPlan(text, specs) {
@@ -57,7 +52,7 @@ function setting(spec, value, fromPlan) {
   return value.toLowerCase();
 }
 
-/** Read only known fields in preflight. Return a complete plan, never the prompt, model or parents. */
+/** Read only known fields in preflight. Return a complete plan, without the prompt or model. */
 export function designSettings(type, fields = {}, known = () => true) {
   const director = type === "artdirector";
   const specs = designFields(director ? fields.target : type);
@@ -65,13 +60,7 @@ export function designSettings(type, fields = {}, known = () => true) {
     if (known("prompt") && (typeof fields.prompt !== "string" || !fields.prompt.trim())) refuse(missingBrief, "missing-input");
     if (known("model") && (typeof fields.model !== "string" || !fields.model.trim())) refuse("Choose a chat model for Art Director.", "no-model");
     if (["prompt", "model"].some((key) => known(key) && rawAsset.test(fields[key])))
-      refuse("Art Director takes a text brief and a design plan. Connect artwork and DNA to the asset.", "invalid-input");
-  }
-  if (type === "creaturebreeder") {
-    for (const key of parents) {
-      if (!known(key) || fields[key] == null || (typeof fields[key] === "string" && !fields[key].trim())) continue;
-      try { readParent(fields[key]); } catch (e) { refuse(e.message); }
-    }
+      refuse("Art Director takes a text brief and a design plan. Connect artwork to the asset.", "invalid-input");
   }
   const edits = readPlan(known("plan") ? fields.plan : undefined, specs);
   return Object.fromEntries(specs.map((spec) => {
@@ -91,7 +80,6 @@ export function checkDesignLink(source, from, target, to) {
     (designFrom && from === "plan" && MOTION_STEPS.includes(target.type))))
     return "Connect the design plan to a matching asset or Art Director target.";
   if (!designFrom || !designTo) return;
-  if (source.type === "creaturebreeder" && from === "dna" && target.type === "creaturebreeder" && parents.includes(to)) return;
   if (from === "plan" && to === "plan") {
     try {
       if (targetOf(source) !== targetOf(target)) return "Connect the design plan to a matching asset or Art Director target.";
@@ -99,7 +87,6 @@ export function checkDesignLink(source, from, target, to) {
     return;
   }
   if (from === "plan") return "Connect the design plan to the plan input.";
-  if (from === "dna" || parents.includes(to)) return "Connect the DNA output of a Creature Breeder to each parent, or leave it blank.";
   if (to === "plan") return "Connect a design plan to this input.";
 }
 

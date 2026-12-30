@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.0 (2026-12-30)
+
+### Changed
+- Use **Build 3D** for characters. It takes a brief and optional reference pictures, and uses a paid chat. The experimental Creature Breeder node, parent inputs and browser helpers have been removed. Workflows that still contain the old node stop before a request. Replace it explicitly or reuse a saved GLB through a 3D input.
+- **Art Director** now defaults to Spell Forge and can also target Living Worlds. Both local makers still run without a key.
+
 ## 0.33.0 (2026-12-29)
 
 ### Added

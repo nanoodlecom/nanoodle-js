@@ -45,13 +45,11 @@ async function swatch(url) {
   return best ? "#" + best.slice(0, 3).map((n) => Math.round(n / best[3]).toString(16).padStart(2, "0")).join("") : "";
 }
 
-/** Fit each angle to the posed geometry. A long tail should neither get cut
- * off nor force the front view to show an empty border twice its size. */
-function modelPictures(url, island) {
+function islandPictures(url) {
   const k = window.kit3d;
   const m = k.model(url);
   const view = k.view(1024, 1024);
-  const how = { clip: island ? "Breeze" : "Idle", time: island ? 0.8 : 0.15 };
+  const how = { clip: "Breeze", time: 0.8 };
   const pose = k.pose(m, how);
   const reach = Math.hypot(...m.size);
   const angle = ([a, e]) => {
@@ -71,17 +69,17 @@ function modelPictures(url, island) {
     const eye = look.map((n, i) => n + 2 * reach * axis[i]);
     return view.draw({
       eye, look, near: reach / 100, far: reach * 4, flat: Math.max(right - left, high - low) * 1.1,
-      shadowSize: island ? 8 : reach * .68,
-      light: island ? ["#a8bfce", "#97827e"] : ["#e2eafa", "#b79d9d"],
-      sun: { from: [Math.sin(a + .65) * 5, 7, Math.cos(a + .65) * 5], power: island ? 1.6 : 1.55 },
+      shadowSize: 8,
+      light: ["#a8bfce", "#97827e"],
+      sun: { from: [Math.sin(a + .65) * 5, 7, Math.cos(a + .65) * 5], power: 1.6 },
       things: [{ model: m, ...how }],
     });
   };
   try {
-    const image = angle(island ? [20, 30] : [24, 10]).toDataURL("image/png");
+    const image = angle([20, 30]).toDataURL("image/png");
     // The top of the island map is -Z. Use a steep elevation with the usual
     // up vector to keep +X on the right. The last view is overhead.
-    const angles = island ? [[0, 25], [90, 32], [180, 32], [0, 87]] : [[0, 5], [90, 5], [180, 5], [-90, 5]];
+    const angles = [[0, 25], [90, 32], [180, 32], [0, 87]];
     const sheet = document.createElement("canvas");
     sheet.width = sheet.height = 1024;
     const pen = sheet.getContext("2d");
@@ -110,5 +108,5 @@ function sprites(draw, data, frames) {
 }
 
 export const readPalette = (play, url) => play(page("palette", swatch), "palette", [url]);
-export const renderModel = (play, url, island) => play(page("preview", "(() => { (" + stageKit + ")(); return " + modelPictures + "; })()"), "preview", [url, island]);
+export const renderIsland = (play, url) => play(page("preview", "(() => { (" + stageKit + ")(); return " + islandPictures + "; })()"), "preview", [url]);
 export const renderSpell = (play, draw, data, frames) => play(page("preview", "(" + sprites + ").bind(null, " + draw + ")"), "preview", [data, frames]);
