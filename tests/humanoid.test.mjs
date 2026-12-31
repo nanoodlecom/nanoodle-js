@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { gamePage } from "../src/game-kit.mjs";
+import { NODE_TYPES } from "../src/graph.mjs";
+import { SETTING_SPECS } from "../src/io-specs.mjs";
 import { unpackGlb, xform } from "../src/gltf-scene.mjs";
 import { stageKit } from "../src/stage-kit.mjs";
 import * as patchling from "../src/patchling/index.js";
@@ -39,6 +41,18 @@ const change = (bytes, fn) => {
   return file.finish();
 };
 const run = (moves, take = 1, speed = 1, data = rig) => addMoves(modelFile(data, true), moveOptions({ moves, take, speed }));
+
+test("only Skeleton needs a provider and Moveset offers the same take choices as the editor", () => {
+  for (const type of ["localskeleton", "moveset"]) {
+    assert.equal(NODE_TYPES[type].local, true);
+    assert.ok(!NODE_TYPES[type].network);
+  }
+  assert.equal(NODE_TYPES.skeleton.network, true);
+  assert.ok(!NODE_TYPES.skeleton.local);
+  const take = SETTING_SPECS.moveset.find((s) => s.f === "take");
+  assert.equal(take.kind, "select");
+  assert.deepEqual(take.options, [..."123456780"]);
+});
 
 test("Skeleton preserves the surface at rest, transforms the joints and drops stale source", () => {
   const ground = kit.model(standing);

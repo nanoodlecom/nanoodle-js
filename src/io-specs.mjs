@@ -1,4 +1,4 @@
-import { MOVE_LIST, MOVE_PACKS } from "./humanoid/catalog.mjs";
+import { MOVE_LIST, MOVE_PACKS, TAKES } from "./humanoid/catalog.mjs";
 import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_ROUNDS } from "./model-rules.mjs";
 
 /** Which node types contribute user inputs, and with what fields (mirrors play.html INPUT_SPECS). */
@@ -117,7 +117,7 @@ export const SETTING_SPECS = {
   skeleton: [CRAFT_SETTINGS[0]],
   moveset: [
     { f: "moves", label: "Clips", kind: "select", open: true, options: [...Object.keys(MOVE_PACKS), ...MOVE_LIST], def: "All" },
-    { f: "take", label: "Take", kind: "number", min: 0, max: 8, def: "1" },
+    { f: "take", label: "Take", kind: "select", options: [...TAKES.map(String), "0"], def: "1" },
     { f: "speed", label: "Playback speed", kind: "number", min: 0.25, max: 3, def: "1" },
   ],
   build3d: CRAFT_SETTINGS,
