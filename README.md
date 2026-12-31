@@ -410,6 +410,11 @@ if (hit) Object.assign(ball, hit.a);
 const burst = hit?.impulse > 0 ? kit.effects(hit) : [];
 ```
 
+To save a game you wrote, import `gamePage` from `nanoodle/browser` and call
+`gamePage(html, { networks: recipes })`. Pass trusted, self-contained HTML and the
+same recipe strings you would pass to `gameKit`. Save the returned string as an
+HTML file. Your scripts can call the selected methods on `window.kitNetwork` offline.
+
 See [Game networks](docs/SPEC-engine.md#game-networks) for the inputs, effects
 and movement controls.
 

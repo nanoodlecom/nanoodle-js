@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { gameKit, gameNetwork, RUNNERS } from "../src/browser.mjs";
+import { gameKit, gameNetwork, gamePage, RUNNERS } from "../src/browser.mjs";
 import { gameBehaviors } from "../src/game-behaviors.mjs";
 import { unpackGenerator } from "../src/atelier/particle-generator.mjs";
-import { gamePage, unpackGame } from "../src/game-kit.mjs";
+import { unpackGame } from "../src/game-kit.mjs";
 import { gameReferences } from "../src/game-references.mjs";
 import { makerJob } from "../src/nodes.mjs";
 import { make } from "../src/makers.mjs";

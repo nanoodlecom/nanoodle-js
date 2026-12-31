@@ -62,6 +62,11 @@ interface GameMethods {
 }
 /** Make a compact recipe, the same text that the corresponding local step returns. */
 export function gameNetwork(type: `${GameNetworkKind}net`, fields?: Record<string, unknown>): { network: string };
+/** Pack trusted, self-contained game HTML with the selected offline helpers. */
+export function gamePage(html: string, options?: {
+  networks?: Partial<Record<GameNetworkKind, string>>;
+  art?: Record<string, string>;
+}): string;
 /** Instantiate the helpers for just the named Game inputs. */
 export function gameKit<R extends Partial<Record<GameNetworkKind, string>>>(recipes: R): {
   readonly [K in keyof R as K & GameNetworkKind]: GameMethods[K & GameNetworkKind];
