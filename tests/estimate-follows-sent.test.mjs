@@ -1039,3 +1039,125 @@ test("a saved picture, clip or sound that a wire replaces is no reason for a gue
     assert.match(String(priced(node, cats, [], given).loose.guesses), reason, `${type} ${name}, not wired`);
   }
 });
+
+test("a list in a saved mode or task cannot select a source billing formula", () => {
+  const rows = JSON.parse(readFileSync(new URL("../conformance/estimates/video.json", import.meta.url)));
+  const { model } = rows.find(row => row.name === "source-seconds-by-job");
+  const source = { id: "u", type: "vupload", fields: { duration: 5, video: "https://example.org/clip.mp4" } };
+  for (const modelOpts of [{ mode: ["video-extend"] }, { mode: "auto", task: ["edit"] }]) {
+    const node = { id: "v", type: "vedit", fields: { model: model.id, duration: "10", resolution: "720p", modelOpts } };
+    const price = priced(node, { video: [model] }, [wire("u", "video", "v", "video")], [source]);
+    assert.equal(price.loose.basis, "guess");
+    assert.equal(price.strict.usd, null);
+  }
+});
+
+test("a source charge uses the fitted request and never borrows a missing rate", async () => {
+  const rows = JSON.parse(readFileSync(new URL("../conformance/estimates/video.json", import.meta.url)));
+  const source = { id: "u", type: "vupload", fields: { duration: 9, video: "https://example.org/clip.mp4" } };
+  const links = [wire("u", "video", "v", "video")];
+  const quote = (node, model) => priced(node, { video: [model] }, links, [source]).loose;
+  const { model } = rows.find(row => row.name === "source-and-output-by-variant");
+  const node = { id: "v", type: "vedit", fields: { model: model.id, prompt: "A ferry", duration: "19", resolution: "4k" } };
+  const body = await sentBody(node, { video: [model] }, { video: source.fields.video });
+  assert.equal(body.resolution, "720p");
+  assert.equal(Number(body.duration), 5);
+  near(quote(node, model).usd, (9 + 5) * 0.075);
+  for (const variant of [["standard"], "unknown"]) {
+    const fields = { ...node.fields, modelOpts: { variant } };
+    assert.equal(quote({ ...node, fields }, model).usd, null);
+  }
+  for (const [name, mode, key] of [
+    ["source-and-output-with-a-floor", "video-edit", "minimum_per_second_by_resolution"],
+    ["source-and-output-with-a-floor", "video-edit", "source_video_per_second"],
+    ["source-and-output-by-variant", "video-edit", "standard_per_second_by_resolution"],
+    ["whole-source-by-job", "video-edit", "video_edit_per_second_by_resolution"],
+    ["whole-source-by-job", "video-extend", "video_extend"],
+    ["whole-source-by-job", "motion-control", "motion_control"],
+    ["measured-input-by-resolution", "video-edit", "per_second_by_resolution"],
+    ["measured-driving-video", "video-edit", "price_per_second"],
+  ]) {
+    const row = structuredClone(rows.find(r => r.name === name).model);
+    const fields = { ...node.fields, model: row.id, duration: "5", resolution: "720p", modelOpts: { mode } };
+    const edit = { ...node, fields };
+    assert.equal(quote(edit, row).basis, "catalog", key);
+    delete row.pricing[key];
+    assert.equal(quote(edit, row).usd, null, key);
+  }
+});
+
+test("input plus output bills the edit selected on the wire and needs that tier's rate", async () => {
+  const cases = JSON.parse(readFileSync(new URL("../conformance/estimates/video.json", import.meta.url)));
+  const clip = { id: "c", type: "vupload", fields: { video: "https://example.org/clip.mp4", duration: 10 } };
+  for (const variant of ["standard", "turbo"]) {
+    const { model } = cases.find(row => row.name === "input-plus-output-" + variant);
+    const cats = { video: [model] }, rate = model.pricing.video_edit_per_second_by_resolution["720p"];
+    const quote = (node) => priced(node, cats, [wire("c", "video", "v", "video")], [clip]).loose;
+    const edit = modelOpts => ({ id: "v", type: "vedit", fields: { model: model.id, prompt: "A ferry", modelOpts } });
+    // Standard fits an unsupported mode to auto. Turbo sends it unchanged.
+    const stale = edit({ mode: "motion-control" }), body = await sentBody(stale, cats, { video: clip.fields.video });
+    assert.equal(body.mode, variant === "standard" ? "auto" : "motion-control");
+    if (body.mode === "auto") near(quote(stale).usd, (10 + Number(body.duration)) * rate);
+    else assert.equal(quote(stale).usd, null);
+    for (const opts of [{ mode: ["video-edit"] }, { mode: "auto", task: ["edit"] }, { task: "extend" }]) {
+      const node = edit(opts), request = await sentBody(node, cats, { video: clip.fields.video });
+      for (const key of Object.keys(opts)) assert.deepEqual(request[key], opts[key]);
+      assert.equal(quote(node).usd, null);
+    }
+    const node = edit({ task: "edit" });
+    near(quote(node).usd, 15 * rate);
+    delete model.pricing.video_edit_per_second_by_resolution["720p"];
+    assert.equal(quote(node).usd, null);
+    delete model.pricing.video_edit_per_second_by_resolution;
+    assert.equal(quote(node).usd, null);
+  }
+});
+
+test("a saved video selector that shadows toString stays an object during a forecast", () => {
+  const cases = JSON.parse(readFileSync(new URL("../conformance/estimates/video.json", import.meta.url)));
+  const clip = { id: "c", type: "vupload", fields: { video: "https://example.org/clip.mp4", duration: 10 } };
+  for (const name of ["input-plus-output-standard", "input-plus-output-turbo", "source-and-output-by-variant"]) {
+    const { model } = cases.find(row => row.name === name);
+    for (const key of ["mode", "task", "generation_mode", "variant"]) for (const list of [false, true]) {
+      const node = (value) => ({ id: "v", type: "vedit", fields: {
+        model: model.id, prompt: "A ferry", duration: list ? "5" : undefined, modelOpts: { [key]: list ? [value] : value },
+      } });
+      const tier = { id: "r", type: "text", fields: { text: "1080p" } };
+      const links = [wire("c", "video", "v", "video")];
+      if (list) links.push(wire("r", "text", "v", "resolution"));
+      const quote = (n) => priced(n, { video: [model] }, links, [clip, tier]);
+      const saved = node({ toString: "edit" });
+      assert.deepEqual(quote(saved), quote(node({})), name + " " + key);
+      assert.deepEqual(saved, node({ toString: "edit" }));
+    }
+  }
+});
+
+test("a single wired clip in reference mode uses its own rate and length", async () => {
+  const cases = JSON.parse(readFileSync(new URL("../conformance/estimates/video.json", import.meta.url)));
+  const { model } = cases.find(row => row.name === "source-seconds-by-job"); // Seedance 2.6 Flash
+  const clip = { id: "c", type: "vupload", fields: { video: "https://example.org/clip.mp4", duration: 9.1 } };
+  const node = { id: "v", type: "vedit", fields: {
+    model: model.id, prompt: "A ferry", modelOpts: { mode: "reference-to-video" }, duration: "5", resolution: "720p",
+  } };
+  const video = wire("c", "video", "v", "video"), cats = { video: [model] };
+  const quote = (extra = {}, links = [video]) => priced({
+    ...node, fields: { ...node.fields, modelOpts: { ...node.fields.modelOpts, ...extra } },
+  }, cats, links, [clip]).loose;
+  const body = await sentBody(node, cats, { video: clip.fields.video });
+  assert.equal(body.mode, "reference-to-video");
+  assert.equal(body.videoUrl, clip.fields.video);
+  assert.equal(quote().basis, "catalog");
+  near(quote().usd, 1.425);
+  assert.equal(quote({}, []).usd, null);
+  for (const port of ["video", "refvideo", "refvideo2"]) {
+    assert.equal(quote({}, [video, wire("c", "video", "v", port)]).usd, null);
+  }
+  for (const key of ["reference_videos", "reference_video_urls", "referenceVideos"]) {
+    for (const value of [[], " [ ] ", ""]) near(quote({ [key]: value }).usd, 1.425);
+    for (const value of [false, {}, [clip.fields.video]]) assert.equal(quote({ [key]: value }).usd, null);
+  }
+  assert.equal(quote({ mode: ["reference-to-video"] }).basis, "guess");
+  delete model.pricing.with_video_reference.per_second_by_resolution["720p"];
+  assert.equal(quote().usd, null);
+});

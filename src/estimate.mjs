@@ -46,7 +46,7 @@
 
 import { designTarget } from "./atelier/settings.mjs";
 import { directorTarget, fieldValue } from "./values.mjs";
-import { EDIT_IMG_RE, isFieldWire } from "./graph.mjs";
+import { EDIT_IMG_RE, REF_VIDEO_PORT_RE, isFieldWire } from "./graph.mjs";
 import { catItem, MODEL_KINDS, modelId, model3dInputMods, modelOpts } from "./catalog.mjs";
 import { model3dViews, settingsInUse, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
@@ -65,7 +65,7 @@ import { MAX_PICTURES, picturesAsked, picturesPlanned } from "./picture-sets.mjs
 import { sureText, withKnownSettings } from "./planned-settings.mjs";
 import { optionKey } from "./setting-ports.mjs";
 import { _num, guess, pickByRes, pickObjByRes, probed, quietly, tierEntry, videoLoraOn } from "./price-tables.mjs";
-import { guessClipLength, videoJobUsd, videoListedUsd, videoRefFeeUsd } from "./video-price.mjs";
+import { guessClipLength, videoJobUsd, videoListedUsd, videoRefFeeUsd, videoSourceJob, videoSourceUsd } from "./video-price.mjs";
 import { isSoundJob, jobOptions, talkKey, videoJobRow } from "./video-jobs.mjs";
 import { REF_KEYS, shotsForPrompt, videoEntry, videoJobOpts, videoPorts, videoRefCounts, videoSentKeys, withShotSecs } from "./video-reference.mjs";
 
@@ -435,6 +435,7 @@ function videoBaseUsd(pricing, fields, audioOn, refOn, audioCtx, nodeType, endFr
     return seconds > 0 && (max == null || seconds <= max) && rate != null ? (min > 0 ? Math.max(min, Math.ceil(seconds)) : seconds) * rate : null;
   }
   const dur = pickDur(p, raw, f);
+  if (f.sourceJob) return videoSourceUsd(p, f, dur, audioCtx.sp);
   const frameBill = frameLimitedBilling(p, f, dur);
   // A minimum only the pricing block gives (MiniMax H3 bills at least 5 s
   // without a LoRA) holds on every per-second path below; the LoRA path keeps
@@ -1178,6 +1179,26 @@ function videoRun(node, model, graph) {
   return { entry, ports, jobOpts, counts: videoRefCounts(node.type, entry, jobOpts, each), hears: ports.includes("audio") && !!videoPorts(node.type, entry, jobOpts).audio };
 }
 
+// A JSON object can hide Object.prototype.toString with a field of the same name.
+// Job selection also reads lists as text. Keep the same types on a forecast-only copy.
+function safeSelector(value) {
+  if (Array.isArray(value)) return value.map(safeSelector);
+  if (!value || typeof value !== "object" || !Object.hasOwn(value, "toString")) return value;
+  const { toString, ...plain } = value;
+  return plain;
+}
+
+function forecastSelectors(node) {
+  if (MODEL_KINDS[node.type] !== "video" || !node.fields?.modelOpts) return node;
+  const opts = modelOpts(node);
+  let copy;
+  for (const key of ["mode", "task", "generation_mode", "variant"]) {
+    const value = safeSelector(opts[key]);
+    if (value !== opts[key]) (copy ??= { ...opts })[key] = value;
+  }
+  return copy ? { ...node, fields: { ...node.fields, modelOpts: copy } } : node;
+}
+
 /**
  * A video step and its model as the job of the step has them (video-jobs.mjs): { node, model, openShots }. The options of
  * another job are gone, and shots that go out in place of the prompt set the length. openShots: the run still has to bring them.
@@ -1188,6 +1209,15 @@ function videoJobOf(node, model, graph) {
   if (!shotsForPrompt(node.type, entry, jobOpts, ports)) return { node, model: job, openShots: false };
   const source = stepBefore(node, graph, "multi_prompt"), shots = sureText(source, "text", source?.fields ?? {}, graph.links.some((l) => l.to?.node === source?.id));
   return { node: withShotSecs(node, entry, jobOpts, shots), model: job, openShots: !shots };
+}
+
+// Video edit can send its primary clip as a reference. A second clip could change the combined billing.
+function singleReferenceClip(node, graph, opts) {
+  const clips = (graph?.links ?? []).filter(({ to }) => to?.node === node.id && (to.port === "video" || REF_VIDEO_PORT_RE.test(to.port)));
+  return clips.length === 1 && clips[0].to.port === "video" && REF_KEYS.refvideo.every(key => {
+    const value = opts?.[key];
+    return value == null || (Array.isArray(value) ? !value.length : typeof value === "string" && /^(?:\[\s*\])?$/.test(value.trim()));
+  });
 }
 
 function hasAuthoredVideoRefs(options) {
@@ -1452,11 +1482,19 @@ function nodeUnitUsd(node, catItem, graph) {
     const sourceLink = (graph?.links || []).find(l => l.to?.node === node.id && l.to.port === "video");
     const source = sourceLink && (graph.nodes || []).find(n => n.id === sourceLink.from.node);
     // An avatar lasts as long as its voice, a lip-sync model on a clip bills that too, and an edit that is sent no length lasts as long as its clip.
-    let quoteFields = { ...inputVideoPriceFields(pricing, videoRequestFields(m, f, node.type, send), source, null), modelOpts: jobOpts, ...counts, clip: node.type === "vedit" };
+    const sourceJob = node.type === "vedit" && videoSourceJob(lp, jobOpts);
+    let quoteFields = { ...inputVideoPriceFields(pricing, videoRequestFields(m, f, node.type, send), source, null), modelOpts: jobOpts, ...counts, clip: node.type === "vedit", sourceJob };
+    if (sourceJob) {
+      if (sourceJob === "with_video_reference" && !singleReferenceClip(node, graph, jobOpts)) return null;
+      const { seconds, known } = lengthOf(source, graph, _num);
+      if (!(seconds > 0 && Number.isFinite(seconds))) return null;
+      if (!known) guess("the length of the source video is uncertain");
+      quoteFields.inputVideoSeconds = seconds;
+    }
     // New lips for a clip last as long as the shorter of the clip and its sound.
     const dubs = node.type === "vedit" && isSoundJob(jobOpts, entry), clip = dubs && sourceSeconds(node, graph, "video");
     const bySource = lp.unit === "input_video_second", voiced = node.type === "lipsync" || dubs || /input_audio/.test(lp.unit || "");
-    const follows = voiced ? "audio" : node.type === "vedit" && (bySource || isUnset(quoteFields.duration)) ? "video" : null;
+    const follows = voiced ? "audio" : !sourceJob && node.type === "vedit" && (bySource || isUnset(quoteFields.duration)) ? "video" : null;
     let input = follows && sourceSeconds(node, graph, follows), ownLength = null;
     if (follows === "video" && hears && !bySource) {
       // A clip and a sound for its lips: nothing says which of the two the new video follows.
@@ -1481,9 +1519,9 @@ function nodeUnitUsd(node, catItem, graph) {
         quoteFields = { ...quoteFields, duration: avatarClampSecs(id, secs, pricing), lengthHint: false };
       }
     } else if (input?.seconds != null && !bySource) quoteFields = { ...quoteFields, duration: input.seconds };
-    if (quoteFields.lengthHint) guess("the run does not send this length to the model, which bills its own or the input's length");
+    if (!sourceJob && quoteFields.lengthHint) guess("the run does not send this length to the model, which bills its own or the input's length");
     // (A modelOpts duration is merged by videoRequestFields, under the same length rules.)
-    const assumed = bySource ? null : assumedClipSeconds(untracked(pricing), quoteFields, sp);
+    const assumed = bySource || sourceJob ? null : assumedClipSeconds(untracked(pricing), quoteFields, sp);
     if (assumed != null) quoteFields = { ...quoteFields, duration: assumed.seconds };
     // Still images the request carries: Image→Video's start frame (wired or an input) and end frame.
     const stills = new Set(node.type === "ivideo" ? ["image"] : []);
@@ -1511,8 +1549,15 @@ function nodeUnitUsd(node, catItem, graph) {
           guess("the catalog lists no duration parameter for this model, so the provider may bill its own length");
         }
       }
-      const said = [untracked(pricing).notes, untracked(pricing).note, m.description];
-      if ((!dubs && billsInputLength(untracked(pricing))) || (node.type === "vedit" && said.some((text) => CLIP_BILLING_RE.test(String(text ?? ""))))) guessClipLength();
+      // A recognized source rule has already priced the clip. Other descriptions of input billing are uncertain.
+      if (!sourceJob) {
+        const said = [lp.notes, lp.note, m.description];
+        if ((!dubs && billsInputLength(lp)) || (node.type === "vedit" && said.some((text) => CLIP_BILLING_RE.test(String(text ?? ""))))) guessClipLength();
+        const editBilling = String(lp.video_edit_billing ?? "").trim();
+        if (node.type === "vedit" && editBilling && !/^generated output seconds$/i.test(editBilling)) {
+          guess(`the catalog bills a video edit as "${editBilling}"`);
+        }
+      }
       const priceAt = (secs) => quietly(() => videoUnitUsd(untracked(pricing), { ...quoteFields, duration: secs, inputVideoSeconds: secs }, audioCtx, node.type, stills.size, endFrame));
       const made = listedLengths(untracked(pricing), pp.duration || pp.seconds), listed = voiced || !made.length || made.includes(input?.seconds);
       if (follows && !(input.known && listed) && assumed == null && priceAt(Math.max(300, (Number(quoteFields.duration) || 0) * 10)) !== u) {
@@ -1528,13 +1573,6 @@ function nodeUnitUsd(node, catItem, graph) {
       // A model that is not listed as taking a clip has no price for one.
       const inputs = m.architecture && m.architecture.input_modalities;
       if (node.type === "vedit" && Array.isArray(inputs) && !inputs.includes("video")) guess("the catalog does not list a clip as an input of this model");
-      // How an edit is billed, given as text (Kling O1: "verified source-video
-      // seconds, ... at least the requested duration"). Text is not a price this
-      // estimate reads, so only plain output-second billing stays "catalog".
-      const editBilling = String(untracked(pricing).video_edit_billing ?? "").trim();
-      if (node.type === "vedit" && editBilling && !/^generated output seconds$/i.test(editBilling)) {
-        guess(`the catalog bills a video edit as "${editBilling}"`);
-      }
     }
     // The length matters where a long clip, or a length another modelOpts key
     // names (read every way it may be, lengthReadings), bills differently or is
@@ -1978,7 +2016,7 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
     }
   }
   // The texts on wires into settings are the saved ones. The run can be given others, so such a step stays a guess.
-  const nodes = (graph && Array.isArray(graph.nodes)) ? withKnownSettings(graph, catalogs) : [];
+  const nodes = (graph && Array.isArray(graph.nodes)) ? withKnownSettings({ ...graph, nodes: graph.nodes.map(forecastSelectors) }, catalogs) : [];
   const byKind = {};
   for (const kind of ["chat", "decision", "image", "video", "audio", "model3d"]) {
     const arr = Array.isArray(catalogs[kind]) ? catalogs[kind] : [];

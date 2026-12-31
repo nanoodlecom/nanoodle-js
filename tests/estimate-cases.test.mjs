@@ -26,7 +26,8 @@ for (const file of readdirSync(DIR)) {
         const catalogs = { image: sources.flatMap(({ row }) => row ?? []) };
         (catalogs[kind] ??= []).unshift(model);
         const item = estimateGraphCost(graph, catalogs).items.find(({ nodeId }) => nodeId === "v"), what = `step ${i + 1} ${which}`;
-        assert.ok(Math.abs(item.usd - usd) < 1e-9, `${what}: ${item.usd}, not ${usd} (${item.guesses})`);
+        if (usd === null) assert.equal(item.usd, null, what);
+        else assert.ok(item.usd !== null && Math.abs(item.usd - usd) < 1e-9, `${what}: ${item.usd}, not ${usd} (${item.guesses})`);
         assert.equal(item.basis, basis, `${what}: ${item.guesses}`);
       });
     });
