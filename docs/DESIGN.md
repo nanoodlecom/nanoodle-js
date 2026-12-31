@@ -158,6 +158,7 @@ Source, by task:
 | `motion` | Checks Particle backdrop, Animate 2D and both effects of Transition image with the editor's modules in `page-assets/motion/`. These also read the plan and the answer of Motion director |
 | `qr-code` | What the code of a `qr` step holds, and its black and white look |
 | `documents`, `split-text`, `compare` | Reading and checking the file of a Document input, what a Split text step takes out of a text, and what a Compare answers |
+| `game-network-settings`, `game-networks`, `game-behaviors` | [Game networks](SPEC-engine.md#game-networks). Validate and pack a recipe, embed selected local generators and resolve contacts, bursts and steering. The on-device preview calls the same functions as the downloaded page. |
 | `atelier/` | [Game assets](SPEC-engine.md#game-assets). Shared input checks in `settings`, a single Patchling edit in `director`, and two small local generators. `maker` returns GLB or PNG data URLs and text ports. `render` supplies the isolated preview pages. |
 | `motion-director` | [Motion director](SPEC-motion-diff.md): what it refuses before the run, and its one request |
 | `motion-wires` | Checks picture and text wires, matches a director's target to the receiving step and converts saved plan objects to text for editable fields |

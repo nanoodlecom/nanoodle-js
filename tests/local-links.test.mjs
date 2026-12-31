@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Workflow } from "../src/index.mjs";
+import { GAME_NETWORKS } from "../src/io-specs.mjs";
 import { readFileOfKind, soundFormat } from "../src/media.mjs";
 
 process.env.NANOODLE_CHROME_NO_SANDBOX ??= "1"; // no page of a model runs here
@@ -157,7 +158,7 @@ test("no local step opens it either", async () => {
 test("every port that takes a file checks who wrote the link", async () => {
   const model = "data:model/gltf-binary;base64," + readFileSync(new URL("../conformance/cases/media/fixtures/jaw.glb", import.meta.url)).toString("base64");
   const kind = (port) => /audio/.test(port) ? "audio" : /vid|clip/.test(port) ? "video" : "image";
-  const file = { audio: SOUND, video: "data:video/mp4;base64,AAAAGGZ0eXBtcDQy", image: PNG_URL }, TEXT = ["a", "b", "text", "document", "multi_prompt", "keyframes", "element_list"];
+  const file = { audio: SOUND, video: "data:video/mp4;base64,AAAAGGZ0eXBtcDQy", image: PNG_URL }, TEXT = ["a", "b", "text", "document", "multi_prompt", "keyframes", "element_list", ...Object.keys(GAME_NETWORKS)];
   const fields = { model: "m", prompt: "p", text: "a.b", width: "10", q: "?", question: "?" };
   const catalog = { model3d: [{ id: "m", supported_parameters: { parameters: { texture_image_url: {} } } }], audio: [{ id: "m", supported_parameters: { image_url: {}, video_url: {} } }] };
   for (const [type, { inputPorts, inputPortFamilies }] of Object.entries(NODES)) {

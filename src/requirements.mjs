@@ -38,7 +38,8 @@ import { countPictures } from "./picture-sets.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { checkQrPicture, checkSides, qrContents } from "./qr-code.mjs";
 import { resizeTarget } from "./image-ops.mjs";
-import { MOTION_FILMS, MOTION_STEPS, SETTING_SPECS } from "./io-specs.mjs";
+import { networkSettings } from "./game-network-settings.mjs";
+import { GAME_NETWORK_STEPS, MOTION_FILMS, MOTION_STEPS, SETTING_SPECS } from "./io-specs.mjs";
 import { checkHeldLength } from "./sound-limit.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
 import { leastSound } from "./sound-files.mjs";
@@ -236,6 +237,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     const full = type !== "artdirector" && writers.length && writers.every((s) => DESIGN_STEPS.includes(s.type) && s.port === "plan");
     designSettings(type, f, (key) => !full && known(key) && !ports.has(key));
   }
+  if (GAME_NETWORK_STEPS.includes(type)) networkSettings(type, f, known);
   if (type === "facerig") faceSettings(f, known);
   if (type === "lipsync3d") lipSettings(f, known);
   if (type === "animated") animationSettings(f, known);

@@ -119,6 +119,7 @@ test("the loader accepts every input port in the node tables", () => {
     const type = key.slice(1, -1);
     assert.ok(NODE_TYPES[type], type);
     const byId = new Map([["source", { type: "text" }], ["file", { type: "dupload" }], ["picture", { type: "upload" }], ["clip", { type: "vupload" }], ["voice", { type: "aupload" }], ["model", { type: "mupload" }], ["step", { type }]]);
+    for (const kind of ["collision", "effects", "steering"]) byId.set(kind, { type: kind + "net" });
     for (const name of inputs === "—" ? [] : inputs.split(", ")) {
       // The first and a later wire of a numbered family such as ref1…
       const ports = name.endsWith("…") ? [name.slice(0, -1), name.slice(0, -2) + "3"] : [name];
@@ -126,6 +127,7 @@ test("the loader accepts every input port in the node tables", () => {
         // Supply a document, a picture or a video to a port that checks the wire's type.
         const from = port === "document" ? { node: "file", port }
           : ["skeleton", "localskeleton", "moveset"].includes(type) ? { node: "model", port: "model" }
+          : type === "game" && ["collision", "effects", "steering"].includes(port) ? { node: port, port: "network" }
           : type === "transitionvideo" ? { node: "clip", port: "video" }
             : type === "lipsync3d" && port === "audio" ? { node: "voice", port: "audio" }
             : ["animated", "facerig", "lipsync3d"].includes(type) && port === "mesh" ? { node: "model", port: "model" }

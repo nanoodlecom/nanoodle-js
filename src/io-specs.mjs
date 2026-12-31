@@ -80,12 +80,21 @@ const SCENE_SETTINGS = [
   { f: "seed", label: "Pattern seed", kind: "number", min: 0, max: 9999, def: "1" },
 ];
 
+// The Game input name and the one step that produces its recipe.
+export const GAME_NETWORKS = { collision: "collisionnet", effects: "effectsnet", steering: "steeringnet" };
+export const GAME_NETWORK_STEPS = Object.values(GAME_NETWORKS);
 export const ASSET_STEPS = ["spellforge", "livingworlds"];
 const SEED = { f: "seed", label: "Seed", kind: "number", min: 0, max: 9999, def: "1" };
 const COLOR = { f: "color", label: "Accent color", kind: "text", def: "" };
 const PLAN = { f: "plan", label: "Design plan", kind: "textarea" };
 const SPELLS = ["portal", "fireball", "lightning", "bloom", "frost", "nova", "void", "tide"];
 const percent = (f, label, def) => ({ f, label, kind: "number", min: 0, max: 100, def: String(def) });
+
+const gameSettings = (options) => [
+  { f: "style", label: "Style", kind: "select", options, def: options[0] },
+  percent("strength", "Strength (%)", 70),
+  SEED,
+];
 
 const CRAFT_SETTINGS = [
   { f: "model", label: "Model", kind: "model" },
@@ -108,6 +117,9 @@ export const SETTING_SPECS = {
     { f: "reasoningEffort", label: "Reasoning effort", kind: "select", options: ["default", "low", "medium", "high"], open: true, def: "default" },
     { f: "showThinking", label: "Show thinking", kind: "boolean" },
   ],
+  collisionnet: gameSettings(["rubber", "stone", "gel"]),
+  effectsnet: gameSettings(["sparks", "dust", "bloom"]),
+  steeringnet: gameSettings(["seek", "orbit", "evade"]),
   game: [
     { f: "model", label: "Model", kind: "model" },
     { f: "rounds", label: "Repairs at most", kind: "number", def: String(GAME_ROUNDS) },

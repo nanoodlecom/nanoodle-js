@@ -132,6 +132,26 @@ test("a finished first build asks the model once", { timeout: 60000 }, async (t)
   assert.doesNotMatch(html, /playKit/);
 });
 
+test("a playable game that ignored a connected Network gets one repair that uses it", { timeout: 60000 }, async (t) => {
+  const workflow = graph({ rounds: 1 }, [{ id: "fx", type: "effectsnet", fields: { style: "bloom" } }],
+    [{ from: { node: "fx", port: "network" }, to: { node: "g", port: "effects" } }]);
+  const draw = GOOD.split("\n").find(line => line.startsWith("function draw()"));
+  const use = "for(const dot of kitNetwork.effects(p)){ x.fillStyle=dot.color; x.fillRect(p.x+dot.vx*.18,p.y+dot.vy*.18,dot.size,dot.size); }";
+  const patch = ["```diff", "--- a/index.html", "+++ b/index.html", "@@ -12,1 +12,1 @@",
+    "-" + draw, "+" + draw.replace("world();", "world(); " + use), "```"].join("\n");
+  const { asked, wrap, out } = await run(t, workflow, [page(GOOD), patch]);
+  assert.ifError(wrap.error);
+  assert.equal(asked.length, 2);
+  assert.match(JSON.stringify(asked[1].messages), /no playtest used kitNetwork\.effects/);
+  for (const { messages } of asked) {
+    assert.doesNotMatch(JSON.stringify(messages), /function (gameBehaviors|unpackGenerator)|nanoodle-files-networks/);
+  }
+  assert.match(out.report, /^finished/);
+  const saved = unpackGame(new TextDecoder().decode(dataUrlBytes(out.game).bytes));
+  assert.ok(saved.html.includes(use));
+  assert.equal(JSON.parse(saved.networks.effects).style, "bloom");
+});
+
 test("a broken build is repaired with a diff, from the report and a picture", { timeout: 60000 }, async (t) => {
   const { asked, wrap, out } = await run(t, graph(), [page(STUCK), FIX]);
   assert.ifError(wrap.error);

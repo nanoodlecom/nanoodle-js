@@ -22,6 +22,7 @@
  * @property {number|null} rounds the setting, null when it is empty
  * @property {unknown} effort the setting reasoningEffort, as it stands in the step
  * @property {boolean} sees the model takes pictures
+ * @property {Record<string, string>} [networks] Game's local recipes, keyed by input name
  * @property {string[]} ports the ports that bring something. `game` is also there for a game kept in the step
  *
  * @typedef {object} Host
@@ -47,6 +48,7 @@ import { bytesToBase64, dataUrlBytes, isDataUrl } from "./data-url.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { makeFace } from "./face/maker.mjs";
 import { faceInterface } from "./face/sync.mjs";
+import { readNetworks } from "./game-network-settings.mjs";
 import { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } from "./game.mjs";
 import { GAME_FILES_MAX, gamePage, modelNames, unpackGame, videoNames } from "./game-kit.mjs";
 import { describeModel, pictureReferences } from "./asset-references.mjs";
@@ -192,8 +194,12 @@ async function makeGame(job, host) {
   const start = ports.includes("game") ? [await host.file("game")].flat()[0] : "";
   const page = /^\s*</.test(start) ? start : start && new TextDecoder().decode(dataUrlBytes(start).bytes);
   const before = page ? unpackGame(page) : null, art = filesIn(before?.art);
+  const networks = { ...before?.networks, ...job.networks };
+  readNetworks(networks);
   // A truncated or hand-edited export can leave the asset block behind.
   // Never present raw embedded models or the generated file table as code.
+  if (before && /<script\b[^>]*\bid\s*=\s*["']?nanoodle-files-networks\b|window\s*\.\s*kitNetwork\s*=\s*\(\s*\(\s*\)\s*=>\s*\{\s*const\s+settings\b|"rows"\s*:\s*\d+\s*,\s*"data"\s*:\s*"[A-Za-z0-9+/]{1024}/i.test(before.html))
+    throw new NanoodleError("Connect the original Game page with its network settings.", { code: "invalid-input" });
   if (before && /<script\b[^>]*\bid\s*=\s*["']?nanoodle-files\b|data:model\/gltf-binary[;,]/i.test(before.html))
     throw new NanoodleError("Connect the original Game page and wire 3D models to its mesh input.", { code: "invalid-input" });
   if (ports.includes("audio")) [art.audio] = [await host.file("audio")].flat();
@@ -211,11 +217,11 @@ async function makeGame(job, host) {
     const three = models.length ? await surveyMeshes(play, art, models, sees ? newModels : [], true) : null;
     const { videos, clips } = await surveyVideos(play, art, newVideos, host, sees);
     const { html, result, stopped, sprites, artInfo } = await buildGame({
-      brief: prompt, start: before?.html, art, images, three, videos, clips, signal: host.signal, progress: host.progress, live, play, sees, rounds: roundsOf(job, !!before),
+      brief: prompt, start: before?.html, art, images, three, videos, clips, networks, signal: host.signal, progress: host.progress, live, play, sees, rounds: roundsOf(job, !!before),
       chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
     });
     return {
-      game: "data:text/html;base64," + bytesToBase64(new TextEncoder().encode(gamePage(html, { art, videos, sprites, artInfo }))),
+      game: "data:text/html;base64," + bytesToBase64(new TextEncoder().encode(gamePage(html, { art, videos, sprites, artInfo, networks }))),
       image: result.basics.start || result.basics.title, map: result.map.picture, cast: result.cast.picture,
       report: reportOf(gameFinished(result), gameReport(result), stopped),
     };

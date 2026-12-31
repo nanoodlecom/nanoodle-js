@@ -53,8 +53,9 @@ import { portName, shotsForPrompt, soundKey, videoEntry, videoFilled, videoJobOp
 import { withVoiceSample } from "./voice-sample.mjs";
 import { browserLocal } from "./browser-host.mjs";
 import { canPlayInFrame, framePlayer } from "./game-frame.mjs";
+import { gameNetwork } from "./game-network-settings.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
-import { SETTING_SPECS } from "./io-specs.mjs";
+import { GAME_NETWORKS, GAME_NETWORK_STEPS, SETTING_SPECS } from "./io-specs.mjs";
 import { DESIGN_STEPS } from "./atelier/settings.mjs";
 import { make } from "./makers.mjs";
 import { runDirector } from "./motion-director.mjs";
@@ -290,10 +291,13 @@ export function makerJob(type, n, inp, ctx) {
   const inline = async (url, page = false) => (isDataUrl(url) ? url : ctx.fetchMedia(url, { page }));
   // The game to change is wired in, or kept in the step: as a data URL, or as the text of a saved page.
   if (type === "game" && !files.game && filledText(n.fields.game)) files.game = String(n.fields.game);
+  const networks = type === "game" && Object.fromEntries(Object.keys(GAME_NETWORKS)
+    .filter((port) => inp[port] != null && inp[port] !== "").map((port) => [port, inp[port]]));
   const each = (port, read) => Promise.all([files[port]].flat().filter(Boolean).map(read));
   return {
     job: {
       type, model, prompt: promptOf(n, inp), rounds: jsNumber(n.fields.rounds), effort: n.fields.reasoningEffort, sees: chatModelCan(ctx.catalog, model, "vision"),
+      ...(networks && Object.keys(networks).length && { networks }),
       ...(DESIGN_STEPS.includes(type) && Object.fromEntries(SETTING_SPECS[type].filter(({ f }) => f !== "model").map(({ f }) => [f, n.fields[f]]))),
       ...(type === "lipsync3d" && { take: n.fields.take, strength: n.fields.strength, expression: n.fields.expression, blink: n.fields.blink, dialogue: n.fields.dialogue, cues: n.fields.cues }),
       ...(type === "animated" && { clip: n.fields.clip, duration: n.fields.duration, loop: n.fields.loop }),
@@ -658,6 +662,10 @@ const STEPS = {
     return thinking ? { text, thinking } : { text };
   },
 
+  collisionnet: (n) => gameNetwork("collisionnet", n.fields),
+  effectsnet: (n) => gameNetwork("effectsnet", n.fields),
+  steeringnet: (n) => gameNetwork("steeringnet", n.fields),
+
   /** A model builds a browser game, the host plays it, and the model repairs its page. With a game wired in, the prompt is a change to make to it. */
   game: (n, inp, ctx) => runMaker("game", n, inp, ctx),
 
@@ -931,10 +939,13 @@ const STEPS = {
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
   // A browser host can supply settings on input wires without running the graph scheduler.
-  if (DESIGN_STEPS.includes(type)) {
+  if (DESIGN_STEPS.includes(type) || GAME_NETWORK_STEPS.includes(type)) {
     const fields = { ...n.fields };
     for (const { f } of SETTING_SPECS[type]) if (f !== "target" && inp[f] != null) fields[f] = inp[f];
     if (type === "artdirector" && inp.prompt != null) fields.prompt = inp.prompt;
+    // Network steps have settings only. Never coerce an incoming object to
+    // a string in deliveredPorts before the settings validator can reject it.
+    if (GAME_NETWORK_STEPS.includes(type)) inp = {};
     n = { ...n, fields };
   }
   // A job that is only picked up was checked when it was sent, and a page that was opened again has no more than its id.

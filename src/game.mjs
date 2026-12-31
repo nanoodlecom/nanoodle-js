@@ -119,8 +119,8 @@ export function gamePageOf(reply) {
 }
 
 /** Play a page and say what holds. `play` is the host's. seen(label, picture) hears of each picture as it comes in. */
-export async function playtestGame(play, html, { art = {}, videos = {}, sprites = {}, artInfo = {}, speech, signal, seen } = {}) {
-  const page = gamePage(html, { art, videos, sprites, artInfo, playtest: true });
+export async function playtestGame(play, html, { art = {}, videos = {}, sprites = {}, artInfo = {}, networks = {}, speech, signal, seen } = {}) {
+  const page = gamePage(html, { art, videos, sprites, artInfo, networks, playtest: true });
   let gone = "";
   const call = async (method, ...args) => {
     signal?.throwIfAborted();
@@ -154,6 +154,10 @@ export async function playtestGame(play, html, { art = {}, videos = {}, sprites 
     : "art.audio is there and no playtest heard it: play it in a loop after the first key press");
   for (const name of modelNames(art)) if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes(name))) errors.push(`art.${name} is there and no playtest saw it: draw it with kit3d`);
   for (const name of videoNames(art)) if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes(name))) errors.push(`art.${name} is there and no playtest saw it: show it with kitVideo(art.${name}) and draw its picture`);
+  for (const kind of Object.keys(networks)) {
+    if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes("kitNetwork." + kind)))
+      errors.push(`no playtest used kitNetwork.${kind}: use it in gameplay and add a play that reaches it`);
+  }
   const part = (share, name) => `for ${Math.round(share * 100)}% of the play "${name}"`;
   for (const p of plays) {
     if (p.lost > .1) errors.push(`the hero was outside the picture ${part(p.lost, p.name)}. Point the camera's look at the hero, and check it at every wall and corner of the world`);
@@ -253,7 +257,7 @@ ${withoutMedia(missed.join("\n"))}`;
  * @param {(html: string, method: string, args: any[]) => Promise<any>} job.play
  * @param {() => Promise<object>} job.patchling
  */
-export async function buildGame({ brief, start, art = {}, images = {}, three = null, videos = {}, clips = {}, rounds = GAME_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, live: tell, signal }) {
+export async function buildGame({ brief, start, art = {}, images = {}, three = null, videos = {}, clips = {}, networks = {}, rounds = GAME_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, live: tell, signal }) {
   const changing = !!start, live = liveReport(tell, "game", { signal });
   // A playtest can echo the whole character via pictures, names, errors or
   // state. A face rig has a closed set of public controls and yes/no checks.
@@ -261,7 +265,7 @@ export async function buildGame({ brief, start, art = {}, images = {}, three = n
   const feedback = (r) => three?.face ? {
     checks: Object.fromEntries(Object.keys(CHECKS).map(k => [k, r.checks[k] === true])), plays: [], errors: [],
   } : r;
-  const { sprites, artInfo, forCall } = await gameReferences({ art, images, three, videos, clips, sees, play, signal, kit3d: kit3dNote(three?.moveset) });
+  const { sprites, artInfo, forCall } = await gameReferences({ art, images, three, videos, clips, networks, sees, play, signal, kit3d: kit3dNote(three?.moveset) });
   const chat = (...request) => send(...request).catch((error) => {
     if (error?.code === "empty-result") error.message = EMPTY; // it keeps what the error knows about the bill
     throw error;
@@ -276,7 +280,7 @@ export async function buildGame({ brief, start, art = {}, images = {}, three = n
     html = gamePageOf(reply);
     if (!html) throw new NanoodleError(reply.trim() ? "the model answered without a page. Choose a model that builds games on its own" : EMPTY, { code: "empty-result" });
   }
-  const test = (page) => playtestGame(play, page, { art, videos, sprites, artInfo, speech: three?.speech, signal, seen: live.picture });
+  const test = (page) => playtestGame(play, page, { art, videos, sprites, artInfo, networks, speech: three?.speech, signal, seen: live.picture });
   progress("playing it…"); live.stage("look");
   let best = { html, result: await test(html) }, trouble = "", wish = changing ? brief : "";
   // Without the browser no repair can be checked, so none is paid for.
