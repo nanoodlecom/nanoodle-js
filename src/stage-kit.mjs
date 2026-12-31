@@ -111,7 +111,7 @@ export function stageKit(window = globalThis.window, installBlends = transitions
     return n;
   }
 
-  const files = new Map(), drawn = new Set(); // read once, however often it is asked for; and which files a view has shown
+  const files = new Map(), drawn = new Set(), spoken = new Set();
   let sight = () => null; // for the playtest: see standing()
   /** Read a GLB (a data URL or bytes). Its shape is ready at once; pictures on it appear when they are decoded. */
   function model(source) {
@@ -196,6 +196,7 @@ export function stageKit(window = globalThis.window, installBlends = transitions
       }
       const line = clips.find(c => c.name === rig.clip && c.tracks.some(t => t.path === "weights"));
       made.face = { version: 1, front: rig.front, controls: [...keys], gestures: Object.keys(rig.poses || {}),
+        ...(rig.dialogue && !line && { dialogue: true }),
         ...(line && { clip: line.name, seconds: line.seconds }) };
     }
     Object.assign(made, bounds(made));
@@ -281,6 +282,7 @@ export function stageKit(window = globalThis.window, installBlends = transitions
     const now = moved(clip, time), before = from && blend < 1 ? moved(from.clip, from.time || 0) : null, world = new Array(m.nodes.length).fill(IDENT);
     const fade = before && blend > 0 && blends.between(m, from.clip, clip, before, now, blend);
     const speaking = m.face?.clip && Number.isFinite(speech) ? moved(m.face.clip, speech, true) : null;
+    const live = speech?.model === m && speech.weights;
     const manual = facial(m, face);
     for (const i of m.order) {
       const n = m.nodes[i], a = now.get(i), b = before?.get(i); let local;
@@ -289,6 +291,7 @@ export function stageKit(window = globalThis.window, installBlends = transitions
         if (before) values = (b?.weights || n.morph).map((v,j) => v + blend * (values[j] - v));
         const voice = speaking?.get(i)?.weights;
         if (voice && n.controls) values = values.map((v,j) => n.controls[j] ? voice[j] : v);
+        if (live && n.controls) values = values.map((v,j) => Number.isFinite(live[n.controls[j]]) ? live[n.controls[j]] : v);
         if (manual && n.controls) values = values.map((v,j) => manual.get(n.controls[j]) ?? v);
         (world.morph ??= new Map()).set(i, values);
       }
@@ -408,7 +411,10 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
      *   fog: { color, near, far }, shadows, shadowSize, screens: [{ picture, at, turn, scale, size: [w, h], tint, alpha, hide }], things: [{ model, at, turn, scale, clip, time, loop, from, blend, face, speech, tint, alpha, hide }] }
      */
     function draw(scene = {}) {
-      for (const thing of scene.things || []) if (thing?.model?.source && !thing.hide) drawn.add(thing.model.source);
+      for (const thing of scene.things || []) if (thing?.model?.source && !thing.hide) {
+        drawn.add(thing.model.source);
+        if (thing.speech?.model === thing.model && thing.speech.spoken) spoken.add(thing.model.source);
+      }
       const eye = scene.eye || [4, 3, 6], look = scene.look || [0, 1, 0], aspect = canvas.width / canvas.height, far = scene.far || 400, near = scene.near || .05, f = 1 / Math.tan((scene.fov || 45) * RAD / 2);
       const lens = scene.flat ? [2 / (scene.flat * aspect), 0, 0, 0, 0, 2 / scene.flat, 0, 0, 0, 0, -2 / (far - near), 0, 0, 0, -(far + near) / (far - near), 1] : [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
       last = mul(lens, camera(eye, look)); sight = (spot, behind) => standing(scene.things || [], spot, eye, behind);
@@ -718,7 +724,7 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
   }
 
   window.kit3d = {
-    build, model, view, bounds, pose, points, write, drawn, sight: (spot, behind) => sight(spot, behind),
+    build, model, view, bounds, pose, points, write, drawn, spoken, sight: (spot, behind) => sight(spot, behind),
     /** A model made in the page, ready to draw: make(root, clips). */
     make: (root, clips) => { const { bytes, missing } = write(root, { clips }); if (missing.length) throw new Error("kit3d: a clip moves parts that do not exist: " + missing.join(", ")); return model(bytes); },
   };

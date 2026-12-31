@@ -163,6 +163,58 @@ test("bursts inherit the contact and vary reproducibly by event", () => {
   assert.throws(() => kit.effects({ x: NaN, y: 10 }), /finite/);
 });
 
+test("individual sparks follow learned Effects rows and retain their paired controls", () => {
+  // Keep the burst itself fixed. Reversing the learned details must change
+  // the particles even though the event, style and seed are identical.
+  const settings = { effects: { style: "sparks", strength: 100, seed: 0 } };
+  const tables = { effects: { styles: ["sparks", "dust"], net: { rows: 5 } } };
+  const event = [4, 1, 100, .4, 0, 0, 1, .2, 2, .2, 0, .25];
+  const rows = [];
+  const local = gameBehaviors(settings, tables, () => key => {
+    rows.push(key);
+    if (key === 0) return [...event, ...event];
+    const detail = n => [n, 0, n, 0, 0, 0, -n, 0, n, n, n, n];
+    return [...detail(key), ...detail(-key)];
+  });
+  const origin = { x: 10, y: 15, nx: 1, ny: 0 };
+  assert.deepEqual(rows, []);
+  const sparks = local.effects(origin);
+  assert.equal(sparks.length, 4);
+  const dust = local.effects(origin, { style: "dust" });
+  assert.deepEqual(local.effects(origin), sparks);
+  assert.deepEqual(rows, [0, 1, 2, 3, 4]);
+  const first = sparks[0], last = sparks.at(-1);
+  near(Math.atan2(first.vy, first.vx), -.9375);
+  near(Math.hypot(first.vx, first.vy), 70);
+  near(Math.hypot(last.vx, last.vy), 130 * .68);
+  assert.ok(first.life > last.life && first.size < last.size && first.delay < last.delay);
+  assert.equal(new Set(sparks.map(p => p.color)).size, 4);
+  assert.ok(dust[0].life < dust.at(-1).life && dust[0].size > dust.at(-1).size);
+  near(dust[0].delay, last.delay);
+});
+
+test("Effects wraps the prior, reuses its rows and replays after cache eviction", () => {
+  const seen = new Map();
+  const local = gameBehaviors({ effects: JSON.parse(recipes.effects) },
+    { effects: { styles: ["sparks", "dust", "bloom"], net: EFFECTS_NET } }, (...args) => {
+      const draw = unpackGenerator(...args);
+      return key => {
+        seen.set(key, (seen.get(key) ?? 0) + 1);
+        return draw(key);
+      };
+    });
+  const hit = { x: 0, y: 0 }, seed = EFFECTS_NET.rows - 1;
+  const first = local.effects(hit, { seed });
+  assert.ok(first.length > 1 && seen.has(0));
+  for (let i = 0; i < EFFECTS_NET.rows; i++) local.effects(hit, { seed: i });
+  assert.equal(seen.size, EFFECTS_NET.rows);
+  assert.equal(Math.max(...seen.values()), 1);
+  assert.deepEqual(local.effects(hit, { seed }), first);
+  const single = local.effects({ ...hit, energy: 1e-8 }, { seed: 9999 });
+  assert.equal(single.length, 1);
+  assert.match(single[0].color, /^#[a-f0-9]{6}$/);
+});
+
 test("seek closes, evade retreats and orbit holds its radius", () => {
   function run(style, dt, seed = 1, speed = 92, radius = 70) {
     const actor = { x: 185, y: 0 }, target = { x: 0, y: 0 };
@@ -224,6 +276,75 @@ test("a saved Game can keep both a Moveset model and its networks across edits",
   }
   assert.deepEqual(unpackGame(edited), { html, art, networks: { collision: recipes.collision } });
   assert.ok(!edited.includes(models.effects.data));
+});
+
+test("disconnecting speech leaves every combination of Game behaviors and sound files intact", async () => {
+  const html = '<!doctype html><canvas id="game">Café · 水</canvas>';
+  const art = { audio: "data:audio/wav;base64,UklGRg==" };
+  const voice = gameNetwork("voicenet", { speaker: "warm", pronunciations: "Nyx = nicks" }).network;
+  for (let bits = 0; bits < 8; bits++) {
+    const networks = Object.fromEntries(kinds.filter((_, i) => bits & (1 << i)).map(k => [k, recipes[k]]));
+    const all = { ...networks, voice };
+    const spoken = gamePage(html, { art, networks: all });
+    assert.match(spoken.slice(0, 1024), /<meta charset="utf-8">/);
+    assert.equal(spoken.split('id="nanoodle-files-networks"').length, 2);
+    assert.doesNotMatch(spoken, /window\.kitVoice|id="nanoodle-voice"/);
+    const live = gameKit(all);
+    assert.deepEqual(live.settings.voice, JSON.parse(voice));
+    assert.ok(Object.isFrozen(live.settings.voice));
+    assert.equal(typeof live.voice, "function");
+    assert.equal(gameKit(networks).voice, undefined);
+    assert.match(spoken, /function voicePlayer/);
+    const saved = unpackGame(spoken);
+    assert.deepEqual(saved, { html, art, ...(bits && { networks }) });
+    const silent = gamePage(saved.html, saved);
+    assert.equal(silent, gamePage(html, { art, networks }));
+    assert.doesNotMatch(silent, /withVoice|nanoodle-voice|worker-src blob:|nicks/);
+    assert.equal(gamePage(saved.html, { ...saved, networks: all }), spoken);
+  }
+  const files = { art: {}, videos: {}, networks: recipes };
+  const wired = (await gameReferences({ ...files, networks: { ...recipes, voice } })).forCall("change").text;
+  const unwired = (await gameReferences(files)).forCall("change").text;
+  assert.match(wired, /kitNetwork\.voice\(\)/);
+  assert.doesNotMatch(unwired, /kitNetwork\.voice/);
+  assert.match(unwired, /Use captions/);
+  for (const text of [wired, unwired]) {
+    for (const name of kinds) assert.ok(text.includes("kitNetwork." + name));
+    assert.doesNotMatch(text, /nicks|nanoodle-voice|nanoodle-files-networks/);
+  }
+});
+
+test("one exported Network kit runs all four methods and never restores speech from saved settings", () => {
+  const html = "<!doctype html><canvas></canvas>";
+  const voice = gameNetwork("voicenet", { speaker: "warm", pace: 90 }).network;
+  const networks = { voice, ...recipes };
+  const page = gamePage(html, { networks, playtest: true });
+  const tag = '<script id="nanoodle-files-networks">';
+  assert.equal(page.split(tag).length, 2);
+  const view = new EventTarget();
+  view.performance = { now: () => 0 };
+  runInNewContext(page.split(tag)[1].split("</script>")[0], { window: view, atob });
+  const kit = view.kitNetwork;
+  assert.equal(view.kitVoice, undefined);
+  assert.equal(kit.settings.voice.pace, 90);
+  assert.ok(Object.isFrozen(kit));
+  const actor = kit.voice();
+  const hit = kit.collision(ball, wall);
+  kit.effects(hit);
+  kit.steering(ball, wall);
+  assert.deepEqual([...kit.used].sort(), [...kinds].sort());
+  view.dispatchEvent(new Event("keydown"));
+  actor.say("You have three stars.");
+  assert.equal(kit.voice.spoken, true);
+  assert.deepEqual([...kit.used].sort(), [...kinds, "voice"].sort());
+  const saved = gamePage(html, { networks });
+  assert.deepEqual(unpackGame(saved), { html, art: {}, networks: recipes });
+  const forged = saved.replace("const settings={", 'const settings={"voice":' + voice + ",");
+  assert.throws(() => unpackGame(forged), { code: "invalid-input" });
+  for (const bad of [voice.replace('{"version":1', '{"version":1,"version":1'),
+      voice.replace('"pace":90', '"pace":"90"'), recipes.effects]) {
+    assert.throws(() => gameKit({ voice: bad }), { code: "invalid-input" });
+  }
 });
 
 test("all seven combinations survive an HTML round trip without other models", () => {

@@ -299,7 +299,7 @@ export function makerJob(type, n, inp, ctx) {
       type, model, prompt: promptOf(n, inp), rounds: jsNumber(n.fields.rounds), effort: n.fields.reasoningEffort, sees: chatModelCan(ctx.catalog, model, "vision"),
       ...(networks && Object.keys(networks).length && { networks }),
       ...(DESIGN_STEPS.includes(type) && Object.fromEntries(SETTING_SPECS[type].filter(({ f }) => f !== "model").map(({ f }) => [f, n.fields[f]]))),
-      ...(type === "lipsync3d" && { take: n.fields.take, strength: n.fields.strength, expression: n.fields.expression, blink: n.fields.blink, dialogue: n.fields.dialogue, cues: n.fields.cues }),
+      ...(type === "lipsync3d" && { mode: n.fields.mode, take: n.fields.take, strength: n.fields.strength, expression: n.fields.expression, blink: n.fields.blink, dialogue: n.fields.dialogue, cues: n.fields.cues }),
       ...(type === "animated" && { clip: n.fields.clip, duration: n.fields.duration, loop: n.fields.loop }),
       ...(type === "moveset" && { moves: n.fields.moves, take: n.fields.take, speed: n.fields.speed }),
       ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
@@ -662,9 +662,7 @@ const STEPS = {
     return thinking ? { text, thinking } : { text };
   },
 
-  collisionnet: (n) => gameNetwork("collisionnet", n.fields),
-  effectsnet: (n) => gameNetwork("effectsnet", n.fields),
-  steeringnet: (n) => gameNetwork("steeringnet", n.fields),
+  ...Object.fromEntries(GAME_NETWORK_STEPS.map(type => [type, n => gameNetwork(type, n.fields)])),
 
   /** A model builds a browser game, the host plays it, and the model repairs its page. With a game wired in, the prompt is a change to make to it. */
   game: (n, inp, ctx) => runMaker("game", n, inp, ctx),
@@ -951,7 +949,7 @@ export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]
   // A job that is only picked up was checked when it was sent, and a page that was opened again has no more than its id.
   if (type === "model3d" && ctx?.resume) return run(n, inp, ctx);
   const hosted = ctx?.hostMedia ? new Set() : null;
-  checkRequirements(type, n, { ports: deliveredPorts(inp), hostPort: hosted && ((port) => hosted.add(port)), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, textWired: ctx?.textWired, sources: ctx?.sources });
+  checkRequirements(type, n, { ports: deliveredPorts(inp), hostPort: hosted && ((port) => hosted.add(port)), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, textWired: ctx?.textWired, taken: ctx?.taken, sources: ctx?.sources });
   if (hosted?.size) {
     // Other consumers and the result keep the original media. A link may be valid for this one call only.
     inp = { ...inp };

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Workflow } from "../src/index.mjs";
+import { gameNetwork } from "../src/game-networks.mjs";
 import { gamePage, unpackGame } from "../src/game-kit.mjs";
 import { GAME_REPAIR_MODEL, applyParts, gameFinished, gamePageOf, playtestGame } from "../src/game.mjs";
 import { smartapply } from "../src/patchling/index.js";
@@ -77,6 +78,28 @@ test("a game draws a wired 3D model with its clips, and is told when it leaves o
   assert.ok(gameFinished(good), JSON.stringify([good.checks, good.errors]));
   const left = await playtestGame(h.play, IN_3D, { art: { model: FOX, model2: FOX.replace("base64,", "base64, ") } });
   assert.match(left.errors.join(), /art\.model2 is there and no playtest saw it/);
+});
+
+test("a Game dialogue actor must actually speak in the silent browser playtest", { timeout: 120000 }, async (t) => {
+  const h = await openGameHost({ three: true }); t.after(() => h.close());
+  const model = "data:model/gltf-binary;base64," + readFileSync(new URL("../conformance/cases/media/fixtures/jaw.glb", import.meta.url)).toString("base64");
+  const options = { art: { model }, artInfo: { model: { face: { dialogue: true } } } };
+  const faceOnly = await playtestGame(h.play, IN_3D, options);
+  assert.equal("voice" in faceOnly.checks || "dialogue" in faceOnly.checks, false);
+  options.networks = { voice: gameNetwork("voicenet").network };
+  const speaks = IN_3D.replace("const land =", `const voice = kitNetwork.voice(fox);
+addEventListener("keydown", () => voice.say("There are " + Math.floor(p.x) + " stars!"));
+const land =`).replace("{ model: fox,", "{ model: fox, speech: voice,");
+  const narration = speaks.replace('voice.say("There are "', 'kitNetwork.voice().say("There are "')
+    .replace("const land =", 'addEventListener("keydown", () => voice.say("Shh", { muted: true })); const land =');
+  const silent = await playtestGame(h.play, narration, options);
+  assert.equal(silent.checks.voice, true);
+  assert.equal(silent.checks.dialogue, false);
+  assert.equal(gameFinished(silent), false);
+  const result = await playtestGame(h.play, speaks, options);
+  assert.equal(result.checks.voice, true);
+  assert.equal(result.checks.dialogue, true, JSON.stringify([result.checks, result.errors]));
+  assert.ok(gameFinished(result), JSON.stringify([result.checks, result.errors]));
 });
 
 test("a camera that loses the hero or looks at a wall is a fault, and one that follows is not", { timeout: 120000 }, async (t) => {

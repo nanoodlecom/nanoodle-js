@@ -11,6 +11,7 @@
  * @property {string} [clip] name for the new animation
  * @property {number|string} [duration] seconds
  * @property {boolean|string} [loop] whether the end meets the start
+ * @property {"game"|"recording"} [mode] prepare a speaker or animate one recording
  * @property {string} [moves] pack or comma-separated motion names
  * @property {number|string} [take] Moveset variant or Face Rig gesture set
  * @property {number|string} [speed] playback multiplier
@@ -200,7 +201,7 @@ async function makeGame(job, host) {
   // Never present raw embedded models or the generated file table as code.
   if (before && /<script\b[^>]*\bid\s*=\s*["']?nanoodle-files-networks\b|window\s*\.\s*kitNetwork\s*=\s*\(\s*\(\s*\)\s*=>\s*\{\s*const\s+settings\b|"rows"\s*:\s*\d+\s*,\s*"data"\s*:\s*"[A-Za-z0-9+/]{1024}/i.test(before.html))
     throw new NanoodleError("Connect the original Game page with its network settings.", { code: "invalid-input" });
-  if (before && /<script\b[^>]*\bid\s*=\s*["']?nanoodle-files\b|data:model\/gltf-binary[;,]/i.test(before.html))
+  if (before && /<script\b[^>]*\bid\s*=\s*["']?nanoodle-(?:files|voice)\b|data:model\/gltf-binary[;,]/i.test(before.html))
     throw new NanoodleError("Connect the original Game page and wire 3D models to its mesh input.", { code: "invalid-input" });
   if (ports.includes("audio")) [art.audio] = [await host.file("audio")].flat();
   const newModels = nameFiles(art, "model", (await meshes(portsOf(job, "mesh"), host)).map(({ url }) => url));

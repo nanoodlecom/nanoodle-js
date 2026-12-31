@@ -3,6 +3,12 @@ import { runInNewContext } from "node:vm";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { acousticPath } from "../src/face/acoustic.mjs";
+import { voicePlayer } from "../src/voice/player.mjs";
+import { voicePlanner } from "../src/voice/plan.mjs";
+import { vocalFilter } from "../src/voice/wave.mjs";
+import { voiceSettings } from "../src/voice/settings.mjs";
+import { PHONES } from "../src/page-assets/face/phones.mjs";
+import { VOICE } from "../src/page-assets/face/voice.mjs";
 import { alignPath, pronounce } from "../src/face/align.mjs";
 import { ACOUSTIC } from "../src/page-assets/face/acoustic.mjs";
 import { GENERATORS } from "../src/page-assets/face/gestures.mjs";
@@ -15,6 +21,7 @@ import { cueList, lipSettings } from "../src/face/settings.mjs";
 import { bakeSpeech, faceInterface } from "../src/face/sync.mjs";
 import { performanceOf } from "../src/face/timing.mjs";
 import { gamePage, unpackGame } from "../src/game-kit.mjs";
+import { gameReferences } from "../src/game-references.mjs";
 import { chatLimit, make } from "../src/makers.mjs";
 import { materialize, wireIssue } from "../src/graph.mjs";
 import { stageKit } from "../src/stage-kit.mjs";
@@ -812,4 +819,176 @@ test("measured jaw motion changes spacing within a pose, preserving contact, edi
   const hardStop = () => assert.fail("No voice analysis for a fixed pose or a silent line");
   performanceOf(fitted.rig, pcm, { ...settings, take: 2 }, undefined, hardStop);
   performanceOf(fitted.rig, sound, settings, undefined, hardStop);
+});
+
+test("Game keeps a separate sound effect independent of dialogue in a second model slot", async () => {
+  const art = { model: url(plain), model2: url(fitted.bytes), audio: "data:audio/wav;base64,U09VTkQ=" };
+  const refs = await gameReferences({
+    art, images: {}, videos: {}, clips: {}, kit3d: "", sees: true, networks: { voice: JSON.stringify(voiceSettings()) },
+    three: { face: true, words: "", info: { model: {}, model2: { face: { dialogue: true } } } },
+    play: () => assert.fail("no voice timeline for a game sound"),
+  });
+  for (const phase of ["build", "repair"]) {
+    const { text } = refs.forCall(phase);
+    assert.match(text, /kitNetwork\.voice/);
+    assert.match(text, /dialogue character \(art\.model2\)/);
+    assert.match(text, /Use art\.audio separately as game sound/);
+    assert.doesNotMatch(text, /currentTime|character's voice|data:(audio|model)|base64/);
+  }
+});
+
+const speechPlan = voicePlanner(VOICE, PHONES);
+const schedule = (text, rate = 1) => speechPlan(text, voiceSettings(), rate);
+const speakers = (view, silent) => {
+  const player = voicePlayer(view, VOICE, PHONES, silent);
+  return (model) => player.speaker(voiceSettings(), model);
+};
+
+test("game scores and commands use the right sounds in context, even on the same line", () => {
+  const sounds = text => {
+    const plan = schedule(text, 1);
+    return plan.words.map(({ index, start }, i) => {
+      const end = plan.words[i + 1]?.start ?? plan.duration;
+      const word = plan.spoken.slice(index).match(/^[a-z]+/i)[0].toLowerCase();
+      const phones = plan.mouthCues.filter(c => c.id && c.start >= start && c.start < end)
+        .map(c => PHONES.phones[c.id]).join(" ");
+      return [word, phones];
+    });
+  };
+  const readings = (text, target) => sounds(text).filter(([word]) => word === target).map(([, phones]) => phones);
+  assert.deepEqual(readings("Pip lives here. 2 lives left!", "lives"), ["l ih v z", "l ay v z"]);
+  assert.deepEqual(readings("Pick up a bow. Take a bow.", "bow"), ["b ow", "b aw"]);
+  assert.deepEqual(readings("Record the score. New record!", "record"), ["r ax k ao r d", "r eh k er d"]);
+  assert.deepEqual(readings("Read the map. You've read it.", "read"), ["r iy d", "r eh d"]);
+  assert.deepEqual(sounds("Sword, 9th, climb, tie."), [
+    ["sword", "s ao r d"], ["ninth", "n ay n th"], ["climb", "k l ay m"], ["tie", "t ay"],
+  ]);
+  assert.deepEqual(sounds("A cat. Press A or B.").filter(([word]) => word.length === 1),
+    [["a", "ax"], ["a", "ey"], ["b", "b iy"]]);
+  assert.deepEqual(sounds("WASD. F1. 3D.").filter(([word]) => word.length === 1),
+    [["w", "d ah b ax l y uw"], ["a", "ey"], ["s", "eh s"], ["d", "d iy"], ["f", "eh f"], ["d", "d iy"]]);
+  const game = schedule("WIN! 20XP and 5 HP. Press F1.", 1);
+  assert.equal(game.spoken, "WIN! twenty X P and five H P. Press F one.");
+  assert.equal(game.spoken.slice(game.words.at(-2).index), "F one.");
+  const gap = (word, line) => {
+    const at = line.words.find(w => w.index === line.spoken.indexOf(word)).start;
+    const pause = line.mouthCues.find(c => !c.id && c.start >= at);
+    return pause.end - pause.start;
+  };
+  assert.ok(gap("F", game) > gap("X", game));
+  assert.ok(gap("F", game) > gap("H", game));
+});
+
+test("an actor can speak English chosen at play time without a recording or a call to a speech service", () => {
+  const m = kit.model(fitted.bytes), other = kit.model(voiced.bytes);
+  const view = {
+    now: 0,
+    performance: { now: () => view.now },
+    get speechSynthesis() { assert.fail("playtests are silent"); },
+    get AudioContext() { assert.fail("playtests are silent"); },
+  };
+  const speaker = speakers(view, true);
+  assert.throws(() => speaker(kit.model(plain)), /Face Rig/);
+  const actor = speaker(m), twin = speaker(m);
+  actor.say("Map.");
+  assert.equal(actor.text, "Map.");
+  assert.equal(twin.active, false);
+  const live = { clip: "Idle", speech: actor };
+  view.now = 85;
+  assert.equal(channel(m, live, "jawOpen"), 0);
+  const vowel = schedule("Map.").mouthCues.find(c => c.id === PHONES.phones.indexOf("ae"));
+  view.now = (vowel.start + vowel.end) * 500;
+  assert.ok(channel(m, live, "jawOpen") > 0.6);
+  assert.equal(channel(m, { ...live, face: { jawOpen: 0.25 } }, "jawOpen"), 0.25);
+  assert.equal(channel(m, { speech: twin }, "jawOpen"), 0);
+  assert.equal(channel(other, live, "jawOpen"), 0);
+  view.now = vowel.end * 1000 + 30;
+  assert.equal(channel(m, live, "jawOpen"), 0);
+  twin.say("You won 12 coins!");
+  actor.say("Rest.");
+  assert.equal(actor.text, "Rest.");
+  actor.stop();
+  assert.equal(actor.weights, undefined);
+  assert.equal(twin.text, "You won 12 coins!");
+  twin.say("  ");
+  assert.equal(twin.active, false);
+  actor.say("Penguins!", { rate: 2 });
+  view.now = 4000;
+  assert.equal(actor.active, false);
+  assert.equal(actor.text, "");
+});
+
+test("the offline voice keeps the first consonant audible in blue and press", () => {
+  const render = vocalFilter(VOICE);
+  for (const word of ["blue", "press"]) {
+    const plan = schedule(word, 1), samples = render(plan);
+    const power = plan.mouthCues.filter(c => c.id).slice(0, 2).map(({ start, end }) => {
+      const span = samples.subarray(Math.round(start * VOICE.hz), Math.round(end * VOICE.hz));
+      return span.reduce((sum, x) => sum + x ** 2, 0) / span.length;
+    });
+    // Keep the initial stop within 25 dB of the following L or R.
+    assert.ok(10 * Math.log10(power[0] / power[1]) > -25, word);
+  }
+});
+
+test("an offline voice renders distinct, bounded waveforms and follows the audio clock", () => {
+  const m = kit.model(fitted.bytes), sources = [];
+  let now = 0, ctx;
+  const view = {
+    performance: { now: () => now },
+    get speechSynthesis() { assert.fail("Never use a system voice"); },
+    AudioContext: class {
+      state = "running";
+      currentTime = 1;
+      constructor() { ctx = this; }
+      createBuffer(_, length, hz) {
+        assert.equal(hz, 16000);
+        const y = new Float32Array(length);
+        return { getChannelData: () => y };
+      }
+      createBufferSource() {
+        const s = { connect() {}, start() {}, stop() { this.stopped = true; } };
+        sources.push(s);
+        return s;
+      }
+    },
+  };
+  const actor = speakers(view)(m);
+  actor.say("Map");
+  assert.equal(sources.length, 1);
+  const y = sources[0].buffer.getChannelData(0);
+  assert.ok(y.length > 1600 && y.length < 16000);
+  assert.ok(y.every(x => Math.abs(x) <= 1));
+  assert.ok(y.reduce((sum, x) => sum + x ** 2, 0) > 3);
+  now = 750;
+  const vowel = schedule("Map").mouthCues.find(c => c.id === PHONES.phones.indexOf("ae"));
+  ctx.currentTime = 1 + (vowel.start + vowel.end) * 0.5;
+  assert.ok(channel(m, { speech: actor }, "jawOpen") > 0.6);
+  const end = sources[0].onended;
+  actor.say("Bap");
+  assert.equal(sources[0].stopped, true);
+  assert.notDeepEqual(y.slice(1000, 2000), sources[1].buffer.getChannelData(0).slice(1000, 2000));
+  end();
+  assert.equal(actor.active, true);
+  sources[1].onended();
+  assert.equal(actor.active, false);
+  actor.say("Quiet", { muted: true });
+  assert.equal(sources.length, 2);
+  assert.equal(actor.text, "Quiet");
+});
+
+test("only the explicit wire installs voice data, with or without a face", () => {
+  const art = { model: url(fitted.bytes) };
+  const page = "<!doctype html><body>Hello, speaker!</body>";
+  const opts = { art, artInfo: { model: { face: { dialogue: true } } } };
+  const full = gamePage(page, { ...opts, networks: { voice: JSON.stringify(voiceSettings()) } });
+  assert.match(full, /window\.kitNetwork=/);
+  assert.match(full, /Copyright \(C\) 1993-2015 Carnegie Mellon University/);
+  assert.doesNotMatch(gamePage(page, opts), /nanoodle-voice|voicePlayer|CMUdict|worker-src/);
+  assert.doesNotMatch(full, /speechSynthesis|SpeechSynthesisUtterance/);
+  const plain = gamePage(page, { networks: { voice: JSON.stringify(voiceSettings()) } });
+  assert.match(plain, /window\.kitNetwork=/);
+  assert.doesNotMatch(plain, /nanoodle-3d|Math\.random/);
+  assert.deepEqual(unpackGame(full), { html: page, art });
+  assert.deepEqual(unpackGame(plain), { html: page, art: {} });
 });

@@ -36,8 +36,8 @@ import { fillWiredSettings } from "./wired-settings.mjs";
 /** Steps in flight at once unless the caller says otherwise. The same in every executor. */
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
-/** The data inputs that take text, with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
-export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list|collision|effects|steering)$/;
+/** The data inputs that carry strings (including Game network recipes), with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
+export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list|collision|effects|steering|voice)$/;
 /** The error for a value on such an input that is neither a link nor a file. `from`: the name of the step that brings it. */
 export const noFile = (port, from) => new NanoodleError(`the ${port} port needs a link to a file or the file itself, but ${from} gave something else`, { code: "invalid-input" });
 /** What a file has to be for a port that takes one: the first part of its type. */
@@ -664,6 +664,7 @@ class GraphRun {
       // How good a cut sound must be for the steps that take it.
       sound: soundFor(this.outbound.get(n.id).filter((link) => !isRunIf(link)).map((link) => this.byId.get(link.to.node)?.type)),
       textWired: this.outbound.get(n.id).some((link) => link.from.port === "text"),
+      taken: new Set(this.outbound.get(n.id).map((link) => link.from.port)),
       sources: (port) => sourcesOf(supplied.map(({ link }) => link), port, (id) => this.byId.get(id), (id) => this.fields.get(id)),
       meshReaders: meshReaders(this.outbound.get(n.id), (id) => this.byId.get(id)),
       heldMeshes: (port) => wiredMeshes(this.inbound.get(n.id).filter(({ to }) => to.port === port), (id) => this.byId.get(id), (id) => (this.inbound.get(id).length ? null : this.fields.get(id))),

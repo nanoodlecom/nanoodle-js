@@ -16,13 +16,6 @@ export function gameBehaviors(settings, models, unpack) {
   function point(p) {
     return { x: number(p.x), y: number(p.y), vx: number(p.vx, 0), vy: number(p.vy, 0) };
   }
-  function random(seed) {
-    let state = seed;
-    return () => {
-      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
-      return state / 4294967296;
-    };
-  }
 
   // Cache a bounded number of event profiles. Steering an actor every frame
   // is just a curve lookup after the first tick. A miss never runs inference.
@@ -34,6 +27,15 @@ export function gameBehaviors(settings, models, unpack) {
     // last profile for its lifetime without retaining the actor itself.
     const actors = kind === "steering" && new WeakMap();
     let generate;
+    // Bursts reuse learned rows across hits and styles. Decode each at most
+    // once per game, on demand, without warming up the entire table.
+    const particles = kind === "effects" && new Array(net.rows);
+    function draw(key) {
+      // Higher banks mix in a second particle with weight .2.
+      generate ??= unpack(net, { clamp: false, retain: Math.sqrt(.96) });
+      if (particles && key < net.rows) return particles[key] ??= generate(key);
+      return generate(key);
+    }
     return (options, actor) => {
       const style = styles.indexOf(options.style ?? defaults.style);
       if (style < 0) throw new TypeError("Unknown " + kind + " style.");
@@ -43,16 +45,13 @@ export function gameBehaviors(settings, models, unpack) {
       const last = actor && actors.get(actor);
       let entry = last?.key === key ? last : cache.get(key);
       if (!entry) {
-        // The second particle has weight .2 in later banks. Keep the
-        // sum of squared weights at one so these variants stay as lively.
-        generate ??= unpack(net, { clamp: false, retain: Math.sqrt(.96) });
         if (cache.size === 64) cache.delete(cache.keys().next().value);
-        const profile = generate(key);
+        const profile = draw(key);
         entry = { key, curves: styles.map((_, i) => profile.slice(i * 12, i * 12 + 12)) };
         cache.set(key, entry);
       }
       if (actor && last !== entry) actors.set(actor, entry);
-      return { style, key, strength: number(options.strength, defaults.strength, 0, 100) / 100, p: entry.curves[style] };
+      return { style, key, strength: number(options.strength, defaults.strength, 0, 100) / 100, p: entry.curves[style], draw };
     };
   }
 
@@ -178,27 +177,42 @@ export function gameBehaviors(settings, models, unpack) {
       const x = number(hit.x), y = number(hit.y);
       const energy = number(hit.energy, 1, 0, 1), scale = number(options.scale, 1, 0, 1000);
       if (!energy || !scale) return [];
-      const { p, style, key, strength } = sample(options);
+      const { p, style, key, strength, draw } = sample(options);
       if (!strength) return [];
-      const rnd = random(key), power = Math.sqrt(strength * energy);
+      const power = Math.sqrt(strength * energy);
       const count = clamp(Math.round(p[0] * power), 1, 64);
       const nx = number(hit.nx, 0), ny = number(hit.ny, 0);
       const center = Math.atan2(ny, nx) + p[10];
       const cone = nx || ny ? clamp(p[1], .15, Math.PI) : Math.PI;
       const colors = palettes[style];
-      return Array.from({ length: count }, (_, i) => {
-        // Stratified directions avoid large holes in low-count radial bursts.
-        const angle = center + cone * (2 * (i + rnd()) / count - 1);
-        const late = rnd() < clamp(p[11], 0, .8);
-        const roll = () => 2 * rnd() - 1;
-        const speed = clamp(p[2], 10, 600) * power * scale * (1 + roll() * clamp(p[3], 0, .85)) * (late ? .68 : 1);
+
+      // The event profile sets the envelope. Each spark gets another
+      // ParticleGAN row. Rank its controls within this burst to fit the
+      // envelope while keeping the learned relationships between them.
+      const rows = models.effects.net.rows;
+      const indices = Array.from({ length: count }, (_, i) => i);
+      const profiles = indices.map(i => draw((key + i + 1) % rows));
+      function ranks(column) {
+        const field = style * 12 + column;
+        const order = indices.slice().sort((a, b) => profiles[a][field] - profiles[b][field]);
+        const result = [];
+        for (let i = 0; i < count; i++) result[order[i]] = (i + .5) / count;
+        return result;
+      }
+      const tilt = ranks(10), split = ranks(11), push = ranks(2), life = ranks(6);
+      const size = ranks(8), density = ranks(0), delay = ranks(9);
+      return indices.map(i => {
+        // One direction per sector avoids large holes in small bursts.
+        const angle = center + cone * (2 * (i + tilt[i]) / count - 1);
+        const late = 1 - split[i] < clamp(p[11], 0, .8);
+        const speed = clamp(p[2], 10, 600) * power * scale * (1 + (2 * push[i] - 1) * clamp(p[3], 0, .85)) * (late ? .68 : 1);
         return {
           x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
           ax: clamp(p[5], -420, 420) * scale, ay: clamp(p[4], -240, 800) * scale,
-          life: clamp(p[6] * (1 + roll() * p[7]), .08, 1.6),
-          size: clamp(p[8] * (.65 + .7 * rnd()), .5, 12) * scale * (.45 + .55 * power),
-          color: colors[Math.floor(rnd() * colors.length)],
-          delay: clamp(p[9], 0, .32) * (late ? .66 + .34 * rnd() : .35 * rnd()),
+          life: clamp(p[6] * (1 + (2 * life[i] - 1) * p[7]), .08, 1.6),
+          size: clamp(p[8] * (.65 + .7 * size[i]), .5, 12) * scale * (.45 + .55 * power),
+          color: colors[Math.floor(density[i] * colors.length)],
+          delay: clamp(p[9], 0, .32) * (late ? .66 + .34 * delay[i] : .35 * delay[i]),
         };
       });
     };

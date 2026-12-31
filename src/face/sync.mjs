@@ -25,6 +25,7 @@ export function faceInterface(rig) {
     front: rig.front,
     controls,
     gestures,
+    ...(rig.dialogue && !line && { dialogue: true }),
     ...(line && { clip: rig.clip, seconds: +rig.seconds.toFixed(5) }),
   };
 }
@@ -128,6 +129,7 @@ export function bakeSpeech(file, rig, { performance, poses, frame }, signal) {
   const peaks = moments(mouthCues).map(({ time }) => time / duration);
   clips.push({ name, samplers, channels, extras: { nanoodleFace: true, loop: false, nanoodlePoses: peaks } });
   isolateNestedWeights(file, rig);
+  delete rig.dialogue;
   Object.assign(rig, { poses, clip: name, seconds: duration });
   return { bytes: file.finish(), rig };
 }

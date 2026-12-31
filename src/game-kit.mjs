@@ -106,6 +106,7 @@ export function playKit(playtest, survey) {
     if (window.kitNetwork?.used instanceof Set) for (const kind of window.kitNetwork.used) names.push("kitNetwork." + kind);
     return names;
   };
+  const spoken = () => Object.keys(window.art || {}).filter(name => window.kit3d?.spoken?.has(window.art[name]));
   window.__kit = {
     async info() { await ready(); const g = window.game || {}; return { canvas: canvas() ? [canvas().width, canvas().height] : null, state: state(), plays: (Array.isArray(g.plays) ? g.plays : []).map(p => String(p?.name || "play")), views: ["map", "cast"].filter(() => typeof g.show === "function"), errors }; },
     // The page's own checks, which the game cannot influence: painted, moves by itself, answers the keys.
@@ -115,13 +116,13 @@ export function playKit(playtest, survey) {
       await act([["tap", "Enter"], ["wait", 300], ["tap", "Space"], ["wait", 900]]); const b = shot(), l0 = look(b), s1 = state(); out.start = b?.toDataURL("image/jpeg", .85); out.colors = Math.max(out.colors, l0.colors);
       const px = s => { const p = s?.player; return p && Number.isFinite(p.x) ? [p.x, p.y] : null; }; let moved = 0, seen = 0;
       for (const k of ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"]) { const p = px(state()), l = look(shot()); await act([[k, 500]]); const q = px(state()); if (p && q && Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-3) moved++; if (differ(l, look(shot())) > .01) seen++; }
-      return { ...out, moved, seen, sound, shown: shown(), end: shot()?.toDataURL("image/jpeg", .85), s0, s1, s2: state(), errors };
+      return { ...out, moved, seen, sound, shown: shown(), spoken: spoken(), voiced: window.kitNetwork?.voice?.spoken === true, end: shot()?.toDataURL("image/jpeg", .85), s0, s1, s2: state(), errors };
     },
     async play(i) {
       await ready(); const p = window.game?.plays?.[i]; const before = state(), t = real.now(); let ok = false, why = "";
       let log = null; if (typeof p?.steps === "function") log = await drive(i => { try { return p.steps(state(), i); } catch (e) { note("autopilot threw " + e); return null; } }, p.seconds); else await act(p?.steps); const after = state();
       try { const r = p.check(before, after); ok = r === true; why = ok ? "" : String(r).slice(0, 300); } catch (e) { why = "check threw " + e; }
-      return { name: String(p?.name), log, ok, why, sound, shown: shown(), lost: saw[0] > 10 ? saw[1] / saw[0] : 0, hidden: saw[2] > 5 ? saw[3] / saw[2] : 0, before, after, picture: shot()?.toDataURL("image/jpeg", .85), seconds: now / 1000, realMs: Math.round(real.now() - t), errors };
+      return { name: String(p?.name), log, ok, why, sound, shown: shown(), spoken: spoken(), voiced: window.kitNetwork?.voice?.spoken === true, lost: saw[0] > 10 ? saw[1] / saw[0] : 0, hidden: saw[2] > 5 ? saw[3] / saw[2] : 0, before, after, picture: shot()?.toDataURL("image/jpeg", .85), seconds: now / 1000, realMs: Math.round(real.now() - t), errors };
     },
     // The recorded keys again on a fresh page, without the autopilot: a win that was not played does not repeat.
     async replay(log, every = 0) { await ready(); const film = []; await drive(i => { if (every && i % every === 0) film.push(shot().toDataURL("image/jpeg", .8)); return i < log.length ? log[i] : null; }, log.length / 10 + 1, every); return { state: state(), picture: shot()?.toDataURL("image/jpeg", .85), film, errors }; },
@@ -154,6 +155,8 @@ export const GAME_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-s
 
 /** The names in window.art that hold 3D files. A page that has any also gets the 3D kit. */
 export const modelNames = (art) => Object.keys(art).filter((name) => /^model\d*$/.test(name));
+// Remove the private preview script when editing an older game.
+const PREVIEW_VOICE = '<script id="nanoodle-voice">';
 const KIT_INFO = '<script id="nanoodle-info">';
 const KIT_SPRITE = '<script id="nanoodle-sprite">';
 const KIT_3D = '<script id="nanoodle-3d">', KIT_VIDEO = '<script id="nanoodle-video">', END = "</script>";
@@ -185,9 +188,11 @@ export function gamePage(html, { art = {}, videos = {}, sprites = {}, artInfo = 
   const facts = Object.fromEntries(clips.map((name) => { const { stills, ...plain } = videos[name]; return [name, playtest ? { ...plain, stills } : plain]; }));
   const info = Object.keys(artInfo).length ? `${KIT_INFO}window.artInfo=${text(artInfo)};</script>` : "";
   const sheets = Object.keys(sprites).length ? `${KIT_SPRITE}(${spriteKit})(${text(sprites)})</script>` : "";
+  const models = modelNames(art);
+  const csp = networks.voice && !playtest ? GAME_CSP + "; worker-src blob:" : GAME_CSP;
   // An embedded network can push the game's own charset beyond the HTML
   // sniffing window. Declare UTF-8 before the files in a local download.
-  const head = `${Object.keys(networks).length ? '<meta charset="utf-8">' : ""}<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true${survey ? ", " + assetSurvey : ""})` : ""}</script>${info}${sheets}${networkScript(networks)}${modelNames(art).length ? `<script id="nanoodle-3d">${stageKitSource()}</script>` : ""}${clips.length ? `<script id="nanoodle-video">(${videoKit})(${text(facts)})</script>` : ""}`;
+  const head = `${Object.keys(networks).length ? '<meta charset="utf-8">' : ""}<meta http-equiv="Content-Security-Policy" content="${csp}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true${survey ? ", " + assetSurvey : ""})` : ""}</script>${info}${sheets}${networkScript(networks, playtest)}${models.length ? `<script id="nanoodle-3d">${stageKitSource()}</script>` : ""}${clips.length ? `<script id="nanoodle-video">(${videoKit})(${text(facts)})</script>` : ""}`;
   html = html.replace(/^\ufeff/, ""); // the mark of a text file. Inside a page it would be a character
   const cut = afterDoctype(html);
   return (cut ? html.slice(0, cut) : "<!doctype html>") + head + html.slice(cut);
@@ -211,6 +216,7 @@ export function unpackGame(page) {
     html = without(html, NETWORK_TAG);
   }
   if (modelNames(art).length) html = without(html, KIT_3D);
+  if (html.startsWith(PREVIEW_VOICE, head.index)) html = without(html, PREVIEW_VOICE);
   if (videoNames(art).length) html = without(html, KIT_VIDEO);
   return { html, art, ...(networks && { networks }) };
 }

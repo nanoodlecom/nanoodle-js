@@ -81,7 +81,7 @@ const SCENE_SETTINGS = [
 ];
 
 // The Game input name and the one step that produces its recipe.
-export const GAME_NETWORKS = { collision: "collisionnet", effects: "effectsnet", steering: "steeringnet" };
+export const GAME_NETWORKS = { collision: "collisionnet", effects: "effectsnet", steering: "steeringnet", voice: "voicenet" };
 export const GAME_NETWORK_STEPS = Object.values(GAME_NETWORKS);
 export const ASSET_STEPS = ["spellforge", "livingworlds"];
 const SEED = { f: "seed", label: "Seed", kind: "number", min: 0, max: 9999, def: "1" };
@@ -158,7 +158,14 @@ export const SETTING_SPECS = {
     COLOR, PLAN,
   ],
   facerig: [CRAFT_SETTINGS[0], CRAFT_SETTINGS[2]],
+  voicenet: [
+    { f: "speaker", label: "Voice", kind: "select", options: ["bright", "warm"], def: "bright" },
+    { f: "delivery", label: "Delivery", kind: "select", options: ["natural", "upbeat", "gentle"], def: "natural" },
+    { f: "pace", label: "Pace (%)", kind: "number", min: 75, max: 125, def: "100" },
+    { f: "pronunciations", label: "Pronunciations", kind: "textarea" },
+  ],
   lipsync3d: [
+    { f: "mode", label: "Speech source", kind: "select", options: ["recording", "game"], def: "recording" },
     { f: "take", label: "Gesture take", kind: "number", min: 1, max: 8, def: "1" },
     { f: "strength", label: "Speech strength", kind: "number", min: 0.25, max: 1.5, def: "1" },
     { f: "expression", label: "Expression", kind: "select", options: ["neutral", "happy", "worried", "surprised", "focused"], def: "neutral" },
