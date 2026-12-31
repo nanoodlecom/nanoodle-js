@@ -29,6 +29,26 @@ test("a step without a model is refused before an upstream step bills", async ()
   }
 });
 
+test("a saved Game voice cannot stand in for a Voice Network wire", async () => {
+  const game = voice => ["g", "game", { prompt: "Go", voice }];
+  const shadowed = { toString: "3" };
+  for (const voice of [shadowed, [shadowed], {}, [], [null], [" "], false, 0, "warm"])
+    await refusesFree([paid, game(voice)], [], "invalid-setting", /Connect Voice Network/);
+  // With no saved voice, normal model validation still runs.
+  for (const voice of [undefined, null, "", " \t "])
+    await refusesFree([paid, game(voice)], [], "no-model", /pick a model/);
+});
+
+test("arrays and objects cannot select Lip Sync 3D modes or Voice Network settings", async () => {
+  for (const [type, field, example] of [
+    ["lipsync3d", "mode", "game"], ["voicenet", "speaker", "warm"], ["voicenet", "delivery", "gentle"],
+    ["voicenet", "pace", 100], ["voicenet", "pronunciations", "Nyx = nicks"],
+  ]) {
+    for (const value of [[], [example], { toString: "3" }, [{ toString: "3" }]])
+      await refusesFree([paid, ["v", type, { [field]: value }]], [], "invalid-setting", /Lip Sync 3D|Voice Network/);
+  }
+});
+
 test("a step with a missing input wire is refused before an upstream step bills", async () => {
   for (const [type, port, words] of [
     ["vision", "q", /no image input \(node v\)/],

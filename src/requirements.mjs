@@ -238,7 +238,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     designSettings(type, f, (key) => !full && known(key) && !ports.has(key));
   }
   if (GAME_NETWORK_STEPS.includes(type)) networkSettings(type, f, known);
-  if (type === "game" && filled(f.voice))
+  if (type === "game" && f.voice != null && (typeof f.voice !== "string" || f.voice.trim() !== ""))
     throw new NanoodleError("Connect Voice Network to Network on Game.", { code: "invalid-setting" });
   if (type === "facerig") faceSettings(f, known);
   if (type === "lipsync3d") {

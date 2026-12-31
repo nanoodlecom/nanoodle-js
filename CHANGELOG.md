@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.37.1 (2026-12-31)
+
+### Fixed
+- Game now rejects arrays and objects saved in its voice field with `invalid-setting` before any provider requests. To give a Game a voice, wire a Voice Network to it.
+
 ## 0.37.0 (2026-12-31)
 
 ### Added
