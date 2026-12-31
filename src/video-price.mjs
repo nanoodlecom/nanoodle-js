@@ -11,6 +11,8 @@ import { _num, guess, pickByRes, pickObjByRes, videoLoraOn } from "./price-table
 export function videoSourceJob(p, opts) {
   if (p?.billing === "source rate x source-video seconds (rounded up, billed for at least 2 s) + output rate x output seconds, never below the minimum rate x (source + output seconds)") return "source_output";
   if (p?.billing === "rate x (source-video seconds + output seconds), rounded up; standard bills the source for at least 2 s") return "variant";
+  // Only the flat edit table has these terms. Older entries carry a nested video_edit price.
+  if (p?.video_edit_billing === "input plus output seconds" && p.video_edit == null) return "input_output";
   // Subtitles use the same unit with a per-minute price and separate surcharges.
   if (p?.unit === "USD/input_video_second" && (p.per_second_by_resolution || p.minimum_billable_duration != null)) return "measured";
   if (p?.unit === "USD/driving_video_second") return "driving";
@@ -52,6 +54,18 @@ export function videoSourceUsd(p, f, dur, sp) {
   if (!(seconds > 0)) return null;
   const source = Math.ceil(seconds), res = p.default_resolution === "source" ? "source" : f.resolution || p.default_resolution;
   const at = (table) => typeof res === "string" && table && typeof table === "object" && !Array.isArray(table) ? _num(table[res]) : null;
+  if (job === "input_output") {
+    const { mode, task } = f.modelOpts ?? {};
+    const selected = mode == null || mode === "" || mode === "auto" ? task ?? "" : mode;
+    if (!["", "auto", "edit", "video-edit"].includes(selected)) return null;
+    const output = _num(f.duration ?? p.default_duration), rate = at(p.video_edit_per_second_by_resolution);
+    if (!(rate > 0) || !within(output, p.min_duration ?? 1, p.max_duration ?? Number.MAX_SAFE_INTEGER)) return null;
+    // An edit uses its own rate in place of generation or video reference charges.
+    void p.per_second_by_resolution, p.video_reference_per_second_by_resolution, p.video_reference_input_per_second,
+      p.video_reference_output_per_second_by_resolution, p.video_reference_minimum_per_output_second_by_resolution;
+    if (!Number.isInteger(seconds)) guess("the catalog does not say how fractional source seconds are rounded");
+    return rate * (seconds + output);
+  }
   if (job === "source_output" || job === "variant") {
     if (!(Number.isInteger(dur) && dur > 0)) return null;
     if (job === "variant") {

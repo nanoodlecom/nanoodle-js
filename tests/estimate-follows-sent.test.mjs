@@ -1085,3 +1085,30 @@ test("a source charge uses the fitted request and never borrows a missing rate",
     assert.equal(quote(edit, row).usd, null, key);
   }
 });
+
+test("input plus output bills the edit selected on the wire and needs that tier's rate", async () => {
+  const cases = JSON.parse(readFileSync(new URL("../conformance/estimates/video.json", import.meta.url)));
+  const clip = { id: "c", type: "vupload", fields: { video: "https://example.org/clip.mp4", duration: 10 } };
+  for (const variant of ["standard", "turbo"]) {
+    const { model } = cases.find(row => row.name === "input-plus-output-" + variant);
+    const cats = { video: [model] }, rate = model.pricing.video_edit_per_second_by_resolution["720p"];
+    const quote = (node) => priced(node, cats, [wire("c", "video", "v", "video")], [clip]).loose;
+    const edit = modelOpts => ({ id: "v", type: "vedit", fields: { model: model.id, prompt: "A ferry", modelOpts } });
+    // Standard fits an unsupported mode to auto. Turbo sends it unchanged.
+    const stale = edit({ mode: "motion-control" }), body = await sentBody(stale, cats, { video: clip.fields.video });
+    assert.equal(body.mode, variant === "standard" ? "auto" : "motion-control");
+    if (body.mode === "auto") near(quote(stale).usd, (10 + Number(body.duration)) * rate);
+    else assert.equal(quote(stale).usd, null);
+    for (const opts of [{ mode: ["video-edit"] }, { mode: "auto", task: ["edit"] }, { task: "extend" }]) {
+      const node = edit(opts), request = await sentBody(node, cats, { video: clip.fields.video });
+      for (const key of Object.keys(opts)) assert.deepEqual(request[key], opts[key]);
+      assert.equal(quote(node).usd, null);
+    }
+    const node = edit({ task: "edit" });
+    near(quote(node).usd, 15 * rate);
+    delete model.pricing.video_edit_per_second_by_resolution["720p"];
+    assert.equal(quote(node).usd, null);
+    delete model.pricing.video_edit_per_second_by_resolution;
+    assert.equal(quote(node).usd, null);
+  }
+});
