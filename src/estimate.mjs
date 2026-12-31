@@ -1179,6 +1179,26 @@ function videoRun(node, model, graph) {
   return { entry, ports, jobOpts, counts: videoRefCounts(node.type, entry, jobOpts, each), hears: ports.includes("audio") && !!videoPorts(node.type, entry, jobOpts).audio };
 }
 
+// A JSON object can hide Object.prototype.toString with a field of the same name.
+// Job selection also reads lists as text. Keep the same types on a forecast-only copy.
+function safeSelector(value) {
+  if (Array.isArray(value)) return value.map(safeSelector);
+  if (!value || typeof value !== "object" || !Object.hasOwn(value, "toString")) return value;
+  const { toString, ...plain } = value;
+  return plain;
+}
+
+function forecastSelectors(node) {
+  if (MODEL_KINDS[node.type] !== "video" || !node.fields?.modelOpts) return node;
+  const opts = modelOpts(node);
+  let copy;
+  for (const key of ["mode", "task", "generation_mode", "variant"]) {
+    const value = safeSelector(opts[key]);
+    if (value !== opts[key]) (copy ??= { ...opts })[key] = value;
+  }
+  return copy ? { ...node, fields: { ...node.fields, modelOpts: copy } } : node;
+}
+
 /**
  * A video step and its model as the job of the step has them (video-jobs.mjs): { node, model, openShots }. The options of
  * another job are gone, and shots that go out in place of the prompt set the length. openShots: the run still has to bring them.
@@ -1986,7 +2006,7 @@ export function estimateGraphCost(graph, catalogs = {}, opts = {}) {
     }
   }
   // The texts on wires into settings are the saved ones. The run can be given others, so such a step stays a guess.
-  const nodes = (graph && Array.isArray(graph.nodes)) ? withKnownSettings(graph, catalogs) : [];
+  const nodes = (graph && Array.isArray(graph.nodes)) ? withKnownSettings({ ...graph, nodes: graph.nodes.map(forecastSelectors) }, catalogs) : [];
   const byKind = {};
   for (const kind of ["chat", "decision", "image", "video", "audio", "model3d"]) {
     const arr = Array.isArray(catalogs[kind]) ? catalogs[kind] : [];

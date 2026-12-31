@@ -1112,3 +1112,23 @@ test("input plus output bills the edit selected on the wire and needs that tier'
     assert.equal(quote(node).usd, null);
   }
 });
+
+test("a saved video selector that shadows toString stays an object during a forecast", () => {
+  const cases = JSON.parse(readFileSync(new URL("../conformance/estimates/video.json", import.meta.url)));
+  const clip = { id: "c", type: "vupload", fields: { video: "https://example.org/clip.mp4", duration: 10 } };
+  for (const name of ["input-plus-output-standard", "input-plus-output-turbo", "source-and-output-by-variant"]) {
+    const { model } = cases.find(row => row.name === name);
+    for (const key of ["mode", "task", "generation_mode", "variant"]) for (const list of [false, true]) {
+      const node = (value) => ({ id: "v", type: "vedit", fields: {
+        model: model.id, prompt: "A ferry", duration: list ? "5" : undefined, modelOpts: { [key]: list ? [value] : value },
+      } });
+      const tier = { id: "r", type: "text", fields: { text: "1080p" } };
+      const links = [wire("c", "video", "v", "video")];
+      if (list) links.push(wire("r", "text", "v", "resolution"));
+      const quote = (n) => priced(n, { video: [model] }, links, [clip, tier]);
+      const saved = node({ toString: "edit" });
+      assert.deepEqual(quote(saved), quote(node({})), name + " " + key);
+      assert.deepEqual(saved, node({ toString: "edit" }));
+    }
+  }
+});
