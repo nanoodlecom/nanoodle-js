@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -135,12 +135,25 @@ test("CLI: --env-file pointing at a missing file errors clearly", async () => {
   assert.ok(!/Cannot read properties/.test(r.stderr));
 });
 
+test("CLI: the launcher separator preserves JSON errors for a missing file or folder", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nanoodle-envfile-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const graph = await writeGraph(dir);
+  for (const [path, code] of [[join(dir, "missing.env"), "file-not-found"], [dir, "file-unreadable"]]) {
+    const result = await runCli(["--", "run", graph, "--env-file", path, "--json"], cleanEnv());
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(JSON.parse(result.stdout).runError.code, code);
+  }
+});
+
 test("CLI: inspect accepts --env-file (works offline, no key needed)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "nanoodle-envfile-"));
   const graphPath = await writeGraph(dir);
   const envPath = join(dir, ".env");
   await writeFile(envPath, "NANOGPT_API_KEY=sk-unused\n");
   const r = await runCli(["inspect", graphPath, "--env-file", envPath], cleanEnv());
+  const separated = await runCli(["--", "inspect", graphPath, "--env-file", envPath], cleanEnv());
+  assert.deepEqual(separated, r);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Inputs:/);
   assert.match(r.stdout, /Outputs:/);

@@ -2,7 +2,7 @@
  * Game, Draw 2D and Build 3D in the loop page, as nanoodle-py and nanoodle-rs run them: it does what the direct call
  * does, the driver refuses what the page may not ask for, and neither that page nor a game gets out.
  */
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createSocket } from "node:dgram";
@@ -24,6 +24,17 @@ import { PNG_DATA_URL } from "./harness/mock-server.mjs";
 
 // These pages are ours, not a model's, so they may run where Chromium cannot start its sandbox.
 process.env.NANOODLE_CHROME_NO_SANDBOX ??= "1";
+// Watch only this suite's browser profiles. A long Unix TMPDIR makes Chromium
+// use /tmp instead, where another test process may also open a browser.
+if (process.platform !== "win32") {
+  const before = process.env.TMPDIR, dir = mkdtempSync("/tmp/nn-");
+  process.env.TMPDIR = dir;
+  after(() => {
+    if (before === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = before;
+    rmSync(dir, { recursive: true, force: true });
+  });
+}
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const GOOD = readFileSync(new URL("./fixtures/small-game.html", import.meta.url), "utf8");
 const FENCED = "```html\n" + GOOD + "\n```";
@@ -141,10 +152,11 @@ test("the effort of the step goes out as it stands, also when it is no word", { 
   assert.equal(asked.chats[0][2].reasoning_effort, "as much, as needed");
 });
 
-test("a step that is stopped while the loop page loads ends then", { timeout: 60_000 }, async () => {
+test("a step that is stopped while the loop page loads ends then", { timeout: 60_000 }, async (t) => {
   const slow = "<!doctype html><script>setTimeout(() => { window.__makers = { start() {}, next: () => new Promise(() => {}) }; }, 30_000);</script>";
   const stop = new AbortController(), before = profiles(), step = loop(slow, { signal: stop.signal });
-  await devtools(before, "nanoodle-loop-");
+  t.after(() => stop.abort());
+  await devtools(before, "nanoodle-loop-", t.signal);
   await new Promise((r) => setTimeout(r, 1000));
   const began = Date.now();
   stop.abort(new NanoodleError("stop", { code: "cancelled" }));
@@ -176,6 +188,7 @@ test("a stop ends both browsers at once and leaves nothing behind", { skip: proc
     let begun;
     const asked = new Promise((resolve) => { begun = resolve; }), stop = new AbortController();
     const step = loop(LOOP_PAGE, { chat: () => { begun(); return answer(); }, signal: stop.signal });
+    t.after(() => stop.abort());
     await Promise.race([asked, step.then(({ error }) => { throw error; })]);
     await new Promise((resolve) => setTimeout(resolve, 2000)); // the game is there and hangs
     assert.equal(readdirSync(dir).length, 2, name + ": a profile for each browser");
@@ -215,8 +228,9 @@ async function lookout(t) {
 }
 const profiles = () => new Set(readdirSync(tmpdir()).filter((name) => /^nanoodle-(?:game|loop)-/.test(name)));
 /** Where the browser that was started last takes orders. */
-async function devtools(before, prefix) {
+async function devtools(before, prefix, signal) {
   for (;;) {
+    signal.throwIfAborted();
     for (const name of profiles()) if (name.startsWith(prefix) && !before.has(name)) try { const [port, path] = readFileSync(join(tmpdir(), name, "DevToolsActivePort"), "utf8").split("\n"); if (path) return { port, path }; } catch { /* not yet */ }
     await new Promise((r) => setTimeout(r, 20));
   }
@@ -225,7 +239,7 @@ async function devtools(before, prefix) {
 test("a played page reaches no network, no disk and not its own browser, also without its own rules", { timeout: 120_000 }, async (t) => {
   const { seen, home, port, udp } = await lookout(t), before = profiles(), host = await openGameHost();
   t.after(() => host.close());
-  const own = await devtools(before, "nanoodle-game-");
+  const own = await devtools(before, "nanoodle-game-", t.signal);
   // No Content-Security-Policy here: what is tested is what the host does by itself.
   const page = `<!doctype html><body><script>${escapes(home, port, udp, own)}\nwindow.__kit = { escape, away() { location.href = "${home}/away"; return "gone"; } };</script>`;
   const came = await host.play(page, "escape", []);

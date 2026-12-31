@@ -11,8 +11,8 @@
  * usage, 130 interrupted. Flags are in args.mjs, the report in report.mjs.
  *
  * Node reads --env-file itself, even after the script name, and exits 9 when that file is missing.
- * Only `node -- bin/nanoodle.mjs` stops it, and a script line cannot say that everywhere:
- * BusyBox (Alpine) has no `env -S`.
+ * Stop Node's argument scan with `node -- bin/nanoodle.mjs` or `nanoodle -- run`.
+ * The latter works with the ordinary Node shebang on BusyBox as well.
  */
 import process from "node:process";
 import { VERSION } from "../src/version.mjs";
@@ -37,7 +37,9 @@ async function main([command, ...argv]) {
 }
 
 surviveLostOutput();
-main(process.argv.slice(2)).catch((e) => {
+// Consume just the optional launcher separator. Everything after the
+// command, including values that happen to be "--", belongs to the CLI.
+main(process.argv.slice(process.argv[2] === "--" ? 3 : 2)).catch((e) => {
   if (e instanceof UsageError) {
     console.error(`${e.message}\n\n${USAGE}\nnanoodle --help explains every flag.`);
     process.exitCode = 2;

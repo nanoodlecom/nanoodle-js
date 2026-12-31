@@ -512,10 +512,8 @@ const STEPS = {
   // ---- local media (pure-JS first like the browser; ffmpeg soft fallback) ----
 
   async resize(n, inp, ctx) {
-    const media = mediaOpts(ctx);
-    return {
-      image: await resizeCropImage(inp.image, n.fields.mode || "fit", n.fields.width, n.fields.height, media),
-    };
+    const { mode, width, height, focusX, focusY } = n.fields;
+    return { image: await resizeCropImage(inp.image, mode || "fit", width, height, { ...mediaOpts(ctx), focusX, focusY }) };
   },
 
   async vframes(n, inp, ctx) {
@@ -533,16 +531,14 @@ const STEPS = {
   },
 
   async composite(n, inp, ctx) {
-    const urls = collectPorts(inp, EDIT_IMG_RE);
+    // Keep port numbers through empty optional inputs and whole picture lists.
+    const entries = Object.keys(inp).filter(port => EDIT_IMG_RE.test(port))
+      .flatMap(port => [inp[port]].flat().filter(Boolean).map(url => ({ url, slot: portIdx(port) || 1 })))
+      .sort((a, b) => a.slot - b.slot);
     const media = mediaOpts(ctx);
     return {
-      image: await compositeImages(urls, {
-        layout: n.fields.layout || "over",
-        gap: jsNumber(n.fields.gap) ?? 0,
-        scale: jsNumber(n.fields.scale) ?? 50,
-        x: jsNumber(n.fields.x) ?? 50,
-        y: jsNumber(n.fields.y) ?? 50,
-        background: n.fields.background || "transparent",
+      image: await compositeImages(entries.map(e => e.url), {
+        ...n.fields, gap: jsNumber(n.fields.gap) ?? 0, slots: entries.map(e => e.slot),
       }, media),
     };
   },
