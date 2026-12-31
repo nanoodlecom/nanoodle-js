@@ -6,10 +6,11 @@ import { statedSeconds } from "../src/sound-length.mjs";
 
 const { box, fullbox, u32 } = MP4CAT.writer, zeros = (n) => new Uint8Array(n), text = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 /** A track with `stts` as it is given: [count, ticks] pairs at `rate` ticks a second. `edit`: [length, start] in the same ticks. */
-const track = (kind, times, edit, rate = 1000) => box("trak",
+const track = (kind, times, edit, rate = 1000, offsets = []) => box("trak",
   ...(edit ? [box("edts", fullbox("elst", 0, 0, u32(1), ...edit.map(u32), u32(0x10000)))] : []),
   box("mdia", fullbox("mdhd", 0, 0, zeros(8), u32(rate), zeros(8)), fullbox("hdlr", 0, 0, zeros(4), text(kind), zeros(12)),
-    box("minf", box("stbl", fullbox("stts", 0, 0, u32(times.length), ...times.flat().map(u32))))));
+    box("minf", box("stbl", fullbox("stts", 0, 0, u32(times.length), ...times.flat().map(u32)),
+      ...(offsets.length ? [fullbox("ctts", 0, 0, u32(offsets.length), ...offsets.flat().map(u32))] : [])))));
 const film = (...tracks) => Uint8Array.from([...box("ftyp", text("M4A "), zeros(4)), ...box("moov", fullbox("mvhd", 0, 0, zeros(8), u32(1000), zeros(80)), ...tracks)]);
 /** Bytes that all are `fill`, with something in front. */
 function filled(length, head, fill = 0) { const bytes = new Uint8Array(length).fill(fill); bytes.set(head); return bytes; }
@@ -23,6 +24,14 @@ test("an MP4 plays as long as its longest track, and its sound as long as its ed
   assert.equal(statedSeconds(bytes, { onlySound: true }), 2.3);
   assert.equal(statedSeconds(film(track("vide", [[40, 100]])), { onlySound: true }), null, "no sound");
   assert.equal(statedSeconds(film(track("soun", []))), null, "nothing in it");
+});
+
+test("an MP4 edit offsets reordered frames without shortening their presentation", () => {
+  // 91 frames at 10 fps. The first picture is presented two frames after decoding starts.
+  const video = (length) => track("vide", [[91, 100]], [length, 200], 1000, [[1, 200], [1, 400], [2, 100], [87, 200]]);
+  assert.equal(statedSeconds(film(video(9100))), 9.1);
+  assert.equal(statedSeconds(film(video(7500))), 7.5, "a shorter edit still trims the clip");
+  assert.equal(statedSeconds(film(track("soun", [[91, 100]], [9100, 200]))), 8.9, "audio priming remains excluded");
 });
 
 test("a file with a rate of 0 has no known length", () => {

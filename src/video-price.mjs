@@ -10,6 +10,7 @@ import { _num, guess, pickByRes, pickObjByRes, videoLoraOn } from "./price-table
 /** Seedance 2.6 lists a formula per job. Older entries use different terms for the same mode names. */
 export function videoSourceJob(p, opts) {
   const mode = opts?.mode && opts.mode !== "auto" ? opts.mode : opts?.task || "";
+  if (typeof mode !== "string") return null;
   const key = /^(video-)?extend$/.test(mode) ? "video_extend" : mode === "motion-control" ? "motion_control"
     : /^(auto|(video-)?edit)?$/.test(mode) ? "video_edit" : null;
   const rule = key && p?.[key]?.billing;

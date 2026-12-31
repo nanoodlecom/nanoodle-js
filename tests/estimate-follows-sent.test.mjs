@@ -1039,3 +1039,15 @@ test("a saved picture, clip or sound that a wire replaces is no reason for a gue
     assert.match(String(priced(node, cats, [], given).loose.guesses), reason, `${type} ${name}, not wired`);
   }
 });
+
+test("a list in a saved mode or task cannot select a source billing formula", () => {
+  const rows = JSON.parse(readFileSync(new URL("../conformance/estimates/video.json", import.meta.url)));
+  const { model } = rows.find(row => row.name === "source-seconds-by-job");
+  const source = { id: "u", type: "vupload", fields: { duration: 5, video: "https://example.org/clip.mp4" } };
+  for (const modelOpts of [{ mode: ["video-extend"] }, { mode: "auto", task: ["edit"] }]) {
+    const node = { id: "v", type: "vedit", fields: { model: model.id, duration: "10", resolution: "720p", modelOpts } };
+    const price = priced(node, { video: [model] }, [wire("u", "video", "v", "video")], [source]);
+    assert.equal(price.loose.basis, "guess");
+    assert.equal(price.strict.usd, null);
+  }
+});
