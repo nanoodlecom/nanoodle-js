@@ -4,6 +4,7 @@
 
 ### Fixed
 - Seedance 2.6 estimates use the source clip’s length for extensions, edits and motion control. A missing source length or an unlisted rate leaves the step unpriced.
+- The estimate now follows source and output rates for Seedance 2.0 edits, Seedance 2.5 Flash, MAGI 2.5, DreamActor V2, 3D to Video, Video Background Remover Pro, Depth Pro 2 and Kandinsky Video SR. Clips outside a model’s accepted duration stay unpriced.
 - MP4 duration estimates account for reordered video frames. A 9.1-second source with a two-frame delay at 10 fps now bills as ten started seconds for a Seedance edit.
 
 ## 0.36.1 (2026-12-31)

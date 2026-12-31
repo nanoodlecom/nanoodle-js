@@ -1051,3 +1051,37 @@ test("a list in a saved mode or task cannot select a source billing formula", ()
     assert.equal(price.strict.usd, null);
   }
 });
+
+test("a source charge uses the fitted request and never borrows a missing rate", async () => {
+  const rows = JSON.parse(readFileSync(new URL("../conformance/estimates/video.json", import.meta.url)));
+  const source = { id: "u", type: "vupload", fields: { duration: 9, video: "https://example.org/clip.mp4" } };
+  const links = [wire("u", "video", "v", "video")];
+  const quote = (node, model) => priced(node, { video: [model] }, links, [source]).loose;
+  const { model } = rows.find(row => row.name === "source-and-output-by-variant");
+  const node = { id: "v", type: "vedit", fields: { model: model.id, prompt: "A ferry", duration: "19", resolution: "4k" } };
+  const body = await sentBody(node, { video: [model] }, { video: source.fields.video });
+  assert.equal(body.resolution, "720p");
+  assert.equal(Number(body.duration), 5);
+  near(quote(node, model).usd, (9 + 5) * 0.075);
+  for (const variant of [["standard"], "unknown"]) {
+    const fields = { ...node.fields, modelOpts: { variant } };
+    assert.equal(quote({ ...node, fields }, model).usd, null);
+  }
+  for (const [name, mode, key] of [
+    ["source-and-output-with-a-floor", "video-edit", "minimum_per_second_by_resolution"],
+    ["source-and-output-with-a-floor", "video-edit", "source_video_per_second"],
+    ["source-and-output-by-variant", "video-edit", "standard_per_second_by_resolution"],
+    ["whole-source-by-job", "video-edit", "video_edit_per_second_by_resolution"],
+    ["whole-source-by-job", "video-extend", "video_extend"],
+    ["whole-source-by-job", "motion-control", "motion_control"],
+    ["measured-input-by-resolution", "video-edit", "per_second_by_resolution"],
+    ["measured-driving-video", "video-edit", "price_per_second"],
+  ]) {
+    const row = structuredClone(rows.find(r => r.name === name).model);
+    const fields = { ...node.fields, model: row.id, duration: "5", resolution: "720p", modelOpts: { mode } };
+    const edit = { ...node, fields };
+    assert.equal(quote(edit, row).basis, "catalog", key);
+    delete row.pricing[key];
+    assert.equal(quote(edit, row).usd, null, key);
+  }
+});

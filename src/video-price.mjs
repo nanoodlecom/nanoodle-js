@@ -7,27 +7,81 @@
  */
 import { _num, guess, pickByRes, pickObjByRes, videoLoraOn } from "./price-tables.mjs";
 
-/** Seedance 2.6 lists a formula per job. Older entries use different terms for the same mode names. */
+/** A recognized source contract replaces the generic price, even when its own rate or a required length is missing. */
 export function videoSourceJob(p, opts) {
+  if (p?.billing === "source rate x source-video seconds (rounded up, billed for at least 2 s) + output rate x output seconds, never below the minimum rate x (source + output seconds)") return "source_output";
+  if (p?.billing === "rate x (source-video seconds + output seconds), rounded up; standard bills the source for at least 2 s") return "variant";
+  // Subtitles use the same unit with a per-minute price and separate surcharges.
+  if (p?.unit === "USD/input_video_second" && (p.per_second_by_resolution || p.minimum_billable_duration != null)) return "measured";
+  if (p?.unit === "USD/driving_video_second") return "driving";
+  if (p?.unit === "USD/rounded_source_second" && opts?.mode === "video-edit") return "rounded";
+  if (p?.unit === "USD/added_second" && opts?.mode === "video-extend") return "added";
   const mode = opts?.mode && opts.mode !== "auto" ? opts.mode : opts?.task || "";
   if (typeof mode !== "string") return null;
   const key = /^(video-)?extend$/.test(mode) ? "video_extend" : mode === "motion-control" ? "motion_control"
     : /^(auto|(video-)?edit)?$/.test(mode) ? "video_edit" : null;
+  if (p?.type === "seedance25-flash") return key;
   const rule = key && p?.[key]?.billing;
   if (typeof rule !== "string") return null;
   const expected = key === "video_extend" ? "new+max(ceil(2*new/3),min(30,ceil(source)))" : "max(4,ceil(source))";
   return rule.replace(/\s/g, "") === expected ? key : null;
 }
 
+function within(seconds, min, max) {
+  const low = _num(min), high = _num(max);
+  return Number.isInteger(seconds) && low > 0 && seconds >= low && seconds <= high;
+}
+
+/** Seedance 2.5 Flash refuses fractional sources. Edits and motion charge the source once, extensions also charge the new clip. */
+function flashSourceUsd(p, job, at, seconds, dur) {
+  const edit = job === "video_edit", rule = edit ? p : p[job];
+  if (!rule || !within(seconds, edit ? p.min_duration : rule.min_source_duration, edit ? p.max_duration : rule.max_source_duration)) return null;
+  // The selected job supersedes generation and reference rates.
+  void p.per_second_by_resolution, p.video_reference_per_second_by_resolution, p.video_edit_per_second_by_resolution;
+  const rate = at(edit ? p.video_edit_per_second_by_resolution : rule.per_second_by_resolution);
+  if (!(rate > 0)) return null;
+  if (job !== "video_extend") return rate * seconds;
+  const min = _num(rule.minimum_billable_source_seconds);
+  if (!(min > 0) || rule.minimum_source_fraction_of_output !== "2/3" || !within(dur, rule.min_duration, rule.max_duration)) return null;
+  return rate * (dur + Math.max(min, seconds, Math.ceil(2 * dur / 3)));
+}
+
 /** The output length sets only the new segment. Never use it as a substitute for the clip. */
-export function videoSourceUsd(p, f, dur) {
-  const rate = _num(p[f.sourceJob]?.per_second_by_resolution?.[f.resolution || p.default_resolution]);
-  const seconds = _num(f.inputVideoSeconds);
-  if (!(rate > 0 && seconds > 0)) return null;
+export function videoSourceUsd(p, f, dur, sp) {
+  const seconds = _num(f.inputVideoSeconds), job = f.sourceJob;
+  if (!(seconds > 0)) return null;
+  const source = Math.ceil(seconds), res = p.default_resolution === "source" ? "source" : f.resolution || p.default_resolution;
+  const at = (table) => typeof res === "string" && table && typeof table === "object" && !Array.isArray(table) ? _num(table[res]) : null;
+  if (job === "source_output" || job === "variant") {
+    if (!(Number.isInteger(dur) && dur > 0)) return null;
+    if (job === "variant") {
+      const variant = f.modelOpts?.variant ?? sp?.defaults?.variant ?? sp?.parameters?.variant?.default;
+      const standard = p.standard_per_second_by_resolution, turbo = p.turbo_per_second_by_resolution;
+      const rate = at(variant === "standard" ? standard : variant === "turbo" ? turbo : null);
+      return rate > 0 ? rate * (dur + Math.max(variant === "standard" ? 2 : 1, source)) : null;
+    }
+    const input = _num(p.source_video_per_second), output = at(p.output_per_second_by_resolution), floor = at(p.minimum_per_second_by_resolution);
+    const clip = Math.max(2, source);
+    return input > 0 && output > 0 && floor > 0 ? Math.max(input * clip + output * dur, floor * (clip + dur)) : null;
+  }
+  if (job === "added") {
+    const rate = _num(p.per_second), min = _num(p.min_source_seconds);
+    return rate > 0 && min > 0 && seconds >= min && within(dur, p.min_seconds, p.max_seconds) ? rate * dur : null;
+  }
+  if (job === "measured" || job === "driving" || job === "rounded") {
+    const lo = _num(job === "rounded" ? p.min_seconds : p.minimum_billable_duration);
+    const hi = _num(job === "rounded" ? p.max_seconds : p.maximum_billable_duration);
+    const rate = job === "measured" ? at(p.per_second_by_resolution) : _num(job === "driving" ? p.price_per_second : p.per_second);
+    if (!(lo > 0 && hi >= lo && rate > 0)) return null;
+    if (seconds > hi && (job === "driving" || /are refused/.test(p.billing))) return null;
+    return rate * Math.min(hi, Math.max(lo, source));
+  }
+  if (p.type === "seedance25-flash") return flashSourceUsd(p, job, at, seconds, dur);
+  const rate = at(p[job]?.per_second_by_resolution);
+  if (!(rate > 0)) return null;
   // Read: the selected job replaces generation, reference and generic edit rates.
   void p.per_second_by_resolution, p.with_video_reference, p.video_edit;
-  const source = Math.ceil(seconds);
-  if (f.sourceJob !== "video_extend") return rate * Math.max(4, source);
+  if (job !== "video_extend") return rate * Math.max(4, source);
   const low = _num(p.min_duration), high = _num(p.max_duration);
   if (!Number.isInteger(dur) || dur < (low || 1) || (high != null && dur > high)) return null;
   return rate * (dur + Math.max(Math.ceil(2 * dur / 3), Math.min(30, source)));
