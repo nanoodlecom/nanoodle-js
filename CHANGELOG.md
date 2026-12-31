@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.36.1 (2026-12-31)
+
+### Fixed
+- A valid setting override can replace a saved object or list even if it contains a field named `toString`.
+- When a saved setting is an object or list, `--set` and library overrides now validate the replacement even if its text matches the old value’s string representation. Invalid overrides return `invalid-setting` before any request.
+
 ## 0.36.0 (2026-12-31)
 
 ### Added

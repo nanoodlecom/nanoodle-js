@@ -35,6 +35,23 @@ test("empty saved lists inherit defaults while zero, false and multi-item lists 
   }
 });
 
+test("a setting override can repair a saved object or list without matching its string form", async () => {
+  const network = (style) => Workflow.fromJSON({
+    nodes: [{ id: "c", type: "collisionnet", fields: { style } }], links: [],
+  }, noNet);
+  const override = (value) => ({ settings: { "c.style": value } });
+  const malformed = { toString: "3" };
+  for (const [saved, bad] of [[malformed, "bad"], [[malformed], "bad"], [["bad"], "bad"], [{}, "[object Object]"]]) {
+    const wf = network(saved);
+    const result = await wf.run({}, override("stone"));
+    assert.equal(JSON.parse(result.nodes.c.out.network).style, "stone");
+    await assert.rejects(wf.run({}, override(bad)), { code: "invalid-setting", nodeId: "c" });
+    await assert.rejects(wf.run(), { code: "invalid-input", nodeId: "c" });
+  }
+  // Repeating a saved scalar leaves validation to the step.
+  await assert.rejects(network("bad").run({}, override("bad")), { code: "invalid-input", nodeId: "c" });
+});
+
 test("input key resolution: custom name, nodeId.field, bare nodeId, label — case-insensitive", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());
