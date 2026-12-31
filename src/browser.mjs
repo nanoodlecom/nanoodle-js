@@ -35,6 +35,8 @@ export { liveLine, livePanel } from "./live-panel.mjs"; // how one of these step
 export { gameNetwork, gameKit } from "./game-networks.mjs";
 export { gamePage } from "./game-kit.mjs";
 export { designSettings, checkDesignLink } from "./atelier/settings.mjs";
+export { voiceControls, voicePreview } from "./voice/player.mjs";
+export { voiceSettings } from "./voice/settings.mjs";
 export { lipSettings } from "./face/settings.mjs";
 export { stageKit } from "./stage-kit.mjs";
 export { generate as generateSpell, draw as drawSpell } from "./atelier/spell/index.mjs";

@@ -126,7 +126,8 @@ export const NODE_TYPES = {
   collisionnet: { title: "Collision Network", inputs: [], outputs: [{ name: "network", type: "text" }], local: true },
   effectsnet: { title: "Effects Network", inputs: [], outputs: [{ name: "network", type: "text" }], local: true },
   steeringnet: { title: "Steering Network", inputs: [], outputs: [{ name: "network", type: "text" }], local: true },
-  game:    { title: "Game",            inputs: ["game", "audio", "collision", "effects", "steering"], outputs: [{ name: "game", type: "game" }, { name: "image", type: "image" }, { name: "map", type: "image" }, { name: "cast", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … pictures to use (EDIT_IMG_RE), mesh, mesh2, … 3D models (MESH_PORT_RE), vid1, vid2, … videos (VID_PORT_RE)
+  voicenet: { title: "Voice Network", inputs: [], outputs: [{ name: "network", type: "text" }], local: true },
+  game:    { title: "Game",            inputs: ["game", "audio", ...Object.keys(GAME_NETWORKS)], outputs: [{ name: "game", type: "game" }, { name: "image", type: "image" }, { name: "map", type: "image" }, { name: "cast", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … pictures to use (EDIT_IMG_RE), mesh, mesh2, … 3D models (MESH_PORT_RE), vid1, vid2, … videos (VID_PORT_RE)
   draw2d:  { title: "Draw 2D",         inputs: ["drawing"], outputs: [{ name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "layout", type: "text" }, { name: "report", type: "text" }], network: true }, // image, image2, … what it should look like (EDIT_IMG_RE)
   skeleton: { title: "Skeleton",       inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], network: true },
   localskeleton: { title: "Local Skeleton", inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], local: true },
@@ -287,6 +288,9 @@ export function wireIssue({ from, to }, byId) {
     if (source.type !== step || from.port !== "network")
       return { code: "invalid-target-port", message: `${wire}: ${to.port} takes only the network output of ${NODE_TYPES[step].title}` };
   }
+  if (target.type === "game" && from.port === "network" && Object.values(GAME_NETWORKS).includes(source.type) &&
+      (to.port === "audio" || to.port === "game" || /^(?:image|mesh|vid)\d*$/.test(to.port)))
+    return { code: "invalid-target-port", message: wire + ": connect this network to Network on Game." };
   const wrong = !source.unknown && !target.unknown && wrongMotionWire({ from, to }, source, target, outputPorts(source));
   if (wrong) return { code: "invalid-target-port", message: `${wire}: ${wrong}` };
   // Anywhere else the file would go out as megabytes of base64 in a paid prompt.
@@ -389,14 +393,16 @@ export function materialize(data) {
   const issues = [];
   const warn = (code, message, nodeId) => issues.push({ code, message, ...(nodeId == null ? {} : { nodeId }) });
   const nodes = [];
-  const seenIds = new Set(), legacyMorphs = new Set();
+  const seenIds = new Set(), legacyMorphs = new Set(), previewVoices = new Set();
   for (const [index, raw] of data.nodes.entries()) {
     assertNodeRecord(raw, index);
     const id = String(raw.id);
     if (seenIds.has(id)) throw new NanoodleError(`duplicate node id "${id}" — every node must have a unique id`, { code: "invalid-graph" });
     seenIds.add(id);
     const oldEffect = raw.type === "particlemorph" || raw.type === "inktransition";
-    const type = oldEffect ? "transitionimage" : raw.type === "audio" ? "tts" : raw.type === "decide-branch" ? "decide" : raw.type;
+    // Normalize the private preview once. Only the four Network producers enter the graph.
+    if (raw.type === "voicenetwork") previewVoices.add(id);
+    const type = previewVoices.has(id) ? "voicenet" : oldEffect ? "transitionimage" : raw.type === "audio" ? "tts" : raw.type === "decide-branch" ? "decide" : raw.type;
     // A numeric name is a name someone typed. Nothing else but text is one.
     const name = Number.isFinite(raw.name) ? String(raw.name) : typeof raw.name === "string" ? raw.name : undefined;
     const n = { id, type, name, fields: { ...(raw.fields || {}) } };
@@ -433,6 +439,7 @@ export function materialize(data) {
     const from = normalizeEndpoint(l?.from);
     const to = normalizeEndpoint(l?.to);
     const toNode = byId.get(to.node);
+    if (previewVoices.has(from.node) && from.port === "voice" && toNode?.type === "game" && to.port === "voice") from.port = "network";
     if (to.port === "fit" && legacyMorphs.has(to.node)) to.port = "morphFit";
     if ((toNode?.type === "music" || toNode?.type === "tts") && to.port === "text") to.port = "prompt"; // legacy port migration
     const link = { id: l?.id, from, to };

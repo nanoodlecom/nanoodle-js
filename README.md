@@ -280,7 +280,7 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | runs | node types |
 |---|---|
 | local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, compare, comment |
-| local 3D rendering and game assets | slice-3d, sprite-stack-render, render3d, lipsync3d, spellforge, livingworlds, collisionnet, effectsnet, steeringnet |
+| local 3D rendering and game assets | slice-3d, sprite-stack-render, render3d, lipsync3d, spellforge, livingworlds, collisionnet, effectsnet, steeringnet, voicenet |
 | local media† | localskeleton, moveset, resize, vframes, combine, soundtrack, trim, trimvideo, overlayvideo, extractaudio, mixaudio |
 | NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, animated¶, skeleton, facerig¶, artdirector (one design edit), motiondirector (edits the plan for an animation or transition) |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
@@ -377,16 +377,19 @@ screen in the game's world. That needs `ffmpeg`.
 
 ### Connect a Game network
 
-Each of these steps makes a small recipe on your device. Wire its `network` output
-to the matching Game input. Try one on its own or connect all three.
+Each Network step makes a small JSON recipe on your device. The editor shows
+one violet **Network** input on Game and adds a slot as you connect each kind.
+Connect any combination, up to one of each. Each `network` output maps to the
+Game input shown below in saved workflows.
 
-| Step | Game input | Style | Use it for |
+| Step | Game input | Options | Use it for |
 | --- | --- | --- | --- |
 | Collision Network (`collisionnet`) | `collision` | rubber, stone, gel | Circle and box contacts, bounce, friction and squash |
 | Effects Network (`effectsnet`) | `effects` | sparks, dust, bloom | A directional impact or a radial pickup burst |
 | Steering Network (`steeringnet`) | `steering` | seek, orbit, evade | An opponent, a companion or a fleeing animal |
+| Voice Network (`voicenet`) | `voice` | bright or warm, delivery, pace and pronunciations | Local English dialogue and narration |
 
-The first style in each row is the default. Choose a strength from 0 to 100
+For the first three networks, the first style is the default. Choose a strength from 0 to 100
 and a seed from 0 to 9999. The Network steps are free. Game still calls the
 selected chat model to build or edit a game. It tries the resulting page in
 Chromium and reports any wired method the plays missed. The downloaded HTML
@@ -402,7 +405,10 @@ import { gameNetwork, gameKit } from "nanoodle/browser";
 const kit = gameKit({
   collision: gameNetwork("collisionnet", { style: "rubber", seed: 18 }).network,
   effects: gameNetwork("effectsnet", { style: "sparks" }).network,
+  voice: gameNetwork("voicenet", { speaker: "warm" }).network,
 });
+const narrator = kit.voice();
+document.addEventListener("pointerdown", () => narrator.say("Ready to play?"), { once: true });
 const ball = { x: 30, y: 50, r: 10, vx: 150, vy: 0 };
 const bumper = { x: 59, y: 50, r: 20, mass: 0 };
 const hit = kit.collision(ball, bumper);
@@ -455,11 +461,15 @@ See [the controls and outputs](docs/SPEC-engine.md#game-assets) and the [recorde
 
 ### Give a character a voice
 
-1. Connect `build3d.model` or an uploaded GLB to `facerig.mesh`. Use a neutral face with named facial parts or named shape keys. For a single solid head, check the projected mouth from the front and side. Face Rig uses one chat edit with Patchling. A vision model sees four small views.
-2. Wire `facerig.model` to `lipsync3d.mesh` and a recording or `tts.audio` to `lipsync3d.audio`. Lip Sync 3D runs locally in Chromium. It accepts 0.05 to 60 seconds of audio up to 12 MiB. English works best. Set `dialogue` to the spoken line for more precise timing. Edit `cues` with the output JSON or Rhubarb mouth cues. Change `take` (1–8) for a different performance.
-3. Wire the resulting `model` and `audio` to `game.mesh` and `game.audio`. Game receives the face API in the prompt and loads the files locally. Use `speech: voice.currentTime` on the actor so its face follows pauses and seeks. Use `face: { happy: 0.8, blinkLeft: 1 }` to pose it directly.
+1. **Voice.** Connect `voicenet.network` to `game.voice`. This is enough for a narrator, even in a 2D game. Select `speaker` (`bright` or `warm`), `delivery` (`natural`, `upbeat` or `gentle`) and an integer `pace` from 75 to 125 percent. The defaults are Bright, Natural and 100%.
+2. **Optional face.** Connect a fitted GLB to `lipsync3d.mesh`. Set `fields.mode` to `"game"` and connect `lipsync3d.model` to `game.mesh`. For an unfitted face with named parts or shape keys, run `facerig` first, inspect the pose sheet and save the GLB. Fitting uses one chat edit. A vision model sees four small views.
+3. **When to speak.** In the Game prompt, try “Each time I catch a star, say how many stars are left. Show captions and offer a mute button.” Use `game.audio` for other sounds.
 
-The GLB includes a `Speech` animation. The voice is separate. The `controls` text output describes the available controls, gestures and speech clock. See [Face Rig and Lip Sync 3D](docs/SPEC-engine.md#face-rig-and-lip-sync-3d).
+Voice Network runs locally and gives the player settings for a built-in ParticleGAN voice. The finished game synthesizes short English lines on the device. No recording, network call or system speech service is needed during play. Lip Sync 3D runs locally in Chromium. Generating the game can cost money.
+
+With Voice Network connected, game code creates `const host = kitNetwork.voice()` once and calls `host.say("Score " + score)` after player input. For a speaking face, create `const pip = kitNetwork.voice(hero)`, draw the actor with `{ model: hero, speech: pip }` each frame and use `pip.text` for captions. Each Game needs its own Voice Network connection, including edits. Disconnect it to leave speech out of the next build.
+
+For a **recording**, keep the default mode and wire a recording or `tts.audio` to `lipsync3d.audio`. Use 0.05 to 60 seconds of speech up to 12 MiB. Optionally supply the exact English words in `dialogue` or edit `cues`. Connect both `model` and `audio` to Game. Set `speech: voice.currentTime` to follow pauses and seeks. See [Face Rig and Lip Sync 3D](docs/SPEC-engine.md#face-rig-and-lip-sync-3d).
 
 ### Animate a 3D model
 

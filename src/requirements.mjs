@@ -2,7 +2,7 @@
  * What each step must be given before it can work. One set of rules, asked twice: by the preflight,
  * before a run sends anything, and by the step itself once its wires have delivered.
  */
-import { faceSettings, lipSettings } from "./face/settings.mjs";
+import { checkGameWires, faceSettings, lipSettings } from "./face/settings.mjs";
 import { animationSettings } from "./animation-settings.mjs";
 import { airParams } from "./air.mjs";
 import { LONGEST_MIX, MIX_TOO_LONG, NO_SOUND, startOf } from "./audio-mix.mjs";
@@ -82,7 +82,7 @@ const REQUIRED_PORTS = {
   depthshift: { image: IMAGE, depth: "no depth input — wire a depth map (e.g. model3d's depth port from MoGe)" },
   render3d: { model: "render3d: connect a model first" },
   facerig: { mesh: "Connect a GLB model to Face Rig." },
-  lipsync3d: { mesh: "Connect a face rig to Lip Sync 3D.", audio: "Connect a voice to Lip Sync 3D." },
+  lipsync3d: { mesh: "Connect a face rig to Lip Sync 3D." },
   animated: { mesh: "Connect a GLB model to Animated." },
   "slice-3d": { model: "Wire a 3D model into Slice 3D." },
   "sprite-stack-render": { sheet: "Wire the Slice 3D sheet into Sprite stack render." },
@@ -199,7 +199,7 @@ export function deliveredLists(inp) {
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, hostPort?: (port: string) => void, meshes?: (port: string) => string[], picture?: () => object, surePicture?: (port: string) => boolean, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean, sources?: (port: string) => object[] }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, hostPort?: (port: string) => void, meshes?: (port: string) => string[], picture?: () => object, surePicture?: (port: string) => boolean, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean, taken?: Set<string>, sources?: (port: string) => object[] }} given
  *   media: what a port will carry, where the graph already holds it.
  *   link: whether a port brings a "file", a "drawn" picture, an "http" or an "https" link or "words", where that is known (link-only.mjs).
  *   hostPort: note which wires the caller must give a public link before this step sends its request.
@@ -213,7 +213,7 @@ export function deliveredLists(inp) {
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, hostPort, meshes = () => [], picture = () => ({}), surePicture, spoken, pending = new Set(), catalog = null, textWired = false, sources = () => [] }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, hostPort, meshes = () => [], picture = () => ({}), surePicture, spoken, pending = new Set(), catalog = null, textWired = false, taken, sources = () => [] }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -238,8 +238,14 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     designSettings(type, f, (key) => !full && known(key) && !ports.has(key));
   }
   if (GAME_NETWORK_STEPS.includes(type)) networkSettings(type, f, known);
+  if (type === "game" && filled(f.voice))
+    throw new NanoodleError("Connect Voice Network to Network on Game.", { code: "invalid-setting" });
   if (type === "facerig") faceSettings(f, known);
-  if (type === "lipsync3d") lipSettings(f, known);
+  if (type === "lipsync3d") {
+    const { mode } = lipSettings(f, known);
+    if (mode === "game") checkGameWires(["audio", "dialogue", "cues"].some((p) => has(p) || sources(p).length), taken);
+    else if (known("mode") && has("mesh") && !has("audio")) throw missing("Connect a voice to Lip Sync 3D or choose Game dialogue.");
+  }
   if (type === "animated") animationSettings(f, known);
   const spec = NODE_TYPES[type];
   if (spec?.network && !spec.defaultModel && known("model") && !filled(f.model)) {

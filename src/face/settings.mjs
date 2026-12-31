@@ -65,20 +65,28 @@ export function lipSettings(f, known = () => true) {
     if (!["string", "number", "boolean"].includes(typeof f[k])) bad("Check Lip Sync 3D's " + k + " setting.");
     return String(f[k]).trim() || fallback;
   };
-  const take = Number(pick("take", 1)),
+  const mode = pick("mode", "recording"),
+    take = Number(pick("take", 1)),
     strength = Number(pick("strength", 1)),
     expression = pick("expression", "neutral");
   const blink = String(pick("blink", "true")).toLowerCase();
+  if (mode !== "game" && mode !== "recording") bad("Choose Recording or Game dialogue in Lip Sync 3D.");
   if (!Number.isInteger(take) || take < 1 || take > 8) bad("Pick a gesture take from 1 to 8.");
   if (!(strength >= 0.25 && strength <= 1.5)) bad("Set speech strength from 0.25 to 1.5.");
   if (!["neutral", ...MOODS.slice(0, 4)].includes(expression)) bad("Use neutral, happy, worried, surprised or focused.");
   if (!/^(?:true|false|1|0|yes|no|on|off)$/.test(blink)) bad("Set Blink to true or false.");
-  const cues = pick("cues", ""),
-    dialogue = cues ? "" : pick("dialogue", "");
+  const recording = known("mode") && mode === "recording";
+  const cues = recording ? pick("cues", "") : "",
+    dialogue = recording && !cues ? pick("dialogue", "") : "";
   if (dialogue && (dialogue.length > 2000 || !/[a-z]/i.test(dialogue) || /[0-9]/.test(dialogue)))
     bad("Use up to 2,000 characters of English dialogue. Spell out numbers.");
   if (cues) cueList(cues);
-  return { take, strength, expression, blink: /^(?:true|1|yes|on)$/.test(blink), cues, dialogue };
+  return { mode, take, strength, expression, blink: /^(?:true|1|yes|on)$/.test(blink), cues, dialogue };
+}
+
+export function checkGameWires(voice, taken) {
+  if (voice || taken?.has("audio") || taken?.has("cues"))
+    bad("Game dialogue takes only a fitted face. Connect Voice Network to Game for speech or choose Recording here.");
 }
 
 export function faceSettings(f, known = () => true) {

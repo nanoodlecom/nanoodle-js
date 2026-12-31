@@ -44,7 +44,7 @@ The game and every play must work from frame one. Supply at least four plays. Ea
 Keep the code short enough to finish.`;
 
 const contract = (file) => `HOW THE PAGE MUST WORK
-1. One HTML document with everything inline. No network, libraries, web fonts, storage, alert or prompt.
+1. One HTML document with everything inline. No network, libraries, web fonts, storage, alert or prompt. Use captions for dialogue. Only speak with a supplied voice or recording. Never use system speech synthesis.
 2. One <canvas id="game" width="960" height="540">. CSS scales it to fit the window and keeps its shape. Draw everything on it. Text is at least 16 px.
 3. Arrow keys and WASD move, Space is the main action, Enter starts and restarts. Touch also works. Text never touches other text, a picture or the edge of its box: measure it with measureText first, also in show().
 4. requestAnimationFrame drives the game. Movement uses elapsed time, capped at 50 ms per frame. Use performance.now, setTimeout and Math.random normally.
@@ -90,6 +90,10 @@ const CHECKS = {
   winnable: "the recorded keys of the win play win again on a fresh page",
 };
 
+const VOICE_CHECKS = { ...CHECKS, voice: "a playtest triggers spoken dialogue with kitNetwork.voice after player input" };
+const DIALOGUE_CHECKS = { ...VOICE_CHECKS, dialogue: "each Game dialogue character speaks on screen during a playtest" };
+const checksFor = (result) => Object.hasOwn(result.checks, "dialogue") ? DIALOGUE_CHECKS : Object.hasOwn(result.checks, "voice") ? VOICE_CHECKS : CHECKS;
+
 const kit3dNote = (file) => `3D KIT
 The page already has window.kit3d. Draw the world in 3D with it and copy its picture onto the canvas. Text, bars and buttons go on top in 2D.
   const hero = kit3d.model(art.${file || "model"});      // { size: [w, h, d], min, max, clips: [{ name, seconds, loop }] }. Read each file once
@@ -120,6 +124,7 @@ export function gamePageOf(reply) {
 
 /** Play a page and say what holds. `play` is the host's. seen(label, picture) hears of each picture as it comes in. */
 export async function playtestGame(play, html, { art = {}, videos = {}, sprites = {}, artInfo = {}, networks = {}, speech, signal, seen } = {}) {
+  const voice = networks.voice;
   const page = gamePage(html, { art, videos, sprites, artInfo, networks, playtest: true });
   let gone = "";
   const call = async (method, ...args) => {
@@ -155,6 +160,7 @@ export async function playtestGame(play, html, { art = {}, videos = {}, sprites 
   for (const name of modelNames(art)) if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes(name))) errors.push(`art.${name} is there and no playtest saw it: draw it with kit3d`);
   for (const name of videoNames(art)) if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes(name))) errors.push(`art.${name} is there and no playtest saw it: show it with kitVideo(art.${name}) and draw its picture`);
   for (const kind of Object.keys(networks)) {
+    if (kind === "voice") continue; // Check actual speech after input below.
     if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes("kitNetwork." + kind)))
       errors.push(`no playtest used kitNetwork.${kind}: use it in gameplay and add a play that reaches it`);
   }
@@ -163,22 +169,25 @@ export async function playtestGame(play, html, { art = {}, videos = {}, sprites 
     if (p.lost > .1) errors.push(`the hero was outside the picture ${part(p.lost, p.name)}. Point the camera's look at the hero, and check it at every wall and corner of the world`);
     if (p.hidden > .15) errors.push(`something stood between the camera and the hero ${part(p.hidden, p.name)}. Move the camera, leave out walls, floors and roofs on its side, or draw them with alpha 0.3 while they are in the way`);
   }
+  const speakers = modelNames(art).filter(name => artInfo[name]?.face?.dialogue === true);
   const checks = {
     runs: !basics.failed, clean: !errors.length, painted: (basics.colors || 0) >= 12, alive: (basics.idle || 0) > 0.002,
     answers: (basics.moved || 0) > 0 || (basics.seen || 0) > 0,
     map: !!map.ok && map.colors >= 8, cast: !!cast.ok && cast.colors >= 6,
     plays: count >= 3 && plays.every((p) => p.ok), winnable,
+    ...(voice && { voice: [basics, ...plays].some(r => r.voiced) }),
+    ...(voice && speakers.length && { dialogue: speakers.every(name => [basics, ...plays].some(r => r.spoken?.includes(name))) }),
   };
   const passed = plays.filter((p) => p.ok).length;
   return { checks, score: Object.values(checks).filter(Boolean).length + (count ? passed / count : 0), info, basics, map, cast, plays, passed, gone, errors, winLog: winnable ? pilot.log : null };
 }
 
-export const gameFinished = (result) => Object.keys(CHECKS).every((name) => result.checks[name]);
+export const gameFinished = (result) => Object.keys(checksFor(result)).every((name) => result.checks[name]);
 
 /** What the playtest found, in words. The model reads it, and it is the step's `report`. */
 export function gameReport(result) {
   return [
-    ...Object.keys(result.checks).map((name) => `${result.checks[name] ? "ok  " : "FAIL"}  ${CHECKS[name]}`),
+    ...Object.keys(result.checks).map((name) => `${result.checks[name] ? "ok  " : "FAIL"}  ${checksFor(result)[name]}`),
     ...result.plays.map((p) => `${p.ok ? "ok  " : "FAIL"}  play "${p.name}"${p.ok ? "" : ": " + p.why}${p.log ? ` (autopilot, ${Math.round(p.seconds)} s, ended in scene ${p.after?.scene})` : ""}`),
     ...result.errors.map((error) => "error: " + error),
   ].join("\n");
@@ -263,7 +272,7 @@ export async function buildGame({ brief, start, art = {}, images = {}, three = n
   // state. A face rig has a closed set of public controls and yes/no checks.
   const showPlay = sees && !three?.face;
   const feedback = (r) => three?.face ? {
-    checks: Object.fromEntries(Object.keys(CHECKS).map(k => [k, r.checks[k] === true])), plays: [], errors: [],
+    checks: Object.fromEntries(Object.keys(checksFor(r)).map(k => [k, r.checks[k] === true])), plays: [], errors: [],
   } : r;
   const { sprites, artInfo, forCall } = await gameReferences({ art, images, three, videos, clips, networks, sees, play, signal, kit3d: kit3dNote(three?.moveset) });
   const chat = (...request) => send(...request).catch((error) => {
@@ -289,7 +298,8 @@ export async function buildGame({ brief, start, art = {}, images = {}, three = n
     signal?.throwIfAborted();
     const failing = Object.values(best.result.checks).filter((ok) => !ok).length;
     progress(wish ? "making the change…" : `repair ${round} of ${rounds}: ${failing} check${failing === 1 ? "" : "s"} left…`);
-    const at = { round, rounds, passed: Object.keys(CHECKS).length - failing, checks: Object.keys(CHECKS).length }; live.stage(wish && round === 1 ? "change" : "repair", at);
+    const checks = Object.keys(checksFor(best.result)).length;
+    const at = { round, rounds, passed: checks - failing, checks }; live.stage(wish && round === 1 ? "change" : "repair", at);
     const { buildEnvironment, generateDiff, smartapply } = await patchling();
     const answers = [], ask = (model) => async ({ messages }) => {
       const text = await chat(messages, model, model ? undefined : live.text);

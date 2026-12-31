@@ -3,12 +3,13 @@
  * 3D model, with a list of its clips. All 3D stages share one WebGL canvas, because a page may only have a few.
  */
 import { stageKit } from "./stage-kit.mjs";
+import { voicePreview } from "./voice/player.mjs";
 
 const mounted = new WeakMap();
 let shared;
 
 /** Draws on a canvas inside host while it is on the screen. draw(ctx, w, h, clip, seconds) */
-function stage(host, { clips, label, words = {}, size, draw, turnable, voice, speech }) {
+function stage(host, { clips, label, words = {}, size, draw, turnable, voice, speech, speaker }) {
   mounted.get(host)?.close();
   const doc = host.ownerDocument, view = doc.defaultView, canvas = doc.createElement("canvas"), ctx = canvas.getContext("2d");
   const still = view.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -27,19 +28,57 @@ function stage(host, { clips, label, words = {}, size, draw, turnable, voice, sp
   scrub.setAttribute("aria-label", speech || "Speech");
   scrub.style.cssText = "width:94px;min-width:42px;accent-color:#e19746";
   const speaks = () => voice && pick.value === speech;
+  const live = () => speaker && pick.selectedIndex === 0;
+  const ratio = host.style.aspectRatio;
+  // An audition belongs to this preview only. Trying another line never edits
+  // the graph, writes words into the GLB or starts a new workflow run.
+  let phrase;
+  if (speaker) {
+    phrase = doc.createElement("input");
+    phrase.type = "text";
+    phrase.maxLength = 320;
+    phrase.value = "Ready to play?";
+    phrase.placeholder = words.line || "Try an English line";
+    phrase.setAttribute("aria-label", words.line || "Try an English line");
+    phrase.style.cssText = "min-width:0;flex-basis:100%;width:100%;box-sizing:border-box";
+    phrase.dataset.noI18n = "";
+    phrase.addEventListener("keydown", e => {
+      e.stopPropagation();
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); startLine(); }
+    });
+    // Reserve space beneath the face. Even on a narrow card both the mouth
+    // and the entire input row need to be visible during an audition.
+    host.style.aspectRatio = "auto";
+    box.style.height = "auto";
+    canvas.style.height = "auto";
+    canvas.style.aspectRatio = "4/3";
+    bar.replaceChildren(phrase, pick, button);
+    bar.dataset.dialogue = "";
+    bar.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;padding:7px;align-items:center";
+    pick.style.flex = "1 1 0";
+  }
   if (voice) bar.append(scrub);
   scrub.hidden = !speaks();
   box.append(canvas);
   if (clips.length) box.append(bar);
   host.replaceChildren(box);
-  let playing = !still && clips.length > 0 && !speaks(), ended = false, at = 0, last = 0, frame = 0, seen = true, closed = false, away = 0;
-  const say = () => { button.textContent = playing ? "⏸" : "▶"; button.setAttribute("aria-label", playing ? words.pause || "pause" : words.play || "play"); };
+  let playing = !still && clips.length > 0 && !speaks() && !live(), ended = false, at = 0, last = 0, frame = 0, seen = true, closed = false, away = 0;
+  const say = () => {
+    button.textContent = live() ? playing ? words.stop || "Stop" : words.speak || "Speak" : playing ? "⏸" : "▶";
+    button.setAttribute("aria-label", live() ? playing ? words.stop || "Stop" : words.speak || "Speak" : playing ? words.pause || "pause" : words.play || "play");
+  };
+  function startLine() {
+    speaker.say(phrase.value, { muted: speaker.silent });
+    playing = speaker.active;
+    last = 0; at = 0; say(); again();
+  }
   const paint = (now) => {
     frame = 0;
     if (closed) return;
     // A page may take its cards out and put them back. After two seconds only coming into view wakes this one.
     if (!host.isConnected) {
       if (speaks()) { voice.pause(); playing = false; say(); }
+      if (live()) { speaker.stop(); playing = false; say(); }
       return void (++away < 120 && again());
     }
     away = 0;
@@ -51,7 +90,8 @@ function stage(host, { clips, label, words = {}, size, draw, turnable, voice, sp
     const [w, h] = size(canvas);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     ctx.clearRect(0, 0, w, h);
-    const clip = clips.find((c) => c.name === pick.value) || null;
+    const clip = clips[pick.selectedIndex] || null;
+    if (live() && playing && !speaker.active) { playing = false; say(); }
     if (turnable && clip?.loop === false && at >= clip.seconds) {
       at = clip.seconds;
       playing = false;
@@ -64,17 +104,22 @@ function stage(host, { clips, label, words = {}, size, draw, turnable, voice, sp
   const again = () => { if (!frame && !closed) frame = view.requestAnimationFrame(paint); };
   const watch = view.IntersectionObserver ? new view.IntersectionObserver((all) => { seen = all.at(-1).isIntersecting; last = 0; if (seen) again(); }) : null;
   const resize = view.ResizeObserver ? new view.ResizeObserver(again) : null;
-  function close() { closed = true; voice?.pause(); if (frame) view.cancelAnimationFrame(frame); watch?.disconnect(); resize?.disconnect(); if (mounted.get(host) === handle) mounted.delete(host); }
+  function close() { closed = true; voice?.pause(); speaker?.stop(); if (frame) view.cancelAnimationFrame(frame); watch?.disconnect(); resize?.disconnect(); if (mounted.get(host) === handle) { if (speaker) host.style.aspectRatio = ratio; mounted.delete(host); } }
   const handle = { close, destroy: close, again };
   // The card moves when someone drags it. These controls are not a handle for that.
   for (const el of [bar, ...(turnable ? [canvas] : [])]) el.addEventListener("pointerdown", (e) => e.stopPropagation());
   pick.addEventListener("change", () => {
+    if (speaker) { speaker.stop(); phrase.hidden = !live(); }
     if (voice) { voice.pause(); voice.currentTime = 0; scrub.hidden = !speaks(); }
     if (ended) playing = !still;
-    if (speaks()) playing = false;
+    if (speaks() || live()) playing = false;
     ended = false; at = 0; last = 0; say(); again();
   });
   button.addEventListener("click", () => {
+    if (live()) {
+      if (!playing) return startLine();
+      speaker.stop();
+    }
     if (ended) { at = 0; ended = false; if (speaks()) voice.currentTime = 0; }
     playing = !playing; last = 0;
     if (speaks()) {
@@ -98,7 +143,7 @@ function stage(host, { clips, label, words = {}, size, draw, turnable, voice, sp
 const phase = (clip, seconds) => { const rest = clip.loop === false ? .6 : 0, t = seconds % (clip.seconds + rest); return Math.min(t, clip.seconds * .999); };
 
 /** A GLB file that can be turned with the pointer. → { close, clips } */
-export function modelStage(host, glb, { label = "3D model", words, audio } = {}) {
+export function modelStage(host, glb, { label = "3D model", words, audio, voiceNetwork } = {}) {
   const view = host.ownerDocument.defaultView;
   if (!view.kit3d) stageKit();
   const kit = view.kit3d, model = kit.model(glb);
@@ -111,6 +156,13 @@ export function modelStage(host, glb, { label = "3D model", words, audio } = {})
   const face = model.face, speech = face?.clip;
   const voice = speech && typeof audio === "string" && /^(?:data:audio\/|blob:)/i.test(audio) ? new view.Audio(audio) : null;
   const clips = model.clips.slice();
+  let speaker;
+  if (face?.dialogue) {
+    speaker = voicePreview(view, voiceNetwork, model);
+    speaker.silent = !voiceNetwork;
+    if (speaker.silent) words = { ...words, speak: words?.lips || "Preview lips" };
+    clips.unshift({ name: words?.dialogue || "Game dialogue", speaker });
+  }
   if (speech) clips.unshift(...clips.splice(clips.findIndex(c => c.name === speech), 1));
   if (face) for (const name of face.gestures) clips.push({ name: "• " + name, seconds: 1, loop: false, face: { [name]: 1 } });
   let turn = face ? ({ "+Z": 0, "-Z": Math.PI, "+X": Math.PI/2, "-X": -Math.PI/2 })[face.front] ?? 0 : world ? .4 : .6;
@@ -118,7 +170,7 @@ export function modelStage(host, glb, { label = "3D model", words, audio } = {})
   const extent = hi.map((x, i) => x - lo[i]);
   let lift = face ? 0 : world ? .53 : .25, away = 1;
   const handle = stage(host, {
-    label, words, clips, voice, speech,
+    label, words, clips, voice, speech, speaker,
     size: (canvas) => { const r = canvas.getBoundingClientRect(), dense = Math.min(2, view.devicePixelRatio || 1); return [Math.max(64, Math.min(1400, Math.round(canvas.clientWidth * dense || r.width))), Math.max(64, Math.min(1400, Math.round(canvas.clientHeight * dense || r.height)))]; },
     draw(ctx, w, h, clip, at) {
       if (shared.canvas.width !== w || shared.canvas.height !== h) { shared.canvas.width = w; shared.canvas.height = h; }
@@ -132,6 +184,7 @@ export function modelStage(host, glb, { label = "3D model", words, audio } = {})
         const vertical = Math.hypot(extent[1] * Math.cos(lift), Math.max(extent[0], extent[2]) * Math.sin(lift));
         const flat = Math.max(vertical, width * h / w) * 1.13 * away;
         if (speech && clip?.name === speech) Object.assign(actor, { clip: idle?.name, speech: at });
+        if (clip?.speaker) Object.assign(actor, { clip: idle?.name, speech: clip.speaker });
         shared.draw({ eye, look: middle, flat, near: far / 1000, far: far * 4, sky: ["#35456a", "#19243c"],
           shadows: false, light: ["#dae5ff", "#b497a0"],
           sun: { from: [Math.sin(turn - .55) * 5, 4, Math.cos(turn - .55) * 5], power: 1.9 }, things: [actor] });

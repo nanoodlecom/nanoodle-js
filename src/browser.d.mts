@@ -28,7 +28,7 @@ export const GAME_ROUNDS: number;
 export const CRAFT_ROUNDS: number;
 export const CRAFT_EFFORT: string;
 
-interface StageOptions { label?: string; words?: { clip?: string; play?: string; pause?: string } }
+interface StageOptions { label?: string; words?: { clip?: string; play?: string; pause?: string; dialogue?: string; line?: string; speak?: string; stop?: string } }
 interface Stage { clips: string[]; again(): void; close(): void; destroy(): void }
 /** What a step that writes code is doing, in one line. Give the fields of a "node-live" event. */
 export function liveLine(info: Record<string, any>, type: "game" | "draw2d" | "build3d" | "animated", t?: (text: string) => string): string;
@@ -79,8 +79,22 @@ export function gameKit<R extends Partial<Record<GameNetworkKind, string>>>(reci
 export function designSettings(type: string, fields?: Record<string, unknown>, known?: (field: string) => boolean): Record<string, string | number>;
 /** Check a design plan connection against the effective node settings. */
 export function checkDesignLink(source: Pick<GraphNode, "type" | "fields">, from: string, target: Pick<GraphNode, "type" | "fields">, to: string): string | undefined;
+/** Check a Voice Network description and fill in the local player defaults. */
+export function voiceSettings(fields?: Record<string, unknown>, known?: (field: string) => boolean): { version: 1; network: "particlegan"; speaker: "bright" | "warm"; delivery: "natural" | "upbeat" | "gentle"; pace: number; pronunciations?: string };
+/** Wire up an audition input and a play/stop button. Returns a function that stops playback. */
+export function voiceControls(input: HTMLInputElement, button: HTMLButtonElement, fields: () => Record<string, unknown>, options?: { play?: string; stop?: string; onError?: (error: Error) => void }): () => void;
+export function voicePreview(view: Window, fields?: Record<string, unknown>, model?: object): {
+  readonly active: boolean; readonly text: string; readonly weights?: Record<string, number>;
+  /** Word in the spoken line after number expansion. Times in seconds from the start of the line. */
+  readonly word: Readonly<{ text: string; index: number; start: number; end: number }> | null;
+  /** Current mouth shape for sprites. */
+  readonly viseme: "rest" | "aa" | "oh" | "ee" | "mbp" | "sh" | "dd" | "l" | "rr" | "fv" | "ih" | "ss" | "ou";
+  /** Hint that a short line may be needed soon. Silent, optional and non-blocking. */
+  prepare(text: string, options?: { rate?: number }): void;
+  say(text: string, options?: { muted?: boolean; rate?: number }): void; stop(): void;
+};
 /** Validate an optional cue sheet and normalize local Lip Sync 3D settings. */
-export function lipSettings(fields: Record<string, unknown>): { take: number; strength: number; expression: string; blink: boolean; dialogue: string; cues: string };
+export function lipSettings(fields: Record<string, unknown>): { mode: "game" | "recording"; take: number; strength: number; expression: string; blink: boolean; dialogue: string; cues: string };
 /** Install the embedded Game 3D toolkit on a window or a private scratch object. */
 export function stageKit(target: object): asserts target is { kit3d: object };
 export function stageKit(): void;
@@ -110,7 +124,7 @@ export function generateWorld(settings?: Record<string, string | number>): { dna
 export function generateSpell(settings?: Record<string, string | number>): SpellScore;
 export function drawSpell(ctx: CanvasRenderingContext2D, phase: number, score: SpellScore): void;
 /** Show a GLB file in host: turn it with the pointer, pick one of its clips. Needs WebGL 2. */
-export function modelStage(host: HTMLElement, glb: string | Uint8Array, options?: StageOptions & { audio?: string }): Stage;
+export function modelStage(host: HTMLElement, glb: string | Uint8Array, options?: StageOptions & { audio?: string; voiceNetwork?: Record<string, unknown> }): Stage;
 /** Show the clips of a sprite sheet in host. `layout` is the parsed `layout` of a Draw 2D step. */
 export function sheetStage(host: HTMLElement, sheet: string, layout: { cell: [number, number]; clips: Record<string, { row: number; frames: number; seconds: number; loop?: boolean }> }, options?: StageOptions): Stage;
 /** false only when the catalog states that the model lacks the capability. */

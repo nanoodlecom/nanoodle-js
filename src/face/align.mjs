@@ -7,30 +7,36 @@ import { ACOUSTIC } from "../page-assets/face/acoustic.mjs";
 import { decodeLayers, convolve } from "./temporal.mjs";
 
 const N = ACOUSTIC.names.length;
-const scale = [0, 8.9, 9.2, 11.6, 13.2, 8.9, 7.8, 10.8, 7.1, 7.9, 13.1, 9.6, 9.5];
-let layers;
+const shapeFrames = [0, 8.9, 9.2, 11.6, 13.2, 8.9, 7.8, 10.8, 7.1, 7.9, 13.1, 9.6, 9.5];
 const unavailable = () => {
   throw new NanoodleError("Match the spoken words to this voice or clear the dialogue for audio-only timing.", {
     code: "invalid-setting",
   });
 };
 
-function spell(word) {
-  const { common, letters, frames } = SPELLING;
-  if (Object.hasOwn(common, word)) return common[word];
-  layers ??= decodeLayers(SPELLING.layers);
-  const input = new Float32Array(frames * letters.length);
-  const text = " " + word.split("").join(" ") + " ";
-  for (let i = 0; i < text.length; i++) input[i * letters.length + letters.indexOf(text[i])] = 1;
-  const scores = convolve(input, letters.length, layers);
-  const result = [];
-  for (let i = 0; i < text.length; i++) {
-    let k = 0;
-    for (let j = 1; j < N; j++) if (scores[i * N + j] > scores[i * N + k]) k = j;
-    if (k && result.at(-1) !== k) result.push(k);
-  }
-  return result;
+// Share inference between the mouth-shape and pronunciation networks.
+// Decode the weights only on the first word outside the small dictionary.
+export function makeSpeller(data, N, decode, predict) {
+  let layers;
+  return function spell(word) {
+    const { common, letters, frames } = data;
+    if (Object.hasOwn(common, word)) return common[word];
+    layers ??= decode(data.layers);
+    const input = new Float32Array(frames * letters.length);
+    const text = " " + word.split("").join(" ") + " ";
+    for (let i = 0; i < text.length; i++) input[i * letters.length + letters.indexOf(text[i])] = 1;
+    const scores = predict(input, letters.length, layers);
+    const result = [];
+    for (let i = 0; i < text.length; i++) {
+      let k = 0;
+      for (let j = 1; j < N; j++) if (scores[i * N + j] > scores[i * N + k]) k = j;
+      if (k && result.at(-1) !== k) result.push(k);
+    }
+    return result;
+  };
 }
+
+const spell = makeSpeller(SPELLING, N, decodeLayers, convolve);
 
 export function pronounce(text) {
   const words = text
@@ -76,7 +82,7 @@ export function alignPath(scores, levels, shapes, signal, params = {}) {
       cost[k][t + 1] = cost[k][t] + penalty;
     }
   }
-  const expected = shapes.reduce((sum, k) => sum + (scale[k] || 0), 0);
+  const expected = shapes.reduce((sum, k) => sum + (shapeFrames[k] || 0), 0);
   if (!active || frames < shapes.filter((k) => k > 0).length * 2 || active < expected * 0.15) unavailable();
   const rate = Math.max(0.4, Math.min(1.75, active / expected));
   const back = new Uint16Array(shapes.length * width);
@@ -107,7 +113,7 @@ export function alignPath(scores, levels, shapes, signal, params = {}) {
         back[at + t] = value < prev[t] ? start : t;
       }
     } else {
-      const mean = Math.max(2, scale[k] * rate),
+      const mean = Math.max(2, shapeFrames[k] * rate),
         max = Math.min(frames, Math.ceil(mean * 4 + 8));
       const table = new Float64Array(max + 1),
         minimum = mean > 7 ? 3 : 2;

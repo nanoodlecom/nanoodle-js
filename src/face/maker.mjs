@@ -4,9 +4,10 @@ import { CRAFT_EFFORT } from "../model-rules.mjs";
 import { samplesOf, voiceFile } from "./audio.mjs";
 import { faceFile, invalid } from "./file.mjs";
 import { fitFace, proposal } from "./fit.mjs";
+import { generate, retarget } from "./generate.mjs";
 import { preview } from "./preview.mjs";
 import { readRig, rigFace } from "./rig.mjs";
-import { faceSettings, lipSettings } from "./settings.mjs";
+import { checkGameWires, faceSettings, lipSettings } from "./settings.mjs";
 import { bakeSpeech, faceInterface, moments } from "./sync.mjs";
 import { performanceOf } from "./timing.mjs";
 
@@ -31,16 +32,33 @@ const modelUrl = (bytes) => "data:model/gltf-binary;base64," + bytesToBase64(byt
 export async function makeFace(job, host) {
   const lip = job.type === "lipsync3d";
   const settings = lip ? lipSettings(job) : faceSettings(job);
+  const dialogue = settings?.mode === "game";
+  if (dialogue) checkGameWires(job.ports.some((p) => ["audio", "dialogue", "cues"].includes(p)));
   const mesh = await one(job, host, "mesh"),
     file = faceFile(dataUrlBytes(mesh).bytes);
   const source = lip ? readRig(file) : proposal(file);
-  const audio = lip ? voiceFile(await one(job, host, "audio")) : null;
+  const audio = lip && !dialogue ? voiceFile(await one(job, host, "audio")) : null;
   const { play, close } = await host.open(true, Math.max(mesh.length, audio?.url.length ?? 0));
   try {
     host.signal?.throwIfAborted();
     let result, poses, report;
     const extra = {};
-    if (lip) {
+    if (dialogue) {
+      host.progress("preparing the face for Game dialogue…");
+      const { take, strength, expression, blink } = settings;
+      // Keep every authored animation, but don't designate an older recording
+      // as the voice of this actor (Game's sound input may be music).
+      delete source.clip;
+      delete source.seconds;
+      source.poses = retarget(source, generate(take));
+      source.dialogue = { strength, expression, blink };
+      result = { bytes: file.finish(), rig: source };
+      poses = expressions(source);
+      report = [
+        "Game dialogue · take " + take,
+        "Wire model to Game for the face. Connect Voice Network to Game for spoken lines. Leave audio free for other sounds.",
+      ];
+    } else if (lip) {
       host.progress(
         settings.cues
           ? "checking the voice and cues…"
@@ -88,7 +106,7 @@ export async function makeFace(job, host) {
             : Array.isArray(fit.parts.mouth)
               ? "Isolated the smile on a shared mesh."
               : "Fitted the separate facial parts.",
-        "Face points along " + fit.front + ". Connect the model and a voice to Lip Sync 3D.",
+        "Face points along " + fit.front + ". Connect the model to Lip Sync 3D for Game dialogue or a recording.",
       ];
     }
     const { bytes, rig } = result,
