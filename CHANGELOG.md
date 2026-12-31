@@ -4,7 +4,7 @@
 
 - Use `nanoodle -- run` or `nanoodle -- inspect` with `--env-file`. This keeps Node from loading the file first and preserves the JSON error report if the file is missing or unreadable.
 - Resize / crop now keeps the position chosen in the editor with `focusX` and `focusY`. Older workflows still crop the center.
-- Overlay video honors `fitInside` when a clip would extend beyond the frame. The default still allows clipping.
+- Overlay video honors `fitInside` when a clip would extend beyond the frame. The default still allows clipping. Half-pixel positions round up just as they do in the editor.
 - The Composite images step respects each overlay's size, position and stack order, even with an empty optional upload. Use `--set` to edit individual layers by their picture number.
 - The report schema accepts Document inputs and outputs. The conformance runner checks each JSON report against that schema.
 - Ignore out-of-range frame numbers when showing the minimum frame count for a damaged workflow.

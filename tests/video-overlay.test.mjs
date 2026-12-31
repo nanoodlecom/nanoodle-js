@@ -24,6 +24,14 @@ test("where the upper video goes", () => {
   assert.equal(plan({ scale: 0.1, place: "left" }, { width: 4000, height: 10 }), "6x1 at 0,180");
 });
 
+test("half-pixel offsets round up just as in the editor", () => {
+  const square = { width: 64, height: 64 };
+  assert.deepEqual(overlayPlan(square, square, { x: 70, y: "70", scale: 30, fitInside: true }),
+    { x: 32, y: 32, w: 19, h: 19 });
+  assert.deepEqual(overlayPlan(square, square, { x: "14", y: 14, scale: 139 }),
+    { x: -3, y: -3, w: 89, h: 89 });
+});
+
 test("which moment of the upper video shows", () => {
   const at = (time, ending) => overlayMoment(time, { start: 1, ending, seconds: 2 });
   assert.deepEqual([at(0.9), at(1), at(2.5), at(3), at(9)], [null, 0, 1.5, 2, 2]);
