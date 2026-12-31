@@ -2,6 +2,7 @@
 
 ## 0.34.1 (2026-12-30)
 
+- Inspection preserves malformed saved defaults for validation and repair, even when an object contains a `toString` field.
 - Use `nanoodle -- run` or `nanoodle -- inspect` with `--env-file`. This keeps Node from loading the file first and preserves the JSON error report if the file is missing or unreadable.
 - Browser media and 3D tools now read saved numeric settings like the CLI. For example, `0x20` means 32 and `25px` falls back to the default.
 - Resize / crop now keeps the position chosen in the editor with `focusX` and `focusY`. Older workflows still crop the center.

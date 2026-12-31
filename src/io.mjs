@@ -1,7 +1,7 @@
 import { isAnswer, isRunIf } from "./branches.mjs";
-import { model3dInputMods, modelId, modelOpts, takesNoPrompt } from "./catalog.mjs";
+import { model3dInputMods, modelOpts, takesNoPrompt } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { displayName, EDIT_IMG_RE, lockedNode, nodeName, optionalNode, outputPorts, portIdx, topoSort, wiredFramesFloor, MAX_FRAMES, keyframePorts, soundPorts } from "./graph.mjs";
+import { displayName, EDIT_IMG_RE, inspectionHint, lockedNode, nodeName, optionalNode, outputPorts, portIdx, topoSort, wiredFramesFloor, MAX_FRAMES, keyframePorts, soundPorts } from "./graph.mjs";
 import { endpointOutPort } from "./endpoint.mjs";
 import { CHARACTER_SLICE_DEFAULTS } from "./sprite-slices.mjs";
 import { ASSET_STEPS, INK_DEFAULTS, INPUT_SPECS, SETTING_SPECS, keyframeSetting, mixSettings } from "./io-specs.mjs";
@@ -66,6 +66,21 @@ function wireIndex(graph) {
   };
 }
 
+// Empty lists and singleton chains ending in an empty item inherit defaults.
+// Two or more items always put a comma in their string representation.
+function hasSavedValue(value) {
+  let seen;
+  while (Array.isArray(value)) {
+    if (value.length !== 1) return value.length > 1;
+    // The public derive helpers can receive a JS object without loading JSON.
+    seen ??= new Set();
+    if (seen.has(value)) return false;
+    seen.add(value);
+    value = value[0];
+  }
+  return value != null && value !== "";
+}
+
 /* ============================== INPUTS ============================== */
 
 /**
@@ -80,7 +95,7 @@ export function deriveInputs(graph, catalog = null) {
     const cur = savedFields(n)[field];
     return {
       nodeId: n.id, field, label, kind, optional: !!optional || optionalNode(n),
-      def: cur != null && String(cur) !== "" ? scalarText(cur) : specDef,
+      def: hasSavedValue(cur) ? scalarText(cur) : specDef,
       title: displayName(n), _node: n,
     };
   };
@@ -90,8 +105,8 @@ export function deriveInputs(graph, catalog = null) {
     // so runs use the stored values.
     if (lockedNode(n)) continue;
     if (n.type === "model3d") {
-      const mods = model3dInputMods(catalog, n.fields.model), wired = fed(n.id, "model"); // a 3D file, or the name of a model that needs something else
-      const pictureWired = ports(n.id).some((port) => EDIT_IMG_RE.test(port)), pictured = pictureWired || !!String(n.fields.image ?? "").trim();
+      const mods = model3dInputMods(catalog, inspectionHint(n.fields.model)), wired = fed(n.id, "model"); // a 3D file, or the name of a model that needs something else
+      const pictureWired = ports(n.id).some((port) => EDIT_IMG_RE.test(port)), pictured = pictureWired || !!String(inspectionHint(n.fields.image) ?? "").trim();
       if (mods.image && !fed(n.id, "image") && (mods.mesh || !mods.text || catalog || n.fields.image)) {
         entries.push(mk(n, "image", "Image", "image", mods.text || mods.mesh || wired || pictureWired));
       }
@@ -99,7 +114,7 @@ export function deriveInputs(graph, catalog = null) {
       continue;
     }
     if (n.type === "inpaint") {
-      if (!fed(n.id, "prompt")) entries.push(mk(n, "prompt", "What to paint in", "textarea", !fed(n.id, "model") && takesNoPrompt(catalog, n.fields.model)));
+      if (!fed(n.id, "prompt")) entries.push(mk(n, "prompt", "What to paint in", "textarea", !fed(n.id, "model") && takesNoPrompt(catalog, inspectionHint(n.fields.model))));
       // image and/or mask surface whenever not wired (SPEC-io). The app's combined brush widget
       // captures both at once when neither is wired; the library derives two plain image inputs —
       // dropping the mask half would make such graphs un-runnable (the sink needs a mask, and
@@ -128,10 +143,10 @@ export function deriveInputs(graph, catalog = null) {
     for (const s of specs) {
       if (fed(n.id, s.f)) continue;
       // A list of shots takes the place of the prompt at some models.
-      const shots = n.type === "tvideo" && !fed(n.id, "model") && fed(n.id, "multi_prompt") && shotsForPrompt(n.type, videoEntry(catalog, modelId(n)), modelOpts(n), ["multi_prompt"]);
+      const shots = n.type === "tvideo" && !fed(n.id, "model") && fed(n.id, "multi_prompt") && shotsForPrompt(n.type, videoEntry(catalog, String(inspectionHint(n.fields.model) ?? "").trim()), modelOpts(n), ["multi_prompt"]);
       const optional = s.optional || shots || (n.type === "endpoint" && s.f === "prompt" && ["text", "image", "audio", "video"].some((port) => fed(n.id, port)));
       // The public link of a 3D input stands in for the file.
-      const def = n.type === "mupload" ? String(n.fields.url ?? "").trim() || undefined : s.def;
+      const def = n.type === "mupload" ? String(inspectionHint(n.fields.url) ?? "").trim() || undefined : s.def;
       entries.push(mk(n, s.f, s.label, s.kind, optional, def));
     }
   }
@@ -324,7 +339,11 @@ export function deriveOutputs(graph) {
       for (let i = 1; i <= count; i++) ports.push({ name: "frame" + i, type: "image" });
     }
     // The authored endpoint route predicts the port before run-time wires or settings.
-    if (n.type === "endpoint") ports = [endpointOutPort(n)];
+    if (n.type === "endpoint") {
+      const fields = { mode: inspectionHint(n.fields.mode) };
+      if (Object.hasOwn(n.fields, "url")) fields.url = inspectionHint(n.fields.url);
+      ports = [endpointOutPort({ fields })];
+    }
     if (n.type === "render3d" && fieldValue(n, "mode") === "video") ports = [ports[1], ports[0]];
     return { key, nodeId: n.id, type: n.type, ports };
   });
@@ -364,7 +383,7 @@ export function deriveSettings(graph) {
     if (n.unknown) continue;
     let specs = SETTING_SPECS[n.type];
     if (!specs) continue;
-    const isSet = (field) => String(n.fields[field] ?? "") !== "";
+    const isSet = (field) => hasSavedValue(n.fields[field]);
     if (n.type === "vedit") {
       // A saved graph may spell the same time as keyframe, keyframe0 and keyframe1.
       const times = new Map();
@@ -407,7 +426,7 @@ export function deriveSettings(graph) {
       if (n.type === "transitionimage" && s.f === "word" && fixedEnds.has(n.id)) continue;
       if ((s.onlySet && !isSet(s.f)) || s.unlessSet?.every((field) => isSet(field) || wires.fed(n.id, field))) continue;
       const cur = n.fields[s.f];
-      const hasValue = (n.type === "motiondirector" || n.type === "artdirector") && s.f === "target" ? cur !== undefined : cur != null && String(cur) !== "";
+      const hasValue = (n.type === "motiondirector" || n.type === "artdirector") && s.f === "target" ? cur !== undefined : hasSavedValue(cur);
       const fallback = s.kind === "number" && preset[s.f] != null ? String(preset[s.f]) : preset[s.f] ?? s.def;
       // vframes frames is shape-affecting — never offer a floor below the highest wired frameK
       const min = (n.type === "vframes" && s.f === "frames")
