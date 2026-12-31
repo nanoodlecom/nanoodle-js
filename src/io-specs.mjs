@@ -1,3 +1,4 @@
+import { MOVE_LIST, MOVE_PACKS, TAKES } from "./humanoid/catalog.mjs";
 import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_ROUNDS } from "./model-rules.mjs";
 
 /** Which node types contribute user inputs, and with what fields (mirrors play.html INPUT_SPECS). */
@@ -13,6 +14,8 @@ export const INPUT_SPECS = {
   game:    [{ f: "prompt", label: "Game idea", kind: "textarea" },
             { f: "game", label: "Game to change", kind: "textarea", optional: true }],
   draw2d:  [{ f: "prompt", label: "Drawing", kind: "textarea" }],
+  skeleton: [{ f: "prompt", label: "Fitting notes", kind: "textarea", optional: true }],
+  localskeleton: [{ f: "prompt", label: "Fitting notes", kind: "textarea", optional: true }],
   build3d: [{ f: "prompt", label: "3D model", kind: "textarea" }],
   artdirector: [{ f: "prompt", label: "Design brief", kind: "textarea" }],
   facerig: [{ f: "prompt", label: "Face notes", kind: "textarea", optional: true }],
@@ -38,6 +41,16 @@ export const INPUT_SPECS = {
 // and endpoint modes that may carry a route. Every other select accepts only its options.
 const SIZES = ["1024x1024", "1024x1536", "1536x1024", "auto"];
 const DURATIONS = ["5", "10"];
+// With an existing clip or sound there is no fixed aspect or duration.
+// A missing override must leave the choice to the source and model.
+const EDIT_DIMENSIONS = [
+  { f: "size", label: "Size", kind: "select", def: "" },
+  { f: "resolution", label: "Resolution", kind: "select", def: "" },
+  { f: "aspect", label: "Aspect ratio", kind: "select", options: ["16:9", "9:16", "1:1", "4:3", "3:4"], open: true },
+  { f: "duration", label: "Duration", kind: "select", options: DURATIONS, open: true },
+  { f: "fps", label: "Frames per second", kind: "select", def: "" },
+  { f: "num_samples", label: "Samples", kind: "number" },
+];
 export const VIDEO_TRANSITIONS = ["crossfade", "wipeleft", "wiperight", "wipeup", "wipedown"];
 
 /** The materials of vendor/qr. "plain" is a color with no texture. */
@@ -67,12 +80,21 @@ const SCENE_SETTINGS = [
   { f: "seed", label: "Pattern seed", kind: "number", min: 0, max: 9999, def: "1" },
 ];
 
+// The Game input name and the one step that produces its recipe.
+export const GAME_NETWORKS = { collision: "collisionnet", effects: "effectsnet", steering: "steeringnet" };
+export const GAME_NETWORK_STEPS = Object.values(GAME_NETWORKS);
 export const ASSET_STEPS = ["spellforge", "livingworlds"];
 const SEED = { f: "seed", label: "Seed", kind: "number", min: 0, max: 9999, def: "1" };
 const COLOR = { f: "color", label: "Accent color", kind: "text", def: "" };
 const PLAN = { f: "plan", label: "Design plan", kind: "textarea" };
 const SPELLS = ["portal", "fireball", "lightning", "bloom", "frost", "nova", "void", "tide"];
 const percent = (f, label, def) => ({ f, label, kind: "number", min: 0, max: 100, def: String(def) });
+
+const gameSettings = (options) => [
+  { f: "style", label: "Style", kind: "select", options, def: options[0] },
+  percent("strength", "Strength (%)", 70),
+  SEED,
+];
 
 const CRAFT_SETTINGS = [
   { f: "model", label: "Model", kind: "model" },
@@ -95,12 +117,21 @@ export const SETTING_SPECS = {
     { f: "reasoningEffort", label: "Reasoning effort", kind: "select", options: ["default", "low", "medium", "high"], open: true, def: "default" },
     { f: "showThinking", label: "Show thinking", kind: "boolean" },
   ],
+  collisionnet: gameSettings(["rubber", "stone", "gel"]),
+  effectsnet: gameSettings(["sparks", "dust", "bloom"]),
+  steeringnet: gameSettings(["seek", "orbit", "evade"]),
   game: [
     { f: "model", label: "Model", kind: "model" },
     { f: "rounds", label: "Repairs at most", kind: "number", def: String(GAME_ROUNDS) },
     { f: "reasoningEffort", label: "Reasoning effort", kind: "select", options: ["default", "low", "medium", "high"], open: true, def: "default" },
   ],
   draw2d: CRAFT_SETTINGS,
+  skeleton: [CRAFT_SETTINGS[0]],
+  moveset: [
+    { f: "moves", label: "Clips", kind: "select", open: true, options: [...Object.keys(MOVE_PACKS), ...MOVE_LIST], def: "All" },
+    { f: "take", label: "Take", kind: "select", options: [...TAKES.map(String), "0"], def: "1" },
+    { f: "speed", label: "Playback speed", kind: "number", min: 0.25, max: 3, def: "1" },
+  ],
   build3d: CRAFT_SETTINGS,
   artdirector: [
     CRAFT_SETTINGS[0],
@@ -201,16 +232,12 @@ export const SETTING_SPECS = {
   vedit: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Edit instruction", kind: "textarea" },
-    { f: "resolution", label: "Resolution", kind: "select", def: "" },
-    { f: "fps", label: "Frames per second", kind: "select", def: "" },
-    { f: "num_samples", label: "Samples", kind: "number" },
+    ...EDIT_DIMENSIONS,
   ],
   lipsync: [
     { f: "model", label: "Model", kind: "model" },
     { f: "prompt", label: "Guidance prompt", kind: "textarea" },
-    { f: "resolution", label: "Resolution", kind: "select", def: "" },
-    { f: "fps", label: "Frames per second", kind: "select", def: "" },
-    { f: "num_samples", label: "Samples", kind: "number" },
+    ...EDIT_DIMENSIONS,
   ],
   music: [
     { f: "model", label: "Model", kind: "model" },
@@ -303,6 +330,8 @@ export const SETTING_SPECS = {
     { f: "mode", label: "Mode", kind: "select", options: ["fit", "fill", "exact"], def: "fit" },
     { f: "width", label: "Width", kind: "number" },
     { f: "height", label: "Height", kind: "number" },
+    { f: "focusX", label: "Left to right (%)", kind: "number", min: 0, max: 100, def: "50", when: ["mode", "fill"] },
+    { f: "focusY", label: "Top to bottom (%)", kind: "number", min: 0, max: 100, def: "50", when: ["mode", "fill"] },
   ],
   vframes: [
     { f: "dir", label: "Start from", kind: "select", options: ["end", "start"], def: "end" },
@@ -440,6 +469,7 @@ export const SETTING_SPECS = {
     { f: "x", label: "Left to right (%)", kind: "number", onlySet: true },
     { f: "y", label: "Top to bottom (%)", kind: "number", onlySet: true },
     { f: "scale", label: "Size (%)", kind: "number", def: "30" },
+    { f: "fitInside", label: "Fit inside", kind: "boolean", def: false },
     { f: "start", label: "Start (s)", kind: "number", def: "0" },
     { f: "ending", label: "When it ends", kind: "select", options: ["stay", "loop", "leave"], def: "stay" },
     { f: "sound", label: "Sound", kind: "select", options: ["below", "top", "both"], def: "below" },

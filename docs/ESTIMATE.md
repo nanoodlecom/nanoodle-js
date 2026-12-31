@@ -138,3 +138,5 @@ No repair call is needed for a valid first edit.
 - A wire sets the model, length, size, shape, frame rate, number, free settings or an option of the model. A model or a text that is [known before the run](SPEC-engine.md#checks-before-a-run) counts as in the run, and that is priced. It is still a guess, because a run can be given another text. Otherwise the saved value is priced.
 - The list has the same model id twice with different prices. The dearest counts.
 - The list bills in a way that the estimate does not know.
+
+Skeleton estimates one Patchling edit at 1,000 input tokens plus the fitting notes and 150 output tokens. The image cost depends on the selected model. Moveset has no provider charge.

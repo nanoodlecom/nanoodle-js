@@ -33,9 +33,9 @@ const fmtSize = (chars) => chars >= 1024 * 1024
 // and tell the caller HOW to supply an unfilled media input, right in the listing.
 function describeDefault(i) {
   if (i.def == null) return null;
-  const s = String(i.def);
-  if (typeof i.def === "object") return "prefilled: a Texture maker picture, drawn when the step runs";
   if (!MEDIA_INPUT_KINDS.has(i.kind)) return `default: ${JSON.stringify(i.def)}`;
+  if (typeof i.def === "object") return "prefilled: a Texture maker picture, drawn when the step runs";
+  const s = String(i.def);
   if (/^data:/i.test(s)) {
     const mime = (s.match(/^data:([^;,]+)/) || [])[1] || i.kind;
     return `prefilled: inline ${mime} (${fmtSize(s.length)})`;

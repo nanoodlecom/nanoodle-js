@@ -6,51 +6,28 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { violations } from "../conformance/lib/schema.mjs";
 import { cliFolder, runCli } from "./harness/cli.mjs";
 import { chatJson, startMockServer } from "./harness/mock-server.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (path) => readFileSync(join(ROOT, path), "utf8").replaceAll("\r\n", "\n");
-const schema = JSON.parse(read("docs/report.schema.json"));
 const { nodes: NODES, neverWired } = JSON.parse(read("conformance/nodes.json"));
 const SPECS = readdirSync(join(ROOT, "docs")).filter((f) => /^SPEC-.*\.md$/.test(f)).map((f) => "docs/" + f);
 const jsonBlocks = (md) => [...md.matchAll(/```json\n([\s\S]*?)\n```/g)].map((m) => JSON.parse(m[1]));
 
-/* ---------- a JSON Schema checker for the keywords that report.schema.json uses ---------- */
-
-const KNOWN = new Set(["$schema", "$id", "$ref", "$defs", "title", "description", "type", "const", "enum", "anyOf", "required",
-  "properties", "additionalProperties", "items", "pattern", "minimum", "minLength"]);
-const typeOf = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
-
-function violations(value, rule, at = "report") {
-  for (const key of Object.keys(rule)) assert.ok(KNOWN.has(key), `the checker does not know "${key}"`);
-  if (rule.$ref) return violations(value, schema.$defs[rule.$ref.split("/").pop()], at);
-  const out = [], bad = (what) => out.push(`${at}: ${what}, got ${JSON.stringify(value)?.slice(0, 80)}`);
-  const type = typeOf(value);
-  if (rule.type && ![rule.type].flat().includes(type)) return [`${at}: expected ${rule.type}, got ${type}`];
-  if ("const" in rule && value !== rule.const) bad(`expected ${rule.const}`);
-  if (rule.enum && !rule.enum.includes(value)) bad(`expected one of ${rule.enum}`);
-  if (rule.anyOf && !rule.anyOf.some((one) => !violations(value, one, at).length)) {
-    // Report the option whose type fits, not "expected null".
-    const wrongType = (found) => found[0].startsWith(`${at}: expected`) && /, got [a-z]+$/.test(found[0]);
-    out.push(...rule.anyOf.map((one) => violations(value, one, at)).sort((a, b) => wrongType(a) - wrongType(b) || a.length - b.length)[0]);
-  }
-  if (type === "string" && rule.pattern && !new RegExp(rule.pattern).test(value)) bad(`expected ${rule.pattern}`);
-  if (type === "string" && value.length < (rule.minLength ?? 0)) bad("expected text");
-  if (type === "number" && value < (rule.minimum ?? -Infinity)) bad(`expected at least ${rule.minimum}`);
-  if (type === "array" && rule.items) value.forEach((item, i) => out.push(...violations(item, rule.items, `${at}[${i}]`)));
-  if (type === "object") {
-    for (const key of rule.required ?? []) if (!Object.hasOwn(value, key)) out.push(`${at}: no "${key}"`);
-    for (const [key, item] of Object.entries(value)) {
-      const next = rule.properties && Object.hasOwn(rule.properties, key) ? rule.properties[key] : rule.additionalProperties;
-      if (next) out.push(...violations(item, next, `${at}.${key}`));
-    }
-  }
-  return out;
-}
-
 const RUN = { $ref: "#/$defs/run" }, INSPECT = { $ref: "#/$defs/inspect" };
 const fits = (value, kind, label) => assert.deepEqual(violations(value, kind), [], label);
+
+test("the report schema accepts every declared input, setting and output kind", () => {
+  for (const node of Object.values(NODES)) {
+    for (const [spec, kind] of [[node.inputs, "input"], [node.settings, "setting"]]) {
+      for (const item of spec) fits({ ...item, key: "x", nodeId: "a", title: node.title, optional: false },
+        { $ref: "#/$defs/" + kind }, node.title + "." + item.field);
+    }
+    fits({ key: "x", nodeId: "a", type: "step", ports: node.outputs }, { $ref: "#/$defs/outputEntry" }, node.title);
+  }
+});
 
 const GREETING = jsonBlocks(read("docs/SPEC-format.md"))[0];
 const wire = (id, from, port, to, target) => ({ id, from: { node: from, port }, to: { node: to, port: target } });

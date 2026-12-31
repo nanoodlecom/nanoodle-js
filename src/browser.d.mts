@@ -40,6 +40,41 @@ export function livePanel(host: HTMLElement, options?: {
   /** When the step began, as Date.now() gives it. */
   since?: number;
 }): { update(info: Record<string, any>): void; close(): void };
+type GameNetworkKind = "collision" | "effects" | "steering";
+type GameStyles = { collision: "rubber" | "stone" | "gel"; effects: "sparks" | "dust" | "bloom"; steering: "seek" | "orbit" | "evade" };
+interface GamePoint { x: number; y: number }
+interface GameVelocity { vx: number; vy: number }
+type GameActor = GamePoint & Partial<GameVelocity>;
+type GameBody = GameActor & { mass?: number } & ({ r: number } | { w: number; h: number });
+interface GameContact extends GamePoint {
+  time: number; nx: number; ny: number; depth: number; speed: number; energy: number; impulse: number;
+  restitution: number; friction: number; squash: number; duration: number;
+  a: GamePoint & GameVelocity; b: GamePoint & GameVelocity;
+}
+interface GameParticle extends GamePoint, GameVelocity {
+  ax: number; ay: number; life: number; size: number; delay: number; color: string;
+}
+type NetworkOptions<K extends GameNetworkKind> = { style?: GameStyles[K]; seed?: number; strength?: number; event?: number };
+interface GameMethods {
+  collision(a: GameBody, b: GameBody, options?: NetworkOptions<"collision"> & { dt?: number }): GameContact | null;
+  effects(hit: GamePoint & { nx?: number; ny?: number; energy?: number }, options?: NetworkOptions<"effects"> & { scale?: number }): GameParticle[];
+  steering(actor: GameActor, target: GameActor, options?: NetworkOptions<"steering"> & { dt?: number; time?: number; radius?: number; speed?: number }): GameVelocity;
+}
+/** Make a compact recipe, the same text that the corresponding local step returns. */
+export function gameNetwork(type: `${GameNetworkKind}net`, fields?: Record<string, unknown>): { network: string };
+/** Pack trusted, self-contained game HTML with the selected offline helpers. */
+export function gamePage(html: string, options?: {
+  networks?: Partial<Record<GameNetworkKind, string>>;
+  art?: Record<string, string>;
+}): string;
+/** Instantiate the helpers for just the named Game inputs. */
+export function gameKit<R extends Partial<Record<GameNetworkKind, string>>>(recipes: R): {
+  readonly [K in keyof R as K & GameNetworkKind]: GameMethods[K & GameNetworkKind];
+} & {
+  readonly used: ReadonlySet<GameNetworkKind>;
+  readonly settings: { readonly [K in keyof R as K & GameNetworkKind]: Readonly<{ version: 1; kind: K; style: GameStyles[K & GameNetworkKind]; strength: number; seed: number }> };
+};
+
 /** Read a local asset plan or an Art Director starting plan. */
 export function designSettings(type: string, fields?: Record<string, unknown>, known?: (field: string) => boolean): Record<string, string | number>;
 /** Check a design plan connection against the effective node settings. */
@@ -108,9 +143,10 @@ export function runResumableMedia(options: {
 
 export interface ResizePlan { cw: number; ch: number; dx: number; dy: number; dw: number; dh: number }
 /** `mode` is "fit", "fill" or "exact". null when neither side is set. */
-export function resizePlan(sourceWidth: number, sourceHeight: number, mode: string, width: number, height: number): ResizePlan | null;
+export function resizePlan(sourceWidth: number, sourceHeight: number, mode: string, width: number, height: number,
+  focusX?: number | string, focusY?: number | string): ResizePlan | null;
 export function resizeCropImage(url: string, mode: string, width: number | string, height: number | string,
-  options?: { fetch?: typeof fetch; signal?: AbortSignal }): Promise<string>;
+  options?: { fetch?: typeof fetch; signal?: AbortSignal; focusX?: number | string; focusY?: number | string }): Promise<string>;
 /** The mask on black at the size of the source picture, as a PNG data: URL. */
 export function maskToSource(maskUrl: string, sourceUrl: string, options?: { fetch?: typeof fetch; signal?: AbortSignal }): Promise<string>;
 /** 16-bit WAV, mono unless `channels` says otherwise. The samples of the channels take turns. */

@@ -53,8 +53,9 @@ import { portName, shotsForPrompt, soundKey, videoEntry, videoFilled, videoJobOp
 import { withVoiceSample } from "./voice-sample.mjs";
 import { browserLocal } from "./browser-host.mjs";
 import { canPlayInFrame, framePlayer } from "./game-frame.mjs";
+import { gameNetwork } from "./game-network-settings.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
-import { SETTING_SPECS } from "./io-specs.mjs";
+import { GAME_NETWORKS, GAME_NETWORK_STEPS, SETTING_SPECS } from "./io-specs.mjs";
 import { DESIGN_STEPS } from "./atelier/settings.mjs";
 import { make } from "./makers.mjs";
 import { runDirector } from "./motion-director.mjs";
@@ -290,13 +291,17 @@ export function makerJob(type, n, inp, ctx) {
   const inline = async (url, page = false) => (isDataUrl(url) ? url : ctx.fetchMedia(url, { page }));
   // The game to change is wired in, or kept in the step: as a data URL, or as the text of a saved page.
   if (type === "game" && !files.game && filledText(n.fields.game)) files.game = String(n.fields.game);
+  const networks = type === "game" && Object.fromEntries(Object.keys(GAME_NETWORKS)
+    .filter((port) => inp[port] != null && inp[port] !== "").map((port) => [port, inp[port]]));
   const each = (port, read) => Promise.all([files[port]].flat().filter(Boolean).map(read));
   return {
     job: {
       type, model, prompt: promptOf(n, inp), rounds: jsNumber(n.fields.rounds), effort: n.fields.reasoningEffort, sees: chatModelCan(ctx.catalog, model, "vision"),
+      ...(networks && Object.keys(networks).length && { networks }),
       ...(DESIGN_STEPS.includes(type) && Object.fromEntries(SETTING_SPECS[type].filter(({ f }) => f !== "model").map(({ f }) => [f, n.fields[f]]))),
       ...(type === "lipsync3d" && { take: n.fields.take, strength: n.fields.strength, expression: n.fields.expression, blink: n.fields.blink, dialogue: n.fields.dialogue, cues: n.fields.cues }),
       ...(type === "animated" && { clip: n.fields.clip, duration: n.fields.duration, loop: n.fields.loop }),
+      ...(type === "moveset" && { moves: n.fields.moves, take: n.fields.take, speed: n.fields.speed }),
       ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
     },
     host: {
@@ -511,10 +516,8 @@ const STEPS = {
   // ---- local media (pure-JS first like the browser; ffmpeg soft fallback) ----
 
   async resize(n, inp, ctx) {
-    const media = mediaOpts(ctx);
-    return {
-      image: await resizeCropImage(inp.image, n.fields.mode || "fit", n.fields.width, n.fields.height, media),
-    };
+    const { mode, width, height, focusX, focusY } = n.fields;
+    return { image: await resizeCropImage(inp.image, mode || "fit", width, height, { ...mediaOpts(ctx), focusX, focusY }) };
   },
 
   async vframes(n, inp, ctx) {
@@ -532,16 +535,14 @@ const STEPS = {
   },
 
   async composite(n, inp, ctx) {
-    const urls = collectPorts(inp, EDIT_IMG_RE);
+    // Keep port numbers through empty optional inputs and whole picture lists.
+    const entries = Object.keys(inp).filter(port => EDIT_IMG_RE.test(port))
+      .flatMap(port => [inp[port]].flat().filter(Boolean).map(url => ({ url, slot: portIdx(port) || 1 })))
+      .sort((a, b) => a.slot - b.slot);
     const media = mediaOpts(ctx);
     return {
-      image: await compositeImages(urls, {
-        layout: n.fields.layout || "over",
-        gap: jsNumber(n.fields.gap) ?? 0,
-        scale: jsNumber(n.fields.scale) ?? 50,
-        x: jsNumber(n.fields.x) ?? 50,
-        y: jsNumber(n.fields.y) ?? 50,
-        background: n.fields.background || "transparent",
+      image: await compositeImages(entries.map(e => e.url), {
+        ...n.fields, gap: jsNumber(n.fields.gap) ?? 0, slots: entries.map(e => e.slot),
       }, media),
     };
   },
@@ -661,12 +662,21 @@ const STEPS = {
     return thinking ? { text, thinking } : { text };
   },
 
+  collisionnet: (n) => gameNetwork("collisionnet", n.fields),
+  effectsnet: (n) => gameNetwork("effectsnet", n.fields),
+  steeringnet: (n) => gameNetwork("steeringnet", n.fields),
+
   /** A model builds a browser game, the host plays it, and the model repairs its page. With a game wired in, the prompt is a change to make to it. */
   game: (n, inp, ctx) => runMaker("game", n, inp, ctx),
 
   /** A model draws a picture or an animated sprite sheet as code, sees it, and improves it. */
   draw2d: (n, inp, ctx) => runMaker("draw2d", n, inp, ctx),
 
+  /** One Patchling edit directs a 19-joint fit on a standing character. */
+  skeleton: (n, inp, ctx) => runMaker("skeleton", n, inp, ctx),
+  localskeleton: (n, inp, ctx) => runMaker("localskeleton", n, inp, ctx),
+  /** Local neural motion generation needs just the saved character. */
+  moveset: (n, inp, ctx) => runMaker("moveset", n, inp, ctx),
   /** A model builds an animated 3D model as code, or adds to a wired one, sees it, and improves it. */
   build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
   /** A model edits keyframes for a GLB. Chromium checks the exported clip. */
@@ -929,10 +939,13 @@ const STEPS = {
  */
 export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]) => [type, async (n, inp = {}, ctx) => {
   // A browser host can supply settings on input wires without running the graph scheduler.
-  if (DESIGN_STEPS.includes(type)) {
+  if (DESIGN_STEPS.includes(type) || GAME_NETWORK_STEPS.includes(type)) {
     const fields = { ...n.fields };
     for (const { f } of SETTING_SPECS[type]) if (f !== "target" && inp[f] != null) fields[f] = inp[f];
     if (type === "artdirector" && inp.prompt != null) fields.prompt = inp.prompt;
+    // Network steps have settings only. Never coerce an incoming object to
+    // a string in deliveredPorts before the settings validator can reject it.
+    if (GAME_NETWORK_STEPS.includes(type)) inp = {};
     n = { ...n, fields };
   }
   // A job that is only picked up was checked when it was sent, and a page that was opened again has no more than its id.

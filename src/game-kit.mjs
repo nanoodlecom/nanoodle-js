@@ -1,6 +1,7 @@
+import { NETWORK_TAG, networkScript, savedNetworks } from "./game-networks.mjs";
 import { assetSurvey } from "./asset-survey.mjs";
 import { spriteKit } from "./sprite-kit.mjs";
-import { stageKit } from "./stage-kit.mjs";
+import { stageKitSource } from "./stage-kit.mjs";
 import { videoKit } from "./video-kit.mjs";
 
 /** The host sends the whole page as base64 in a 100 MB Chromium message.
@@ -100,7 +101,11 @@ export function playKit(playtest, survey) {
     await breathe(); await step(400);
   }
   // The 3D files and videos that the game has shown so far, by their names in window.art.
-  const shown = () => Object.keys(window.art || {}).filter(name => window.kit3d?.drawn.has(window.art[name]) || window.kitVideo?.used.has(name));
+  const shown = () => {
+    const names = Object.keys(window.art || {}).filter(name => window.kit3d?.drawn.has(window.art[name]) || window.kitVideo?.used.has(name));
+    if (window.kitNetwork?.used instanceof Set) for (const kind of window.kitNetwork.used) names.push("kitNetwork." + kind);
+    return names;
+  };
   window.__kit = {
     async info() { await ready(); const g = window.game || {}; return { canvas: canvas() ? [canvas().width, canvas().height] : null, state: state(), plays: (Array.isArray(g.plays) ? g.plays : []).map(p => String(p?.name || "play")), views: ["map", "cast"].filter(() => typeof g.show === "function"), errors }; },
     // The page's own checks, which the game cannot influence: painted, moves by itself, answers the keys.
@@ -174,13 +179,15 @@ function afterDoctype(html) {
  * The page with the kit, or only its wired files under window.art, in front of everything else.
  * videos: name → { width, height, seconds, stills }, for the videos in art. A playtest shows the stills and never gets the files.
  */
-export function gamePage(html, { art = {}, videos = {}, sprites = {}, artInfo = {}, playtest = false, survey = false } = {}) {
+export function gamePage(html, { art = {}, videos = {}, sprites = {}, artInfo = {}, networks = {}, playtest = false, survey = false } = {}) {
   const text = (value) => JSON.stringify(value).replace(/</g, "\\u003c"), clips = videoNames(art).filter((name) => videos[name]);
   const files = text(playtest ? { ...art, ...Object.fromEntries(clips.map((name) => [name, "data:video/mp4;base64," + name])) } : art);
   const facts = Object.fromEntries(clips.map((name) => { const { stills, ...plain } = videos[name]; return [name, playtest ? { ...plain, stills } : plain]; }));
   const info = Object.keys(artInfo).length ? `${KIT_INFO}window.artInfo=${text(artInfo)};</script>` : "";
   const sheets = Object.keys(sprites).length ? `${KIT_SPRITE}(${spriteKit})(${text(sprites)})</script>` : "";
-  const head = `<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true${survey ? ", " + assetSurvey : ""})` : ""}</script>${info}${sheets}${modelNames(art).length ? `<script id="nanoodle-3d">(${stageKit})()</script>` : ""}${clips.length ? `<script id="nanoodle-video">(${videoKit})(${text(facts)})</script>` : ""}`;
+  // An embedded network can push the game's own charset beyond the HTML
+  // sniffing window. Declare UTF-8 before the files in a local download.
+  const head = `${Object.keys(networks).length ? '<meta charset="utf-8">' : ""}<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true${survey ? ", " + assetSurvey : ""})` : ""}</script>${info}${sheets}${networkScript(networks)}${modelNames(art).length ? `<script id="nanoodle-3d">${stageKitSource()}</script>` : ""}${clips.length ? `<script id="nanoodle-video">(${videoKit})(${text(facts)})</script>` : ""}`;
   html = html.replace(/^\ufeff/, ""); // the mark of a text file. Inside a page it would be a character
   const cut = afterDoctype(html);
   return (cut ? html.slice(0, cut) : "<!doctype html>") + head + html.slice(cut);
@@ -188,7 +195,7 @@ export function gamePage(html, { art = {}, videos = {}, sprites = {}, artInfo = 
 
 /** A page from gamePage() taken apart again: what the model wrote, and the files that came with it. */
 export function unpackGame(page) {
-  const head = /<meta http-equiv="Content-Security-Policy" content="[^"]*"><script id="nanoodle-files">window\.art=/.exec(page);
+  const head = /(?:<meta charset="utf-8">)?<meta http-equiv="Content-Security-Policy" content="[^"]*"><script id="nanoodle-files">window\.art=/.exec(page);
   const from = head && head.index + head[0].length, to = head ? page.indexOf(";" + END, from) : -1;
   if (to < 0) return { html: page, art: {} };
   let art = {};
@@ -197,7 +204,13 @@ export function unpackGame(page) {
   let html = page.slice(0, head.index) + page.slice(to + 1 + END.length);
   if (html.startsWith(KIT_INFO, head.index)) html = without(html, KIT_INFO);
   if (html.startsWith(KIT_SPRITE, head.index)) html = without(html, KIT_SPRITE);
+  let networks;
+  if (html.startsWith(NETWORK_TAG, head.index)) {
+    const end = html.indexOf(END, head.index);
+    networks = savedNetworks(html.slice(head.index, end < 0 ? head.index : end));
+    html = without(html, NETWORK_TAG);
+  }
   if (modelNames(art).length) html = without(html, KIT_3D);
   if (videoNames(art).length) html = without(html, KIT_VIDEO);
-  return { html, art };
+  return { html, art, ...(networks && { networks }) };
 }

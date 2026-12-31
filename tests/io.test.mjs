@@ -8,6 +8,50 @@ import { startMockServer, mockOpts, chatJson, PNG_B64 } from "./harness/mock-ser
 const fixture = (name) => fileURLToPath(new URL("./fixtures/" + name, import.meta.url));
 const noNet = { apiKey: "unused", quiet: true };
 
+test("inspection keeps malformed saved values for the caller to validate", () => {
+  const malformed = { toString: "3" };
+  const nodes = [
+    { id: "avatar", type: "lipsync", fields: { model: "avatar", duration: malformed, size: [malformed], aspect: malformed } },
+    { id: "edit", type: "vedit", fields: { duration: [malformed], aspect: malformed, size: malformed } },
+    { id: "crop", type: "resize", fields: { mode: "fill", focusX: malformed, focusY: [malformed] } },
+    { id: "overlay", type: "overlayvideo", fields: { fitInside: malformed, x: malformed, y: [malformed] } },
+    { id: "text", type: "text", fields: { text: malformed } },
+  ];
+  const graph = { nodes, links: [] };
+  for (const source of [graph, JSON.stringify(graph)]) {
+    const wf = Workflow.fromJSON(source, noNet);
+    for (const { id, fields } of nodes) for (const [field, value] of Object.entries(fields)) {
+      const entry = [...wf.settings, ...wf.inputs].find(s => s.nodeId === id && s.field === field);
+      assert.deepEqual(entry.def, value, id + "." + field);
+      assert.deepEqual(wf.graph.nodes.find(n => n.id === id).fields[field], value);
+    }
+  }
+});
+
+test("empty saved lists inherit defaults while zero, false and multi-item lists remain set", () => {
+  for (const [value, expected] of [[[], "50"], [[null], "50"], [[[""]], "50"], [[[]], "50"], [0, 0], [false, false], [["", null], ["", null]]]) {
+    const wf = Workflow.fromJSON({ nodes: [{ id: "n", type: "resize", fields: { focusX: value } }], links: [] }, noNet);
+    assert.deepEqual(wf.settings.find(s => s.key === "n.focusX").def, expected);
+  }
+});
+
+test("a setting override can repair a saved object or list without matching its string form", async () => {
+  const network = (style) => Workflow.fromJSON({
+    nodes: [{ id: "c", type: "collisionnet", fields: { style } }], links: [],
+  }, noNet);
+  const override = (value) => ({ settings: { "c.style": value } });
+  const malformed = { toString: "3" };
+  for (const [saved, bad] of [[malformed, "bad"], [[malformed], "bad"], [["bad"], "bad"], [{}, "[object Object]"]]) {
+    const wf = network(saved);
+    const result = await wf.run({}, override("stone"));
+    assert.equal(JSON.parse(result.nodes.c.out.network).style, "stone");
+    await assert.rejects(wf.run({}, override(bad)), { code: "invalid-setting", nodeId: "c" });
+    await assert.rejects(wf.run(), { code: "invalid-input", nodeId: "c" });
+  }
+  // Repeating a saved scalar leaves validation to the step.
+  await assert.rejects(network("bad").run({}, override("bad")), { code: "invalid-input", nodeId: "c" });
+});
+
 test("input key resolution: custom name, nodeId.field, bare nodeId, label — case-insensitive", async (t) => {
   const srv = await startMockServer();
   t.after(() => srv.close());

@@ -4,7 +4,7 @@
  */
 import { NanoodleError } from "./errors.mjs";
 import { RUN_IF } from "./branches.mjs";
-import { ASSET_STEPS, IMAGE_TRANSITIONS, MOTION_STEPS } from "./io-specs.mjs";
+import { ASSET_STEPS, GAME_NETWORK_STEPS, IMAGE_TRANSITIONS, MOTION_STEPS } from "./io-specs.mjs";
 import { checkDesignLink } from "./atelier/settings.mjs";
 import { directorTarget } from "./values.mjs";
 
@@ -20,6 +20,10 @@ function unlistedKind(source, port) {
 /** The website's words about a wire of the wrong kind into one of these steps, or undefined. `outputs`: those that the list of the source has. */
 export function wrongMotionWire({ from, to }, source, target, outputs) {
   if (to.port === RUN_IF) return undefined;
+  if (GAME_NETWORK_STEPS.includes(target.type)) {
+    const kind = outputs.find(({ name }) => name === from.port)?.type ?? unlistedKind(source, from.port);
+    return kind === "text" ? undefined : "Connect text to this network setting.";
+  }
   if (ASSET_STEPS.includes(target.type) || target.type === "artdirector") {
     const kind = outputs.find(({ name }) => name === from.port)?.type ?? unlistedKind(source, from.port);
     if (to.port === "image") return kind === "image" ? undefined : "Connect a picture to Palette image.";
@@ -31,6 +35,11 @@ export function wrongMotionWire({ from, to }, source, target, outputs) {
     if (to.port === "audio") return kind === "audio" ? undefined : "Connect a voice to Lip Sync 3D.";
     if (/^image\d*$/.test(to.port)) return kind === "image" ? undefined : "Connect a picture to this animation input.";
     return kind === "text" ? undefined : "Connect a text output to this motion setting.";
+  }
+  if (target.type === "skeleton" || target.type === "localskeleton" || target.type === "moveset") {
+    const kind = outputs.find(({ name }) => name === from.port)?.type ?? (source.type === "model3d" && /^model\d+$/.test(from.port) ? "model3d" : unlistedKind(source, from.port));
+    if (to.port === "mesh") return kind === "model3d" ? undefined : "Connect a GLB model to this character input.";
+    return kind === "text" ? undefined : "Connect text to this character setting.";
   }
   if (target.type === "transitionvideo") {
     const video = to.port === "video" || to.port === "video2";

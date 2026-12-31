@@ -5,7 +5,7 @@
 import { normalizeTimeoutMs } from "./deadline.mjs";
 import { coerceDocument } from "./documents.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { ASSET_STEPS, INPUT_SPECS, MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
+import { ASSET_STEPS, GAME_NETWORK_STEPS, INPUT_SPECS, MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
 import { designTarget, targetProblem as designTargetProblem } from "./atelier/settings.mjs";
 import { safeJson } from "./json-depth.mjs";
 import { coerceMediaInput } from "./media.mjs";
@@ -38,7 +38,7 @@ function knownWord(words, value) {
 /** type → Map(field → "text" | "number" | "color" | the words it knows). Other kinds keep whatever the graph stores. */
 const FIELD_KINDS = new Map();
 for (const type of new Set([...Object.keys(INPUT_SPECS), ...Object.keys(SETTING_SPECS), ...Object.keys(UNLISTED_TEXT)])) {
-  if (MOTION_FILMS.includes(type) || type === "transitionvideo") continue; // These steps validate what was saved.
+  if (MOTION_FILMS.includes(type) || GAME_NETWORK_STEPS.includes(type) || type === "transitionvideo") continue; // These steps validate what was saved.
   const kinds = new Map((UNLISTED_TEXT[type] || []).map((field) => [field, "text"]));
   for (const spec of [...(INPUT_SPECS[type] || []), ...(SETTING_SPECS[type] || [])]) {
     const { f, kind } = spec, words = wordsOf(spec);
@@ -125,6 +125,8 @@ export function normalizeFields(node, fields, wired) {
       throw new NanoodleError("node " + node.id + ": Lip Sync 3D needs a number for " + field + ".", { code: "invalid-setting", nodeId: node.id });
     if (node.type === "animated" && kind === "number" && read == null && (isObject(value) || String(value ?? "").trim()))
       throw new NanoodleError("node " + node.id + ": Animated needs a number for " + field + ".", { code: "invalid-setting", nodeId: node.id });
+    if (node.type === "moveset" && kind === "number" && read == null && (isObject(value) || String(value ?? "").trim()))
+      throw new NanoodleError("node " + node.id + ": Moveset needs a number for " + field + ".", { code: "invalid-setting", nodeId: node.id });
     if (read == null && kind !== "text") delete fields[field];
     else fields[field] = read;
   }
@@ -221,8 +223,8 @@ export function settingValueProblem(entry, value, node) {
   if (node?.type === "motiondirector" && entry.field === "target") return targetWord(value) ? null : `setting "${entry.key}": ${targetProblem}`;
   if (value == null) return null;
   if (isObject(value)) return `setting "${entry.key}" expects a scalar — got ${describe(value)}`;
-  const s = String(value).trim();
-  if (s === "" || s === String(node?.fields?.[entry.field] ?? "").trim()) return null;
+  const s = String(value).trim(), stored = node?.fields?.[entry.field];
+  if (s === "" || (!isObject(stored) && s === String(stored ?? "").trim())) return null;
   const shown = JSON.stringify(String(value));
   if (READERS[entry.kind]?.[0](s) === null) {
     return `setting "${entry.key}" expects ${READERS[entry.kind][1]} — got ${shown}`;

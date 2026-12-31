@@ -212,6 +212,25 @@ test("a picture that finished before --timeout-ms ran out is saved", async (t) =
   assert.equal((await readFile(join(cwd, r.report.outputs.Picture))).toString("base64"), PNG_B64);
 });
 
+test("inspect keeps malformed defaults even when a field shadows toString", async (t) => {
+  const value = { toString: "3" };
+  const odd = graphOf([["t", "text", { text: value }], ["a", "lipsync", { duration: value }],
+    ["d", "decide", { model: value }], ["m", "model3d", { model: value }], ["i", "inpaint", { model: value }],
+    ["e", "endpoint", { mode: [value], url: value }]]);
+  const cwd = await cliFolder(t, { "odd.json": odd });
+  const json = await runCli(["inspect", "odd.json", "--json"], { cwd });
+  assert.equal(json.status, 0, json.stderr);
+  const { inputs, settings, outputs } = json.report;
+  assert.deepEqual(inputs.find(i => i.nodeId === "t").def, value);
+  for (const key of ["a.duration", "d.model", "m.model", "i.model", "e.url", "e.mode"]) {
+    assert.deepEqual(settings.find(s => s.key === key).def, key === "e.mode" ? [value] : value, key);
+  }
+  assert.deepEqual(outputs.find(o => o.nodeId === "e").ports, [{ name: "text", type: "text" }]);
+  const text = await runCli(["inspect", "odd.json"], { cwd });
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /default: \{"toString":"3"\}/);
+});
+
 test("inspect --json names a cycle and an unknown step, and a failed one has the same lists, empty", async (t) => {
   const odd = graphOf([["a", "llm", { model: "m" }], ["b", "llm", { model: "m" }], ["c", "from-the-future"]], ["a.text > b.prompt", "b.text > a.prompt"]);
   const cwd = await cliFolder(t, { "odd.json": odd });

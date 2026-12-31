@@ -3,6 +3,7 @@
 import { NanoodleError } from "../src/index.mjs";
 import { mediaOutputKeys } from "../src/engine.mjs";
 import { outputPorts } from "../src/graph.mjs";
+import { GAME_NETWORK_STEPS } from "../src/io-specs.mjs";
 import { mainPort } from "../src/io.mjs";
 import { MediaRef } from "../src/media.mjs";
 import { wiredText } from "../src/values.mjs";
@@ -28,7 +29,7 @@ export function* stepResults(node, result, fetch) {
   if (value == null) return;
   const media = (link) => link && new MediaRef(link, { fetch });
   const text = main.type === "text";
-  yield { port: main.name, value: text ? value : media(value), text, ...(node.type === "artdirector" && { json: true }) };
+  yield { port: main.name, value: text ? value : media(value), text, ...((node.type === "artdirector" || GAME_NETWORK_STEPS.includes(node.type)) && { json: true }) };
   if (node.type === "split") {
     for (const { name: port } of outputPorts(node).slice(1)) yield { port, value: out[port], text: true };
     return;

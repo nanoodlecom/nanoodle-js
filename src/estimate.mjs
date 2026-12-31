@@ -1633,6 +1633,11 @@ function nodeUnitUsd(node, catItem, graph) {
     const none = String(f.rounds ?? "").trim() !== "" && Number(f.rounds) === 0;
     return chatUnitUsd(pricing, (changing ? 0 : EST.gameIn) + (none ? 0 : EST.gameRepairIn), (changing ? 0 : EST.gameOut) + (none ? 0 : EST.gameRepairOut));
   }
+  if (node.type === "skeleton") {
+    guess("one Patchling fit varies with the model, the views and the fitting notes");
+    const notes = knownText(node, graph, "prompt") ?? f.prompt ?? "";
+    return chatUnitUsd(pricing, 1000 + Math.round(String(notes).length / 4), 150);
+  }
   if (node.type === "facerig") {
     guess("Face Rig estimates one placement edit with a view of the face.");
     return chatUnitUsd(pricing, EST.craftLookIn, EST.craftLookOut);

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Workflow } from "../src/index.mjs";
+import { GAME_NETWORKS } from "../src/io-specs.mjs";
 import { readFileOfKind, soundFormat } from "../src/media.mjs";
 
 process.env.NANOODLE_CHROME_NO_SANDBOX ??= "1"; // no page of a model runs here
@@ -36,7 +37,8 @@ test("a file on the user's own network is read as what its port takes", async (t
   t.after(() => { if (chrome === undefined) delete process.env.NANOODLE_CHROME; else process.env.NANOODLE_CHROME = chrome; });
   const link = "http://192.168.1.5/file", START = { "image/png": PNG, "audio/mpeg": "ID3\x04\0\0\0\0\0\0", "video/mp4": "\0\0\0\x18ftypmp42", "model/gltf-binary": "glTF\x02\0\0\0\x0c\0\0\0" };
   for (const [type, port, input, out, mime] of [["game", "image", "upload", "image", "image/png"], ["game", "audio", "aupload", "audio", "audio/mpeg"], ["game", "vid1", "vupload", "video", "video/mp4"],
-    ["game", "mesh", "mupload", "model", "model/gltf-binary"], ["build3d", "mesh", "mupload", "model", "model/gltf-binary"], ["animated", "mesh", "mupload", "model", "model/gltf-binary"], ["game", "game", "text", "text", "text/html"]]) {
+    ["game", "mesh", "mupload", "model", "model/gltf-binary"], ["build3d", "mesh", "mupload", "model", "model/gltf-binary"],
+    ["skeleton", "mesh", "mupload", "model", "model/gltf-binary"], ["localskeleton", "mesh", "mupload", "model", "model/gltf-binary"], ["animated", "mesh", "mupload", "model", "model/gltf-binary"], ["moveset", "mesh", "mupload", "model", "model/gltf-binary"], ["game", "game", "text", "text", "text/html"]]) {
     const asked = [];
     const wf = Workflow.fromJSON({ nodes: [{ id: "f", type: input, fields: { [out]: link } }, { id: "g", type, fields: { model: "m", prompt: "p", onError: "skip" } }], links: [{ id: "1", from: { node: "f", port: out }, to: { node: "g", port } }] },
       { apiKey: "k", fetch: async (url, { method = "GET" } = {}) => { asked.push(`${method} ${url}`); return new Response(START[mime], { headers: { "content-type": mime } }); } });
@@ -156,7 +158,7 @@ test("no local step opens it either", async () => {
 test("every port that takes a file checks who wrote the link", async () => {
   const model = "data:model/gltf-binary;base64," + readFileSync(new URL("../conformance/cases/media/fixtures/jaw.glb", import.meta.url)).toString("base64");
   const kind = (port) => /audio/.test(port) ? "audio" : /vid|clip/.test(port) ? "video" : "image";
-  const file = { audio: SOUND, video: "data:video/mp4;base64,AAAAGGZ0eXBtcDQy", image: PNG_URL }, TEXT = ["a", "b", "text", "document", "multi_prompt", "keyframes", "element_list"];
+  const file = { audio: SOUND, video: "data:video/mp4;base64,AAAAGGZ0eXBtcDQy", image: PNG_URL }, TEXT = ["a", "b", "text", "document", "multi_prompt", "keyframes", "element_list", ...Object.keys(GAME_NETWORKS)];
   const fields = { model: "m", prompt: "p", text: "a.b", width: "10", q: "?", question: "?" };
   const catalog = { model3d: [{ id: "m", supported_parameters: { parameters: { texture_image_url: {} } } }], audio: [{ id: "m", supported_parameters: { image_url: {}, video_url: {} } }] };
   for (const [type, { inputPorts, inputPortFamilies }] of Object.entries(NODES)) {
@@ -177,9 +179,9 @@ test("every port that takes a file checks who wrote the link", async () => {
         assert.deepEqual(opened, [], `${type}.${port}`);
         codes.push(code);
       }
-      // Endpoints cannot output a 3D model. Its wire is refused even earlier.
-      const refusal = ["animated", "facerig", "lipsync3d"].includes(type) && port === "mesh" ? "invalid-target-port" : "download";
-      assert.ok(codes.includes(refusal), `${type}.${port}: ${codes}`);
+      // An endpoint has no model3d output. These ports reject its wire before any download.
+      if ((["animated", "facerig", "lipsync3d"].includes(type) && port === "mesh") || type === "skeleton" || type === "localskeleton" || type === "moveset") assert.deepEqual(codes, ["invalid-target-port", "invalid-target-port"]);
+      else assert.ok(codes.includes("download"), `${type}.${port}: ${codes}`);
     }
   }
 });

@@ -10,7 +10,7 @@ import { DEFAULT_MAX_CONCURRENCY, executeGraph, isMediaValue, noFile, TEXT_PORT,
 import { inBrowserPage } from "./browser-host.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { headless } from "./ffmpeg.mjs";
-import { MOTION_STEPS } from "./io-specs.mjs";
+import { GAME_NETWORK_STEPS, MOTION_STEPS } from "./io-specs.mjs";
 import { DESIGN_STEPS } from "./atelier/settings.mjs";
 import { hasTimes } from "./lettering.mjs";
 import { isLocalLink } from "./local-link.mjs";
@@ -120,7 +120,7 @@ const CHECKED_LATER = {
     refaudio: ["tvideo", "ivideo", "vedit"], presenter_audio: ["tvideo", "vedit"], guest_audio: ["tvideo", "vedit"],
   },
   vupload: { video: ["trimvideo", "transitionvideo", "overlayvideo", "extractaudio", "vframes", "vlettering"], top: ["overlayvideo"], vid: ["game"] },
-  mupload: { mesh: ["game", "build3d", "animated", "facerig", "lipsync3d"] },
+  mupload: { mesh: ["skeleton", "localskeleton", "moveset", "game", "build3d", "animated", "facerig", "lipsync3d"] },
 };
 
 /** Does this file only feed such steps? */
@@ -522,7 +522,7 @@ export class Workflow {
     // the other fields for a film, which may stand behind steps that cost money. The other steps named here are free, and
     // what they cannot do is certain. So is a blank text for every step.
     const bringsEarly = (n) => {
-      const wires = fieldWires(n), looksAhead = ["vlettering", "transitionvideo", ...MOTION_STEPS, ...DESIGN_STEPS, "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
+      const wires = fieldWires(n), looksAhead = ["vlettering", "transitionvideo", ...MOTION_STEPS, ...DESIGN_STEPS, ...GAME_NETWORK_STEPS, "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
       const early = wires.filter(({ to: { port } }) => looksAhead || mayMisread(n.type, port) || broughtTo(port, wires, textOf)?.trim() === "");
       const brought = forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
       return Object.hasOwn(brought, "frames") ? withWiredFrames(n, brought, outbound.get(n.id)) : brought; // a "0" beside a wire from frame5 is 5

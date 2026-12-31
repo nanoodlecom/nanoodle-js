@@ -19,7 +19,31 @@ export const GAME_ROUNDS_MAX = 8;
 /** Mends a hunk that no longer fits its place. It gets a few lines, never the whole job. */
 export const GAME_REPAIR_MODEL = "tencent/hy4-flash";
 
-const CONTRACT = `HOW THE PAGE MUST WORK
+// The host has already built the character and injected the renderer.
+// The normal drawing brief leads some models to implement a second engine.
+const characterBrief = (file) => `Write a compact, complete browser game for the existing Nanoodle 3D engine. The page already has window.kit3d and window.art before your one script runs. They are real, required and ready. Never define, replace or simulate either. Load the supplied character once and animate its existing clips. Make the scenery and other objects with kit3d.build. Give the game a clear goal, feedback, an ending and real playtests.
+
+Use these declarations once at the top of the script.
+const k = window.kit3d, hero = k.model(window.art.${file}), view = k.view(960,540,{antialias:false});
+const {group, box, ball, tube, lathe, extrude, pipe, ring, mesh} = k.build;
+const ctx = document.getElementById("game").getContext("2d");
+
+Adapt this draw function to your scene.
+const tree = (x) => group({at:[x,0,-2]}, tube(.09,.14,2,{color:"#844529"},{at:[0,1,0]}),ball(.8,{color:"#569344"},{at:[0,2,0]}));
+const ground = k.make(group({}, box([24,.2,5],{color:"#bc814b"},{at:[6,-.1,0]}),tree(1),tree(4)));
+const item = k.make(group({}, ball(.22,{color:"#ffcc25"},{at:[0,.22,0]})));
+function paint(x,clip,seconds,previous) {
+  ctx.drawImage(view.draw({eye:[x,2,5],look:[x,1,0],things:[
+    {model:ground}, {model:item,at:[3,0,0]}, {model:hero,at:[x,0,0],scale:1.7/hero.size[1],turn:90,clip,time:seconds,from: previous,blend: Math.min(1, seconds / 0.13)}
+  ]}),0,0);
+}
+Every model in things must come from k.make or k.model. Never put raw shapes or functions there. Draw decorative sparks and text in 2D on ctx after copying the view. Always give box its dimensions as one array [width,height,depth]. Group raw parts, then call k.make once at the outermost level. Never pass a finished model into group. Put each k.make result directly in things as {model:item,at:[3,0,0]}. Use the real hero in title, play and cast views. Keep it visible. Use a few suitable moves. Measure the world in metres. Advance the clip clock by dt seconds every frame. Restart the clip clock at zero only when the move changes or a new strike starts. When changing moves, save that actor's last {clip,time} as previous. Keep it fixed during the short blend. Clear it after 0.13 seconds to avoid blending again when a loop wraps. Begin without a previous pose. Let each strike finish. Keep an idle clock running on the title.
+Check displacement in metres against speed and elapsed time. Adapt the rightward movement test to your speed and direction. Begin every play with Enter. A key hold ends with a release and one extra frame, so check movement or the previously recorded stride when the actor returns to Idle. Support a tap anywhere to start or restart and simultaneous touch controls during play.
+The game and every play must work from frame one. Supply at least four plays. Each check returns true for success or a message on failure. Use exactly "win" as the winning play's name. Its first keys on the title screen must include Enter. Here is a simple example to adapt.
+{ name:"win", seconds:30, steps:(s,i)=>s.scene==="title"?["Enter"]:s.scene==="play"?["ArrowRight","Space"]:null, check:(a,b)=>b.scene==="won"||"goal missed" }
+Keep the code short enough to finish.`;
+
+const contract = (file) => `HOW THE PAGE MUST WORK
 1. One HTML document with everything inline. No network, libraries, web fonts, storage, alert or prompt.
 2. One <canvas id="game" width="960" height="540">. CSS scales it to fit the window and keeps its shape. Draw everything on it. Text is at least 16 px.
 3. Arrow keys and WASD move, Space is the main action, Enter starts and restarts. Touch also works. Text never touches other text, a picture or the edge of its box: measure it with measureText first, also in show().
@@ -29,11 +53,13 @@ const CONTRACT = `HOW THE PAGE MUST WORK
      state(),     // plain JSON: { scene: "title" | "play" | "won" | "lost", player: { x, y, ... }, ... } with everything the plays need
      show(name),  // stops the loop and draws one picture that fills the canvas.
                   // "map": the whole world, scaled to fit, using the game's own drawing code.
-                  // "cast": every character, creature and moving object, one labelled row each, with the frames of each animation side by side.
+                  // "cast": every character, creature and moving object, one labelled row each, with ${file ? "a few representative poses" : "the frames of each animation"} side by side.
      plays: [     // 4 to 6 scripted playtests. Each runs on a freshly loaded page with a virtual clock and a fixed random seed.
-       { name: "walls stop the player", steps: [["tap","Enter"],["ArrowRight",800],["wait",300],["ArrowUp+Space",200]],
+${file ? `       { name: "move right at 3 m/s", steps: [["tap","Enter"],["ArrowRight",500]],
+         check: (a,b) => (b.player.x-a.player.x > 1 && b.player.x-a.player.x < 2) || "expected 1.5 m right" },
+       // Also test a boundary, an action, a loss and a win like the example above.` : `       { name: "walls stop the player", steps: [["tap","Enter"],["ArrowRight",800],["wait",300],["ArrowUp+Space",200]],
          check: (before, after) => after.player.x < 400 || "walked through the wall, x = " + after.player.x },
-       { name: "win", seconds: 240, steps: (state, tick) => ["ArrowRight"], check: (before, after) => after.scene === "won" || "stuck at ..." }
+       { name: "win", seconds: 240, steps: (state, tick) => ["ArrowRight"], check: (before, after) => after.scene === "won" || "stuck at ..." }`}
      ]
    };
    Each play may take up to 300 seconds of game time. Steps are holds [keys, milliseconds], ["tap", key], ["wait", ms] or ["click", x, y] in canvas pixels.
@@ -42,9 +68,11 @@ const CONTRACT = `HOW THE PAGE MUST WORK
    One play named "win" must use an autopilot that starts on the title screen and really wins by pressing keys. Its key presses are recorded and replayed without it, so it cannot touch the game's variables. Give it path finding over the map if it needs to steer.
    Also test movement, a wall or edge, the main action and a way to lose.`;
 
-const BUILD = `You build small, finished browser games and do the whole job yourself. Plan the world as real map data. Draw the terrain, characters and objects in code, with a consistent style, light and depth. Animate them with real poses: legs that step, bodies that lean, squash and settle, water and plants that move. Then write the rules, the feedback and the ending, and scripted plays that prove it works.
+const STANDARD_BRIEF = `You build small, finished browser games and do the whole job yourself. Plan the world as real map data. Draw the terrain, characters and objects in code, with a consistent style, light and depth. Animate them with real poses: legs that step, bodies that lean, squash and settle, water and plants that move. Then write the rules, the feedback and the ending, and scripted plays that prove it works.`;
 
-${CONTRACT}
+const build = (file) => `${file ? characterBrief(file) : STANDARD_BRIEF}
+
+${contract(file)}
 
 Reply with the complete page in one \`\`\`html block and nothing after it.`;
 
@@ -62,18 +90,18 @@ const CHECKS = {
   winnable: "the recorded keys of the win play win again on a fresh page",
 };
 
-const KIT_3D = `3D KIT
+const kit3dNote = (file) => `3D KIT
 The page already has window.kit3d. Draw the world in 3D with it and copy its picture onto the canvas. Text, bars and buttons go on top in 2D.
-  const hero = kit3d.model(art.model);      // { size: [w, h, d], min, max, clips: [{ name, seconds, loop }] }. Read each file once
-  kit3d.bounds(hero, { clip: "walk", time: seconds })      // local pose min, max, size. Sample sparingly for reach and hitboxes
+  const hero = kit3d.model(art.${file || "model"});      // { size: [w, h, d], min, max, clips: [{ name, seconds, loop }] }. Read each file once
+  kit3d.bounds(hero, { clip: "${file ? "Walk" : "walk"}", time: seconds })      // local pose min, max, size. Sample sparingly for reach and hitboxes
   const view = kit3d.view(960, 540);      // one for the whole game
-  ctx.drawImage(view.draw({ eye: [x, y, z], look: [x, y, z], fov: 45, sky: ["#top", "#bottom"], sun: { from: [4, 7, 5], color: "#fff1dc", power: 2.2 }, light: ["#from above", "#from below"],
-    fog: { color: "#hex", near, far }, shadowSize: 20,      // how far around look shadows reach
-    things: [{ model: hero, at: [x, y, z], turn: degrees, scale: 1, clip: "walk", time: seconds, from: { clip: "idle", time }, blend: 0..1, tint: "#hex", alpha: 1, hide: false }] }), 0, 0);
+  ctx.drawImage(view.draw({ eye: [0, 2, 5], look: [0, 1, 0], fov: 45, sky: ["#9bd7ef", "#ffefd6"], sun: { from: [4, 7, 5], color: "#fff1dc", power: 2.2 }, light: ["#fafafa", "#77718a"],
+    fog: { color: "#ffefd6", near: 14, far: 36 }, shadowSize: 20,      // how far around look shadows reach
+    things: [{ model: hero, at: [x, y, z], turn: 90, scale: 1, clip: "${file ? "Walk" : "walk"}", time: seconds, from: { clip: "${file ? "Idle" : "idle"}", time: 0 }, blend: 0.6, tint: "#ffffff", alpha: 1, hide: false }] }), 0, 0);
   view.project([x, y, z])      // [x, y, in front of the camera] on the canvas after the last draw, for labels and bars
   kit3d.make(root, clips)      // a new model out of solids: ground, trees, walls, coins, enemies
-y is up. turn: 0 faces +z and turn: 90 faces +x, so a thing that moves by (dx, dz) has turn = Math.atan2(dx, dz) * 180 / Math.PI. from and blend fade from one clip into the next: raise blend from 0 to 1 in about 0.2 s.
-Give things the size they need with scale, from model.size. Build everything that stands still as one model, and use one model for all things that look the same. At most 60 things and 150000 triangles in a picture.
+Use the actual clip names listed for each model. Colors are six-digit hex strings. The two light colors come from above and below. y is up. turn: 0 faces +z and turn: 90 faces +x, so a thing that moves by (dx, dz) has turn = Math.atan2(dx, dz) * 180 / Math.PI. from and blend fade from one clip into the next: raise blend from 0 to 1 in about 0.2 s.
+Give things the size they need with scale, from model.size. ${file ? "Place each finished model in things. Reuse one model for many copies." : "Build everything that stands still as one model, and use one model for all things that look the same."} At most 60 things and 150000 triangles in a picture.
 The hero stays inside the picture everywhere, also next to walls and in corners: if the camera has to stop, look still follows the hero.
 Never lose the hero behind something: when a wall, a roof or a tall thing stands between the camera and the hero, raise or turn the camera, or draw that thing with alpha 0.3. For that it has to be a model of its own.
 The playtest measures both, so state().player has the hero's x, y and z in the world.
@@ -91,8 +119,8 @@ export function gamePageOf(reply) {
 }
 
 /** Play a page and say what holds. `play` is the host's. seen(label, picture) hears of each picture as it comes in. */
-export async function playtestGame(play, html, { art = {}, videos = {}, sprites = {}, artInfo = {}, speech, signal, seen } = {}) {
-  const page = gamePage(html, { art, videos, sprites, artInfo, playtest: true });
+export async function playtestGame(play, html, { art = {}, videos = {}, sprites = {}, artInfo = {}, networks = {}, speech, signal, seen } = {}) {
+  const page = gamePage(html, { art, videos, sprites, artInfo, networks, playtest: true });
   let gone = "";
   const call = async (method, ...args) => {
     signal?.throwIfAborted();
@@ -126,6 +154,10 @@ export async function playtestGame(play, html, { art = {}, videos = {}, sprites 
     : "art.audio is there and no playtest heard it: play it in a loop after the first key press");
   for (const name of modelNames(art)) if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes(name))) errors.push(`art.${name} is there and no playtest saw it: draw it with kit3d`);
   for (const name of videoNames(art)) if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes(name))) errors.push(`art.${name} is there and no playtest saw it: show it with kitVideo(art.${name}) and draw its picture`);
+  for (const kind of Object.keys(networks)) {
+    if (!basics.failed && ![basics, ...plays].some((r) => r.shown?.includes("kitNetwork." + kind)))
+      errors.push(`no playtest used kitNetwork.${kind}: use it in gameplay and add a play that reaches it`);
+  }
   const part = (share, name) => `for ${Math.round(share * 100)}% of the play "${name}"`;
   for (const p of plays) {
     if (p.lost > .1) errors.push(`the hero was outside the picture ${part(p.lost, p.name)}. Point the camera's look at the hero, and check it at every wall and corner of the world`);
@@ -159,12 +191,12 @@ function pictures(result, max = 9) {
   return all.length > max ? [...all.slice(0, max - 2), ...all.slice(-2)] : all;
 }
 
-const fixGoal = (brief, files, result, trouble, wish, playtest) => `This page is a game made for the brief below. It was played in a real browser. ${wish ? "Make the requested change." : "Improve it."}
+const fixGoal = (brief, files, result, trouble, wish, playtest, file) => `This page is a game made for the brief below. It was played in a real browser. ${wish ? "Make the requested change." : "Improve it."}
 
 BRIEF
 ${brief}${files}
 
-${CONTRACT}
+${contract(file)}
 
 PLAYTEST
 ${withoutMedia(gameReport(result))}${result.plays.filter((p) => !p.ok && p.after).map((p) => `\nstate after "${withoutMedia(p.name)}": ${withoutMedia(JSON.stringify(p.after)).slice(0, 700)}`).join("")}${trouble}
@@ -215,7 +247,7 @@ ${withoutMedia(missed.join("\n"))}`;
  * @param {string} [job.start] a finished page to change instead of building one
  * @param {Record<string, string>} [job.art] name → data: URL, for the page
  * @param {Record<string, string>} [job.images] new pictures prepared for the model, by name in art
- * @param {{ words: string, look: string | null, face?: boolean, speech?: boolean }} [job.three] what the 3D models in art hold. The page then has the 3D kit
+ * @param {{ words: string, look: string | null, moveset?: string, face?: boolean, speech?: boolean }} [job.three] what the 3D models in art hold. The page then has the 3D kit
  * @param {Record<string, { width: number, height: number, seconds: number, sound?: boolean, stills: string[] }>} [job.videos] what the videos in art are. The page then has the video kit
  * @param {Record<string, string|Array<[string,string]>>} [job.clips] previews by name in art
  * @param {(info: object) => void} [job.live] hears how it is coming along (live.mjs)
@@ -225,7 +257,7 @@ ${withoutMedia(missed.join("\n"))}`;
  * @param {(html: string, method: string, args: any[]) => Promise<any>} job.play
  * @param {() => Promise<object>} job.patchling
  */
-export async function buildGame({ brief, start, art = {}, images = {}, three = null, videos = {}, clips = {}, rounds = GAME_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, live: tell, signal }) {
+export async function buildGame({ brief, start, art = {}, images = {}, three = null, videos = {}, clips = {}, networks = {}, rounds = GAME_ROUNDS, sees = true, chat: send, play, patchling, progress = () => {}, live: tell, signal }) {
   const changing = !!start, live = liveReport(tell, "game", { signal });
   // A playtest can echo the whole character via pictures, names, errors or
   // state. A face rig has a closed set of public controls and yes/no checks.
@@ -233,7 +265,7 @@ export async function buildGame({ brief, start, art = {}, images = {}, three = n
   const feedback = (r) => three?.face ? {
     checks: Object.fromEntries(Object.keys(CHECKS).map(k => [k, r.checks[k] === true])), plays: [], errors: [],
   } : r;
-  const { sprites, artInfo, forCall } = await gameReferences({ art, images, three, videos, clips, sees, play, signal, kit3d: KIT_3D });
+  const { sprites, artInfo, forCall } = await gameReferences({ art, images, three, videos, clips, networks, sees, play, signal, kit3d: kit3dNote(three?.moveset) });
   const chat = (...request) => send(...request).catch((error) => {
     if (error?.code === "empty-result") error.message = EMPTY; // it keeps what the error knows about the bill
     throw error;
@@ -243,12 +275,12 @@ export async function buildGame({ brief, start, art = {}, images = {}, three = n
     progress("building the game…"); live.stage("write");
     const { text: files, urls: look } = forCall("build");
     const text = "BRIEF\n" + brief + files;
-    const reply = await chat([{ role: "system", content: BUILD }, { role: "user", content: look.length
+    const reply = await chat([{ role: "system", content: build(three?.moveset) }, { role: "user", content: look.length
       ? [{ type: "text", text }, ...look.map((url) => ({ type: "image_url", image_url: { url } }))] : text }], undefined, live.text);
     html = gamePageOf(reply);
     if (!html) throw new NanoodleError(reply.trim() ? "the model answered without a page. Choose a model that builds games on its own" : EMPTY, { code: "empty-result" });
   }
-  const test = (page) => playtestGame(play, page, { art, videos, sprites, artInfo, speech: three?.speech, signal, seen: live.picture });
+  const test = (page) => playtestGame(play, page, { art, videos, sprites, artInfo, networks, speech: three?.speech, signal, seen: live.picture });
   progress("playing it…"); live.stage("look");
   let best = { html, result: await test(html) }, trouble = "", wish = changing ? brief : "";
   // Without the browser no repair can be checked, so none is paid for.
@@ -269,7 +301,7 @@ export async function buildGame({ brief, start, art = {}, images = {}, three = n
     try {
       if (showPlay && best.result.sheet === undefined) best.result.sheet = await previewSheet(play, pictures(best.result), signal);
       const { text: files, urls, playtest } = forCall(wish ? "change" : "repair", best.result.sheet);
-      const goal = fixGoal(changing ? "Keep the game as it is, except for the requested change." : brief, files + source.note, feedback(best.result), trouble, wish, playtest);
+      const goal = fixGoal(changing ? "Keep the game as it is, except for the requested change." : brief, files + source.note, feedback(best.result), trouble, wish, playtest, three?.moveset);
       diff = await generateDiff(buildEnvironment({ "index.html": source.text }), goal,
         { model: "game", apiKey: "host", callLlm: ask(), signal, images: patchPictures(urls) });
     } catch (error) {

@@ -112,7 +112,7 @@ npx nanoodle run noodle-graph.json --input "Text=A ramen shop on a rainy night, 
 | `--out DIR` | Where files go. Default `./noodle-out`. Nothing is ever overwritten. |
 | `--save-step ID` | Also keep the results of a step in the middle. |
 | `--json` | No progress lines, just the report. |
-| `--env-file FILE` | Read `NANOGPT_API_KEY` from a `.env` file. |
+| `--env-file FILE` | Read `NANOGPT_API_KEY` from a `.env` file. Use `npx nanoodle -- run graph.json --env-file .env` so only Nanoodle reads the file. |
 | `--timeout-ms N` | Stop after this time. |
 | `--catalog FILE` | A saved list of models, for better checks and for settings that only some models take. |
 
@@ -280,9 +280,9 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | runs | node types |
 |---|---|
 | local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, compare, comment |
-| local 3D rendering and game assets | slice-3d, sprite-stack-render, render3d, lipsync3d, spellforge, livingworlds |
-| local media† | resize, vframes, combine, soundtrack, trim, trimvideo, overlayvideo, extractaudio, mixaudio |
-| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, animated¶, facerig¶, artdirector (one design edit), motiondirector (edits the plan for an animation or transition) |
+| local 3D rendering and game assets | slice-3d, sprite-stack-render, render3d, lipsync3d, spellforge, livingworlds, collisionnet, effectsnet, steeringnet |
+| local media† | localskeleton, moveset, resize, vframes, combine, soundtrack, trim, trimvideo, overlayvideo, extractaudio, mixaudio |
+| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, animated¶, skeleton, facerig¶, artdirector (one design edit), motiondirector (edits the plan for an animation or transition) |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
@@ -309,6 +309,12 @@ for that answer.
   have [ports for those](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#what-a-3d-job-returns).
 - § **cleanvoice**, **splitsong** (a song into voice, drums, bass and more) and **videosound** (a clip
   gets the sounds you describe) need a public `http(s)` link to the sound or video.
+- **localskeleton** fits a static standing humanoid GLB in the browser. A bundled model writes
+  a Patchling edit from the measurements and short notes such as `lower wrists 2 points` or
+  `wrists=41`. Check the joint sheet before animating. For a chat or vision model, choose
+  **skeleton** instead. Each run of **skeleton** uses one model request. **moveset** runs
+  locally on its saved rig. Pick a pack or list clips such as `Idle, Walk, Jump, Punch, Flinch`.
+  Connect the resulting GLB to Game. All three steps use Chromium. See the [catalog](docs/SPEC-engine.md#skeleton-and-moveset).
 - ¶ **game, draw2d, build3d:** a chat model writes a browser game, a drawing or a 3D model as code.
   The step runs it in Chromium and lets the model improve it. See below.
 - ¶ **animated** adds a motion clip to a GLB. A chat model edits keyframes with Patchling.
@@ -368,6 +374,49 @@ See [asset references](docs/DESIGN.md#asset-references) for the fields and fallb
 Wire 3D models (GLB files) into `mesh`, `mesh2` and so on for a 3D game. It uses their
 animations. Wire videos into `vid1`, `vid2` and so on: behind the title, as a cutscene, or on a
 screen in the game's world. That needs `ffmpeg`.
+
+### Connect a Game network
+
+Each of these steps makes a small recipe on your device. Wire its `network` output
+to the matching Game input. Try one on its own or connect all three.
+
+| Step | Game input | Style | Use it for |
+| --- | --- | --- | --- |
+| Collision Network (`collisionnet`) | `collision` | rubber, stone, gel | Circle and box contacts, bounce, friction and squash |
+| Effects Network (`effectsnet`) | `effects` | sparks, dust, bloom | A directional impact or a radial pickup burst |
+| Steering Network (`steeringnet`) | `steering` | seek, orbit, evade | An opponent, a companion or a fleeing animal |
+
+The first style in each row is the default. Choose a strength from 0 to 100
+and a seed from 0 to 9999. The Network steps are free. Game still calls the
+selected chat model to build or edit a game. It tries the resulting page in
+Chromium and reports any wired method the plays missed. The downloaded HTML
+contains the selected ParticleGAN generators and runs offline.
+
+To try the runtime in a browser project without building a game, use the same
+recipes with `gameKit`. The resulting methods also live on `window.kitNetwork`
+inside Game. Positions are in game units and time is in seconds.
+
+```js
+import { gameNetwork, gameKit } from "nanoodle/browser";
+
+const kit = gameKit({
+  collision: gameNetwork("collisionnet", { style: "rubber", seed: 18 }).network,
+  effects: gameNetwork("effectsnet", { style: "sparks" }).network,
+});
+const ball = { x: 30, y: 50, r: 10, vx: 150, vy: 0 };
+const bumper = { x: 59, y: 50, r: 20, mass: 0 };
+const hit = kit.collision(ball, bumper);
+if (hit) Object.assign(ball, hit.a);
+const burst = hit?.impulse > 0 ? kit.effects(hit) : [];
+```
+
+To save a game you wrote, import `gamePage` from `nanoodle/browser` and call
+`gamePage(html, { networks: recipes })`. Pass trusted, self-contained HTML and the
+same recipe strings you would pass to `gameKit`. Save the returned string as an
+HTML file. Your scripts can call the selected methods on `window.kitNetwork` offline.
+
+See [Game networks](docs/SPEC-engine.md#game-networks) for the inputs, effects
+and movement controls.
 
 ### Draw a sprite sheet or build a 3D model
 
@@ -579,8 +628,16 @@ Import `Workflow` from `nanoodle/browser` in a web page and pass the saved graph
 `Workflow.fromJSON(graph)`. Call `await workflow.run()` as in the library quickstart.
 Keep the package’s renderer assets next to their modules when bundling.
 
-The page can draw pictures with canvas, decode sound with Web Audio and playtest
-Game, Draw 2D, Build 3D and Animated in sandboxed frames. Rendering 3D scenes needs WebGL 2.
+The page can draw pictures with canvas, decode sound with Web Audio and run
+Game, Draw 2D, Build 3D, Animated, Skeleton, Local Skeleton and Moveset in sandboxed frames.
+Rendering 3D scenes needs WebGL 2. Skeleton asks a chat model for a fit. Local Skeleton and
+Moveset run without an API key, including in the browser package.
+For a Build 3D input, ask for a standing humanoid with feet apart, hands clear
+of the waist, no base and `clips: {}`. Connect its model to Local Skeleton and
+send the rig to Moveset. Connect the animated GLB to Game.
+For a mixed set, use `All, Walk@3, Kick@7` in Moveset's Clips field. Walk uses
+take 3, Kick uses take 7 and the rest use the card's take (1 to 8). Game can still
+ask for `Walk` and `Kick`. Use `All` with take 0 to export all 192 performances.
 Use a secure context and a browser with WebCodecs support for your video.
 For browser editing, prefer H.264 video with AAC audio in an MP4 file.
 Combine and Soundtrack can fall back to MediaRecorder for other playable clips.

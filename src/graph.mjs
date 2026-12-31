@@ -1,5 +1,5 @@
 import { NanoodleError } from "./errors.mjs";
-import { ASSET_STEPS, INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
+import { ASSET_STEPS, GAME_NETWORKS, INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { RUN_IF, planBranches, takesRunIf } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
@@ -93,9 +93,11 @@ export function wiredFramesFloor(graph, nodeId) {
   for (const l of (graph && graph.links) || []) {
     if (l.from.node !== nodeId) continue;
     const port = String(l.from.port);
-    if (FRAME_PORT_RE.test(port)) floor = Math.max(floor, Number(port.slice(5)));
+    // Inspection retains broken wires for repair. Only real ports set a minimum.
+    const index = FRAME_PORT_RE.test(port) ? Number(port.slice(5)) : 0;
+    if (index <= MAX_FRAMES) floor = Math.max(floor, index);
   }
-  return Math.min(floor, MAX_FRAMES);
+  return floor;
 }
 
 /**
@@ -121,8 +123,14 @@ export const NODE_TYPES = {
   split:   { title: "Split text",      inputs: ["text"], outputs: [], local: true }, // an output for each of its names (outputPorts)
   compare: { title: "Compare",         inputs: ["text"], outputs: [{ name: "yes", type: "text" }, { name: "no", type: "text" }], local: true }, // the text comes out of one of the two
   llm:     { title: "LLM",             inputs: ["audio", "video", "document"], outputs: [{ name: "text", type: "text" }], network: true },
-  game:    { title: "Game",            inputs: ["game", "audio"], outputs: [{ name: "game", type: "game" }, { name: "image", type: "image" }, { name: "map", type: "image" }, { name: "cast", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … pictures to use (EDIT_IMG_RE), mesh, mesh2, … 3D models (MESH_PORT_RE), vid1, vid2, … videos (VID_PORT_RE)
+  collisionnet: { title: "Collision Network", inputs: [], outputs: [{ name: "network", type: "text" }], local: true },
+  effectsnet: { title: "Effects Network", inputs: [], outputs: [{ name: "network", type: "text" }], local: true },
+  steeringnet: { title: "Steering Network", inputs: [], outputs: [{ name: "network", type: "text" }], local: true },
+  game:    { title: "Game",            inputs: ["game", "audio", "collision", "effects", "steering"], outputs: [{ name: "game", type: "game" }, { name: "image", type: "image" }, { name: "map", type: "image" }, { name: "cast", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … pictures to use (EDIT_IMG_RE), mesh, mesh2, … 3D models (MESH_PORT_RE), vid1, vid2, … videos (VID_PORT_RE)
   draw2d:  { title: "Draw 2D",         inputs: ["drawing"], outputs: [{ name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "layout", type: "text" }, { name: "report", type: "text" }], network: true }, // image, image2, … what it should look like (EDIT_IMG_RE)
+  skeleton: { title: "Skeleton",       inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], network: true },
+  localskeleton: { title: "Local Skeleton", inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], local: true },
+  moveset: { title: "Moveset",         inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], local: true },
   build3d: { title: "Build 3D",        inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … what it should look like (EDIT_IMG_RE)
   artdirector: { title: "Art Director", inputs: [], outputs: [{ name: "plan", type: "text" }], network: true },
   spellforge: { title: "Spell Forge", inputs: ["image"], outputs: [{ name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "layout", type: "text" }, { name: "plan", type: "text" }, { name: "report", type: "text" }], local: true },
@@ -274,6 +282,11 @@ export function wireIssue({ from, to }, byId) {
   if (!target.unknown && !isTargetPort(target, to.port)) {
     return { code: "invalid-target-port", message: `Node "${dst}" has no input port "${to.port || "(missing)"}". Reconnect its wire from node "${src}".` };
   }
+  if (!source.unknown && target.type === "game" && Object.hasOwn(GAME_NETWORKS, to.port)) {
+    const step = GAME_NETWORKS[to.port];
+    if (source.type !== step || from.port !== "network")
+      return { code: "invalid-target-port", message: `${wire}: ${to.port} takes only the network output of ${NODE_TYPES[step].title}` };
+  }
   const wrong = !source.unknown && !target.unknown && wrongMotionWire({ from, to }, source, target, outputPorts(source));
   if (wrong) return { code: "invalid-target-port", message: `${wire}: ${wrong}` };
   // Anywhere else the file would go out as megabytes of base64 in a paid prompt.
@@ -342,6 +355,14 @@ export function assertNodeRecord(node, index) {
   if (issue) throw new NanoodleError(`node at position ${index + 1} ${issue}`, { code: "invalid-node-record" });
 }
 
+// Inspection may read a model or route hint from malformed JSON. Preserve
+// ordinary list coercion but never call a saved object's own toString.
+// Only the hint uses this copy. The original field stays available for repair.
+export function inspectionHint(value) {
+  if (Array.isArray(value)) return value.map(inspectionHint);
+  return value !== null && typeof value === "object" ? "[object Object]" : value;
+}
+
 /**
  * Load raw parsed graph JSON into an executable graph (mirrors the app's applyGraphData):
  * - a links value that is not an array is rejected; missing or null means no wires
@@ -391,7 +412,11 @@ export function materialize(data) {
       // Keep the implicit output key of a graph that predates the menu.
       if (!nodeName(n)) n.name = raw.type === "inktransition" ? "Ink transition" : "Particle morph";
     }
-    if (type === "decide" && modelId(n) !== String(n.fields.model ?? "").trim()) n.fields.model = modelId(n); // it was retired
+    if (type === "decide") {
+      const model = String(inspectionHint(n.fields.model) ?? "").trim();
+      const current = modelId({ type, fields: { model } });
+      if (current !== model) n.fields.model = current; // it was retired
+    }
     if (!Object.hasOwn(NODE_TYPES, type)) {
       n.unknown = true;
       warn("unknown-node-type", `unknown node type "${raw.type}" (node ${n.id}) — kept, but running this workflow will fail; you may need a newer nanoodle library`, n.id);

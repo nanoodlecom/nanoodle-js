@@ -5,7 +5,7 @@
  */
 import { animationKit } from "./animation-kit.mjs";
 import { GAME_CSP } from "./game-kit.mjs";
-import { stageKit } from "./stage-kit.mjs";
+import { stageKitSource } from "./stage-kit.mjs";
 
 export function craftKit(animation) {
   const errors = [], images = new Set(), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -160,6 +160,8 @@ export function craftKit(animation) {
   }
 }
 
-/** The page that runs the code. three: with the 3D kit. */
-export const craftPage = (code, { art = {}, three = false, animation = false } = {}) => `<!doctype html><meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script>window.art=${JSON.stringify(art).replace(/</g, "\\u003c")};(${craftKit})(${animation ? animationKit : ""})</script>${
-  three ? `<script>(${stageKit})()</script>` : ""}<script>\n${String(code).replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}\n</script>`;
+/** Install the built-in kits and any trusted setup in one script. A host can
+ * see window.__kit before the next script arrives on a large model. Keep
+ * the generated program separate so its syntax errors reach the kit. */
+export const craftPage = (code, { art = {}, three = false, animation = false, setup } = {}) => `<!doctype html><meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script>window.art=${JSON.stringify(art).replace(/</g, "\\u003c")};(${craftKit})(${animation ? animationKit : ""});${
+  three ? `${stageKitSource()};` : ""}${setup ? `(${setup})();` : ""}</script><script>\n${String(code).replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")}\n</script>`;
