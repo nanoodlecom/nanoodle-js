@@ -1,5 +1,5 @@
 import { NanoodleError } from "./errors.mjs";
-import { ASSET_STEPS, INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
+import { ASSET_STEPS, GAME_NETWORKS, INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
 import { RUN_IF, planBranches, takesRunIf } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
@@ -123,7 +123,10 @@ export const NODE_TYPES = {
   split:   { title: "Split text",      inputs: ["text"], outputs: [], local: true }, // an output for each of its names (outputPorts)
   compare: { title: "Compare",         inputs: ["text"], outputs: [{ name: "yes", type: "text" }, { name: "no", type: "text" }], local: true }, // the text comes out of one of the two
   llm:     { title: "LLM",             inputs: ["audio", "video", "document"], outputs: [{ name: "text", type: "text" }], network: true },
-  game:    { title: "Game",            inputs: ["game", "audio"], outputs: [{ name: "game", type: "game" }, { name: "image", type: "image" }, { name: "map", type: "image" }, { name: "cast", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … pictures to use (EDIT_IMG_RE), mesh, mesh2, … 3D models (MESH_PORT_RE), vid1, vid2, … videos (VID_PORT_RE)
+  collisionnet: { title: "Collision Network", inputs: [], outputs: [{ name: "network", type: "text" }], local: true },
+  effectsnet: { title: "Effects Network", inputs: [], outputs: [{ name: "network", type: "text" }], local: true },
+  steeringnet: { title: "Steering Network", inputs: [], outputs: [{ name: "network", type: "text" }], local: true },
+  game:    { title: "Game",            inputs: ["game", "audio", "collision", "effects", "steering"], outputs: [{ name: "game", type: "game" }, { name: "image", type: "image" }, { name: "map", type: "image" }, { name: "cast", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … pictures to use (EDIT_IMG_RE), mesh, mesh2, … 3D models (MESH_PORT_RE), vid1, vid2, … videos (VID_PORT_RE)
   draw2d:  { title: "Draw 2D",         inputs: ["drawing"], outputs: [{ name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "layout", type: "text" }, { name: "report", type: "text" }], network: true }, // image, image2, … what it should look like (EDIT_IMG_RE)
   skeleton: { title: "Skeleton",       inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], network: true },
   localskeleton: { title: "Local Skeleton", inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], local: true },
@@ -278,6 +281,11 @@ export function wireIssue({ from, to }, byId) {
   }
   if (!target.unknown && !isTargetPort(target, to.port)) {
     return { code: "invalid-target-port", message: `Node "${dst}" has no input port "${to.port || "(missing)"}". Reconnect its wire from node "${src}".` };
+  }
+  if (!source.unknown && target.type === "game" && Object.hasOwn(GAME_NETWORKS, to.port)) {
+    const step = GAME_NETWORKS[to.port];
+    if (source.type !== step || from.port !== "network")
+      return { code: "invalid-target-port", message: `${wire}: ${to.port} takes only the network output of ${NODE_TYPES[step].title}` };
   }
   const wrong = !source.unknown && !target.unknown && wrongMotionWire({ from, to }, source, target, outputPorts(source));
   if (wrong) return { code: "invalid-target-port", message: `${wire}: ${wrong}` };

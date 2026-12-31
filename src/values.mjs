@@ -5,7 +5,7 @@
 import { normalizeTimeoutMs } from "./deadline.mjs";
 import { coerceDocument } from "./documents.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { ASSET_STEPS, INPUT_SPECS, MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
+import { ASSET_STEPS, GAME_NETWORK_STEPS, INPUT_SPECS, MOTION_FILMS, SETTING_SPECS } from "./io-specs.mjs";
 import { designTarget, targetProblem as designTargetProblem } from "./atelier/settings.mjs";
 import { safeJson } from "./json-depth.mjs";
 import { coerceMediaInput } from "./media.mjs";
@@ -38,7 +38,7 @@ function knownWord(words, value) {
 /** type → Map(field → "text" | "number" | "color" | the words it knows). Other kinds keep whatever the graph stores. */
 const FIELD_KINDS = new Map();
 for (const type of new Set([...Object.keys(INPUT_SPECS), ...Object.keys(SETTING_SPECS), ...Object.keys(UNLISTED_TEXT)])) {
-  if (MOTION_FILMS.includes(type) || type === "transitionvideo") continue; // These steps validate what was saved.
+  if (MOTION_FILMS.includes(type) || GAME_NETWORK_STEPS.includes(type) || type === "transitionvideo") continue; // These steps validate what was saved.
   const kinds = new Map((UNLISTED_TEXT[type] || []).map((field) => [field, "text"]));
   for (const spec of [...(INPUT_SPECS[type] || []), ...(SETTING_SPECS[type] || [])]) {
     const { f, kind } = spec, words = wordsOf(spec);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.36.0 (2026-12-31)
+
+### Added
+- Connect Collision Network, Effects Network and Steering Network to Game individually or together. The three local steps output small, repeatable recipes. A downloaded game carries the trained generators it uses and runs them offline.
+
 ## 0.35.0 (2026-12-31)
 
 ### Added

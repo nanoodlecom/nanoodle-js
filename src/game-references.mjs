@@ -2,6 +2,7 @@
  * only gets the descriptions and the pictures selected for that turn.
  * A reference must say how to use the file even on a text-only repair. */
 import { attachments, pictureNotes, pictureReferences, survey } from "./asset-references.mjs";
+import { readNetworks } from "./game-network-settings.mjs";
 import { gamePage } from "./game-kit.mjs";
 import { VIDEO_KIT } from "./video-kit.mjs";
 
@@ -61,6 +62,19 @@ async function timelines(audio, videos, play, signal) {
   return info;
 }
 
+/** Only the callable interface enters a chat. An edit needs the same information as a build. */
+function networkNotes(networks) {
+  const kits = Object.entries(readNetworks(networks));
+  if (!kits.length) return "";
+  const how = {
+    collision: "const hit=kitNetwork.collision(a,b,{event}); a,b use {x,y,r,vx,vy,mass} or centered boxes with w,h instead of r (default mass 1, 0 fixed). Null on a miss. For fast bodies pass dt BEFORE moving. Contact occurs at hit.time seconds, then integrate the remainder. On contact Object.assign(a,hit.a); Object.assign(b,hit.b). Use hit.x,y,nx,ny,energy for effects, hit.squash and hit.duration for a brief visual compression. Trigger once on approach (hit.impulse>0).",
+    effects: "const burst=kitNetwork.effects({x,y,energy:1},{event,scale:1}); or pass a collision hit. For each particle p wait p.delay, then at age t<p.life draw at p.x+p.vx*t+p.ax*t*t/2 and likewise y. Fade p.color (hex) and radius p.size over its life.",
+    steering: "const v=kitNetwork.steering(actor,target,{speed:120,radius:80,time,dt,event}); actor and target have x,y,vx,vy. Use elapsed time and frame dt. Keep event stable per actor. Assign v.vx,v.vy, then advance x,y by velocity times dt.",
+  };
+  const notes = kits.map(([name, { style, strength }]) => `- ${name} (${style}, ${strength}%): ${how[name]}`);
+  return "\n\nGAME NETWORKS\nUse each wired window.kitNetwork method during play. Test them in your plays. They return data without changing arguments. Use seconds, game units, +y down and an integer event number for repeatable variation. The helpers are already installed.\n" + notes.join("\n");
+}
+
 /**
  * Prepare once per job. forCall makes a fresh attachment list
  * for each call, so an edit can't refer to a picture from an earlier chat.
@@ -70,7 +84,8 @@ async function timelines(audio, videos, play, signal) {
  * @param {Record<string,string|Array<[string,string]>>} job.clips contact sheets or individual stills for new videos
  * @param {{words:string,look?:string}|null} job.three surveyed model interface
  */
-export async function gameReferences({ art, images, three, videos, clips, sees, play, signal, kit3d }) {
+export async function gameReferences({ art, images, three, videos, clips, networks, sees, play, signal, kit3d }) {
+  const local = networkNotes(networks);
   const pictures = await pictureReferences(art, sees ? images : {}, play, signal);
   const names = Object.keys(videos);
   const artInfo = {
@@ -115,7 +130,7 @@ export async function gameReferences({ art, images, three, videos, clips, sees, 
       if (pictures.some((p) => p.details.animation?.durations))
         text += " animation.durations holds individual frame delays in seconds.";
     }
-    return { text, urls, playtest };
+    return { text: text + local, urls, playtest };
   }
   return { sprites, artInfo, forCall };
 }

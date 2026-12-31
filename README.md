@@ -280,7 +280,7 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | runs | node types |
 |---|---|
 | local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, compare, comment |
-| local 3D rendering and game assets | slice-3d, sprite-stack-render, render3d, lipsync3d, spellforge, livingworlds |
+| local 3D rendering and game assets | slice-3d, sprite-stack-render, render3d, lipsync3d, spellforge, livingworlds, collisionnet, effectsnet, steeringnet |
 | local media† | localskeleton, moveset, resize, vframes, combine, soundtrack, trim, trimvideo, overlayvideo, extractaudio, mixaudio |
 | NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, animated¶, skeleton, facerig¶, artdirector (one design edit), motiondirector (edits the plan for an animation or transition) |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
@@ -374,6 +374,49 @@ See [asset references](docs/DESIGN.md#asset-references) for the fields and fallb
 Wire 3D models (GLB files) into `mesh`, `mesh2` and so on for a 3D game. It uses their
 animations. Wire videos into `vid1`, `vid2` and so on: behind the title, as a cutscene, or on a
 screen in the game's world. That needs `ffmpeg`.
+
+### Connect a Game network
+
+Each of these steps makes a small recipe on your device. Wire its `network` output
+to the matching Game input. Try one on its own or connect all three.
+
+| Step | Game input | Style | Use it for |
+| --- | --- | --- | --- |
+| Collision Network (`collisionnet`) | `collision` | rubber, stone, gel | Circle and box contacts, bounce, friction and squash |
+| Effects Network (`effectsnet`) | `effects` | sparks, dust, bloom | A directional impact or a radial pickup burst |
+| Steering Network (`steeringnet`) | `steering` | seek, orbit, evade | An opponent, a companion or a fleeing animal |
+
+The first style in each row is the default. Choose a strength from 0 to 100
+and a seed from 0 to 9999. The Network steps are free. Game still calls the
+selected chat model to build or edit a game. It tries the resulting page in
+Chromium and reports any wired method the plays missed. The downloaded HTML
+contains the selected ParticleGAN generators and runs offline.
+
+To try the runtime in a browser project without building a game, use the same
+recipes with `gameKit`. The resulting methods also live on `window.kitNetwork`
+inside Game. Positions are in game units and time is in seconds.
+
+```js
+import { gameNetwork, gameKit } from "nanoodle/browser";
+
+const kit = gameKit({
+  collision: gameNetwork("collisionnet", { style: "rubber", seed: 18 }).network,
+  effects: gameNetwork("effectsnet", { style: "sparks" }).network,
+});
+const ball = { x: 30, y: 50, r: 10, vx: 150, vy: 0 };
+const bumper = { x: 59, y: 50, r: 20, mass: 0 };
+const hit = kit.collision(ball, bumper);
+if (hit) Object.assign(ball, hit.a);
+const burst = hit?.impulse > 0 ? kit.effects(hit) : [];
+```
+
+To save a game you wrote, import `gamePage` from `nanoodle/browser` and call
+`gamePage(html, { networks: recipes })`. Pass trusted, self-contained HTML and the
+same recipe strings you would pass to `gameKit`. Save the returned string as an
+HTML file. Your scripts can call the selected methods on `window.kitNetwork` offline.
+
+See [Game networks](docs/SPEC-engine.md#game-networks) for the inputs, effects
+and movement controls.
 
 ### Draw a sprite sheet or build a 3D model
 
