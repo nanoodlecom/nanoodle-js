@@ -223,8 +223,8 @@ export function settingValueProblem(entry, value, node) {
   if (node?.type === "motiondirector" && entry.field === "target") return targetWord(value) ? null : `setting "${entry.key}": ${targetProblem}`;
   if (value == null) return null;
   if (isObject(value)) return `setting "${entry.key}" expects a scalar — got ${describe(value)}`;
-  const s = String(value).trim();
-  if (s === "" || s === String(node?.fields?.[entry.field] ?? "").trim()) return null;
+  const s = String(value).trim(), stored = node?.fields?.[entry.field];
+  if (s === "" || (!isObject(stored) && s === String(stored ?? "").trim())) return null;
   const shown = JSON.stringify(String(value));
   if (READERS[entry.kind]?.[0](s) === null) {
     return `setting "${entry.key}" expects ${READERS[entry.kind][1]} — got ${shown}`;
