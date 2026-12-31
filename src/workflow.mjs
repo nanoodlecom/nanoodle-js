@@ -120,7 +120,7 @@ const CHECKED_LATER = {
     refaudio: ["tvideo", "ivideo", "vedit"], presenter_audio: ["tvideo", "vedit"], guest_audio: ["tvideo", "vedit"],
   },
   vupload: { video: ["trimvideo", "transitionvideo", "overlayvideo", "extractaudio", "vframes", "vlettering"], top: ["overlayvideo"], vid: ["game"] },
-  mupload: { mesh: ["game", "build3d", "animated", "facerig", "lipsync3d"] },
+  mupload: { mesh: ["skeleton", "localskeleton", "moveset", "game", "build3d", "animated", "facerig", "lipsync3d"] },
 };
 
 /** Does this file only feed such steps? */

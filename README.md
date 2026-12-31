@@ -281,8 +281,8 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 |---|---|
 | local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, compare, comment |
 | local 3D rendering and game assets | slice-3d, sprite-stack-render, render3d, lipsync3d, spellforge, livingworlds |
-| local media† | resize, vframes, combine, soundtrack, trim, trimvideo, overlayvideo, extractaudio, mixaudio |
-| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, animated¶, facerig¶, artdirector (one design edit), motiondirector (edits the plan for an animation or transition) |
+| local media† | localskeleton, moveset, resize, vframes, combine, soundtrack, trim, trimvideo, overlayvideo, extractaudio, mixaudio |
+| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, animated¶, skeleton, facerig¶, artdirector (one design edit), motiondirector (edits the plan for an animation or transition) |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
@@ -309,6 +309,12 @@ for that answer.
   have [ports for those](https://github.com/nanoodlecom/nanoodle-js/blob/main/docs/SPEC-engine.md#what-a-3d-job-returns).
 - § **cleanvoice**, **splitsong** (a song into voice, drums, bass and more) and **videosound** (a clip
   gets the sounds you describe) need a public `http(s)` link to the sound or video.
+- **localskeleton** fits a static standing humanoid GLB in the browser. A bundled model writes
+  a Patchling edit from the measurements and short notes such as `lower wrists 2 points` or
+  `wrists=41`. Check the joint sheet before animating. For a chat or vision model, choose
+  **skeleton** instead. Each run of **skeleton** uses one model request. **moveset** runs
+  locally on its saved rig. Pick a pack or list clips such as `Idle, Walk, Jump, Punch, Flinch`.
+  Connect the resulting GLB to Game. All three steps use Chromium. See the [catalog](docs/SPEC-engine.md#skeleton-and-moveset).
 - ¶ **game, draw2d, build3d:** a chat model writes a browser game, a drawing or a 3D model as code.
   The step runs it in Chromium and lets the model improve it. See below.
 - ¶ **animated** adds a motion clip to a GLB. A chat model edits keyframes with Patchling.
@@ -579,8 +585,16 @@ Import `Workflow` from `nanoodle/browser` in a web page and pass the saved graph
 `Workflow.fromJSON(graph)`. Call `await workflow.run()` as in the library quickstart.
 Keep the package’s renderer assets next to their modules when bundling.
 
-The page can draw pictures with canvas, decode sound with Web Audio and playtest
-Game, Draw 2D, Build 3D and Animated in sandboxed frames. Rendering 3D scenes needs WebGL 2.
+The page can draw pictures with canvas, decode sound with Web Audio and run
+Game, Draw 2D, Build 3D, Animated, Skeleton, Local Skeleton and Moveset in sandboxed frames.
+Rendering 3D scenes needs WebGL 2. Skeleton asks a chat model for a fit. Local Skeleton and
+Moveset run without an API key, including in the browser package.
+For a Build 3D input, ask for a standing humanoid with feet apart, hands clear
+of the waist, no base and `clips: {}`. Connect its model to Local Skeleton and
+send the rig to Moveset. Connect the animated GLB to Game.
+For a mixed set, use `All, Walk@3, Kick@7` in Moveset's Clips field. Walk uses
+take 3, Kick uses take 7 and the rest use the card's take (1 to 8). Game can still
+ask for `Walk` and `Kick`. Use `All` with take 0 to export all 192 performances.
 Use a secure context and a browser with WebCodecs support for your video.
 For browser editing, prefer H.264 video with AAC audio in an MP4 file.
 Combine and Soundtrack can fall back to MediaRecorder for other playable clips.

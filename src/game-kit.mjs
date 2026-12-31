@@ -1,6 +1,6 @@
 import { assetSurvey } from "./asset-survey.mjs";
 import { spriteKit } from "./sprite-kit.mjs";
-import { stageKit } from "./stage-kit.mjs";
+import { stageKitSource } from "./stage-kit.mjs";
 import { videoKit } from "./video-kit.mjs";
 
 /** The host sends the whole page as base64 in a 100 MB Chromium message.
@@ -180,7 +180,7 @@ export function gamePage(html, { art = {}, videos = {}, sprites = {}, artInfo = 
   const facts = Object.fromEntries(clips.map((name) => { const { stills, ...plain } = videos[name]; return [name, playtest ? { ...plain, stills } : plain]; }));
   const info = Object.keys(artInfo).length ? `${KIT_INFO}window.artInfo=${text(artInfo)};</script>` : "";
   const sheets = Object.keys(sprites).length ? `${KIT_SPRITE}(${spriteKit})(${text(sprites)})</script>` : "";
-  const head = `<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true${survey ? ", " + assetSurvey : ""})` : ""}</script>${info}${sheets}${modelNames(art).length ? `<script id="nanoodle-3d">(${stageKit})()</script>` : ""}${clips.length ? `<script id="nanoodle-video">(${videoKit})(${text(facts)})</script>` : ""}`;
+  const head = `<meta http-equiv="Content-Security-Policy" content="${GAME_CSP}"><script id="nanoodle-files">window.art=${files};${playtest ? `(${playKit})(true${survey ? ", " + assetSurvey : ""})` : ""}</script>${info}${sheets}${modelNames(art).length ? `<script id="nanoodle-3d">${stageKitSource()}</script>` : ""}${clips.length ? `<script id="nanoodle-video">(${videoKit})(${text(facts)})</script>` : ""}`;
   html = html.replace(/^\ufeff/, ""); // the mark of a text file. Inside a page it would be a character
   const cut = afterDoctype(html);
   return (cut ? html.slice(0, cut) : "<!doctype html>") + head + html.slice(cut);

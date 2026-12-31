@@ -109,7 +109,8 @@ export function prepareClip(json, accessor, clip, frames) {
   const duration = end - start;
   if (duration === 0 && frames > 1) throw badSetting("This glTF clip has zero duration. Use one frame.");
   // A cycle omits the duplicate endpoint. A one-shot needs its exact last pose.
-  const once = animation.extras?.nanoodleAnimated === true && animation.extras.loop === false;
+  const meta = animation.extras;
+  const once = (meta?.nanoodleAnimated === true || meta?.nanoodleMoveset === 1) && meta.loop === false;
   const intervals = once ? Math.max(1, frames - 1) : frames;
   const times = Array.from({ length: frames }, (_, i) => start + (duration * i) / intervals);
   return {

@@ -25,7 +25,7 @@ export function catItem(catalog, kind, id) {
  * not here is a free local step, or one that no run takes, such as the `draw` of older graphs.
  */
 export const MODEL_KINDS = {
-  llm: "chat", vision: "chat", game: "chat", draw2d: "chat", build3d: "chat", animated: "chat", facerig: "chat", artdirector: "chat", motiondirector: "chat", decide: "decision", "decide-branch": "decision",
+  llm: "chat", vision: "chat", game: "chat", draw2d: "chat", skeleton: "chat", build3d: "chat", animated: "chat", facerig: "chat", artdirector: "chat", motiondirector: "chat", decide: "decision", "decide-branch": "decision",
   image: "image", edit: "image", inpaint: "image",
   tvideo: "video", ivideo: "video", vedit: "video", lipsync: "video",
   music: "audio", remix: "audio", tts: "audio", transcribe: "audio", cleanvoice: "audio", splitsong: "audio", videosound: "audio",

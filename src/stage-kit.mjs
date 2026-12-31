@@ -1,12 +1,20 @@
+import { bodyBounds } from "./humanoid/bounds.mjs";
+import { curveWeights } from "./humanoid/curve.mjs";
+import { transitions } from "./humanoid/transitions.mjs";
+
+// The saved page runs offline. Supply both helpers explicitly so it needs
+// no import map or access to the editor.
+export const stageKitSource = () => `(${stageKit})(window, ${transitions}, ${bodyBounds}, ${JSON.stringify(curveWeights)})`;
+
 /**
  * The 3D kit: runs inside a page that a model wrote (Game, Build 3D) and in the editor's own preview.
  * It reads GLB files with their skeletons and clips, draws them with one sun and its shadow, builds
  * new models out of simple solids, and writes them as GLB files with named, animated parts.
  *
- * It is sent to a page as text, so it can use nothing from outside this function. It sets window.kit3d.
- * A caller building geometry without a DOM passes a private object in place of window.
+ * The kit installs on a private object for generated geometry or the browser window for a game.
+ * stageKitSource passes every helper to the saved page so it can run offline.
  */
-export function stageKit(window = globalThis.window) {
+export function stageKit(window = globalThis.window, installBlends = transitions, measure = bodyBounds, curve = curveWeights) {
   const { PI, sin, cos, hypot, max, min, abs, floor, round, sqrt, acos } = Math;
   const RAD = PI / 180;
 
@@ -34,9 +42,9 @@ export function stageKit(window = globalThis.window) {
     const [x, y, z] = (typeof turn === "number" ? [0, turn, 0] : turn || [0, 0, 0]).map((d) => (+d || 0) * RAD / 2);
     return qmul([0, 0, sin(z), cos(z)], qmul([0, sin(y), 0, cos(y)], [sin(x), 0, 0, cos(x)]));
   }
-  function slerp(a, b, u) {
+  function slerp(a, b, u, signed = false) {
     let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
-    if (d < 0) { b = b.map((v) => -v); d = -d; }
+    if (d < 0 && (!signed || d < -.999)) { b = b.map((v) => -v); d = -d; }
     const t = acos(min(1, d)), [p, q] = t < 1e-4 ? [1 - u, u] : [sin((1 - u) * t) / sin(t), sin(u * t) / sin(t)];
     return unit(a.map((v, i) => p * v + q * b[i]));
   }
@@ -171,7 +179,11 @@ export function stageKit(window = globalThis.window) {
       clipNames.add(name);
       const poses = a.extras?.nanoodlePoses;
       const peaks = Array.isArray(poses) ? poses.slice(0, 8).filter((t) => Number.isFinite(t) && t > 0 && t < 1) : [];
-      return { name, seconds: seconds || 1, loop: a.extras?.loop !== false, tracks, peaks };
+      const travel = a.extras?.travel;
+      const moveset = a.extras?.nanoodleMoveset === 1;
+      const stride = moveset && Array.isArray(travel) && travel.length === 3 && travel.every(Number.isFinite);
+      return { name, seconds: seconds || 1, loop: a.extras?.loop !== false, tracks, peaks,
+        ...(moveset && { moveset: true }), ...(stride && { travel }) };
     });
     const made = { nodes, order, parts: joined(nodes, order, parts, clips), skins, clips, json, bin: file.bin, triangles: parts.reduce((n, p) => n + p.idx.length / 3, 0), names: nodes.map((n) => n.name).filter(Boolean) };
     const rig = json.asset?.extras?.nanoodleFace;
@@ -186,7 +198,9 @@ export function stageKit(window = globalThis.window) {
       made.face = { version: 1, front: rig.front, controls: [...keys], gestures: Object.keys(rig.poses || {}),
         ...(line && { clip: line.name, seconds: line.seconds }) };
     }
-    Object.assign(made, bounds(made)); if (typeof source === "string") { files.set(source, made); made.source = source; } return made;
+    Object.assign(made, bounds(made));
+    if (clips.some((c) => c.moveset)) blends.prepare(made);
+    if (typeof source === "string") { files.set(source, made); made.source = source; } return made;
   }
 
   /** Fewer, larger pieces to draw: everything that no clip moves on its own is laid into what carries it. */
@@ -210,6 +224,9 @@ export function stageKit(window = globalThis.window) {
       return { ...g[0], node: g.carrier < 0 ? root : g.carrier, pos, nor, idx, uv, color };
     });
   }
+
+  const bones = (m, world, skin) => m.skins[skin].joints.map((j, i) => mul(world[j], m.skins[skin].inverse[i]));
+  const blends = installBlends({ measure, curve, at, mul, sub, dot, unit, cross, trs, slerp, qmul, bones });
 
   // Pose data is per actor. A second actor can use the same model at another
   // time, or wink while the first actor speaks.
@@ -262,6 +279,7 @@ export function stageKit(window = globalThis.window) {
       return out;
     };
     const now = moved(clip, time), before = from && blend < 1 ? moved(from.clip, from.time || 0) : null, world = new Array(m.nodes.length).fill(IDENT);
+    const fade = before && blend > 0 && blends.between(m, from.clip, clip, before, now, blend);
     const speaking = m.face?.clip && Number.isFinite(speech) ? moved(m.face.clip, speech, true) : null;
     const manual = facial(m, face);
     for (const i of m.order) {
@@ -276,14 +294,14 @@ export function stageKit(window = globalThis.window) {
       }
       if (n.matrix) local = n.matrix; else {
         let [t, r, s] = [a?.translation || n.t, a?.rotation || n.r, a?.scale || n.s];
-        if (before) { const [t0, r0, s0] = [b?.translation || n.t, b?.rotation || n.r, b?.scale || n.s], mix = (x, y) => x.map((v, k) => v + blend * (y[k] - v)); t = mix(t0, t); s = mix(s0, s); r = slerp(r0, r, blend); }
+        if (before) { const [t0, r0, s0] = [b?.translation || n.t, b?.rotation || n.r, b?.scale || n.s], mix = (x, y) => x.map((v, k) => v + blend * (y[k] - v)); t = mix(t0, t); s = mix(s0, s); r = fade?.rotations?.[i] || slerp(r0, r, blend); }
         local = trs(t, r, s);
       }
       world[i] = n.parent >= 0 ? mul(world[n.parent], local) : local;
     }
+    if (fade) blends.adjust(m, fade.rig, world, blend, before, now);
     return world;
   }
-  const bones = (m, world, skin) => m.skins[skin].joints.map((j, i) => mul(world[j], m.skins[skin].inverse[i]));
   // Morph in mesh space, before the skin. Cache just one pose per primitive,
   // including for the depth pass. Do not allocate a GL buffer on each frame.
   const morphCache = new WeakMap();
@@ -343,9 +361,9 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
   /** A flat square that faces +z, for the screens of a scene. */
   const PANE = { pos: [-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0], nor: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], uv: [0, 1, 1, 1, 1, 0, 0, 0], idx: new Uint32Array([0, 1, 2, 0, 2, 3]), look: { color: [1, 1, 1, 1], glow: [0, 0, 0], metal: 0, rough: 1, alpha: "OPAQUE" } };
   /** A canvas to draw 3D scenes on. A game copies it with drawImage. */
-  function view(width = 960, height = 540) {
+  function view(width = 960, height = 540, { antialias = true } = {}) {
     const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
-    const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, preserveDrawingBuffer: true });
+    const gl = canvas.getContext("webgl2", { alpha: true, antialias, preserveDrawingBuffer: true });
     if (!gl) throw new Error("kit3d: this browser cannot draw 3D (no WebGL 2)");
     const shader = (kind, text) => { const s = gl.createShader(kind); gl.shaderSource(s, text); gl.compileShader(s); return s; };
     const program = gl.createProgram(); gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX)); gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));
@@ -398,20 +416,24 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
       const sun = { ...LIGHT, ...scene.sun }, toSun = unit(sun.from), reach = scene.shadowSize || max(3, min(60, hypot(...sub(eye, look)) * 1.1));
       const sunView = mul(cube(reach), camera(look.map((v, i) => v + toSun[i] * reach * 2), look)); // looks at the same spot, from the sun
       const [above, below] = Array.isArray(scene.light) ? scene.light : scene.light ? [scene.light, scene.light] : ["#a9b9d6", "#6b5d50"], shadows = scene.shadows !== false;
+      // Finish image uploads and mipmaps before clearing the frame. An
+      // upload mid-pass can lose earlier draws on multisampled targets.
+      // Reuse a screen's canvas texture across the shadow and color passes.
+      gl.activeTexture(gl.TEXTURE0);
       const jobs = []; for (const thing of scene.things || []) {
         if (!thing || thing.hide || !thing.model) continue; const m = thing.model, place = trs(thing.at || [0, 0, 0], quat(thing.turn), scaleOf(thing.scale)), world = pose(m, thing), skins = new Map();
         for (const part of m.parts) { const skin = part.joints ? m.nodes[part.node].skin : null; if (skin != null && !skins.has(skin)) skins.set(skin, Float32Array.from(bones(m, world, skin).flat())); const clear = part.look.alpha === "BLEND" || (thing.alpha ?? 1) < 1, where = skin == null ? mul(place, world[part.node]) : place;
-          jobs.push({ part, thing, where, weights: world.morph?.get(part.node), bones: skins.get(skin), clear, away: clear ? hypot(...sub([where[12], where[13], where[14]], eye)) : 0 }); }
+          jobs.push({ part, thing, where, map: pictureOf(part.look.picture), weights: world.morph?.get(part.node), bones: skins.get(skin), clear, away: clear ? hypot(...sub([where[12], where[13], where[14]], eye)) : 0 }); }
       }
       for (const s of scene.screens || []) if (s && !s.hide && s.picture) {
         const [w, h] = s.size || [1.6, .9], where = mul(trs(s.at || [0, 0, 0], quat(s.turn), scaleOf(s.scale)), [w, 0, 0, 0, 0, h, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), clear = (s.alpha ?? 1) < 1;
-        jobs.push({ part: PANE, thing: s, where, picture: s.picture, clear, away: clear ? hypot(...sub([where[12], where[13], where[14]], eye)) : 0 });
+        jobs.push({ part: PANE, thing: s, where, picture: s.picture, map: pictureOf(s.picture), clear, away: clear ? hypot(...sub([where[12], where[13], where[14]], eye)) : 0 });
       }
       jobs.sort((a, b) => a.clear - b.clear || b.away - a.away); gl.useProgram(program); gl.enable(gl.DEPTH_TEST); gl.uniform1i(u.uMap, 0); gl.uniform1i(u.uShadow, 1); gl.uniform1i(u.uBones, 2); gl.uniformMatrix4fv(u.uSun, false, sunView);
-      const pass = (shade) => { for (const { part, thing, where, bones: b, clear, picture, weights } of jobs) {
+      const pass = (shade) => { for (const { part, thing, where, bones: b, clear, picture, map, weights } of jobs) {
         if (!shade && clear) continue; const k = part.look; gl.bindVertexArray(upload(part, weights)); gl.uniformMatrix4fv(u.uModel, false, where); gl.uniform1i(u.uSkin, b ? 1 : 0);
         if (b) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, boneMap); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 4, b.length / 16, 0, gl.RGBA, gl.FLOAT, b); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); }
-        gl.activeTexture(gl.TEXTURE0); const map = pictureOf(picture || k.picture); gl.bindTexture(gl.TEXTURE_2D, map); gl.uniform1i(u.uHasMap, map ? 1 : 0); gl.uniform1i(u.uShine, picture ? 1 : 0); gl.uniform4f(u.uColor, k.color[0], k.color[1], k.color[2], k.color[3] * (thing.alpha ?? 1)); gl.uniform3fv(u.uTint, rgb(thing.tint)); gl.uniform3fv(u.uGlow, k.glow); gl.uniform1f(u.uMetal, k.metal); gl.uniform1f(u.uRough, k.rough); gl.uniform1f(u.uCut, k.alpha === "MASK" ? k.cut : 0); gl.uniform1f(u.uSolid, clear ? 1 : 0);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, map); gl.uniform1i(u.uHasMap, map ? 1 : 0); gl.uniform1i(u.uShine, picture ? 1 : 0); gl.uniform4f(u.uColor, k.color[0], k.color[1], k.color[2], k.color[3] * (thing.alpha ?? 1)); gl.uniform3fv(u.uTint, rgb(thing.tint)); gl.uniform3fv(u.uGlow, k.glow); gl.uniform1f(u.uMetal, k.metal); gl.uniform1f(u.uRough, k.rough); gl.uniform1f(u.uCut, k.alpha === "MASK" ? k.cut : 0); gl.uniform1f(u.uSolid, clear ? 1 : 0);
         if (k.both || !shade) gl.disable(gl.CULL_FACE); else { gl.enable(gl.CULL_FACE); const d = where[0] * (where[5] * where[10] - where[6] * where[9]) - where[4] * (where[1] * where[10] - where[2] * where[9]) + where[8] * (where[1] * where[6] - where[2] * where[5]); gl.frontFace(d < 0 ? gl.CW : gl.CCW); }
         if (clear) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); } gl.drawElements(gl.TRIANGLES, part.idx.length, gl.UNSIGNED_INT, 0); if (clear) { gl.disable(gl.BLEND); gl.depthMask(true); }
       } };
@@ -420,7 +442,11 @@ void main() { vec4 base = uColor * vCol; if (uHasMap) { vec4 t = texture(uMap, v
       gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       if (scene.sky) { const tones = [].concat(scene.sky), rows = 48; gl.enable(gl.SCISSOR_TEST); for (let i = 0; i < rows; i++) { const y0 = floor(i * canvas.height / rows), y1 = floor((i + 1) * canvas.height / rows), a = rgb(tones[tones.length - 1]), b = rgb(tones[0]), t = i / (rows - 1), c = a.map((v, k) => (v + (b[k] - v) * t) ** (1 / 2.2)); gl.scissor(0, y0, canvas.width, y1 - y0); gl.clearColor(...c, 1); gl.clear(gl.COLOR_BUFFER_BIT); } gl.disable(gl.SCISSOR_TEST); }
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, depth); gl.uniform1i(u.uShade, 1); gl.uniform1i(u.uShadows, shadows ? 1 : 0); gl.uniformMatrix4fv(u.uView, false, last); gl.uniform3fv(u.uEye, eye); gl.uniform3fv(u.uToSun, toSun); gl.uniform3fv(u.uSunColor, rgb(sun.color).map((v) => v * sun.power)); gl.uniform3fv(u.uSkyLight, rgb(above)); gl.uniform3fv(u.uGroundLight, rgb(below).map((v) => v * .8));
-      gl.uniform3fv(u.uFog, rgb(scene.fog?.color)); gl.uniform2f(u.uFogRange, scene.fog?.near ?? 0, scene.fog ? scene.fog.far ?? 60 : 0); pass(true); gl.bindVertexArray(null); return canvas;
+      gl.uniform3fv(u.uFog, rgb(scene.fog?.color)); gl.uniform2f(u.uFogRange, scene.fog?.near ?? 0, scene.fog ? scene.fog.far ?? 60 : 0); pass(true);
+      // Submit the multisampled pass before another canvas copies the
+      // frame. This queues the work without waiting for GPU completion.
+      if (antialias) gl.flush();
+      gl.bindVertexArray(null); return canvas;
     }
     /** Where a point of the world is on the canvas: [x, y, true when it is in front of the camera]. */
     const project = ([x, y, z]) => { const w = last[3] * x + last[7] * y + last[11] * z + last[15], p = at(last, [x, y, z]); return [(p[0] / w * .5 + .5) * canvas.width, (.5 - p[1] / w * .5) * canvas.height, w > 0]; };

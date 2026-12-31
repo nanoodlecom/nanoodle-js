@@ -16,6 +16,7 @@ import vm from "node:vm";
 
 const COPIES = fileURLToPath(new URL("../src/page-assets/", import.meta.url));
 const TAKEN = {
+  humanoid: (name) => name === "net.mjs",
   face: (name) => name.endsWith(".mjs") || name === "NOTICE.md",
   // The editor uses the shelf and animated WebP previews only while picking a finish.
   lettering: (name) => name !== "README.md" && !name.endsWith(".webp"),

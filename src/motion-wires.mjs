@@ -32,6 +32,11 @@ export function wrongMotionWire({ from, to }, source, target, outputs) {
     if (/^image\d*$/.test(to.port)) return kind === "image" ? undefined : "Connect a picture to this animation input.";
     return kind === "text" ? undefined : "Connect a text output to this motion setting.";
   }
+  if (target.type === "skeleton" || target.type === "localskeleton" || target.type === "moveset") {
+    const kind = outputs.find(({ name }) => name === from.port)?.type ?? (source.type === "model3d" && /^model\d+$/.test(from.port) ? "model3d" : unlistedKind(source, from.port));
+    if (to.port === "mesh") return kind === "model3d" ? undefined : "Connect a GLB model to this character input.";
+    return kind === "text" ? undefined : "Connect text to this character setting.";
+  }
   if (target.type === "transitionvideo") {
     const video = to.port === "video" || to.port === "video2";
     const kind = outputs.find(({ name }) => name === from.port)?.type ?? unlistedKind(source, from.port);

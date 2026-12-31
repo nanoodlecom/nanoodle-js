@@ -1,3 +1,4 @@
+import { MOVE_LIST, MOVE_PACKS, TAKES } from "./humanoid/catalog.mjs";
 import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_ROUNDS } from "./model-rules.mjs";
 
 /** Which node types contribute user inputs, and with what fields (mirrors play.html INPUT_SPECS). */
@@ -13,6 +14,8 @@ export const INPUT_SPECS = {
   game:    [{ f: "prompt", label: "Game idea", kind: "textarea" },
             { f: "game", label: "Game to change", kind: "textarea", optional: true }],
   draw2d:  [{ f: "prompt", label: "Drawing", kind: "textarea" }],
+  skeleton: [{ f: "prompt", label: "Fitting notes", kind: "textarea", optional: true }],
+  localskeleton: [{ f: "prompt", label: "Fitting notes", kind: "textarea", optional: true }],
   build3d: [{ f: "prompt", label: "3D model", kind: "textarea" }],
   artdirector: [{ f: "prompt", label: "Design brief", kind: "textarea" }],
   facerig: [{ f: "prompt", label: "Face notes", kind: "textarea", optional: true }],
@@ -111,6 +114,12 @@ export const SETTING_SPECS = {
     { f: "reasoningEffort", label: "Reasoning effort", kind: "select", options: ["default", "low", "medium", "high"], open: true, def: "default" },
   ],
   draw2d: CRAFT_SETTINGS,
+  skeleton: [CRAFT_SETTINGS[0]],
+  moveset: [
+    { f: "moves", label: "Clips", kind: "select", open: true, options: [...Object.keys(MOVE_PACKS), ...MOVE_LIST], def: "All" },
+    { f: "take", label: "Take", kind: "select", options: [...TAKES.map(String), "0"], def: "1" },
+    { f: "speed", label: "Playback speed", kind: "number", min: 0.25, max: 3, def: "1" },
+  ],
   build3d: CRAFT_SETTINGS,
   artdirector: [
     CRAFT_SETTINGS[0],

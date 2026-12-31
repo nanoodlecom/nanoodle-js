@@ -5,13 +5,15 @@
  * a page of its own and answer for the host there (makers-page.mjs, page-assets/makers/README.md).
  *
  * @typedef {object} Job
- * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"|"artdirector"|"livingworlds"|"spellforge"} type
+ * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"|"skeleton"|"localskeleton"|"moveset"|"artdirector"|"livingworlds"|"spellforge"} type
  * @property {string} model the step's chat model
  * @property {string} prompt
  * @property {string} [clip] name for the new animation
  * @property {number|string} [duration] seconds
  * @property {boolean|string} [loop] whether the end meets the start
- * @property {number|string} [take] one of the eight Face Rig gesture sets
+ * @property {string} [moves] pack or comma-separated motion names
+ * @property {number|string} [take] Moveset variant or Face Rig gesture set
+ * @property {number|string} [speed] playback multiplier
  * @property {number|string} [strength] speech movement scale
  * @property {string} [expression] background expression for speech
  * @property {boolean|string} [blink] add blinking during speech
@@ -38,6 +40,7 @@ import { directDesign } from "./atelier/director.mjs";
 import { makeAsset } from "./atelier/maker.mjs";
 import { animateModel, animationSource } from "./animated.mjs";
 import { animationSettings } from "./animation-settings.mjs";
+import { makeHumanoid } from "./humanoid/maker.mjs";
 import { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } from "./craft.mjs";
 import { craftPage } from "./craft-kit.mjs";
 import { bytesToBase64, dataUrlBytes, isDataUrl } from "./data-url.mjs";
@@ -72,8 +75,8 @@ function roundsOf({ type, rounds }, changes) {
 /** One build followed by a diff and possible repair per round.
  * Animated only corrects failed edits, once per round on its own model. */
 export function chatLimit(job) {
-  if (job.type === "lipsync3d" || ASSET_STEPS.includes(job.type)) return 0;
-  if (job.type === "facerig" || job.type === "artdirector") return 1;
+  if (["localskeleton", "moveset", "lipsync3d"].includes(job.type) || ASSET_STEPS.includes(job.type)) return 0;
+  if (["skeleton", "facerig", "artdirector"].includes(job.type)) return 1;
   return 1 + (job.type === "animated" ? roundsOf(job, false) : 2 * roundsOf(job, true));
 }
 
@@ -169,7 +172,8 @@ async function surveyMeshes(play, art, names, show, game = false) {
   const broken = names.find((name) => !models[name]);
   if (broken) throw new NanoodleError("the wired 3D model could not be read: " + (errors[0] || "no answer"), { code: "invalid-input" });
   const info = Object.fromEntries(names.map((name) => [name, faces.has(name) ? { face: faces.get(name) } : models[name]]));
-  return { info, face: faces.size > 0, speech: [...faces.values()].some((f) => f.clip),
+  const moveset = names.find((name) => info[name].clips?.some((clip) => clip.moveset));
+  return { info, moveset, face: faces.size > 0, speech: [...faces.values()].some((f) => f.clip),
     look: visible.length && /^data:image\/jpeg;base64,/.test(look) ? look : null,
     words: names.map((name) => describeModel(name, info[name])).join("\n") };
 }
@@ -285,6 +289,9 @@ export function make(job, host) {
     case "artdirector": return directDesign(job, host);
     case "livingworlds":
     case "spellforge": return makeAsset(job, host);
+    case "skeleton":
+    case "localskeleton":
+    case "moveset": return makeHumanoid(job, host);
     case "game": return makeGame(job, host);
     case "animated": return makeAnimation(job, host);
     case "facerig":

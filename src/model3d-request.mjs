@@ -163,7 +163,7 @@ export function checkPaintModel(settings, pictured, catalog, model) {
 }
 
 /** The steps that open a 3D file here: the port for it, and the kinds of file they read. */
-const READS_MESH = { render3d: [/^model$/, ["GLB", "GLTF"]], "slice-3d": [/^model$/, ["GLB", "GLTF", "PLY"]], game: [/^mesh\d*$/, ["GLB"]], build3d: [/^mesh$/, ["GLB"]], animated: [/^mesh$/, ["GLB"]], facerig: [/^mesh$/, ["GLB"]], lipsync3d: [/^mesh$/, ["GLB"]] };
+const READS_MESH = { render3d: [/^model$/, ["GLB", "GLTF"]], "slice-3d": [/^model$/, ["GLB", "GLTF", "PLY"]], game: [/^mesh\d*$/, ["GLB"]], skeleton: [/^mesh$/, ["GLB"]], localskeleton: [/^mesh$/, ["GLB"]], moveset: [/^mesh$/, ["GLB"]], build3d: [/^mesh$/, ["GLB"]], animated: [/^mesh$/, ["GLB"]], facerig: [/^mesh$/, ["GLB"]], lipsync3d: [/^mesh$/, ["GLB"]] };
 
 /** What the 3D inputs on these wires hold (mesh-file.mjs), "" where nobody knows. `fieldsOf(id)`: null when a wire brings the file into the input step. */
 export const wiredMeshes = (wires, stepOf, fieldsOf) =>
