@@ -18,6 +18,9 @@ export function videoSourceJob(p, opts) {
   if (p?.unit === "USD/driving_video_second") return "driving";
   if (p?.unit === "USD/rounded_source_second" && opts?.mode === "video-edit") return "rounded";
   if (p?.unit === "USD/added_second" && opts?.mode === "video-extend") return "added";
+  const reference = p?.with_video_reference?.billing;
+  if (opts?.mode === "reference-to-video" && typeof reference === "string"
+      && reference.replace(/\s/g, "") === "output+max(ceil(2*output/3),ceil(sum(max(2,clip))))") return "with_video_reference";
   const mode = opts?.mode && opts.mode !== "auto" ? opts.mode : opts?.task || "";
   if (typeof mode !== "string") return null;
   const key = /^(video-)?extend$/.test(mode) ? "video_extend" : mode === "motion-control" ? "motion_control"
@@ -95,6 +98,11 @@ export function videoSourceUsd(p, f, dur, sp) {
   if (!(rate > 0)) return null;
   // Read: the selected job replaces generation, reference and generic edit rates.
   void p.per_second_by_resolution, p.with_video_reference, p.video_edit;
+  if (job === "with_video_reference") {
+    const limit = _num(p.with_video_reference.max_reference_seconds), output = _num(f.duration ?? p.default_duration);
+    if (!(limit > 0) || seconds > limit || !within(output, p.min_duration, p.max_duration)) return null;
+    return rate * (output + Math.max(Math.ceil(2 * output / 3), 2, source));
+  }
   if (job !== "video_extend") return rate * Math.max(4, source);
   const low = _num(p.min_duration), high = _num(p.max_duration);
   if (!Number.isInteger(dur) || dur < (low || 1) || (high != null && dur > high)) return null;

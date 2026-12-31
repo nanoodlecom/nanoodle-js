@@ -46,7 +46,7 @@
 
 import { designTarget } from "./atelier/settings.mjs";
 import { directorTarget, fieldValue } from "./values.mjs";
-import { EDIT_IMG_RE, isFieldWire } from "./graph.mjs";
+import { EDIT_IMG_RE, REF_VIDEO_PORT_RE, isFieldWire } from "./graph.mjs";
 import { catItem, MODEL_KINDS, modelId, model3dInputMods, modelOpts } from "./catalog.mjs";
 import { model3dViews, settingsInUse, SINGLE_PICTURE_KEYS } from "./model3d-request.mjs";
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
@@ -1211,6 +1211,15 @@ function videoJobOf(node, model, graph) {
   return { node: withShotSecs(node, entry, jobOpts, shots), model: job, openShots: !shots };
 }
 
+// Video edit can send its primary clip as a reference. A second clip could change the combined billing.
+function singleReferenceClip(node, graph, opts) {
+  const clips = (graph?.links ?? []).filter(({ to }) => to?.node === node.id && (to.port === "video" || REF_VIDEO_PORT_RE.test(to.port)));
+  return clips.length === 1 && clips[0].to.port === "video" && REF_KEYS.refvideo.every(key => {
+    const value = opts?.[key];
+    return value == null || (Array.isArray(value) ? !value.length : typeof value === "string" && /^(?:\[\s*\])?$/.test(value.trim()));
+  });
+}
+
 function hasAuthoredVideoRefs(options) {
   return REF_KEYS.ref.some(key => {
     const value = options?.[key];
@@ -1476,6 +1485,7 @@ function nodeUnitUsd(node, catItem, graph) {
     const sourceJob = node.type === "vedit" && videoSourceJob(lp, jobOpts);
     let quoteFields = { ...inputVideoPriceFields(pricing, videoRequestFields(m, f, node.type, send), source, null), modelOpts: jobOpts, ...counts, clip: node.type === "vedit", sourceJob };
     if (sourceJob) {
+      if (sourceJob === "with_video_reference" && !singleReferenceClip(node, graph, jobOpts)) return null;
       const { seconds, known } = lengthOf(source, graph, _num);
       if (!(seconds > 0 && Number.isFinite(seconds))) return null;
       if (!known) guess("the length of the source video is uncertain");

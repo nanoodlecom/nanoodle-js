@@ -1132,3 +1132,32 @@ test("a saved video selector that shadows toString stays an object during a fore
     }
   }
 });
+
+test("a single wired clip in reference mode uses its own rate and length", async () => {
+  const cases = JSON.parse(readFileSync(new URL("../conformance/estimates/video.json", import.meta.url)));
+  const { model } = cases.find(row => row.name === "source-seconds-by-job"); // Seedance 2.6 Flash
+  const clip = { id: "c", type: "vupload", fields: { video: "https://example.org/clip.mp4", duration: 9.1 } };
+  const node = { id: "v", type: "vedit", fields: {
+    model: model.id, prompt: "A ferry", modelOpts: { mode: "reference-to-video" }, duration: "5", resolution: "720p",
+  } };
+  const video = wire("c", "video", "v", "video"), cats = { video: [model] };
+  const quote = (extra = {}, links = [video]) => priced({
+    ...node, fields: { ...node.fields, modelOpts: { ...node.fields.modelOpts, ...extra } },
+  }, cats, links, [clip]).loose;
+  const body = await sentBody(node, cats, { video: clip.fields.video });
+  assert.equal(body.mode, "reference-to-video");
+  assert.equal(body.videoUrl, clip.fields.video);
+  assert.equal(quote().basis, "catalog");
+  near(quote().usd, 1.425);
+  assert.equal(quote({}, []).usd, null);
+  for (const port of ["video", "refvideo", "refvideo2"]) {
+    assert.equal(quote({}, [video, wire("c", "video", "v", port)]).usd, null);
+  }
+  for (const key of ["reference_videos", "reference_video_urls", "referenceVideos"]) {
+    for (const value of [[], " [ ] ", ""]) near(quote({ [key]: value }).usd, 1.425);
+    for (const value of [false, {}, [clip.fields.video]]) assert.equal(quote({ [key]: value }).usd, null);
+  }
+  assert.equal(quote({ mode: ["reference-to-video"] }).basis, "guess");
+  delete model.pricing.with_video_reference.per_second_by_resolution["720p"];
+  assert.equal(quote().usd, null);
+});
