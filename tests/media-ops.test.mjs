@@ -185,10 +185,13 @@ test("a join of clips with different frame rates keeps the last picture and the 
 });
 
 test("a soundtrack can be laid under a video whose size H.264 cannot store", needsFfmpeg, async () => {
-  const odd = bytesToDataUrl(await made("a.mkv", ["-f", "lavfi", "-i", "color=red:s=40x20:r=5:d=1,format=yuv444p,crop=33:17", "-c:v", "ffv1", "OUT"]), "video/x-matroska");
+  // VP8 forces re-encoding. FFmpeg 8 can copy an FFV1 stream into MP4 at its original odd size.
+  const input = await readFile(new URL("../conformance/cases/media/fixtures/odd.webm", import.meta.url));
+  const odd = bytesToDataUrl(input, "video/webm"); // 33 × 31
   const out = await muxSoundtrack(odd, bytesToDataUrl(encodeWavMono(new Float32Array(16000), 16000), "audio/wav"));
   const video = tracks(out).find((t) => t.kind === "video");
-  assert.deepEqual([video.width, video.height], [34, 18]);
+  assert.equal(Buffer.from(video.codecCfg).toString("ascii", 4, 8), "avcC");
+  assert.deepEqual([video.width, video.height], [34, 32]);
 });
 
 /* ---- frames ---- */

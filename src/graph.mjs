@@ -93,9 +93,11 @@ export function wiredFramesFloor(graph, nodeId) {
   for (const l of (graph && graph.links) || []) {
     if (l.from.node !== nodeId) continue;
     const port = String(l.from.port);
-    if (FRAME_PORT_RE.test(port)) floor = Math.max(floor, Number(port.slice(5)));
+    // Inspection retains broken wires for repair. Only real ports set a minimum.
+    const index = FRAME_PORT_RE.test(port) ? Number(port.slice(5)) : 0;
+    if (index <= MAX_FRAMES) floor = Math.max(floor, index);
   }
-  return Math.min(floor, MAX_FRAMES);
+  return floor;
 }
 
 /**
@@ -342,6 +344,14 @@ export function assertNodeRecord(node, index) {
   if (issue) throw new NanoodleError(`node at position ${index + 1} ${issue}`, { code: "invalid-node-record" });
 }
 
+// Inspection may read a model or route hint from malformed JSON. Preserve
+// ordinary list coercion but never call a saved object's own toString.
+// Only the hint uses this copy. The original field stays available for repair.
+export function inspectionHint(value) {
+  if (Array.isArray(value)) return value.map(inspectionHint);
+  return value !== null && typeof value === "object" ? "[object Object]" : value;
+}
+
 /**
  * Load raw parsed graph JSON into an executable graph (mirrors the app's applyGraphData):
  * - a links value that is not an array is rejected; missing or null means no wires
@@ -391,7 +401,11 @@ export function materialize(data) {
       // Keep the implicit output key of a graph that predates the menu.
       if (!nodeName(n)) n.name = raw.type === "inktransition" ? "Ink transition" : "Particle morph";
     }
-    if (type === "decide" && modelId(n) !== String(n.fields.model ?? "").trim()) n.fields.model = modelId(n); // it was retired
+    if (type === "decide") {
+      const model = String(inspectionHint(n.fields.model) ?? "").trim();
+      const current = modelId({ type, fields: { model } });
+      if (current !== model) n.fields.model = current; // it was retired
+    }
     if (!Object.hasOwn(NODE_TYPES, type)) {
       n.unknown = true;
       warn("unknown-node-type", `unknown node type "${raw.type}" (node ${n.id}) — kept, but running this workflow will fail; you may need a newer nanoodle library`, n.id);

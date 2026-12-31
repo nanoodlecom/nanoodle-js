@@ -44,6 +44,7 @@ account:
   --api-key K   NanoGPT API key (--key is the same)
   --env-file p  read NANOGPT_API_KEY from a .env-style file
                 The first of --api-key, --env-file and the NANOGPT_API_KEY variable counts
+                Use nanoodle -- run or nanoodle -- inspect so only Nanoodle reads the file
   --base-url U  API address (default NANOGPT_BASE_URL, then https://nano-gpt.com)
   --pay         accountless run — no API key or account: each paid call prints a Nano (XNO)
                 invoice as a scannable QR + nano: URI on stderr and waits for the deposit

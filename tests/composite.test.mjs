@@ -86,6 +86,22 @@ test("composite node: wires image + image2 in port order", async () => {
   assert.deepEqual(px(out, 50, 10), [30, 60, 230, 255]);
 });
 
+test("overlay controls and pixels follow the original image number and stack order", async () => {
+  const green = await solidPng(20, 20, [0, 255, 0, 255]);
+  const nodes = [RED, green, BLUE].map((image, i) => ({ id: "p" + i, type: "upload", fields: { image } }));
+  const links = ["image", "image7", "image2"].map((port, i) => ({
+    id: "l" + i, from: { node: "p" + i, port: "image" }, to: { node: "out", port },
+  }));
+  nodes.push({ id: "out", type: "composite", fields: { layout: "layer", x: 0, y: 0, scale2: 25, z7: 1, z2: 2 } });
+  const wf = Workflow.fromJSON({ nodes, links });
+  assert.equal(wf.settings.find(s => s.key === "out.x7").def, 0);
+  assert.equal(wf.settings.some(s => s.key === "out.scale3"), false);
+  const image = await decoded((await wf.run({})).nodes.out.out.image);
+  assert.deepEqual(px(image, 4, 4), [30, 60, 230, 255]);
+  assert.deepEqual(px(image, 5, 5), [0, 255, 0, 255]);
+  assert.deepEqual(px(image, 10, 10), [230, 30, 30, 255]);
+});
+
 test("composite node: a single wired image is a clear error", async () => {
   const graph = {
     nodes: [
