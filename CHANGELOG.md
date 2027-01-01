@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.39.1 (2027-01-01)
+## 0.39.2 (2027-01-01)
 
 ### Changed
 - Patchling 0.4.0 now applies the edits of Game, Draw 2D, Build 3D, Motion director and the other steps that edit a file. More edits with slightly wrong lines or old names fit at once, so fewer repairs need a second request. The small model for repairs may also answer with edit blocks.
@@ -12,6 +12,13 @@
 - When a part of an answer is in the page already, its lines now count for the line numbers of the parts below it. One of those could go to a wrong copy of the same line before.
 - Several edit blocks in one fence, each with the name of the file, are now applied.
 - A part that the end of the answer cuts off is no longer applied. The next repair request names it, without a request to the small model. This also goes for a part that belongs to another file, which was dropped without a word before.
+
+## 0.39.1 (2027-01-01)
+
+### Fixed
+- On Linux, cancelling a browser step also stops its Chromium helpers, including those that have already closed their pipes.
+- Avatar and lip-sync estimates use the measured length of an uploaded recording even when a saved duration is missing or stale. An 8.15-second voice now counts as nine seconds before the model’s billing limits apply.
+- LLM steps keep the temperature within the selected model’s declared limits, even when a wire chooses the model. If a saved number or an override falls outside the range, a warning shows the value used. The saved workflow stays unchanged.
 
 ## 0.39.0 (2027-01-01)
 
