@@ -9,7 +9,7 @@ import { attachments, patchPictures, pictureNotes, restBounds } from "./asset-re
 import { editableSource, withoutMedia } from "./edit-source.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { craftPage } from "./craft-kit.mjs";
-import { applyParts, EMPTY, GAME_REPAIR_MODEL } from "./game.mjs";
+import { applyParts, EMPTY, GAME_REPAIR_MODEL, inFence } from "./game.mjs";
 import { liveReport } from "./live.mjs";
 import { CRAFT_ROUNDS } from "./model-rules.mjs";
 import { CLIPS, SOLIDS } from "./stage-kit.mjs";
@@ -160,7 +160,7 @@ export async function craft({ kind, brief, start, about = "", art = {}, referenc
     if (!wish && !failing && reviewed) break;
     if (!wish && !failing) reviewed = true;
     progress(wish ? "making the change…" : failing ? `repair ${round} of ${rounds}…` : "improving it…"); live.stage(wish && round === 1 ? "change" : "repair", { round, rounds });
-    const { buildEnvironment, generateDiff, smartapply } = await patchling();
+    const engine = await patchling(), { buildEnvironment, generateDiff } = engine;
     const answers = [], ask = (model) => async ({ messages }) => { const text = await chat(messages, model); answers.push(text); return { choices: [{ message: { content: text } }] }; };
     const source = editableSource(best.code, FILE);
     let diff;
@@ -177,7 +177,7 @@ export async function craft({ kind, brief, start, about = "", art = {}, referenc
       break;
     }
     if (!diff.trim()) { if (/\bDONE\b/.test(answers[0] || "") && !wish) break; trouble = "\nYour last reply held no diff."; continue; }
-    const { html: edited, missed } = await applyParts(source.patch(diff), source.text, smartapply, ask(GAME_REPAIR_MODEL), FILE);
+    const { html: edited, missed } = await applyParts(source.patch(inFence(diff, answers[0])), source.text, engine, ask(GAME_REPAIR_MODEL), FILE);
     const next = source.restore(edited);
     if (next === null) { trouble = "\nYour last diff changed an inline media token. Keep each one exactly once."; continue; }
     signal?.throwIfAborted();
