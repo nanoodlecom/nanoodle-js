@@ -35,7 +35,12 @@ export function englishWords(spell, data, lexicon) {
       case "lead": return !/^(pipe|pipes|metal|ore|weight)$/.test(after);
       case "read": return !/^(already|just|last|have|has|had|you've|i've)$/.test(before);
       case "bow": case "bows": return !/^(down|before|to|your)$/.test(after) && !(before === "a" && earlier === "take");
-      case "close": return !/^(too|so|very|stay|get|is|how|come|keep)$/.test(before) && after !== "to";
+      case "close": {
+        // Adjectives end in S ("we're close", "a close call"). The
+        // command and present-tense verb end in Z ("close the door").
+        const near = /^(too|so|very|quite|really|stay|get|gets|getting|is|are|am|was|were|be|been|how|come|keep|we're|they're|you're|i'm|it's|that's|he's|she's|a|the)$/.test(before);
+        return !near && after !== "to" && after !== "by";
+      }
       case "use": return !/^(in|the|one|single|last|each|no|of)$/.test(before);
       case "record": case "records": return /^(new|high|best|the|a|your|my|his|her|world|personal|beat)$/.test(before) || !after;
       case "wind": return !/^(up|the|it|your|down)$/.test(after);
@@ -62,8 +67,22 @@ export function englishWords(spell, data, lexicon) {
   const cache = new Map();
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_!$()*+,:;";
   const vowels = data.phones.flatMap((name, i) => /^[aeiou]/.test(name) ? [i] : []);
-  const lex = new Map(), pairs = lexicon.split(" ");
-  for (let i = 0; i < pairs.length; i += 2) lex.set(pairs[i], pairs[i + 1]);
+  const packed = lexicon.startsWith("~");
+  const lex = new Map(), pairs = lexicon.slice(packed ? 1 : 0).split(" ");
+  let word = "", phones = "";
+  for (let i = 0; i < pairs.length; i += 2) {
+    if (packed) {
+      // Six bits encode how much of the previous spelling and pronunciation
+      // this entry shares. The dictionary and word stresses stay lossless.
+      const code = alphabet.indexOf(pairs[i][0]);
+      if (code < 0 || code > 63 || (code >> 3) > word.length || (code & 7) > phones.length) {
+        throw new Error("Invalid spelling prefix.");
+      }
+      word = word.slice(0, code >> 3) + pairs[i].slice(1);
+      phones = phones.slice(0, code & 7) + pairs[i + 1];
+      lex.set(word, phones);
+    } else lex.set(pairs[i], pairs[i + 1]);
+  }
 
   function guessed(ids) {
     const first = ids.find(id => vowels.includes(id) && data.phones[id] !== "ax");
