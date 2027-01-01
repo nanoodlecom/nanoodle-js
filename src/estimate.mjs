@@ -719,7 +719,11 @@ function chatUnitUsd(pricing, inTok, outTok) {
   const tiers = CONTEXT_TIERS.map(([t, i, o]) => [_num(pricing[t]), _num(pricing[i]), _num(pricing[o])]);
   const tier = tiers.find(([threshold, i, o]) => threshold != null && tin > threshold && (i != null || o != null));
   if (tier) { if (tier[1] != null) pin = tier[1] * 1000; if (tier[2] != null) pout = tier[2] * 1000; }
-  return ((pin || 0) * tin + (pout || 0) * tout) / 1e6 + (request || 0);
+  // The full input selects the context tier. The cap limits only the tokens billed at that rate.
+  const rawCap = pricing.max_billable_prompt_tokens;
+  const cap = typeof rawCap === "string" && /^\d+$/.test(rawCap.trim()) ? Number(rawCap) : rawCap;
+  const billed = Number.isInteger(cap) && cap >= 0 ? Math.min(tin, cap) : tin;
+  return ((pin || 0) * billed + (pout || 0) * tout) / 1e6 + (request || 0);
 }
 // byLength: a per_minute price bills the whole minutes of the length. Without a
 // known length it stays one minute or the minimum.

@@ -47,7 +47,7 @@ An upload step that is still empty counts as filled, also when it is optional: t
 
 | Topic | What is priced | A guess when |
 | --- | --- | --- |
-| Text steps | 1000 tokens in, 500 or `maxTokens` out. Never exact. `maxTokens` below 1 has no price. | a sound, a clip or a document is wired. It is billed by a length that is not known |
+| Text steps | 200 input tokens plus one per four UTF-16 units in `system` and `prompt` combined, rounded to the nearest token. The full input selects the context tier. `max_billable_prompt_tokens` limits the number of input tokens billed. Output uses `maxTokens` or 500 for a blank or zero setting. A nonzero setting below 1 has no price. Never exact. | a sound, a clip or a document is wired. It is billed by a length that is not known |
 | Art Director | Same approximate text allowance as Motion director for one edit. An unknown asset target is `invalid-setting`. Spell Forge and Living Worlds are local and free. | — |
 | Motion director | An [invalid target](SPEC-motion-diff.md#before-the-request) fails the estimate with `invalid-setting`, even without a catalog. For any valid target, 950 tokens in plus the combined length of the prompt and starting plan divided by four, rounded to the nearest token. The estimate counts 500 tokens out and is never exact. An unknown prompt counts 14 characters and an unknown plan 12. The local animation or transition costs nothing. | — |
 | Image size | the size that the run sends: the one on the step when the model offers it, else its first size. With `matchSource` the size that goes with the picture | the list has no price for that size, or the sizes that `matchSource` can choose have different prices and the picture is not known |

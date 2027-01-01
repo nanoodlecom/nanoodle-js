@@ -18,6 +18,45 @@ function one(type, model, fields = {}, { links = [], extraNodes = [], cats = cat
 const wire = (port, from = "src_" + port) => ({ from: { node: from, port: "image" }, to: { node: "n", port } });
 const sources = (links) => links.map((l) => ({ id: l.from.node, type: "iupload", fields: {} }));
 
+test("Universal Summarizer caps billed prompt tokens after estimating the full length", () => {
+  for (const [chars, usd] of [[39196, 0.29997], [39200, 0.30], [39202, 0.30], [200000, 0.30]]) {
+    const { item } = one("llm", "universal-summarizer", { prompt: "a".repeat(chars) });
+    near(item.usd, usd);
+    assert.equal(item.basis, "guess");
+    assert.match(item.guesses.join(" "), /muriel_request/);
+  }
+  const strict = one("llm", "universal-summarizer", { prompt: "a".repeat(200000) }, { opts: { strict: true } });
+  assert.equal(strict.item.usd, null);
+  assert.equal(strict.unpriced, 1);
+});
+
+test("the full prompt selects the chat tier while the billing cap affects only input", () => {
+  const pricing = {
+    prompt: 2, completion: 3, request: 0.015, max_billable_prompt_tokens: 250,
+    firstContextThresholdTokens: 1000, inputPer1kTokensAboveFirstThreshold: 0.004, outputPer1kTokensAboveFirstThreshold: 0.005,
+    highContextThresholdTokens: 2000, inputPer1kTokensAbove200k: 0.006, outputPer1kTokensAbove200k: 0.007,
+  };
+  const cats = { chat: [{ id: "tiered", pricing }] };
+  for (const [tokens, input, output] of [[1000, 2, 3], [1001, 4, 5], [2000, 4, 5], [2001, 6, 7]]) {
+    const prompt = "a".repeat((tokens - 200) * 4);
+    const { item } = one("llm", "tiered", { prompt, maxTokens: 123 }, { cats });
+    near(item.usd, 0.015 + (250 * input + 123 * output) / 1e6);
+    assert.equal(item.basis, "catalog");
+  }
+});
+
+test("chat billing caps accept zero and whole decimal token counts", () => {
+  const cost = cap => {
+    const pricing = { prompt: 1, completion: 2, max_billable_prompt_tokens: cap };
+    const cats = { chat: [{ id: "chat", pricing }] };
+    return one("llm", "chat", { prompt: "a".repeat(3200), maxTokens: 5 }, { cats }).item.usd;
+  };
+  for (const cap of [0, "0"]) near(cost(cap), 10 / 1e6);
+  near(cost(" 001 "), 11 / 1e6);
+  for (const cap of [undefined, null, true, false, "", " ", "0x10", "1e2", "1.0", "bad", -1, 0.5, NaN, Infinity, [], [0], { toString: "0" }])
+    near(cost(cap), 1010 / 1e6);
+});
+
 test("pricing-3: a bare video node is priced at the provider's default tier, not the cheapest number", () => {
   for (const [model, usd] of [
     ["google/gemini-omni-flash/v1.1", 1.04],      // 0.13/s × 8 s at 720p
