@@ -6,6 +6,7 @@ import { estimateGraphCost, Workflow } from "../src/index.mjs";
 import { overlayPlan, overlayVideo } from "../src/local-media.mjs";
 import { bytesToDataUrl, dataUrlBytes } from "../src/media.mjs";
 import { overlayMoment, overlayTimes } from "../src/video-overlay.mjs";
+import { assertNoVideoStamps } from "./harness/video-stamps.mjs";
 
 const skip = await h264Encoder() ? false : "no ffmpeg with an H.264 encoder on PATH";
 
@@ -53,7 +54,7 @@ test("the same file in every run, with no name of a program in it, and progress 
   const below = await clip("testsrc2", "320x180", 25, 1), top = await clip("testsrc", "160x90", 30, 0.4), said = [];
   const [first, second] = await Promise.all([1, 2].map(() => overlayVideo(below, top, { ending: "loop", scale: "60" }, { onProgress: (text) => said.push(text) })));
   assert.ok(first === second);
-  assert.doesNotMatch(Buffer.from(dataUrlBytes(first).bytes).toString("latin1"), /x264|openh264|Lavc|Lavf/i);
+  assertNoVideoStamps(Buffer.from(dataUrlBytes(first).bytes));
   assert.ok(said.includes("reading the videos…") && said.some((text) => /^putting the videos together: 25 pictures of 320×180/.test(text)), said.join());
 });
 
