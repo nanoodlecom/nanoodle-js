@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.39.0 (2027-01-01)
 
 ### Added
 - **Circuit** designs a small circuit board from a description and sketches: schematic, layout, 3D model, parts with stock and prices, and the files a factory asks for. A chat model lists what is asked for, looks for parts, and writes the board as code. The circuit kit checks it, and the model repairs what failed and then goes through its list. **Case** designs printed parts around that board and puts both together as a 3D model. Both steps need the [circuit kit](docs/SPEC-engine.md#a-circuit-board-and-its-case), a program of its own that `NANOODLE_CIRCUIT_KIT` points to. Without it a run ends before anything is paid for. Python, Rust and the browser do not have these steps yet.
@@ -11,6 +11,12 @@
 
 ### Changed
 - When `circuit` or `case` fails, runs out of time or is stopped after a paid answer, the error in the report has what the model wrote as `text`.
+
+## 0.38.3 (2027-01-01)
+
+### Fixed
+- In Game, Draw 2D and Build 3D, an edit that fits several places needs a clear line number or more context. Even a single ambiguous edit now gets one repair attempt before it is reported.
+- Repeating a numbered change in the same reply no longer sends it to a second copy of the code. A change already visible at its numbered lines can stay in place when the rest of the reply is applied.
 
 ## 0.38.2 (2027-01-01)
 

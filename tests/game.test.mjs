@@ -265,6 +265,52 @@ test("a hunk with any @@ line goes in beside one that does not fit, and the othe
   });
 });
 
+test("a complete diff must identify which copy of the same lines it changes", async () => {
+  const row = (name) => TWINS.split("\n").indexOf(`class ${name} {`) + 5;
+  const hit = "\n   hit() {\n-    this.hp -= 1;\n+    this.hp -= 2;\n     if (this.hp <= 0) this.dead = true;";
+  const at = (n) => `@@ -${n},3 +${n},3 @@` + hit;
+  for (const hunk of ["@@" + hit, at(row("Hero") + 4), at(90)]) {
+    const { html, missed, asked } = await apply([hunk], TWINS);
+    assert.deepEqual([html, missed, asked.length], [TWINS, [hunk], 1]);
+    assert.ok(asked[0].endsWith("PARTS THAT DO NOT FIT\n" + hunk));
+  }
+  for (const name of ["Hero", "Goblin"]) for (const off of [0, 1]) {
+    assert.deepEqual(await apply([at(row(name) + off)], TWINS), { html: weaker(name), missed: [], asked: [] });
+  }
+  const speed = "@@ -2,1 +2,1 @@\n-let speed = 1;\n+let speed = 9;";
+  const mixed = await apply([speed, "@@" + hit], TWINS);
+  assert.deepEqual([mixed.html, mixed.missed], [TWINS.replace("speed = 1", "speed = 9"), ["@@" + hit]]);
+});
+
+test("a numbered repair already in place never changes the other copy", async () => {
+  const src = "function hero() {\n  hit();\n}\nfunction goblin() {\n  hit();\n}\n";
+  const hit = "@@ -2 +2 @@\n-  hit();\n+  win();", changed = src.replace("hit();", "win();");
+  const move = "@@ -1 +1,2 @@\n function hero() {\n+  ready();", moved = changed.replace("  win();", "  ready();\n  win();");
+  const shifted = hit.replace("+2", "+3");
+  const add = "@@ -2 +2,2 @@\n   hit();\n+  win();", added = src.replace("hit();", "hit();\n  win();");
+  const remove = "@@ -2 +1,0 @@\n-  hit();", removed = src.replace("  hit();\n", "");
+  for (const [page, edits, want] of [
+    [changed, [hit], changed], [src, [hit, hit], changed], [changed, [move, shifted], moved],
+    [src, [move, shifted, shifted], moved], [moved, [move, shifted], moved],
+    [added, [add], added], [src, [add, add], added],
+    [src, [remove, remove.replace("-2 ", "-2,1 ")], removed], [src, ["@@ -1,2 +1 @@\n function hero() {\n-  hit();"], removed],
+    [src, [hit, hit.replace("-2 +2", "-5 +5")], src.replaceAll("hit();", "win();")],
+  ]) for (const stale of [[], [STALE]]) {
+    const { html, missed, asked } = await apply([...stale, ...edits], page);
+    assert.deepEqual([html, missed, asked.length], [want, stale, stale.length], edits.join("\n"));
+  }
+  const answer = HEADER + hit + "\n" + hit + "\n";
+  const helper = await apply([STALE], src, answer);
+  assert.deepEqual([helper.html, helper.missed], [changed, [STALE]]);
+});
+
+test("a move keeps its insertion even if the same lines already stand there", async () => {
+  const page = "A\nA\nB\nA\nB\nB\n", insert = "@@ -1 +1,2 @@\n+A\n A", remove = "@@ -3,3 +4,2 @@\n B\n-A\n B";
+  assert.deepEqual(await apply([insert, remove], page), { html: "A\nA\nA\nB\nB\nB\n", asked: [], missed: [] });
+  // Another copy of a context line can be intentional too.
+  assert.equal((await apply([insert], page)).html, "A\n" + page);
+});
+
 test("a hunk goes where its number says after the lines before it have moved, and never to a twin of its place", async (t) => {
   const row = (name) => TWINS.slice(0, TWINS.indexOf("  hit() {", TWINS.indexOf("class " + name))).split("\n").length;
   const hit = (head) => head + "\n   hit() {\n-    this.hp -= 1;\n+    this.hp -= 2;\n     if (this.hp <= 0) this.dead = true;";

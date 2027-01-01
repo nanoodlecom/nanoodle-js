@@ -249,6 +249,18 @@ test("a change edits the wired code, and says so when it cannot", async () => {
   await assert.rejects(craft({ kind: "draw2d", brief: "make it larger", start: SMALL, rounds: 1, chat: async () => "I like it as it is. DONE", play, patchling }), /could not be made/);
 });
 
+for (const kind of ["draw2d", "build3d"]) test(kind + " asks for context before changing either matching part", async () => {
+  const start = "const tree = {\n  size: 1,\n};\nconst tower = {\n  size: 1,\n};", asked = [];
+  const chat = async (messages, model) => {
+    asked.push(model);
+    return "```diff\n--- a/art.js\n+++ b/art.js\n@@\n" + (model ? " const tower = {\n" : "") + "-  size: 1,\n+  size: 2,\n };\n```";
+  };
+  const play = async () => ({ image: "data:image/png;base64,AAAA", sheet: "data:image/png;base64,AAAA", model: "AAAA" });
+  const { code } = await craft({ kind, brief: "enlarge the tower", start, rounds: 1, chat, play, patchling });
+  assert.equal(code, start.replace("tower = {\n  size: 1", "tower = {\n  size: 2"));
+  assert.deepEqual(asked, [undefined, GAME_REPAIR_MODEL]);
+});
+
 test("a diff goes in without the parts that do not fit, and the next request names what is still open", async () => {
   const start = "const size = 1;\nconst tone = 1;\nconst edge = 1;\nwindow.drawing = { size, tone, edge };", asked = [];
   const part = (from, to) => `@@\n-${from}\n+${to}`, answer = (...parts) => "```diff\n--- a/art.js\n+++ b/art.js\n" + parts.join("\n") + "\n```";
