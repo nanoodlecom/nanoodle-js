@@ -49,6 +49,7 @@ const DYNAMIC_INPUTS = new Map([
   ["animated", [EDIT_IMG_RE]],
   ["circuit", [EDIT_IMG_RE]],
   ["case", [EDIT_IMG_RE]],
+  ["program", [EDIT_IMG_RE]],
   ["model3d", [/^image(?:[2-9]|[1-9][0-9]+)$/]],
   ["tvideo", REFERENCES],
   ["ivideo", [...REFERENCES, MIDDLE_PORT_RE]],
@@ -144,6 +145,8 @@ export const NODE_TYPES = {
   // A model writes a circuit board as code, and the printable parts around one. image, image2, … a sketch, a schematic or a photo (EDIT_IMG_RE)
   circuit: { title: "Circuit",         inputs: ["circuit"], outputs: [{ name: "board", type: "image" }, { name: "schematic", type: "image" }, { name: "model", type: "model3d" }, { name: "files", type: "document" }, { name: "parts", type: "text" }, { name: "netlist", type: "text" }, { name: "circuit", type: "text" }, { name: "report", type: "text" }], network: true },
   case:    { title: "Case",            inputs: ["circuit", "mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "files", type: "document" }, { name: "report", type: "text" }], network: true },
+  // And the program for the module on such a board, which is read against its wires and never run
+  program: { title: "Program",         inputs: ["circuit"], outputs: [{ name: "program", type: "text" }, { name: "report", type: "text" }], network: true },
   image:   { title: "Image",           inputs: [], outputs: [{ name: "image", type: "image" }], extraSourcePorts: ["images"], network: true },
   edit:    { title: "Edit",            inputs: [], outputs: [{ name: "image", type: "image" }], extraSourcePorts: ["images", "layers"], network: true },
   inpaint: { title: "Inpaint",         inputs: ["image", "mask"], outputs: [{ name: "image", type: "image" }], extraSourcePorts: ["images", "layers"], network: true },
@@ -301,7 +304,7 @@ export function wireIssue({ from, to }, byId) {
   if (!source.unknown && !target.unknown) {
     if (["circuit", "case"].includes(source.type) && from.port === "files") return { code: "invalid-target-port", message: `${wire}: the files of ${NODE_TYPES[source.type].title} are for you to save. No step takes them` };
     // Only the kit's own text has the board in it. Any other result would be paid for and then refused.
-    if (["circuit", "case"].includes(target.type) && to.port === "circuit" && (source.type === "circuit" ? from.port !== "circuit" : NODE_TYPES[source.type].network)) {
+    if (["circuit", "case", "program"].includes(target.type) && to.port === "circuit" && (source.type === "circuit" ? from.port !== "circuit" : NODE_TYPES[source.type].network)) {
       return { code: "invalid-target-port", message: `${wire}: the “circuit” port takes only the “circuit” output of a Circuit step` };
     }
   }

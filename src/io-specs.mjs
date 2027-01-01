@@ -19,6 +19,7 @@ export const INPUT_SPECS = {
   build3d: [{ f: "prompt", label: "3D model", kind: "textarea" }],
   circuit: [{ f: "prompt", label: "What should it do?", kind: "textarea" }],
   case:    [{ f: "prompt", label: "What should the case be like?", kind: "textarea" }],
+  program: [{ f: "prompt", label: "What should it do?", kind: "textarea" }],
   artdirector: [{ f: "prompt", label: "Design brief", kind: "textarea" }],
   facerig: [{ f: "prompt", label: "Face notes", kind: "textarea", optional: true }],
   animated: [{ f: "prompt", label: "How should it move?", kind: "textarea" }],
@@ -139,6 +140,7 @@ export const SETTING_SPECS = {
   build3d: CRAFT_SETTINGS,
   circuit: HARDWARE_SETTINGS,
   case: HARDWARE_SETTINGS,
+  program: HARDWARE_SETTINGS,
   artdirector: [
     CRAFT_SETTINGS[0],
     { f: "target", label: "Design for", kind: "select", options: ASSET_STEPS, def: "spellforge" },

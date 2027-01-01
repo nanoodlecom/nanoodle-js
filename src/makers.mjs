@@ -1,11 +1,11 @@
 /**
- * The shared runner for Game, Draw 2D, Build 3D, Animated, Face Rig, Lip Sync 3D, Circuit and Case, from their wired files to
+ * The shared runner for Game, Draw 2D, Build 3D, Animated, Face Rig, Lip Sync 3D, Circuit, Case and Program, from their wired files to
  * their outputs. It needs neither Node nor a network, and runs nothing that a model wrote. What it wants from
  * outside it asks of a small host. In Node that is nodes.mjs. nanoodle-py and nanoodle-rs run this same file in
  * a page of its own and answer for the host there (makers-page.mjs, page-assets/makers/README.md).
  *
  * @typedef {object} Job
- * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"|"skeleton"|"localskeleton"|"moveset"|"artdirector"|"livingworlds"|"spellforge"|"circuit"|"case"} type
+ * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"|"skeleton"|"localskeleton"|"moveset"|"artdirector"|"livingworlds"|"spellforge"|"circuit"|"case"|"program"} type
  * @property {string} model the step's chat model
  * @property {string} prompt
  * @property {string} [clip] name for the new animation
@@ -24,7 +24,7 @@
  * @property {unknown} effort the setting reasoningEffort, as it stands in the step
  * @property {boolean} sees the model takes pictures
  * @property {Record<string, string>} [networks] Game's local recipes, keyed by input name
- * @property {string} [circuit] the text on the circuit port of Circuit and Case
+ * @property {string} [circuit] the text on the circuit port of Circuit, Case and Program
  * @property {string[]} ports the ports that bring something. `game` is also there for a game kept in the step
  *
  * @typedef {object} Host
@@ -60,6 +60,8 @@ import { previewSheet } from "./game-references.mjs";
 import { unpackGlb } from "./gltf-scene.mjs";
 import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS, HARDWARE_ROUNDS } from "./model-rules.mjs";
 import { writeNote } from "./png-note.mjs";
+import { writeProgram } from "./program.mjs";
+import { boardOf } from "./program-check.mjs";
 import { savedDrawing, withDrawing } from "./saved-drawing.mjs";
 import { isUnset } from "./unset.mjs";
 
@@ -74,7 +76,7 @@ export function pickedEffort(value) {
 
 /** How many repairs or looks at most. A change needs one. */
 function roundsOf({ type, rounds }, changes) {
-  const [usual, most] = type === "game" ? [GAME_ROUNDS, GAME_ROUNDS_MAX] : HARDWARE_STEPS.includes(type) ? [HARDWARE_ROUNDS, HARDWARE_ROUNDS_MAX] : [CRAFT_ROUNDS, CRAFT_ROUNDS_MAX];
+  const [usual, most] = type === "game" ? [GAME_ROUNDS, GAME_ROUNDS_MAX] : type === "program" || HARDWARE_STEPS.includes(type) ? [HARDWARE_ROUNDS, HARDWARE_ROUNDS_MAX] : [CRAFT_ROUNDS, CRAFT_ROUNDS_MAX];
   return rounds == null ? usual : Math.max(changes ? 1 : 0, Math.min(most, Math.trunc(rounds)));
 }
 
@@ -292,6 +294,20 @@ async function makeHardware(job, host) {
   } finally { hush(); }
 }
 
+/** Program (program.mjs). Nothing runs here, and nobody else ran it either: the report says so. */
+async function makeProgram(job, host) {
+  const { prompt, ports, circuit } = job;
+  boardOf(circuit); // before pictures are fetched
+  const pictures = (await all(portsOf(job, "image"), host.picture)).map((p) => p.picture ?? p), { live, hush } = liveOf(host);
+  const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort);
+  try {
+    return await writeProgram({
+      brief: prompt, circuit, pictures, signal: host.signal, progress: host.progress, live, rounds: roundsOf(job, false),
+      chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
+    });
+  } finally { hush(); }
+}
+
 async function makeAnimation(job, host) {
   const settings = animationSettings(job);
   if (!job.ports.includes("mesh") || !job.prompt?.trim())
@@ -322,6 +338,7 @@ export function make(job, host) {
     case "animated": return makeAnimation(job, host);
     case "circuit":
     case "case": return makeHardware(job, host);
+    case "program": return makeProgram(job, host);
     case "facerig":
     case "lipsync3d": return makeFace(job, host);
     default: return makeCraft(job, host);

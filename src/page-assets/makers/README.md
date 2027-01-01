@@ -68,8 +68,8 @@ Several questions can be open at once. An executor may answer them one after the
 
 | Key | Value |
 | --- | --- |
-| `type` | `artdirector`, `spellforge`, `livingworlds`, `game`, `draw2d`, `build3d`, `animated`, `skeleton`, `localskeleton`, `moveset`, `facerig`, `lipsync3d`, `circuit` or `case` |
-| `circuit` | Circuit and Case only. The text that is wired to the port `circuit` |
+| `type` | `artdirector`, `spellforge`, `livingworlds`, `game`, `draw2d`, `build3d`, `animated`, `skeleton`, `localskeleton`, `moveset`, `facerig`, `lipsync3d`, `circuit`, `case` or `program` |
+| `circuit` | Circuit, Case and Program only. The text that is wired to the port `circuit` |
 | `moves`, `take`, `speed` | Moveset selection, variation and playback speed |
 | `model` | The chat model of the step |
 | `prompt` | The wired text, else the field, without spaces around it |
@@ -130,14 +130,14 @@ The page is our code. It also reads what models wrote, so do not trust it either
 | --- | --- |
 | Messages | Only the types above, with values of these types. Other keys are ignored. At most 100,000 in a step, and each piece of a long text counts as one |
 | Files | Only ports from `ports`, each one once. `picture` only for `image`, `image2`… Never an address or a path |
-| `open` | Except for Art Director, once before any play or chat. None of them follows one that failed |
-| Methods | Local game assets use `palette` and `preview`. `game`: `info`, `basics`, `view`, `play`, `replay`, `sheet`, `survey`. `draw2d`: `drawing`, `survey`. `build3d`: `sculpture`, `survey`. `animated`: `survey`, `animate`. `skeleton`, `localskeleton` and `moveset` use `humanoid`. `facerig`: `preview`. `lipsync3d`: `decode`, `preview`. `circuit` and `case` play nothing |
+| `open` | Except for Art Director and `program`, which open nothing, once before any play or chat. None of them follows one that failed |
+| Methods | Local game assets use `palette` and `preview`. `game`: `info`, `basics`, `view`, `play`, `replay`, `sheet`, `survey`. `draw2d`: `drawing`, `survey`. `build3d`: `sculpture`, `survey`. `animated`: `survey`, `animate`. `skeleton`, `localskeleton` and `moveset` use `humanoid`. `facerig`: `preview`. `lipsync3d`: `decode`, `preview`. `circuit`, `case` and `program` play nothing |
 | Kit | Only for `circuit` and `case`. `do` is `contract`, once, with the step's own type as `step`, or the step's own type. For `circuit` also `parts`, once, with `do` and `queries` as its only keys: at most 8 texts of at most 60 characters. `hello` is for you alone. Keys of the others: `do`, `step`, `code`, `circuit` and, for `case`, `mesh` |
-| Chats | None for the local assets. Art Director accepts at most one. For the other steps, one at a time, and in all at most 1 + 2 × rounds, for `circuit` and `case` 5 more. Rounds are the setting within its limits (default 3 and at most 8 for `game`, 4 and 8 for `circuit` and `case`, 2 and 6 for the others), and at least 1 here. For `animated`, at most 1 + rounds, allowing 0 rounds, on the step model only. `facerig` permits one on the step model. `skeleton` requests one fit. `lipsync3d`, `localskeleton` and `moveset` run locally with no chat |
+| Chats | None for the local assets. Art Director accepts at most one. For the other steps, one at a time, and in all at most 1 + 2 × rounds, for `circuit` and `case` 5 more. Rounds are the setting within its limits (default 3 and at most 8 for `game`, 4 and 8 for `circuit`, `case` and `program`, 2 and 6 for the others), and at least 1 here. For `animated`, at most 1 + rounds, allowing 0 rounds, on the step model only. `facerig` permits one on the step model. `skeleton` requests one fit. `lipsync3d`, `localskeleton` and `moveset` run locally with no chat |
 | Chat body | Only `messages` and `effort` come from the page. `effort` is the setting of the step as it stands, or one word of at most 20 letters, digits, `-` and `_`. A message has `role` (`system`, `user` or `assistant`) and `content`: text, or a list of `{ "type": "text", "text" }` and `{ "type": "image_url", "image_url": { "url" } }`. The `url` is a `data:` URL, so that nobody is sent to an address |
 | Videos | A `data:` URL |
 | Long texts | At most 536,870,912 characters, more than a page can hold in one. `take` gives exactly `length` characters |
-| Outputs | For the four asset steps see **Game assets** above. `game`: `game`, `image`, `map`, `cast`, `report`. `draw2d`: `image`, `sheet`, `layout`, `report`. `build3d`, `skeleton`, `localskeleton`, `moveset` and `animated`: `model`, `image`, `sheet`, `report`. `facerig` also returns `controls`. `lipsync3d` adds `audio` and `cues` to the Face Rig outputs. `circuit`: `board`, `schematic`, `model`, `files`, `parts`, `netlist`, `circuit`, `report`. `case`: `model`, `image`, `files`, `report`. `files` is `application/zip`. Both `controls` and `cues` are strings. Files are base64 `data:` URLs of the type `text/html` (`game`), `model/gltf-binary` (`model`), `audio/*` (`audio`) or `image/png` and `image/jpeg` |
+| Outputs | For the four asset steps see **Game assets** above. `game`: `game`, `image`, `map`, `cast`, `report`. `draw2d`: `image`, `sheet`, `layout`, `report`. `build3d`, `skeleton`, `localskeleton`, `moveset` and `animated`: `model`, `image`, `sheet`, `report`. `facerig` also returns `controls`. `lipsync3d` adds `audio` and `cues` to the Face Rig outputs. `circuit`: `board`, `schematic`, `model`, `files`, `parts`, `netlist`, `circuit`, `report`. `case`: `model`, `image`, `files`, `report`. `program`: `program`, `report`. `files` is `application/zip`. Both `controls` and `cues` are strings. Files are base64 `data:` URLs of the type `text/html` (`game`), `model/gltf-binary` (`model`), `audio/*` (`audio`) or `image/png` and `image/jpeg` |
 
 ## Stills of a video
 

@@ -31,10 +31,10 @@ export const CRAFT_EFFORT: string;
 interface StageOptions { label?: string; words?: { clip?: string; play?: string; pause?: string; dialogue?: string; line?: string; speak?: string; stop?: string } }
 interface Stage { clips: string[]; again(): void; close(): void; destroy(): void }
 /** What a step that writes code is doing, in one line. Give the fields of a "node-live" event. */
-export function liveLine(info: Record<string, any>, type: "game" | "draw2d" | "build3d" | "animated" | "circuit" | "case", t?: (text: string) => string): string;
+export function liveLine(info: Record<string, any>, type: "game" | "draw2d" | "build3d" | "animated" | "circuit" | "case" | "program", t?: (text: string) => string): string;
 /** Shows in an empty element how such a step is coming along, with its own clock. */
 export function livePanel(host: HTMLElement, options?: {
-  type?: "game" | "draw2d" | "build3d" | "animated" | "circuit" | "case";
+  type?: "game" | "draw2d" | "build3d" | "animated" | "circuit" | "case" | "program";
   /** Translates a text. {places} stay as they are. */
   t?: (text: string) => string;
   /** When the step began, as Date.now() gives it. */

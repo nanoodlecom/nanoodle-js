@@ -165,6 +165,7 @@ Source, by task:
 | `motion-wires` | Checks picture and text wires, matches a director's target to the receiving step and converts saved plan objects to text for editable fields |
 | `browser-host`, `browser-local`, `browser-media`, `browser-mp4`, `browser-webm` | Pick the browser renderer, check the tools it needs, run media steps and return data URLs |
 | `hardware`, `circuit-host`, `circuit-kit`, `circuit-text` | [A circuit board and its case](SPEC-engine.md#a-circuit-board-and-its-case). `circuit-host` asks [the kit](#the-circuit-kit), `circuit-kit` starts it as a program |
+| `program`, `program-check`, `python-code` | [The program of a board](SPEC-engine.md#the-program-of-a-board), what can be read from it, and the reader for Python |
 | `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
 | `data-url` | Files as text, for Node and for pages |
 
@@ -287,7 +288,7 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | `resume` | none | Of a 3D step: the `runId` of its job, to pick it up. See [below](#picking-up-a-3d-job). |
 | `inParts(job)` | in memory, for this step alone | Sends the parts of a long text, see `inParts` in [`paid-parts.mjs`](../src/paid-parts.mjs). A page that gives it a store of its own keeps paid parts for the next run. |
 | `findRow()`, `promptCaps`, `openFile(link)` | the `catalog`, the measured limits, `fetchMedia` | The catalog entry of the step's model, the limits that rejections taught, and the bytes of a result. A long text needs the first to know where to cut. |
-| `patchling()` | loads [`src/patchling`](../src/patchling/VENDORED.md) | A promise of Patchling, which applies the diffs of `artdirector`, `motiondirector`, `game`, `draw2d`, `build3d`, `animated`, `circuit` and `case`. A build in one file has to give it. |
+| `patchling()` | loads [`src/patchling`](../src/patchling/VENDORED.md) | A promise of Patchling, which applies the diffs of `artdirector`, `motiondirector`, `game`, `draw2d`, `build3d`, `animated`, `circuit`, `case` and `program`. A build in one file has to give it. |
 | `circuitKit(job, { signal, step })` | the program in the folder that `NANOODLE_CIRCUIT_KIT` names, which a page cannot start | [The circuit kit](#the-circuit-kit), for `circuit` and `case`. It is asked `hello` first, so a kit that cannot work in this browser ends the step before anything is paid for. |
 | `audioFiles(model, input, extra)` | none, `splitsong` needs it | As `audio`, but returns `{ url, files: [{ stem, url }] }`. |
 | `cuts` | none | The inputs that a `trim` or `extractaudio` step made, as a `Set` of ports. A request gets a [smaller copy](SPEC-engine.md#sounds-that-share-a-request) of them. |

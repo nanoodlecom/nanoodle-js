@@ -59,4 +59,4 @@ async function runBoth(type, n, inp, ctx) {
 }
 
 for (const type of ["game", "draw2d", "build3d", "animated", "facerig", "lipsync3d", "artdirector", "spellforge", "livingworlds"]) RUNNERS[type] = (n, inp, ctx) => runBoth(type, n, inp, ctx);
-for (const type of ["circuit", "case"]) RUNNERS[type] = async (n, inp, ctx) => warnUnfinished(await runBoth(type, n, inp, ctx), ctx);
+for (const type of ["circuit", "case", "program"]) RUNNERS[type] = async (n, inp, ctx) => warnUnfinished(await runBoth(type, n, inp, ctx), ctx);

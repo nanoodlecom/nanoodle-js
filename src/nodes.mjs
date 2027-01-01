@@ -307,7 +307,7 @@ export function makerJob(type, n, inp, ctx) {
       ...(type === "lipsync3d" && { mode: n.fields.mode, take: n.fields.take, strength: n.fields.strength, expression: n.fields.expression, blink: n.fields.blink, dialogue: n.fields.dialogue, cues: n.fields.cues }),
       ...(type === "animated" && { clip: n.fields.clip, duration: n.fields.duration, loop: n.fields.loop }),
       ...(type === "moveset" && { moves: n.fields.moves, take: n.fields.take, speed: n.fields.speed }),
-      ...(HARDWARE_STEPS.includes(type) && filledText(inp.circuit) && { circuit: wiredText(inp.circuit) }),
+      ...((type === "program" || HARDWARE_STEPS.includes(type)) && filledText(inp.circuit) && { circuit: wiredText(inp.circuit) }),
       ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
     },
     host: {
@@ -333,7 +333,8 @@ export function makerJob(type, n, inp, ctx) {
       chat: async (messages, { repair, effort }, onText) => {
         if (repair) return ctx.chat(messages, GAME_REPAIR_MODEL, { temperature: 0, reasoning_effort: "none" }, onText);
         const reply = await ctx.chat(messages, model, { ...opts, ...(effort && { reasoning_effort: effort }) }, onText);
-        if (HARDWARE_STEPS.includes(type) && !hasCode) ctx.wrote?.(reply);
+        if ((type === "program" || HARDWARE_STEPS.includes(type)) && !hasCode) ctx.wrote?.(reply);
+        if (type === "program") hasCode = true; // what follows are diffs
         return reply;
       },
       progress: (message) => ctx.progress?.(message),
@@ -350,7 +351,7 @@ function runMaker(type, n, inp, ctx) {
   return make(job, host);
 }
 
-/** Circuit and Case: a result that is not finished, not as asked, or not fully checked or compared, is also a warning of the run. */
+/** Circuit, Case and Program: a result that is not finished, not as asked, or not fully checked or compared, is also a warning of the run. */
 export function warnUnfinished(out, ctx) {
   const [verdict] = out.report.split("\n");
   if (!verdict.startsWith("finished")) noteChanged(ctx, "not-finished", verdict);
@@ -710,6 +711,7 @@ const STEPS = {
   animated: (n, inp, ctx) => runMaker("animated", n, inp, ctx),
   circuit: async (n, inp, ctx) => warnUnfinished(await runMaker("circuit", n, inp, ctx), ctx),
   case: async (n, inp, ctx) => warnUnfinished(await runMaker("case", n, inp, ctx), ctx),
+  program: async (n, inp, ctx) => warnUnfinished(await runMaker("program", n, inp, ctx), ctx),
 
   async motiondirector(n, inp, ctx) {
     const { prompt, plan, target } = n.fields;

@@ -48,27 +48,14 @@
     },
     {
       "id": "program",
-      "type": "llm",
+      "type": "program",
       "name": "Program",
       "x": 820,
       "y": 560,
       "w": 320,
       "fields": {
         "model": "google/gemini-4-helium",
-        "reasoningEffort": "medium",
-        "maxTokens": "20000",
-        "system": "You write the program for a small circuit board whose controller is a module that runs CircuitPython 9. You get what the thing should do, often with a sketch, and the netlist: every part, and every wire with the pins on it. Take the pins of the controller from the netlist and from nowhere else, and name them at the top. Use only what comes with CircuitPython, no extra libraries. Never block longer than a moment, so that buttons and sensors answer at once. Put the numbers that a person may want to change at the top, each with a comment. Reply with the whole code.py and nothing else: no introduction and no code fence."
-      }
-    },
-    {
-      "id": "both",
-      "type": "join",
-      "name": "Request and netlist",
-      "x": 420,
-      "y": 560,
-      "w": 320,
-      "fields": {
-        "sep": "\\n\\nNETLIST\\n"
+        "reasoningEffort": "medium"
       }
     }
   ],
@@ -142,29 +129,18 @@
     {
       "id": "l7",
       "from": {
-        "node": "request",
-        "port": "text"
+        "node": "circuit",
+        "port": "circuit"
       },
       "to": {
-        "node": "both",
-        "port": "a"
+        "node": "program",
+        "port": "circuit"
       }
     },
     {
       "id": "l8",
       "from": {
-        "node": "circuit",
-        "port": "netlist"
-      },
-      "to": {
-        "node": "both",
-        "port": "b"
-      }
-    },
-    {
-      "id": "l9",
-      "from": {
-        "node": "both",
+        "node": "request",
         "port": "text"
       },
       "to": {
@@ -173,14 +149,14 @@
       }
     },
     {
-      "id": "l10",
+      "id": "l9",
       "from": {
         "node": "sketch",
         "port": "image"
       },
       "to": {
         "node": "program",
-        "port": "img1"
+        "port": "image"
       }
     }
   ]

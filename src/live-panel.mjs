@@ -27,7 +27,7 @@ export function liveLine(info, type, t = (text) => text) {
     : stage === "again" ? put(game ? "Playing it again" : "Looking at it again")
     : stage === "change" ? put("Making the change")
     : stage === "compare" ? put("Comparing it with the request")
-    : stage === "repair" ? put(game || ["animated", "circuit", "case"].includes(type) ? "Repair {n} of {m}" : "Improvement {n} of {m}", { n: round, m: rounds }) + (checks ? " · " + put("{n} of {m} checks hold", { n: passed, m: checks }) : "")
+    : stage === "repair" ? put(game || ["animated", "circuit", "case", "program"].includes(type) ? "Repair {n} of {m}" : "Improvement {n} of {m}", { n: round, m: rounds }) + (checks ? " · " + put("{n} of {m} checks hold", { n: passed, m: checks }) : "")
     : type === "animated" ? put("Planning the motion") : lines ? put("Writing the code") : put("Planning");
   return doing + (lines ? " · " + put("{n} lines", { n: lines }) : thinking ? " · " + put("{n} words of thought", { n: thinking }) : "");
 }

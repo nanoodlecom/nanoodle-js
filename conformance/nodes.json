@@ -3652,6 +3652,80 @@
     }
    ]
   },
+  "program": {
+   "title": "Program",
+   "runs": "network",
+   "aliases": [],
+   "portAliases": {},
+   "inputPorts": [
+    "circuit"
+   ],
+   "inputPortFamilies": [
+    "^image\\d*$"
+   ],
+   "unsupportedInputPorts": [],
+   "wireableFields": [
+    "model",
+    "prompt",
+    "reasoningEffort",
+    "rounds",
+    "timeoutMs"
+   ],
+   "runIf": true,
+   "outputs": [
+    {
+     "name": "program",
+     "type": "text"
+    },
+    {
+     "name": "report",
+     "type": "text"
+    }
+   ],
+   "extraOutputPorts": [],
+   "outputPortFamilies": [],
+   "required": [
+    {
+     "ports": [
+      "circuit"
+     ]
+    }
+   ],
+   "needs": [],
+   "inputs": [
+    {
+     "field": "prompt",
+     "label": "What should it do?",
+     "kind": "textarea"
+    }
+   ],
+   "settings": [
+    {
+     "field": "model",
+     "label": "Model",
+     "kind": "model"
+    },
+    {
+     "field": "rounds",
+     "label": "Repairs at most",
+     "kind": "number",
+     "default": "4"
+    },
+    {
+     "field": "reasoningEffort",
+     "label": "Reasoning effort",
+     "kind": "select",
+     "options": [
+      "default",
+      "low",
+      "medium",
+      "high"
+     ],
+     "open": true,
+     "default": "low"
+    }
+   ]
+  },
   "qr": {
    "title": "QR code",
    "runs": "local",

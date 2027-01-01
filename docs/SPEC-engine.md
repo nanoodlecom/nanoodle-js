@@ -238,7 +238,7 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 
 | Steps | Request |
 | --- | --- |
-| `llm`, `vision`, `game`, `draw2d`, `build3d`, `circuit`, `case`, `animated`, `skeleton`, `facerig`, `motiondirector`, `artdirector` | `POST /api/v1/chat/completions` |
+| `llm`, `vision`, `game`, `draw2d`, `build3d`, `circuit`, `case`, `program`, `animated`, `skeleton`, `facerig`, `motiondirector`, `artdirector` | `POST /api/v1/chat/completions` |
 | `decide` | `POST /api/v1/decisions` |
 | `image`, `edit`, `inpaint` | `POST /v1/images/generations` |
 | `tvideo`, `ivideo`, `vedit`, `lipsync`, `model3d` | `POST /api/generate-video`, then `GET /api/video/status` |
@@ -505,7 +505,7 @@ A length, size, shape, frame rate, number of samples or token limit is empty whe
 | `llm` | `img1…` | — |
 | `decide` | `img1…` | [Refused](#decide) |
 | `edit` | `image`, `image2…`. Not with a model that has [a place for each picture](#pictures) | Left out, with the warning `input-dropped` |
-| `composite`, `game`, `draw2d`, `build3d`, `circuit`, `case`, `animated` | `image`, `image2…` | — |
+| `composite`, `game`, `draw2d`, `build3d`, `circuit`, `case`, `program`, `animated` | `image`, `image2…` | — |
 | `model3d` | `image`, `image2…` when the model takes several pictures and [names no sides](#what-a-3d-model-is-given) | Left out, with the warning `input-dropped` |
 | `tvideo`, `ivideo`, `vedit` | `ref1…`, `refvideo1…`, `refaudio1…`, `middle1…` | Left out, with the warning `input-dropped` |
 | `endpoint` | every one. It always gets a list, also when that holds one picture | — |
@@ -764,9 +764,9 @@ It ends when every check holds and the model has had one look at it, or after `r
 | | `files` | What a printer needs, a ZIP archive: an STL file for each part, the code and the report |
 | both | `report` | How it ended, then every check with its reason |
 
-**The circuit kit** compiles, routes, checks and draws. It is a program of its own, outside this package, because it is large. `NANOODLE_CIRCUIT_KIT` names its folder or its `kit.mjs`. Without it the package `nanoodle-circuit-kit` is looked for beside this one. Before the run the kit is started once and asked whether it can work. When it is missing, speaks another version, cannot start its browser or, for a `case`, cannot draw in 3D, the run ends with `missing-tool` and nothing is paid for.
+**The circuit kit** compiles, routes, checks and draws. It is a program of its own, outside this package, because it is large. It is kept in the public repository of nanoodle.com, in the folder [`vendor/circuit-kit`](https://github.com/nanoodlecom/nanoodle/tree/main/vendor/circuit-kit). `NANOODLE_CIRCUIT_KIT` names a copy of that folder, or its `kit.mjs`. Nothing else is looked for, also no installed package of that name, which anybody could publish. A host that cannot start a program, such as a page, gives the kit as a function instead, and that one comes first. Before the run the kit is started once and asked whether it can work. When it is missing, speaks another version, cannot start its browser or, for a `case`, cannot draw in 3D, the run ends with `missing-tool` and nothing is paid for.
 
-**Where the code of the model runs.** Never in the process of the executor. The executor starts the kit as a child process without any variable whose name looks like a key, hands it one line of JSON and reads one line back. The kit runs the code in a page of a Chromium with its sandbox on, without files and without addresses. Look at the answer as at any file from a stranger.
+**Where the code of the model runs.** Never in the process of the executor. The executor starts the kit as a child process without any variable whose name looks like a key, hands it one line of JSON and reads one line back. The kit runs the code in a page of a Chromium with its sandbox on, without files and without addresses. In a page, the kit runs it in a locked frame of another origin. Look at the answer as at any file from a stranger: outputs that the step does not have are dropped, and files of another kind are `media-failed`.
 
 1. The list: up to 20 short points that the prompt and the wired pictures ask for, each of them something that a person can tick off on the result. A longer list holds too, up to 40. For a `circuit` also up to 8 phrases, of 60 characters at most, for parts that the contract's table lacks. This request holds the prompt, the pictures and the names of the parts in that table, not the contract itself. The answer is JSON.
 2. The kit looks those parts up, all in one job. Without an answer the step goes on, and the report names the parts that nobody could look up.
@@ -804,6 +804,39 @@ It ends when every check holds and the model has had one look at it, or after `r
 - `mesh` of `case` is the `model` of the `circuit`. With it the finished thing shows the real board. Without it, blocks of the same size.
 
 **What goes out.** The kit looks up parts at `jlcsearch.tscircuit.com` and their shapes at `easyeda.com`. These addresses get order numbers and search words that the model wrote, at most 8 phrases before the design and 600 questions for a check, and nothing else of the run. Nothing is ordered.
+
+### The program of a board
+
+`program` writes the program for the module on a board that a `circuit` made, in CircuitPython 9. It takes the `circuit` text of that step, a prompt that says what the finished thing should do, and the pictures that came with it. It needs no circuit kit, and runs in a page too.
+
+| Output | What it is |
+| --- | --- |
+| `program` | The whole `code.py` as text, the main output. Its first line is a comment that says that nobody has run it, or that it is not finished |
+| `report` | How it ended, every check with its reason, what each pin is used for, and what nobody tried |
+
+**Nobody runs the program**, neither the executor nor a simulator. It is read as text, and the report says so in its first line, also when every check holds.
+
+1. Free, and before anything is paid for: the text on `circuit` is a circuit, and has a module with something wired to its pins `D0`, `D1` and so on, such as a Seeed Studio XIAO. Otherwise the step fails with `invalid-input`.
+2. The program: the request holds the prompt, the words that the circuit was made for, its parts and wires, and what hangs on each pin, followed through resistors and transistors. It also holds rules for what is on this board: lights, buttons, sensors, a microphone. The answer is the code.
+3. The program is read and checked, see below.
+4. While a check fails, a repair: the same request with the code and what does not fit. The answer is a diff, or `DONE`. A program with a lower score is undone. `rounds` is the largest number of repairs: 4 when it is not set, at most 8, and 0 for none. `reasoningEffort` is `low` when it is not set, and `default` sends none.
+
+| Check | It holds when |
+| --- | --- |
+| `circuit` | The circuit says that its own checks passed. A failed one is no fault of the program, so it is not repaired here |
+| `reads` | The text can be read as Python to its end. A cut answer fails here, and then the other checks cannot be made |
+| `names` | Every name that it reads is made somewhere in it, or comes with Python |
+| `modules` | It imports only what comes with CircuitPython for this module. An import inside `try` with an `except` does not count |
+| `pins` | Every pin of `board` that it names is wired on this board, or is a light of the module itself |
+| `uses` | Each pin is opened for what hangs on it: an output for what a transistor or resistor leads to, an input for a button, the clock and data of a microphone, a sound chip or an I2C bus each on its own wire |
+| `every_pin` | Every wired pin is used |
+| `pull_ups` | Only with a button: `Pull.UP` for one that joins its pin to ground, `Pull.DOWN` for one that joins it to the supply, or a resistor on the board that does the same. For `keypad.Keys`, `value_when_pressed` fits |
+
+Pins are followed through names, tuples, dictionaries, loops, functions and classes. Where that ends, or where only a data sheet could tell, the state of the check is `null`. It is then neither a pass nor a fault, and is not repaired.
+
+- The first line of `report` starts with `finished`, `NOT FULLY CHECKED` when a check could not be made, or `NOT FINISHED` when one failed. The last two are also the warning `not-finished`.
+- What a circuit lacks by its key `missing` stands in the report: no program can make up for it.
+- An answer without a program is `empty-result`, with the answer as `text`. So is an empty one. When a repair fails, the step ends with the best program so far, and `report` ends with `stopped early` and the reason. When the step is stopped or runs out of time, its error has the first program as `text`.
 
 ### Game assets
 

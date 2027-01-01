@@ -19,7 +19,7 @@ const PIECE = 16 * 1024 * 1024, MOST_TEXT = 512 * 1024 * 1024;
 const MOST_MESSAGES = 100_000, HEAR_EVERY_MS = 200;
 
 const OUTPUTS = {
-  circuit: ["board", "schematic", "model", "files", "parts", "netlist", "circuit", "report"], case: ["model", "image", "files", "report"],
+  circuit: ["board", "schematic", "model", "files", "parts", "netlist", "circuit", "report"], case: ["model", "image", "files", "report"], program: ["program", "report"],
   artdirector: ["plan"],
   livingworlds: ["model", "image", "sheet", "map", "plan", "report"],
   spellforge: ["image", "sheet", "layout", "plan", "report"],
@@ -27,7 +27,7 @@ const OUTPUTS = {
   facerig: ["model", "image", "sheet", "controls", "report"], lipsync3d: ["model", "image", "sheet", "controls", "report", "audio", "cues"] };
 const FILE_OUTPUT = { audio: /^data:audio\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/]+=*$/, game: /^data:text\/html;base64,[A-Za-z0-9+/]+=*$/, files: /^data:application\/zip;base64,[A-Za-z0-9+/]+=*$/, model: /^data:model\/gltf-binary;base64,[A-Za-z0-9+/]+=*$/, image: /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/ };
 const METHODS = {
-  circuit: [], case: [], artdirector: [], livingworlds: ["palette", "preview"], spellforge: ["palette", "preview"],
+  circuit: [], case: [], program: [], artdirector: [], livingworlds: ["palette", "preview"], spellforge: ["palette", "preview"],
   game: ["info", "basics", "view", "play", "replay", "sheet", "survey"], draw2d: ["drawing", "survey"], build3d: ["sculpture", "survey"], animated: ["survey", "animate"], facerig: ["preview"], lipsync3d: ["decode", "preview"] };
 const LIVE = { stage: "string", round: "number", rounds: "number", passed: "number", checks: "number", thinking: "number", lines: "number", code: "string", picture: "string", label: "string" };
 
@@ -160,7 +160,7 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
       return host.stills(url);
     },
     async open({ three, size }) {
-      if (job.type === "artdirector" || plays || typeof three !== "boolean" || !Number.isSafeInteger(size)) refuse("another browser");
+      if (["artdirector", "program"].includes(job.type) || plays || typeof three !== "boolean" || !Number.isSafeInteger(size)) refuse("another browser");
       plays = host.open(three, size);
       await plays;
       opened = true;
@@ -184,7 +184,7 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
     async chat(message) {
       if (job.type === "artdirector" && (message.effort !== "low" || message.stream || !message.messages?.every((m) => typeof m.content === "string"))) refuse("a chat of another kind");
       const fault = (["animated", "facerig", "artdirector"].includes(job.type) && message.model !== "step" ? "a chat with another model" : chatFault(message, pickedEffort(job.effort)))
-        || (chatting ? "two chats at once" : !opened && job.type !== "artdirector" ? "a chat before a browser" : ++chats > limit ? `more than ${limit} chats` : "");
+        || (chatting ? "two chats at once" : !opened && !["artdirector", "program"].includes(job.type) ? "a chat before a browser" : ++chats > limit ? `more than ${limit} chats` : "");
       if (fault) refuse(fault);
       chatting = true;
       const { id, model, effort, stream } = message;
@@ -227,7 +227,7 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
     const out = {};
     if (!only(outputs, OUTPUTS[type])) refuse("other outputs");
     for (const [port, value] of Object.entries(outputs)) {
-      if (["report", "layout", "controls", "cues", "plan", "parts", "netlist", "circuit"].includes(port) || (type === "livingworlds" && port === "map")) { if (typeof value !== "string") refuse("an output of another kind"); out[port] = withWords(value, "\nstopped early: ", 240); continue; }
+      if (["report", "layout", "controls", "cues", "plan", "parts", "netlist", "circuit", "program"].includes(port) || (type === "livingworlds" && port === "map")) { if (typeof value !== "string") refuse("an output of another kind"); out[port] = withWords(value, "\nstopped early: ", 240); continue; }
       if (value === null) continue; // a picture that did not come out
       out[port] = await take(value);
       if (!(FILE_OUTPUT[port] ?? FILE_OUTPUT.image).test(out[port])) refuse("an output that is no file");

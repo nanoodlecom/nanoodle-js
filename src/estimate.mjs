@@ -83,7 +83,7 @@ function pricedModelId(node) {
 }
 
 // Fallback assumptions when a run's real quantity isn't knowable up front.
-const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, circuitPlanIn: 1800, circuitPlanOut: 1000, circuitIn: 9000, circuitOut: 6500, circuitRepairIn: 14000, circuitRepairOut: 3000, circuitLookIn: 8500, circuitLookOut: 1500, circuitPicture: 1100, motionIn: 950, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, songSeconds: 180, clipSeconds: 5, videoFps: 30 };
+const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, circuitPlanIn: 1800, circuitPlanOut: 1000, circuitIn: 9000, circuitOut: 6500, circuitRepairIn: 14000, circuitRepairOut: 3000, circuitLookIn: 8500, circuitLookOut: 1500, circuitPicture: 1100, programIn: 3400, programOut: 5000, motionIn: 950, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, songSeconds: 180, clipSeconds: 5, videoFps: 30 };
 
 function pickDur(p, raw, fields) {
   const f = parseFloat(fields && fields.duration);
@@ -1694,6 +1694,11 @@ function nodeUnitUsd(node, catItem, graph) {
     const extra = Math.max(0, sumOf(picturesAt(node, catItem, graph, EDIT_IMG_RE)) - 1), shown = 1 + design + looks; // one picture is in the sizes above. A repair of a failed check goes without them
     return chatUnitUsd(pricing, EST.circuitPlanIn + design * EST.circuitIn + repairs * EST.circuitRepairIn + looks * EST.circuitLookIn + extra * shown * EST.circuitPicture,
       more * (EST.circuitPlanOut + design * EST.circuitOut + repairs * EST.circuitRepairOut + looks * EST.circuitLookOut));
+  }
+  if (node.type === "program") {
+    guess("a program takes as many tokens as its model needs. The size comes from two trial runs of one model at medium effort, and no repair is in it");
+    const more = isUnset(f.reasoningEffort) || ["none", "minimal", CRAFT_EFFORT, "medium"].includes(f.reasoningEffort) ? 1 : 3;
+    return chatUnitUsd(pricing, EST.programIn + Math.max(0, sumOf(picturesAt(node, catItem, graph, EDIT_IMG_RE)) - 1) * EST.circuitPicture, more * EST.programOut);
   }
   if (node.type === "motiondirector" || node.type === "artdirector") {
     // The brief of the step and the plan come to about 950 tokens. Like the editor, count a text that only the run can tell as its placeholder.

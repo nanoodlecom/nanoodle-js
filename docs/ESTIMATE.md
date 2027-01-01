@@ -133,6 +133,8 @@ The provider's recorded usage determines the final cost. **Lip Sync 3D** runs lo
 
 **Circuit** and **Case** each forecast the list of what is asked for, one design, one repair and two comparisons with the list. With `rounds` 0 there is no repair and one comparison. A change to a circuit forecasts the list, the change and one comparison, and with more than one round also a repair and another comparison. The sizes of a design and a repair come from three trial runs of one model in January 2027, those of the list and the comparison from a recorded example and a guess at the thinking. They have one picture. Each further wired picture adds 1,100 tokens to the list, the design and each comparison. With an effort other than `low` the answers count six times, as for a 3D model. A run can need up to `rounds` repairs and 4 comparisons, so it can cost more. The circuit kit and its parts search are free.
 
+**Program** forecasts one request of 3,400 tokens with an answer of 5,000, the size of two trial runs of one model at medium effort in January 2027, with one picture. Each further wired picture adds 1,100 tokens. With an effort of `high` or more, or `default`, the answer counts three times, which is a guess. No repair is in it: one costs about as much again. Reading the program is free.
+
 **Animated** forecasts one edit at the same rates as a change to an existing Build 3D model.
 It can spend more on a rejected edit, up to `rounds` further calls to the same chat model.
 No repair call is needed for a valid first edit.

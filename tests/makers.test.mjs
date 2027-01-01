@@ -49,7 +49,7 @@ test("the loop page asks for, says and makes what the direct call does, in every
   const dir = mkdtempSync(join(tmpdir(), "nanoodle-loop-")), log = join(dir, "log");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // The one that is left out changes a table of the module, which the page has a copy of.
-  const { code, said } = await node(["--import", "./tests/harness/loop-mode.mjs", "--test", "--test-skip-pattern=a marked model gets the effort", "tests/game.test.mjs", "tests/craft.test.mjs", "tests/hardware.test.mjs"], { LOOP_LOG: log });
+  const { code, said } = await node(["--import", "./tests/harness/loop-mode.mjs", "--test", "--test-skip-pattern=a marked model gets the effort", "tests/game.test.mjs", "tests/craft.test.mjs", "tests/hardware.test.mjs", "tests/program.test.mjs"], { LOOP_LOG: log });
   assert.equal(code, 0, said.slice(-6000));
   const steps = readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.ok(steps.every((step) => step.same));
@@ -154,6 +154,7 @@ test("what a loop page may not ask for ends the step, without another request", 
     assert.deepEqual([jobs, asked.chats], [[], []]);
   });
   assert.deepEqual([null, 0, 99].map((rounds) => chatLimit({ type: "circuit", rounds })), [14, 8, 22]);
+  assert.deepEqual([null, 0, 99].map((rounds) => chatLimit({ type: "program", rounds })), [9, 3, 17]);
   assert.deepEqual([null, 0, 99, -4].map((rounds) => chatLimit({ type: "game", rounds })), [7, 3, 17, 3]);
   assert.deepEqual([null, 0, 99].map((rounds) => chatLimit({ type: "draw2d", rounds })), [5, 3, 13]);
 });

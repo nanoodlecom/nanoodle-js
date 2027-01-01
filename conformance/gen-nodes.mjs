@@ -45,7 +45,7 @@ const REQUIRED = {
   edit: [{ ports: ["image*"] }],
   inpaint: [{ ports: ["image"], fields: ["image"] }, { ports: ["mask"], fields: ["mask"] }],
   composite: [{ ports: ["image*"], count: 2 }],
-  case: [{ ports: ["circuit"] }],
+  case: [{ ports: ["circuit"] }], program: [{ ports: ["circuit"] }],
   decide: [{ ports: ["img*"], count: 2, when: "mode is pick" }],
   ivideo: [{ ports: ["image"] }],
   vedit: [{ ports: ["video"] }, { ports: ["audio"], when: "the catalog says the model needs a sound: a lip-sync model does" }],

@@ -38,6 +38,7 @@ import { checkEachJob, checkEachOption } from "./open-options.mjs";
 import { countPictures } from "./picture-sets.mjs";
 import { inputMedia } from "./public-link.mjs";
 import { checkQrPicture, checkSides, qrContents } from "./qr-code.mjs";
+import { boardOf } from "./program-check.mjs";
 import { resizeTarget } from "./image-ops.mjs";
 import { networkSettings } from "./game-network-settings.mjs";
 import { GAME_NETWORK_STEPS, MOTION_FILMS, MOTION_STEPS, SETTING_SPECS } from "./io-specs.mjs";
@@ -86,6 +87,7 @@ const REQUIRED_PORTS = {
   lipsync3d: { mesh: "Connect a face rig to Lip Sync 3D." },
   animated: { mesh: "Connect a GLB model to Animated." },
   case: { circuit: "no circuit — wire the circuit output of a Circuit step" },
+  program: { circuit: "no circuit — wire the circuit output of a Circuit step" },
   "slice-3d": { model: "Wire a 3D model into Slice 3D." },
   "sprite-stack-render": { sheet: "Wire the Slice 3D sheet into Sprite stack render." },
 };
@@ -106,6 +108,7 @@ const NO_PROMPT = {
   animated: "Describe how the 3D model should move.",
   circuit: "nothing to build — describe what the circuit should do, or the change to make",
   case: "nothing to build — describe the case",
+  program: "nothing to write — describe what the finished thing should do",
   tvideo: "no prompt — describe the video to generate",
   inpaint: "no prompt — say what to paint into the masked area",
   music: "no prompt — describe the track",
@@ -273,6 +276,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (["circuit", "case"].includes(type) && typeof media.get("circuit") === "string" && filled(media.get("circuit")) && !readCircuit(media.get("circuit"))) {
     throw new NanoodleError("the text on the circuit port is not a circuit. Wire the circuit output of a Circuit step there", { code: "invalid-input" });
   }
+  if (type === "program" && typeof media.get("circuit") === "string" && filled(media.get("circuit"))) boardOf(media.get("circuit"));
   if (type === "draw2d" && isDataUrl(media.get("drawing"))) savedDrawing(media.get("drawing"));
 
   if (type === "lipsync" && known("model") && avatarNeedsPortrait(catalog, f.model) && !has("image")) throw missing(IMAGE);
@@ -337,7 +341,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
 
   const step = { ...node, type, fields: f };
   // A chat model that cannot see or hear would be paid for an answer about nothing.
-  if (known("model") && (type === "vision" || (type === "llm" && count(IMG_PORT_RE)) || (["game", "draw2d", "build3d", "animated", "circuit", "case"].includes(type) && count(EDIT_IMG_RE))) && !chatModelCan(catalog, f.model, "vision")) {
+  if (known("model") && (type === "vision" || (type === "llm" && count(IMG_PORT_RE)) || (["game", "draw2d", "build3d", "animated", "circuit", "case", "program"].includes(type) && count(EDIT_IMG_RE))) && !chatModelCan(catalog, f.model, "vision")) {
     throw unsupported(`${modelId(step)} cannot see images — pick a model that can, or remove the image wire`);
   }
   if (known("model") && type === "llm" && has("audio") && !chatModelCan(catalog, f.model, "audio_input")) {

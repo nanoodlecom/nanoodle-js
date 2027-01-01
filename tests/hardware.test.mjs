@@ -539,5 +539,5 @@ test("the person who waits reads that a check is repaired, not that something is
 test("the example for a candle light is a workflow that only lacks its kit and a key", () => {
   const graph = JSON.parse(readFileSync(new URL("../examples/candle-light.json", import.meta.url), "utf8")), wf = Workflow.fromJSON(graph);
   assert.deepEqual(wf.warnings ?? [], []);
-  assert.deepEqual(graph.nodes.map((node) => node.type).sort(), ["case", "circuit", "join", "llm", "text", "upload"]);
+  assert.deepEqual(graph.nodes.map((node) => node.type).sort(), ["case", "circuit", "program", "text", "upload"]);
 });

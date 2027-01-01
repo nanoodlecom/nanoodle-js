@@ -161,8 +161,8 @@ test("every port that takes a file checks who wrote the link", async () => {
   const kind = (port) => /audio/.test(port) ? "audio" : /vid|clip/.test(port) ? "video" : "image";
   const file = { audio: SOUND, video: "data:video/mp4;base64,AAAAGGZ0eXBtcDQy", image: PNG_URL }, TEXT = ["a", "b", "text", "document", "multi_prompt", "keyframes", "element_list", "circuit", ...Object.keys(GAME_NETWORKS)];
   process.env.NANOODLE_CIRCUIT_KIT = fileURLToPath(new URL("../conformance/cases/media/fixtures/circuit-kit.mjs", import.meta.url));
-  // A Case needs a board, which is text and never a file.
-  const board = { id: "board", type: "text", fields: { text: JSON.stringify({ format: "nanoodle-circuit/1", status: "passed", code: "x", board: { width: 20 }, parts: [], nets: [] }) } };
+  // A Case and a Program need a board, which is text and never a file.
+  const board = { id: "board", type: "text", fields: { text: JSON.stringify({ format: "nanoodle-circuit/1", status: "passed", code: "x", board: { width: 20 }, parts: [{ ref: "U1", what: "Seeed Studio XIAO RP2040", plugsInto: ["J1"] }], nets: [{ name: "LAMP", pins: ["J1.D0", "D1.anode"] }] }) } };
   const fields = { model: "m", prompt: "p", text: "a.b", width: "10", q: "?", question: "?" };
   const catalog = { model3d: [{ id: "m", supported_parameters: { parameters: { texture_image_url: {} } } }], audio: [{ id: "m", supported_parameters: { image_url: {}, video_url: {} } }] };
   for (const [type, { inputPorts, inputPortFamilies }] of Object.entries(NODES)) {
@@ -178,8 +178,8 @@ test("every port that takes a file checks who wrote the link", async () => {
           : name === "audio" ? { id: "t" + i, type: "aupload", fields: { audio: SOUND } }
           : { id: "t" + i, type: "upload", fields: { image: PNG_URL } }
           : { id: "t" + i, type: out === "video" ? "vupload" : "text", fields: { [out]: file[kind(name)] } });
-        const { opened, code } = await pass([endpoint("a", undefined, { mode: kind(port) }), { id: "s", type, fields: type === "tts" ? { ...fields, model: "f5-tts" } : fields }, ...files, ...(type === "case" ? [board] : [])],
-          [...(type === "case" ? [["board.text", "s.circuit"]] : []), [`a.${kind(port)}`, `s.${port}`], ...names.map((name, i) => [`t${i}.${Object.keys(files[i].fields)[0]}`, `s.${name}`])], LAN, { catalog });
+        const { opened, code } = await pass([endpoint("a", undefined, { mode: kind(port) }), { id: "s", type, fields: type === "tts" ? { ...fields, model: "f5-tts" } : fields }, ...files, ...(["case", "program"].includes(type) ? [board] : [])],
+          [...(["case", "program"].includes(type) ? [["board.text", "s.circuit"]] : []), [`a.${kind(port)}`, `s.${port}`], ...names.map((name, i) => [`t${i}.${Object.keys(files[i].fields)[0]}`, `s.${name}`])], LAN, { catalog });
         assert.deepEqual(opened, [], `${type}.${port}`);
         codes.push(code);
       }
