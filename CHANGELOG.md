@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.39.1 (2027-01-01)
+
+### Fixed
+- LLM steps keep the temperature within the selected model’s declared limits, even when a wire chooses the model. If a saved number or an override falls outside the range, a warning shows the value used. The saved workflow stays unchanged.
+
 ## 0.39.0 (2027-01-01)
 
 ### Added

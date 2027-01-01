@@ -14,7 +14,7 @@
  */
 import { isAirModel } from "./air.mjs";
 import { modelId, modelOpts } from "./catalog.mjs";
-import { ASPECT_RATIO_MODELS, EXTRA_IMAGE_SIZES, SAMPLE_COUNT_MODELS, ruleFor } from "./model-rules.mjs";
+import { ASPECT_RATIO_MODELS, EXTRA_IMAGE_SIZES, SAMPLE_COUNT_MODELS, TEMPERATURE_LOCKED_RE, ruleFor } from "./model-rules.mjs";
 import { lostToMask, ownMask } from "./own-mask.mjs";
 import { shapeOf, sidesOf, sourceShape } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
@@ -112,8 +112,22 @@ const overruled = (copies, send) => Object.keys(send).filter((key) => !isUnset(c
 
 /* ---- chat ---- */
 
-/** For an llm step. A blank effort is left to the provider, and thinking is never switched off for want of the chosen effort. */
-export function chatSettings(node, row) {
+/** A single provider's limit need not apply to another route for the same model. */
+export function temperatureRange(row) {
+  const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const spec = row?.sampling_parameters;
+  if (!record(spec) || spec.status !== "declared" || spec.scope !== "automatic_routes" || TEMPERATURE_LOCKED_RE.test(row.id)) return null;
+  const names = spec.supported_parameters, bounds = spec.constraints?.temperature;
+  if (!Array.isArray(names) || !names.includes("temperature") || !record(spec.constraints) || !record(bounds)) return null;
+  for (const name of names) if (typeof name !== "string") return null;
+  const lower = Object.hasOwn(bounds, "minimum"), upper = Object.hasOwn(bounds, "maximum");
+  if (!lower && !upper) return null;
+  const min = lower ? bounds.minimum : 0, max = upper ? bounds.maximum : 2;
+  return Number.isFinite(min) && Number.isFinite(max) && min >= 0 && min <= max && max <= 2 ? { min, max } : null;
+}
+
+/** A blank effort is left to the provider, and thinking is never switched off for want of the chosen effort. */
+export function chatEffort(node, row) {
   const saved = node.fields.reasoningEffort, listed = row?.reasoning_efforts;
   const value = saved == null || typeof saved === "object" ? "" : String(saved).trim();
   if (!value || value === "default" || (row?.capabilities && !row.capabilities.reasoning)) return { send: {}, notSent: [] };
@@ -121,6 +135,17 @@ export function chatSettings(node, row) {
   const instead = [row?.reasoning?.default_effort, "medium"].find((effort) => efforts.includes(effort)) ?? (efforts[0] === "none" ? null : efforts[0]);
   const used = efforts.find((effort) => isSame(value, effort)) ?? instead;
   return { send: used === null ? {} : { reasoning_effort: used }, notSent: used === value ? [] : [{ field: "reasoningEffort", value, used }] };
+}
+
+/** Fit the temperature once the model and all wired values are known. Only a chosen number can give a warning. */
+export function chatSettings(node, row) {
+  const { send, notSent } = chatEffort(node, row), range = temperatureRange(row);
+  if (range) {
+    const value = jsNumber(node.fields.temperature), used = clamp(value ?? 0.8, range);
+    send.temperature = used;
+    if (value != null && value !== used) notSent.push({ field: "temperature", value, used });
+  }
+  return { send, notSent };
 }
 
 /* ---- pictures ---- */

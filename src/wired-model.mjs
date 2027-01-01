@@ -6,7 +6,7 @@
 import { catItem, MODEL_KINDS, modelId, modelOpts } from "./catalog.mjs";
 import { fitOptions, rowOptions } from "./image-options.mjs";
 import { TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
-import { chatSettings, choicesOf, fromList, shapeField } from "./model-settings.mjs";
+import { chatEffort, choicesOf, fromList, shapeField } from "./model-settings.mjs";
 import { isAutomatic } from "./source-shape.mjs";
 import { isUnset } from "./unset.mjs";
 import { isOtherTalk, paramsOf, showWhenOK, withNamedSwitch } from "./video-jobs.mjs";
@@ -28,7 +28,7 @@ export function fitWiredModel({ type }, fields, { catalog, saved, wired }) {
 
 /** An effort that the model does not list is left to the model. */
 function forChat(fields, row) {
-  const { notSent } = chatSettings({ fields }, row), fitted = { ...fields };
+  const { notSent } = chatEffort({ fields }, row), fitted = { ...fields };
   if (notSent.length) delete fitted.reasoningEffort;
   if (row.capabilities && !row.capabilities.reasoning) delete fitted.showThinking;
   if (TEMPERATURE_LOCKED_RE.test(row.id)) delete fitted.temperature;
