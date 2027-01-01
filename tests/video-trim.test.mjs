@@ -11,6 +11,8 @@ import { h264Encoder, makeWithFfmpeg } from "../conformance/lib/media.mjs";
 import { estimateGraphCost } from "../src/index.mjs";
 import { trimPlan, trimVideo } from "../src/local-media.mjs";
 import { bytesToDataUrl, coerceMediaInput, dataUrlBytes, MEDIA_INLINE_MAX } from "../src/media.mjs";
+import { MP4CAT } from "../src/mp4cat.mjs";
+import { assertNoVideoStamps } from "./harness/video-stamps.mjs";
 
 const run = promisify(execFile);
 const skip = await h264Encoder() ? false : "no ffmpeg with an H.264 encoder on PATH";
@@ -30,6 +32,35 @@ test("a longer part gets a smaller picture, and fits", () => {
   assert.equal(plan(1080, 1920, 60, { size: 1280 }), "720x1280 at 60");
   assert.equal(plan(640, 360, 60, { size: 1280 }), "640x360 at 60");
   assert.throws(() => plan(1920, 1080, 600), { code: "media-failed", message: /too long to fit in 3 MB/ });
+});
+
+test("the stamp check distinguishes metadata from bytes in a compressed frame", async () => {
+  const source = await readFile(new URL("./fixtures/media/clipA.mp4", import.meta.url));
+  const [video, audio] = MP4CAT.parseMp4(source).tracks;
+  // The first picture has an x264 SEI. The first sound packet names Lavc.
+  const single = (track, index) => ({ ...track, samples: [{ ...track.samples[index], bufIdx: 0 }] });
+  const movie = (v = 1, a = 1) => Buffer.from(MP4CAT.writer.writeMp4([source], [single(video, v), single(audio, a)], true));
+  assert.throws(() => assertNoVideoStamps(movie()), /compressor name/);
+  video.stsdRaw.fill(0, 66, 98);
+  assert.throws(() => assertNoVideoStamps(movie(0)), /SEI/);
+  assert.throws(() => assertNoVideoStamps(movie(1, 0)), /AAC encoder tag/);
+  const plain = movie(), { tracks } = MP4CAT.parseMp4(plain);
+  const { offset } = tracks[0].samples[0];
+  const fill = tracks[1].samples[0].offset;
+  plain.write("\xca\x00Lavc", fill, "latin1"); // only five fill bytes
+  assertNoVideoStamps(plain);
+  plain[fill] = 0xcc; // six fill bytes contain the complete name
+  assert.throws(() => assertNoVideoStamps(plain), /AAC encoder tag/);
+  plain[fill] = 0xca;
+  plain.write("lAVcmvhd", offset + 5); // leave the length and NAL header alone
+  assertNoVideoStamps(plain);
+  for (const box of ["mvhd", "tkhd", "mdhd"]) for (const field of [8, 12]) {
+    const dated = Buffer.from(plain);
+    dated[dated.indexOf(box) + field] = 1;
+    assert.throws(() => assertNoVideoStamps(dated), /date/);
+  }
+  const tag = MP4CAT.writer.box("udta", Buffer.from("Lavf"));
+  assert.throws(() => assertNoVideoStamps(Buffer.concat([plain, tag])), /Lavf/);
 });
 
 test("separate processes make the same file, with no date and no name of a program in it", { skip }, async (t) => {
@@ -53,12 +84,7 @@ test("separate processes make the same file, with no date and no name of a progr
     }
     const hashes = new Set(files.map((file) => createHash("sha256").update(file).digest("hex")));
     assert.equal(hashes.size, 1, `size ${size}`);
-    assert.doesNotMatch(files[0].toString("latin1"), /x264|openh264|Lavc|Lavf/i);
-    for (const box of ["mvhd", "tkhd", "mdhd"]) {
-      for (let at = files[0].indexOf(box); at >= 0; at = files[0].indexOf(box, at + 1)) {
-        assert.equal(files[0].readBigUInt64BE(at + 8), 0n, `${box} has no date`);
-      }
-    }
+    assertNoVideoStamps(files[0]);
   }
 });
 
