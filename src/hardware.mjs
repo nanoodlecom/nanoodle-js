@@ -9,16 +9,14 @@
  * process, and its answers are only data. The host supplies `chat` and `kit(job)`. What the kit does is in its README.
  */
 import { attachments, patchPictures } from "./asset-references.mjs";
-import { readCircuit } from "./circuit-text.mjs";
+import { withReport } from "./circuit-files.mjs";
+import { PASTED, readCircuit } from "./circuit-text.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { applyParts, EMPTY, GAME_REPAIR_MODEL } from "./game.mjs";
 import { safeJson } from "./json-depth.mjs";
 import { liveReport } from "./live.mjs";
-import { HARDWARE_ROUNDS } from "./model-rules.mjs";
+import { HARDWARE_LOOKS, HARDWARE_ROUNDS } from "./model-rules.mjs";
 
-export const HARDWARE_ROUNDS_MAX = 8;
-/** Comparisons with the list at most, besides the repairs. The last one is kept for a result whose checks hold. */
-export const HARDWARE_LOOKS = 4;
 /** What a plan may bring: points on the list, and searches for parts. The kit takes no more searches. A list that is longer than asked for still holds. */
 const POINTS = 20, MOST_POINTS = 40, POINT_LENGTH = 160, SEARCHES = 8, SEARCH_LENGTH = 60;
 
@@ -96,6 +94,7 @@ const missingOf = (points) => withState(points, "missing");
 /** An answer that says nothing about any point was no comparison. */
 const isCompared = (points) => !!points?.some((p) => p.state !== "cannot tell" && !p.measured);
 const unsaidIn = (points) => points.filter((p) => p.why === UNSAID).length;
+const unclearIn = (points) => withState(points, "cannot tell");
 const named = (points) => points.map(({ what, why }) => `- ${what}${why ? ": " + why : ""}`).join("\n");
 
 const PLUGS = /header|socket|connector|\bpins?\b/i;
@@ -176,7 +175,7 @@ function placesOf({ board, parts, nets }) {
   return [...groups].map(([key, at]) => `- ${key}: ${at.join("; ")}`).join("\n").slice(0, 4000);
 }
 
-/** The first line of the report: whether it is finished. An open check is never a pass, and a board that holds but lacks what was asked for is not finished. */
+/** The first line of the report: whether it is finished. An open check is never a pass, and no more is a point that nobody could judge. A board that holds but lacks what was asked for is not finished either. */
 export function hardwareVerdict({ checks }, kind, { points = null, inside = {}, less = [] } = {}) {
   const k = KINDS[kind], all = Object.entries(checks), bad = failedOf(all), open = openOf(all), missing = [...missingOf(points).map(({ what }) => what), ...(inside.missing ?? []).map((what) => "on the board: " + what)];
   const lacks = missing.length ? `${missing.length} ${missing.length === 1 ? "point that was" : "points that were"} asked for ${missing.length === 1 ? "is" : "are"} missing (${missing.map((what) => line(what, 90)).join("; ")})` : "";
@@ -187,17 +186,18 @@ export function hardwareVerdict({ checks }, kind, { points = null, inside = {}, 
   const [doubt, todo] = !isCompared(points) ? ["the result was not compared with the request", "Do that"]
     : gone.length ? [`a repair took parts away (${fewerOf(gone)}), and only the model that did it says that nothing is missing`, "Count them"]
       : unsaid ? [`the comparison with the request left out ${unsaid} of ${points.length} points`, "Go through them"]
-        : inside.compared === false ? ["the board inside was not compared with the request", "Do that"] : [];
-  if (unchecked) return `NOT FULLY CHECKED: ${unchecked}. This is not a pass: make them yourself ${k.before}${doubt ? ". Besides, " + doubt : ""}`;
+        : inside.compared === false ? ["the board inside was not compared with the request, or not all of it", "Do that"] : [];
+  const unclear = unclearIn(points), unseen = unclear.length ? `${unclear.length} of ${points.length} points that were asked for could not be judged (${unclear.map(({ what }) => line(what, 90)).join("; ")})` : "";
+  if (unchecked) return `NOT FULLY CHECKED: ${unchecked}. This is not a pass: make them yourself ${k.before}${doubt || unseen ? ". Besides, " + (doubt || unseen) : ""}`;
   if (doubt) return `NOT COMPARED: ${passed}, but ${doubt}. ${todo} yourself ${k.before}`;
-  const unclear = withState(points, "cannot tell").length;
-  return `finished: ${passed}, ${k.made}${unclear ? `. ${unclear} of ${points.length} points that were asked for could not be judged, so look at them yourself` : ""}`;
+  if (unseen) return `NOT FULLY CHECKED: ${passed}, but ${unseen}. Look at them yourself ${k.before}`;
+  return `finished: ${passed}, ${k.made}`;
 }
 
 /** What was asked for and how the result compares with it, then the report of the kit. A text after "stopped early" stays at the very end: makers-page.mjs fills it in there. */
 export function hardwareReport({ result, points, less, asked, remarks, inside, untested, stopped }, kind) {
   const part = (title, text) => (text ? `${title}\n${text}\n\n` : "");
-  const list = points ? part("MISSING. It was asked for and is not in this result", named(missingOf(points))) + part("CANNOT TELL. It was asked for, so look at it yourself", named(withState(points, "cannot tell"))) + part("THERE, as the model sees it", named(withState(points, "there")))
+  const list = points ? part("MISSING. It was asked for and is not in this result", named(missingOf(points))) + part("CANNOT TELL. It was asked for, so look at it yourself", named(unclearIn(points))) + part("THERE, as the model sees it", named(withState(points, "there")))
     : part("ASKED FOR, AND NOT COMPARED WITH THIS RESULT. Go through it yourself", asked.map((what) => "- " + what).join("\n"));
   return `${hardwareVerdict(result, kind, { points, inside, less })}\n\n${list}${part("MISSING ON THE BOARD INSIDE", (inside.missing ?? []).map((what) => "- " + what).join("\n"))}${part("REMARKS", remarks.map((text) => "- " + text).join("\n"))}${result.report.trim()}`
     + (untested ? `\n\nThis code was written last and could not be checked, so it is not in this result:\n${untested.trim()}\n` : "") + (stopped ? "\nstopped early: " + stopped : "");
@@ -209,6 +209,7 @@ export function hardwareReport({ result, points, less, asked, remarks, inside, u
  * @param {string} job.brief what to make. With a circuit to change, the change
  * @param {string} [job.circuit] the text of a circuit: for `circuit` the one to change, for `case` the one to go around
  * @param {string[]} [job.pictures] what it should be like, as data: URLs
+ * @param {boolean} [job.pasted] the circuit came as a text that somebody put there, and not from a Circuit step of this run
  * @param {string} [job.mesh] the 3D model of the board, for the picture of the finished thing
  * @param {boolean} [job.sees] the model can look at pictures
  * @param {number} [job.rounds] repairs at most
@@ -216,7 +217,7 @@ export function hardwareReport({ result, points, less, asked, remarks, inside, u
  * @param {(messages: object[], model?: string, onText?: Function) => Promise<string>} job.chat
  * @returns {Promise<{ outputs: object, report: string }>} the best attempt
  */
-export async function design({ kind, brief, circuit, pictures = [], mesh, sees = true, rounds = HARDWARE_ROUNDS, chat: send, kit, patchling, progress = () => {}, live: tell, signal }) {
+export async function design({ kind, brief, circuit, pasted = false, pictures = [], mesh, sees = true, rounds = HARDWARE_ROUNDS, chat: send, kit, patchling, progress = () => {}, live: tell, signal }) {
   const live = liveReport(tell, kind, { signal }), k = KINDS[kind], wired = circuit ? readCircuit(circuit) : null;
   if (circuit && !wired) throw new NanoodleError(`the text on the circuit port is not a circuit. Wire the circuit output of a Circuit step there`, { code: "invalid-input" });
   const chat = async (messages, other, onText = live.text) => {
@@ -252,7 +253,7 @@ export async function design({ kind, brief, circuit, pictures = [], mesh, sees =
   const shown = (words) => (pictures.length ? `\n\nPICTURES\n${pictures.length === 1 ? "One picture comes" : pictures.length + " pictures come"} with the request.${words}` : "");
 
   progress("listing what is asked for…"); live.stage("plan");
-  const remarks = [], hand = kind === "circuit" ? atHand(contract) : [];
+  const remarks = kind === "case" && pasted ? [`The board inside ${PASTED}`] : [], hand = kind === "circuit" ? atHand(contract) : [];
   const plan = jsonIn(await question(`${k.plan} Reply with one JSON object and nothing else:
 {"asked": ["..."], "size": {"w": 75, "d": 75, "h": 110, "round": true}${kind === "circuit" ? `, "search": ["..."]` : ""}}
 
@@ -403,6 +404,9 @@ Send small diffs of ${k.file}. If nothing needs to change, reply DONE.`;
   if (best.less.length) remarks.push(`A repair did with fewer parts, and the model says that nothing on the list needs them: ${fewerOf(best.less)}.`);
   const outputs = { ...best.result.outputs }, made = kind === "circuit" ? readCircuit(outputs.circuit) : null;
   // A Case, or a later change, has to know what the thing is for and what it lacks.
-  if (made) outputs.circuit = JSON.stringify({ ...made, request: changing ? line(`${before} Then changed: ${brief}`, 4000) : line(brief, 4000), missing: missingOf(best.points).map(({ what }) => what), compared: isCompared(best.points) && !unsaidIn(best.points) && !goneFrom(best.less).length, ...(size && { object: size }) });
-  return { outputs, report: hardwareReport({ ...best, asked, remarks, inside, untested, stopped }, kind) };
+  if (made) outputs.circuit = JSON.stringify({ ...made, request: changing ? line(`${before} Then changed: ${brief}`, 4000) : line(brief, 4000), missing: missingOf(best.points).map(({ what }) => what), compared: isCompared(best.points) && !unclearIn(best.points).length && !goneFrom(best.less).length, ...(size && { object: size }) });
+  const report = (why) => hardwareReport({ ...best, asked, remarks, inside, untested, stopped: why }, kind);
+  // The kit packed the files before the result was compared. Whoever gets only the archive has to read the same as the person here.
+  if (outputs.files) outputs.files = await withReport(outputs.files, report(stopped && "the report of the step says why"));
+  return { outputs, report: report(stopped) };
 }

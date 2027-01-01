@@ -558,6 +558,184 @@
   }
  },
  {
+  "name": "circuit-not-judged",
+  "note": "every check holds and nothing is missing, but the comparison could not judge a point. Nobody knows then whether it is there, so the result is not finished, no repair is paid for, and the circuit does not say that it was compared",
+  "requires": [
+   "circuit-kit"
+  ],
+  "assets": {
+   "kit": {
+    "fixture": "fixtures/circuit-kit.mjs",
+    "ext": "mjs"
+   }
+  },
+  "env": {
+   "NANOODLE_CIRCUIT_KIT": "{{file:kit}}"
+  },
+  "graph": {
+   "nodes": [
+    {
+     "id": "c",
+     "type": "circuit",
+     "name": "Lamp",
+     "fields": {
+      "model": "m",
+      "prompt": "a lamp"
+     }
+    }
+   ],
+   "links": []
+  },
+  "routes": [
+   {
+    "method": "POST",
+    "path": "/chat/completions$",
+    "match": "You prepare the work of an engineer",
+    "json": {
+     "choices": [
+      {
+       "message": {
+        "content": "{\"asked\": [\"3 lights\", \"a warm light\"], \"search\": []}"
+       }
+      }
+     ],
+     "cost": 0.01
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/chat/completions$",
+    "match": "You compare a finished design",
+    "json": {
+     "choices": [
+      {
+       "message": {
+        "content": "{\"points\": [{\"n\": 1, \"state\": \"there\", \"why\": \"D1 to D3\"}, {\"n\": 2, \"state\": \"cannot tell\", \"why\": \"no picture shows its colour\"}]}"
+       }
+      }
+     ],
+     "cost": 0.01
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/chat/completions$",
+    "times": 1,
+    "json": {
+     "choices": [
+      {
+       "message": {
+        "content": "```tsx\nexport default () => (\n  <board width=\"20mm\" height=\"10mm\">\n    <led name=\"D1\" />\n  </board>\n)\n```"
+       }
+      }
+     ],
+     "cost": 0.01
+    }
+   }
+  ],
+  "expect": {
+   "statuses": {
+    "c": "done"
+   },
+   "outputs": {
+    "Lamp": {
+     "$media": "image/png"
+    }
+   },
+   "costUsd": 0.03,
+   "ordered": true,
+   "report": {
+    "warnings": [
+     {
+      "code": "not-finished",
+      "nodeId": "c",
+      "message": {
+       "$re": "^NOT FULLY CHECKED: [^\\n]*1 of 2 points that were asked for could not be judged \\(a warm light\\)"
+      }
+     }
+    ],
+    "extraOutputs": {
+     "c": {
+      "files": {
+       "$re": "_files\\.zip$"
+      },
+      "circuit": {
+       "$json": {
+        "missing": [],
+        "compared": false
+       }
+      },
+      "report": {
+       "$re": "^NOT FULLY CHECKED[\\s\\S]*\\nCANNOT TELL[^\\n]*\\n- a warm light: no picture shows its colour\\n"
+      }
+     }
+    }
+   },
+   "requests": [
+    {
+     "method": "POST",
+     "path": {
+      "$re": "/chat/completions$"
+     },
+     "body": {
+      "model": "m",
+      "messages": [
+       {
+        "role": "system",
+        "content": {
+         "$contains": "You prepare the work of an engineer"
+        }
+       },
+       {
+        "role": "user",
+        "content": {
+         "$contains": "a lamp"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "method": "POST",
+     "path": {
+      "$re": "/chat/completions$"
+     },
+     "body": {
+      "model": "m"
+     }
+    },
+    {
+     "method": "POST",
+     "path": {
+      "$re": "/chat/completions$"
+     },
+     "body": {
+      "model": "m",
+      "messages": [
+       {
+        "role": "system",
+        "content": {
+         "$contains": "You compare a finished design"
+        }
+       },
+       {
+        "role": "user",
+        "content": {
+         "$contains": {
+          "type": "text",
+          "text": {
+           "$contains": "a lamp"
+          }
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
   "name": "circuit-compared-again",
   "note": "what is missing is put in, and then the list is gone through again",
   "requires": [
@@ -2102,6 +2280,270 @@
          "$contains": [
           "pins: line 6: nothing on this board hangs on D5",
           "every_pin: D4 is wired and never used"
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "program-board-lacks",
+  "note": "the program fits its board, but the circuit says that something that was asked for is not on it. No program can make up for that, so the result is not finished either. The circuit came as a text, which the report says",
+  "requires": [
+   "circuit-kit"
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "id": "t",
+     "type": "text",
+     "fields": {
+      "text": "{\"format\":\"nanoodle-circuit/1\",\"status\":\"passed\",\"failed\":[],\"notChecked\":[],\"code\":\"export default () => <board />\",\"board\":{\"width\":20,\"height\":10},\"request\":\"a lamp with a button\",\"missing\":[\"a buzzer\"],\"compared\":true,\"parts\":[{\"ref\":\"U1\",\"what\":\"Seeed Studio XIAO RP2040\",\"plugsInto\":[\"J1\"]},{\"ref\":\"J1\",\"what\":\"socket for pins 1x7\"},{\"ref\":\"D1\",\"what\":\"LED\",\"value\":\"yellow\"},{\"ref\":\"Q1\",\"what\":\"N-channel MOSFET\"},{\"ref\":\"SW1\",\"what\":\"push button\"}],\"nets\":[{\"name\":\"LAMP\",\"pins\":[\"Q1.drain\",\"D1.cathode\"]},{\"name\":\"GATE\",\"pins\":[\"J1.D0\",\"Q1.gate\"]},{\"name\":\"KEY\",\"pins\":[\"J1.D4\",\"SW1.A1\"]},{\"name\":\"GND\",\"pins\":[\"J1.GND\",\"Q1.source\",\"SW1.B1\"]}]}"
+     }
+    },
+    {
+     "id": "p",
+     "type": "program",
+     "name": "Program",
+     "fields": {
+      "model": "m",
+      "prompt": "a lamp"
+     }
+    }
+   ],
+   "links": [
+    {
+     "id": "1",
+     "from": {
+      "node": "t",
+      "port": "text"
+     },
+     "to": {
+      "node": "p",
+      "port": "circuit"
+     }
+    }
+   ]
+  },
+  "routes": [
+   {
+    "method": "POST",
+    "path": "/chat/completions$",
+    "times": 1,
+    "json": {
+     "choices": [
+      {
+       "message": {
+        "content": "```python\nimport board\nimport digitalio\nimport pwmio\n\nlamp = pwmio.PWMOut(board.D0, frequency=2000)\nkey = digitalio.DigitalInOut(board.D4)\nkey.switch_to_input(pull=digitalio.Pull.UP)\n\nwhile True:\n    lamp.duty_cycle = 0 if key.value else 65535\n```"
+       }
+      }
+     ],
+     "cost": 0.01
+    }
+   }
+  ],
+  "expect": {
+   "statuses": {
+    "p": "done"
+   },
+   "outputs": {
+    "Program": "# Nobody has run this program yet. It was only read against the wires of its board.\nimport board\nimport digitalio\nimport pwmio\n\nlamp = pwmio.PWMOut(board.D0, frequency=2000)\nkey = digitalio.DigitalInOut(board.D4)\nkey.switch_to_input(pull=digitalio.Pull.UP)\n\nwhile True:\n    lamp.duty_cycle = 0 if key.value else 65535\n"
+   },
+   "costUsd": 0.01,
+   "costExact": true,
+   "ordered": true,
+   "report": {
+    "warnings": [
+     {
+      "code": "not-finished",
+      "nodeId": "p",
+      "message": {
+       "$re": "^NOT AS ASKED: the board lacks 1 point that was asked for \\(a buzzer\\)"
+      }
+     }
+    ],
+    "extraOutputs": {
+     "p": {
+      "report": {
+       "$re": "^NOT AS ASKED[\\s\\S]*\\nMISSING ON THE BOARD[^\\n]*\\n- a buzzer\\n\\nREMARKS\\n- The board came as a text and not straight from a Circuit step\\."
+      }
+     }
+    }
+   },
+   "requests": [
+    {
+     "method": "POST",
+     "path": {
+      "$re": "/chat/completions$"
+     },
+     "body": {
+      "model": "m",
+      "messages": [
+       {
+        "role": "system",
+        "content": {
+         "$contains": "Seeed Studio XIAO RP2040 that runs CircuitPython 9"
+        }
+       },
+       {
+        "role": "user",
+        "content": {
+         "$contains": [
+          "WHAT THE BOARD WAS MADE FOR\na lamp with a button",
+          "- board.D0, wire GATE: switches D1 through Q1, wire LAMP",
+          "- board.D4, wire KEY: reads the button SW1. Pressed it is low"
+         ]
+        }
+       }
+      ],
+      "reasoning_effort": "low"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "program-leaves-pins-alone",
+  "note": "to open a pin is not to use it: a light that nobody sets and a button that nobody reads are mended like a wrong pin",
+  "requires": [
+   "circuit-kit"
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "id": "t",
+     "type": "text",
+     "fields": {
+      "text": "{\"format\":\"nanoodle-circuit/1\",\"status\":\"passed\",\"failed\":[],\"notChecked\":[],\"code\":\"export default () => <board />\",\"board\":{\"width\":20,\"height\":10},\"request\":\"a lamp with a button\",\"missing\":[],\"compared\":true,\"parts\":[{\"ref\":\"U1\",\"what\":\"Seeed Studio XIAO RP2040\",\"plugsInto\":[\"J1\"]},{\"ref\":\"J1\",\"what\":\"socket for pins 1x7\"},{\"ref\":\"D1\",\"what\":\"LED\",\"value\":\"yellow\"},{\"ref\":\"Q1\",\"what\":\"N-channel MOSFET\"},{\"ref\":\"SW1\",\"what\":\"push button\"}],\"nets\":[{\"name\":\"LAMP\",\"pins\":[\"Q1.drain\",\"D1.cathode\"]},{\"name\":\"GATE\",\"pins\":[\"J1.D0\",\"Q1.gate\"]},{\"name\":\"KEY\",\"pins\":[\"J1.D4\",\"SW1.A1\"]},{\"name\":\"GND\",\"pins\":[\"J1.GND\",\"Q1.source\",\"SW1.B1\"]}]}"
+     }
+    },
+    {
+     "id": "p",
+     "type": "program",
+     "name": "Program",
+     "fields": {
+      "model": "m",
+      "prompt": "a lamp"
+     }
+    }
+   ],
+   "links": [
+    {
+     "id": "1",
+     "from": {
+      "node": "t",
+      "port": "text"
+     },
+     "to": {
+      "node": "p",
+      "port": "circuit"
+     }
+    }
+   ]
+  },
+  "routes": [
+   {
+    "method": "POST",
+    "path": "/chat/completions$",
+    "times": 1,
+    "json": {
+     "choices": [
+      {
+       "message": {
+        "content": "```python\nimport board\nimport digitalio\nimport pwmio\n\nlamp = pwmio.PWMOut(board.D0, frequency=2000)\nkey = digitalio.DigitalInOut(board.D4)\nkey.switch_to_input(pull=digitalio.Pull.UP)\n\nwhile True:\n    pass\n```"
+       }
+      }
+     ],
+     "cost": 0.01
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/chat/completions$",
+    "times": 1,
+    "json": {
+     "choices": [
+      {
+       "message": {
+        "content": "```diff\n--- a/code.py\n+++ b/code.py\n@@ -10,1 +10,1 @@\n-    pass\n+    lamp.duty_cycle = 0 if key.value else 65535\n```"
+       }
+      }
+     ],
+     "cost": 0.01
+    }
+   }
+  ],
+  "expect": {
+   "statuses": {
+    "p": "done"
+   },
+   "outputs": {
+    "Program": "# Nobody has run this program yet. It was only read against the wires of its board.\nimport board\nimport digitalio\nimport pwmio\n\nlamp = pwmio.PWMOut(board.D0, frequency=2000)\nkey = digitalio.DigitalInOut(board.D4)\nkey.switch_to_input(pull=digitalio.Pull.UP)\n\nwhile True:\n    lamp.duty_cycle = 0 if key.value else 65535\n"
+   },
+   "costUsd": 0.02,
+   "costExact": true,
+   "ordered": true,
+   "report": {
+    "warnings": [],
+    "extraOutputs": {
+     "p": {
+      "report": {
+       "$re": "^finished, but nobody has run it: all 8 checks passed by reading the program"
+      }
+     }
+    }
+   },
+   "requests": [
+    {
+     "method": "POST",
+     "path": {
+      "$re": "/chat/completions$"
+     },
+     "body": {
+      "model": "m",
+      "messages": [
+       {
+        "role": "system",
+        "content": {
+         "$contains": "Seeed Studio XIAO RP2040 that runs CircuitPython 9"
+        }
+       },
+       {
+        "role": "user",
+        "content": {
+         "$contains": [
+          "WHAT THE BOARD WAS MADE FOR\na lamp with a button",
+          "- board.D0, wire GATE: switches D1 through Q1, wire LAMP",
+          "- board.D4, wire KEY: reads the button SW1. Pressed it is low"
+         ]
+        }
+       }
+      ],
+      "reasoning_effort": "low"
+     }
+    },
+    {
+     "method": "POST",
+     "path": {
+      "$re": "/chat/completions$"
+     },
+     "body": {
+      "model": "m",
+      "messages": [
+       {
+        "role": "system",
+        "content": {
+         "$contains": "unified git diff"
+        }
+       },
+       {
+        "role": "user",
+        "content": {
+         "$contains": [
+          "every_pin: D0 is opened and never set. It switches D1 through Q1, wire LAMP. D4 is opened and never read. It reads the button SW1"
          ]
         }
        }

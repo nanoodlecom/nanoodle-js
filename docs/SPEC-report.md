@@ -515,7 +515,7 @@ A warning does not stop `inspect`. The codes in the first row refuse a run.
 | `sound-reduced` | A sound was too large, so a [smaller copy](SPEC-engine.md#sounds-that-share-a-request) in mono went out, or was made. The message has the rates. |
 | `text-cut` | The parts of a [long text](SPEC-engine.md#a-long-text-to-speak) could not be joined, so only the first ones are read out. The message says how many characters that is. |
 | `parts-kept` | The run ended with [paid parts](SPEC-engine.md#paid-parts) of an unfinished step. The message names the folder. The same command with the same `--out` uses them. Only the command line has this one. |
-| `not-finished` | A `circuit`, `case` or `program` is done, but a check failed or could not be made, something that was asked for is missing, or nobody compared it with the request. The message is the first line of its report. See [what that means](SPEC-engine.md#a-circuit-board-and-its-case), also [for a program](SPEC-engine.md#the-program-of-a-board). |
+| `not-finished` | A `circuit`, `case` or `program` is done, but a check failed or could not be made, something that was asked for is missing or could not be judged, or nobody compared it with the request. The message is the first line of its report. See [what that means](SPEC-engine.md#a-circuit-board-and-its-case), also [for a program](SPEC-engine.md#the-program-of-a-board). |
 | `download` | A file beside the main result, or one of several pictures, could not be collected. Its link is in `url`. The step still counts as done. |
 | `graph` | Another remark about the graph. |
 

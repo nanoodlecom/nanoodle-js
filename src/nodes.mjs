@@ -307,7 +307,7 @@ export function makerJob(type, n, inp, ctx) {
       ...(type === "lipsync3d" && { mode: n.fields.mode, take: n.fields.take, strength: n.fields.strength, expression: n.fields.expression, blink: n.fields.blink, dialogue: n.fields.dialogue, cues: n.fields.cues }),
       ...(type === "animated" && { clip: n.fields.clip, duration: n.fields.duration, loop: n.fields.loop }),
       ...(type === "moveset" && { moves: n.fields.moves, take: n.fields.take, speed: n.fields.speed }),
-      ...((type === "program" || HARDWARE_STEPS.includes(type)) && filledText(inp.circuit) && { circuit: wiredText(inp.circuit) }),
+      ...((type === "program" || HARDWARE_STEPS.includes(type)) && filledText(inp.circuit) && { circuit: wiredText(inp.circuit), ...(["case", "program"].includes(type) && !["circuit", undefined].includes(ctx.wiredType?.("circuit")) && { pasted: true }) }),
       ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
     },
     host: {

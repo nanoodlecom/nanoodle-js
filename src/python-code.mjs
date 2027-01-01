@@ -298,7 +298,7 @@ export function readPython(source) {
       if (!handlers.length && !last.length) throw new PythonError("“try” has neither “except” nor “finally”", line);
       return [node("try", { body, handlers, other, last }, line)];
     }
-    if (take("@")) { value(); ended(); const [made] = statement(); if (!["def", "class"].includes(made?.t)) fail(); return [made]; }
+    if (take("@")) { const by = value(); ended(); const [made] = statement(); if (!["def", "class"].includes(made?.t)) fail(); made.by ??= by; return [made]; } // by: the decorator that stands next to it
     const late = take("async");
     if (take("for")) { const target = values(() => binary(0)); need("in"); const of = values(), body = block(); return [node("for", { target, of, body, other: take("else") ? block() : [] }, line)]; }
     if (take("with")) {

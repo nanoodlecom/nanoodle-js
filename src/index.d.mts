@@ -264,9 +264,10 @@ export interface WorkflowOptions extends ClientOptions {
   /**
    * The circuit kit for Circuit and Case, in place of the program that the variable NANOODLE_CIRCUIT_KIT names. A page
    * needs it. It answers a job as the kit does: a copy and its README are in vendor/circuit-kit of the website's
-   * repository. It runs code that a model wrote, so it has to keep that away from keys, files and the network.
+   * repository. It runs code that a model wrote, so it has to keep that away from keys, files and the network. A job has
+   * 10 minutes. While it only waits for another one, `const go = pause()` stops that clock until `go()`.
    */
-  circuitKit?: ((job: { do: "hello" | "contract" | "parts" | "circuit" | "case"; [key: string]: unknown }, how: { signal: AbortSignal; step: string }) => Promise<Record<string, any>>) | undefined;
+  circuitKit?: ((job: { do: "hello" | "contract" | "parts" | "circuit" | "case"; [key: string]: unknown }, how: { signal: AbortSignal; step: string; pause: () => () => void }) => Promise<Record<string, any>>) | undefined;
   /** NanoGPT key. Left out: the NANOGPT_API_KEY variable. null: no key. */
   apiKey?: string | null | undefined;
   /** What the models support. Without it nothing model-specific is checked before the run. */

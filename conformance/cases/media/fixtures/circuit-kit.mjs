@@ -12,7 +12,7 @@
  * "slow" never answers one. KIT_LOG: a file that gets a line for every job.
  */
 import { appendFileSync } from "node:fs";
-import { crc32, deflateSync } from "node:zlib";
+import { crc32, deflateRawSync, deflateSync } from "node:zlib";
 
 const { KIT_MODE: mode, KIT_LOG: log } = process.env;
 const chunk = (type, body) => { const b = Buffer.concat([Buffer.from(type), body]), out = Buffer.alloc(b.length + 8); out.writeUInt32BE(body.length); b.copy(out, 4); out.writeUInt32BE(crc32(b), b.length + 4); return out; };
@@ -27,8 +27,18 @@ function glb(name) {
   head.write("glTF", "latin1"); head.writeUInt32LE(2, 4); head.writeUInt32LE(20 + json.length, 8); head.writeUInt32LE(json.length, 12); head.write("JSON", 16, "latin1");
   return "data:model/gltf-binary;base64," + Buffer.concat([head, json]).toString("base64");
 }
-/** An archive with nothing in it is the smallest valid one. */
-const ZIP = "data:application/zip;base64," + Buffer.from("PK\x05\x06".padEnd(22, "\0"), "latin1").toString("base64");
+/** An archive as the kit makes it: what to do with the files, its own report and the code, all of them packed. */
+function zip(files) {
+  const all = Object.entries(files).map(([name, text]) => { const body = Buffer.from(text), packed = deflateRawSync(body), head = Buffer.alloc(26); head.writeUInt16LE(20); head.writeUInt16LE(8, 4); head.writeUInt16LE(0x5c21, 8); head.writeUInt32LE(crc32(body), 10); head.writeUInt32LE(packed.length, 14); head.writeUInt32LE(body.length, 18); head.writeUInt16LE(name.length, 22); return { name: Buffer.from(name), head, packed }; });
+  const parts = [], list = []; let at = 0;
+  for (const { name, head, packed } of all) {
+    const local = Buffer.concat([Buffer.from("PK\x03\x04", "latin1"), head, name, packed]), more = Buffer.alloc(14); more.writeUInt32LE(at, 10);
+    list.push(Buffer.concat([Buffer.from("PK\x01\x02\x14\0", "latin1"), head, more, name])); parts.push(local); at += local.length;
+  }
+  const end = Buffer.alloc(22), size = list.reduce((sum, b) => sum + b.length, 0); end.write("PK\x05\x06", "latin1"); end.writeUInt16LE(all.length, 8); end.writeUInt16LE(all.length, 10); end.writeUInt32LE(size, 12); end.writeUInt32LE(at, 16);
+  return "data:application/zip;base64," + Buffer.concat([...parts, ...list, end]).toString("base64");
+}
+const filesOf = (name, code, report) => zip({ "READ ME.txt": "What to do with these files: ü\n", "report.txt": report, [name]: code });
 
 function judge(code, names) {
   const checks = Object.fromEntries(names.map((name) => [name, { ok: true, why: "fine" }]));
@@ -58,7 +68,7 @@ const JOBS = {
     const states = Object.values(checks).map(({ ok }) => ok), failed = states.includes(false);
     const [width, height] = /width="(\d+)mm" height="(\d+)mm"/.exec(code)?.slice(1).map(Number) ?? [20, 10], board = { width, height, thickness: 1.6, holes: [], components: PARTS.map(({ ref }, i) => ({ ref, x: [3, 6, -5][i], y: [4, 4, 0][i], rotation: 0, side: "top", w: 2, h: 1, tall: 1 })) };
     return { ok: states.every((ok) => ok === true), checks, ...(!gone && { counts: countsOf(code) }), report: reportOf(checks), outputs: gone ? {} : {
-      board: png(40, 20, failed ? "aa2222" : "116644"), schematic: png(30, 20, "eeeeee"), model: glb("board"), ...(!failed && { files: ZIP }), parts: "1 x LED | D1 | 15 in stock | $0.0218 each\n", netlist: "NETS\nGND D1.cathode\n",
+      board: png(40, 20, failed ? "aa2222" : "116644"), schematic: png(30, 20, "eeeeee"), model: glb("board"), ...(!failed && { files: filesOf("circuit.tsx", code, reportOf(checks)) }), parts: "1 x LED | D1 | 15 in stock | $0.0218 each\n", netlist: "NETS\nGND D1.cathode\n",
       circuit: JSON.stringify({ format: "nanoodle-circuit/1", status: failed ? "failed" : states.includes(null) ? "not fully checked" : "passed", failed: [], notChecked: [], code, board, parts: PARTS, nets: NETS }) } };
   },
   case({ code, circuit, mesh }) {
@@ -66,7 +76,7 @@ const JOBS = {
     if (status !== "passed") checks.circuit = { ok: status === "failed" ? false : null, why: "the board inside is not finished" };
     const states = Object.values(checks).map(({ ok }) => ok);
     const size = /\/\/ size: (\d+) (\d+) (\d+)/.exec(code)?.slice(1).map(Number);
-    return { ok: states.every((ok) => ok === true), checks, report: reportOf(checks), ...(size && { size }), outputs: { model: glb(mesh ? "case with its board" : "case with a block"), image: png(40, 30, "ddccaa"), ...(!states.includes(false) && { files: ZIP }) } };
+    return { ok: states.every((ok) => ok === true), checks, report: reportOf(checks), ...(size && { size }), outputs: { model: glb(mesh ? "case with its board" : "case with a block"), image: png(40, 30, "ddccaa"), ...(!states.includes(false) && { files: filesOf("case.js", code, reportOf(checks)) }) } };
   },
 };
 

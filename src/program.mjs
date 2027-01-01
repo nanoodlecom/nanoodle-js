@@ -4,6 +4,7 @@
  * Patchling diff, and the report says what was read and that nobody has run it. The host supplies `chat`.
  */
 import { patchPictures } from "./asset-references.mjs";
+import { PASTED } from "./circuit-text.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { applyParts, EMPTY, GAME_REPAIR_MODEL } from "./game.mjs";
 import { liveReport } from "./live.mjs";
@@ -65,19 +66,25 @@ function boardCheck({ status, failed, notChecked }) {
     : { ok: null, why: `the board itself is not fully checked${said(notChecked) && ": " + said(notChecked)}` };
 }
 
-/** The first line of the report. Even a program that holds was only read. */
-export function programVerdict({ checks }) {
-  const all = Object.entries(checks), bad = failedOf(all), open = openOf(all);
-  if (bad.length) return `NOT FINISHED: ${bad.length} of ${all.length} checks failed (${names(bad)}), and nobody has run the program`;
-  if (open.length) return `NOT FULLY CHECKED: ${open.length} of ${all.length} checks could not be made (${names(open)}), and nobody has run the program. This is not a pass: make them yourself`;
-  return `finished, but nobody has run it: all ${all.length} checks passed by reading the program. Try it on the board before you close the case`;
+/**
+ * The first line of the report. Even a program that holds was only read, and nobody compared it with the request.
+ * lacks: what was asked for and is not on the board. compared: somebody went through the request with the whole board.
+ */
+export function programVerdict({ checks }, { lacks = [], compared = true } = {}) {
+  const all = Object.entries(checks), bad = failedOf(all), open = openOf(all), unmade = open.length ? `${open.length} of ${all.length} checks could not be made (${names(open)})` : "";
+  const gone = lacks.length ? `the board lacks ${lacks.length} ${lacks.length === 1 ? "point that was" : "points that were"} asked for (${lacks.map((what) => line(what, 90)).join("; ")})` : "";
+  if (bad.length) return `NOT FINISHED: ${bad.length} of ${all.length} checks failed (${names(bad)}), and nobody has run the program${gone && ". Besides, " + gone}`;
+  if (gone) return `NOT AS ASKED: ${gone}, and no program can make up for that. ${unmade ? `Besides, ${unmade}` : `All ${all.length} checks passed by reading the program`}, and nobody has run it`;
+  if (unmade) return `NOT FULLY CHECKED: ${unmade}, and nobody has run the program. This is not a pass: make them yourself`;
+  if (!compared) return `NOT COMPARED: all ${all.length} checks passed by reading the program, but the board was not compared with the request, or not all of it. Do that yourself. Nobody has run the program either`;
+  return `finished, but nobody has run it: all ${all.length} checks passed by reading the program. Whether it does what was asked for, nobody has checked. Try it on the board before you close the case`;
 }
 
 /** A text after "stopped early" stays at the very end: makers-page.mjs fills it in there. */
-export function programReport({ checks, uses }, { lacks = [], stopped = "" } = {}) {
+export function programReport({ checks, uses }, { lacks = [], compared, pasted = false, stopped = "" } = {}) {
   const all = Object.entries(checks), part = (title, list) => (list.length ? `${title}\n${list.join("\n")}\n\n` : ""), said = (list) => list.map(([name, { why }]) => `${name}: ${why}`);
-  return `${programVerdict({ checks })}\n\n${part("FAILED", said(failedOf(all)))}${part("NOT CHECKED", said(openOf(all)))}${part("PASSED, by reading the program and the wires of the board", said(all.filter(([, { ok }]) => ok === true)))}`
-    + part("WHAT EACH PIN IS USED FOR", uses.map((use) => "- " + use)) + part("MISSING ON THE BOARD, so no program can do it", lacks.map((what) => "- " + what))
+  return `${programVerdict({ checks }, { lacks, compared })}\n\n${part("FAILED", said(failedOf(all)))}${part("NOT CHECKED", said(openOf(all)))}${part("PASSED, by reading the program and the wires of the board", said(all.filter(([, { ok }]) => ok === true)))}`
+    + part("WHAT EACH PIN IS USED FOR", uses.map((use) => "- " + use)) + part("MISSING ON THE BOARD, so no program can do it", lacks.map((what) => "- " + what)) + part("REMARKS", pasted ? [`- The board ${PASTED}`] : [])
     + `NOT TRIED BY ANYBODY\nWhether it does what was asked for. No light, button, sensor or motor was there, and no number in it was measured. The module first needs CircuitPython 9, from circuitpython.org. Then save this as ${FILE} on its CIRCUITPY drive, try everything once, and change the numbers at its top where needed.`
     + (stopped ? "\nstopped early: " + stopped : "");
 }
@@ -86,12 +93,13 @@ export function programReport({ checks, uses }, { lacks = [], stopped = "" } = {
  * @param {object} job
  * @param {string} job.brief what the finished thing should do
  * @param {string} job.circuit the text of a circuit
+ * @param {boolean} [job.pasted] that text did not come straight from a Circuit step
  * @param {string[]} [job.pictures] what came with the request, as data: URLs
  * @param {number} [job.rounds] repairs at most
  * @param {(messages: object[], model?: string, onText?: Function) => Promise<string>} job.chat
  * @returns {Promise<{ program: string, report: string }>} the best attempt
  */
-export async function writeProgram({ brief, circuit: text, pictures = [], rounds = HARDWARE_ROUNDS, chat: send, patchling, progress = () => {}, live: tell, signal }) {
+export async function writeProgram({ brief, circuit: text, pasted = false, pictures = [], rounds = HARDWARE_ROUNDS, chat: send, patchling, progress = () => {}, live: tell, signal }) {
   const { circuit, wiring } = boardOf(text), live = liveReport(tell, "program", { signal }), before = line(circuit.request, 4000);
   const lacks = (Array.isArray(circuit.missing) ? circuit.missing : []).map((what) => line(what, 160)).filter(Boolean).slice(0, 40);
   const chat = async (messages, other) => {
@@ -149,5 +157,5 @@ Mend each of these at its cause, with as small a change as will do, and keep eve
   }
   live.end();
   const { code, result } = best, holds = !failedOf(Object.entries(result.checks)).length;
-  return { program: `# ${holds ? "Nobody has run this program yet. It was only read against the wires of its board" : "NOT FINISHED, see its report. Nobody has run this program"}.\n${code.trim()}\n`, report: programReport(result, { lacks, stopped }) };
+  return { program: `# ${holds ? "Nobody has run this program yet. It was only read against the wires of its board" : "NOT FINISHED, see its report. Nobody has run this program"}.\n${code.trim()}\n`, report: programReport(result, { lacks, compared: circuit.compared === true, pasted, stopped }) };
 }

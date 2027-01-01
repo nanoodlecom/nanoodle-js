@@ -3,7 +3,7 @@
  * else the program that NANOODLE_CIRCUIT_KIT points to (circuit-kit.mjs). Code that a model wrote ran on the way to an
  * answer, so an answer is only read as data, and only what a step can use of it goes on.
  *
- * @typedef {(job: { do: string }, how: { signal: AbortSignal, step: string }) => Promise<object>} CircuitKit its jobs and answers are in the kit's README
+ * @typedef {(job: { do: string }, how: { signal: AbortSignal, step: string, pause: () => () => void }) => Promise<object>} CircuitKit its jobs and answers are in the kit's README. pause stops the clock while a job only waits for its turn, and returns what lets it go on
  */
 import { abortReason, orAborted, startDeadline } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
@@ -35,10 +35,17 @@ export async function askKit(job, { kit, signal, step = "Circuit", timeLimitMs =
   const over = new AbortController();
   const stop = () => over.abort(abortReason(signal));
   if (signal?.aborted) stop(); else signal?.addEventListener("abort", stop, { once: true });
-  const timer = startDeadline(over, timeLimitMs, `${step}: the circuit kit took longer than ${timeLimitMs / 60_000} minutes`, signal, "media-failed");
-  let answer;
+  let answer, timer, left = timeLimitMs, since = 0, waits = 0;
+  const go = () => { since = performance.now(); timer = startDeadline(over, left, `${step}: the circuit kit took longer than ${timeLimitMs / 60_000} minutes`, signal, "media-failed"); };
+  const pause = () => {
+    if (!waits++) { clearTimeout(timer); left = Math.max(0, left - (performance.now() - since)); startDeadline(over, null, "", signal); }
+    let once = false;
+    return () => { if (once) return; once = true; if (!--waits && !over.signal.aborted && !answered) go(); };
+  };
+  let answered = false;
+  go();
   try {
-    const how = { signal: over.signal, step };
+    const how = { signal: over.signal, step, pause };
     // The program has ended when its promise does. A function of the host may not know that it has to stop.
     answer = kit ? await orAborted(Promise.resolve().then(() => kit(job, how)), over.signal) : await (await program(step))(job, how);
   } catch (error) {
@@ -46,7 +53,7 @@ export async function askKit(job, { kit, signal, step = "Circuit", timeLimitMs =
     if (error instanceof NanoodleError) throw error;
     throw new NanoodleError(`${step}: the circuit kit failed: ${String(error?.message || error).slice(0, 2000)}`, { code: "media-failed", cause: error });
   } finally {
-    clearTimeout(timer);
+    answered = true; clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
   }
   if (!isRecord(answer)) throw new NanoodleError(`${step}: the circuit kit gave no answer`, { code: "media-failed" });

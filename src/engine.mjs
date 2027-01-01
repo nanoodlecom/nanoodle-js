@@ -661,6 +661,7 @@ class GraphRun {
       catalog: this.catalog,
       hostMedia: this.hostMedia,
       circuitKit: this.circuitKit,
+      wiredType: (port) => this.byId.get(this.inbound.get(n.id).find(({ to }) => to.port === port)?.from.node)?.type, // the type of the step that is wired into this input
       drawings: this.drawings, // Texture maker pictures, see page-drawing.mjs
       // How good a cut sound must be for the steps that take it.
       sound: soundFor(this.outbound.get(n.id).filter((link) => !isRunIf(link)).map((link) => this.byId.get(link.to.node)?.type)),

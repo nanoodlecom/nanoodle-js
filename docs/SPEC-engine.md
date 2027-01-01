@@ -758,7 +758,7 @@ It ends when every check holds and the model has had one look at it, or after `r
 | | `files` | What a factory needs, a ZIP archive: gerbers, parts list, placement, the code and the report |
 | | `parts` | The parts with order number, stock and price, as text |
 | | `netlist` | What is connected with what, as text |
-| | `circuit` | The whole circuit as JSON, for a `case` or for another `circuit`. `request` has the words it was made for (up to 4,000 characters), `missing` the points that are missing, and `compared` is `true` only when a comparison judged all of it |
+| | `circuit` | The whole circuit as JSON, for a `case` or for another `circuit`. `request` has the words it was made for (up to 4,000 characters), `missing` the points that are missing, and `compared` is `true` only when a comparison judged every point of it |
 | `case` | `model` | The finished thing with the board in it, a GLB file. The main output |
 | | `image` | The case whole, from the side, cut in half and taken apart, a PNG |
 | | `files` | What a printer needs, a ZIP archive: an STL file for each part, the code and the report |
@@ -781,17 +781,17 @@ It ends when every check holds and the model has had one look at it, or after `r
 
   | Word | Meaning | `files` |
   | --- | --- | --- |
-  | `finished` | Every check holds, and nothing on the list is missing | yes |
+  | `finished` | Every check holds, and the comparison found every point of the list there | yes |
   | `NOT COMPARED` | Every check holds, but no comparison judged this result: the answer could not be read, the request failed, the answer left out points, the board inside a `case` was not compared, or a repair took parts away and only the model says that nothing is missing | yes |
-  | `NOT FULLY CHECKED` | A check could not be made | yes |
+  | `NOT FULLY CHECKED` | A check could not be made, or the comparison could not judge a point. The line names it | yes |
   | `NOT AS ASKED` | No check fails, and the points that it names are missing | yes |
   | `NOT FINISHED` | A check failed | no |
 
-  A failed check and a check that could not be made also stand in the pictures. What is missing stands only in the report: the kit makes the pictures and the archive before the comparison.
-- **The list stands in the report**, each point with the reason. Points that the comparison could not judge are there for the person, and do not keep a result from being `finished`. A point that is there only in part is missing. What an answer words in a way that nobody can read counts as `cannot tell`. So does what it leaves out, and then the result is `NOT COMPARED`.
+  A failed check and a check that could not be made also stand in the pictures. What is missing does not stand in the pictures: the kit makes them before the comparison. The archive in `files` is made then too, so the step puts its own report into it, as `report.txt`, and the first line of it at the top of `READ ME.txt`.
+- **The list stands in the report**, each point with the reason. Points that the comparison could not judge are there for the person. No repair is paid for them, and the result is not `finished`. A point that is there only in part is missing. What an answer words in a way that nobody can read counts as `cannot tell`. So does what it leaves out, and then the result is `NOT COMPARED`.
 - **An answer without a list** does not stop the step. The report says so, and the comparison makes the list then.
 - **Nothing is taken away to make a check hold.** The kit counts the parts of a board by kind. When a repair leaves fewer of a kind than before, the comparison has to find every point there, or the repair is undone with that reason. Parts that only serve others, such as resistors, capacitors, transistors and plugs, count only when the list names them, and only for the points that name them. When the comparison finds every point there after lights, buttons or chips went, the repair stands and the result is `NOT COMPARED`: the model that took them away is also the one that judges, so the first line names the numbers for a person to count. A repair that takes away as much as one that a comparison has already turned down is undone without asking. One of the 4 comparisons is kept for the end: when only that one is left, the repair is undone without asking. So is a repair after which more points are missing than before.
-- **What a `case` knows.** Its list comes from its own prompt and pictures. Every request also says where the lights, buttons, microphones, modules and plugs of the board sit, which lights are switched together, and what the circuit was made for. A `case` around a board that is `NOT AS ASKED` is not as asked either. When the text of a circuit does not say that it was compared, it was not.
+- **What a `case` knows.** Its list comes from its own prompt and pictures. Every request also says where the lights, buttons, microphones, modules and plugs of the board sit, which lights are switched together, and what the circuit was made for. A `case` around a board that is `NOT AS ASKED` is not as asked either. When the text of a circuit does not say that it was compared, it was not. A circuit that came as a text, and not straight from a `circuit`, is believed: nothing of it is checked again, and the report of a `case` or `program` says so.
 - No request is sent twice. An empty or unreadable list or comparison is not asked for again.
 - **A check that failed**: the step is still `done` and shows what there is, but `files` is missing. A `case` around a circuit with a failed check has no `files` either.
 - **A check that could not be made is not a pass.** Its state is `null`, for example when the kit does not know the voltage range of a part. `files` is there, and the report names the check, for a person to make it.
@@ -829,13 +829,13 @@ It ends when every check holds and the model has had one look at it, or after `r
 | `modules` | It imports only what comes with CircuitPython for this module. An import inside `try` with an `except` does not count |
 | `pins` | Every pin of `board` that it names is wired on this board, or is a light of the module itself |
 | `uses` | Each pin is opened for what hangs on it: an output for what a transistor or resistor leads to, an input for a button, the clock and data of a microphone, a sound chip or an I2C bus each on its own wire |
-| `every_pin` | Every wired pin is used |
+| `every_pin` | Every wired pin is opened, and read or set somewhere. A light that starts dark and that nobody sets, and a button that nobody reads, fail |
 | `pull_ups` | Only with a button: `Pull.UP` for one that joins its pin to ground, `Pull.DOWN` for one that joins it to the supply, or a resistor on the board that does the same. For `keypad.Keys`, `value_when_pressed` fits |
 
 Pins are followed through names, tuples, dictionaries, loops, functions and classes. Where that ends, or where only a data sheet could tell, the state of the check is `null`. It is then neither a pass nor a fault, and is not repaired.
 
-- The first line of `report` starts with `finished`, `NOT FULLY CHECKED` when a check could not be made, or `NOT FINISHED` when one failed. The last two are also the warning `not-finished`.
-- What a circuit lacks by its key `missing` stands in the report: no program can make up for it.
+- The first line of `report` starts with `finished`, or with one of these words, which are also the warning `not-finished`. The first that fits is taken: `NOT FINISHED` when a check failed, `NOT AS ASKED` when the circuit names something in its key `missing`, which no program can make up for, `NOT FULLY CHECKED` when a check could not be made, and `NOT COMPARED` when the `compared` of the circuit is not `true`.
+- `finished` says that the program fits the wires. Whether it does what was asked for, nobody has checked, and the first line says that too.
 - An answer without a program is `empty-result`, with the answer as `text`. So is an empty one. When a repair fails, the step ends with the best program so far, and `report` ends with `stopped early` and the reason. When the step is stopped or runs out of time, its error has the first program as `text`.
 
 ### Game assets

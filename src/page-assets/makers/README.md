@@ -70,6 +70,7 @@ Several questions can be open at once. An executor may answer them one after the
 | --- | --- |
 | `type` | `artdirector`, `spellforge`, `livingworlds`, `game`, `draw2d`, `build3d`, `animated`, `skeleton`, `localskeleton`, `moveset`, `facerig`, `lipsync3d`, `circuit`, `case` or `program` |
 | `circuit` | Circuit, Case and Program only. The text that is wired to the port `circuit` |
+| `pasted` | Case and Program only. `true` when that wire comes from a step that is no Circuit, such as a Text. Left out otherwise |
 | `moves`, `take`, `speed` | Moveset selection, variation and playback speed |
 | `model` | The chat model of the step |
 | `prompt` | The wired text, else the field, without spaces around it |

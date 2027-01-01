@@ -451,7 +451,7 @@ parts with prices, and the files a factory asks for. `case` designs printed part
 A chat model writes both as code, and the circuit kit checks them: parts exist and are in stock,
 every wire is routed, voltages fit, nothing in the case collides. `program` writes the program for
 the module on the board and reads it against the wires: the right pins for the right things, every
-wired pin used, every button held by its pull-up.
+wired pin read or set, every button held by its pull-up.
 
 Take [candle-light.json](https://github.com/nanoodlecom/nanoodle-js/blob/main/examples/candle-light.json)
 and your own sketch and words:
@@ -466,7 +466,8 @@ nanoodle run candle-light.json --input "Sketch=@sketch.jpg" --out ./candle --sav
 
 - Read the first line of each report. Only `finished` means that every check passed and that the
   model found everything you asked for. `NOT AS ASKED` names what is missing.
-  `NOT COMPARED` asks you to look yourself, for example because a repair took lights away.
+  `NOT COMPARED` and `NOT FULLY CHECKED` ask you to look yourself, for example because a repair
+  took lights away, or because no picture shows a point that you asked for.
 - Below it stands the list of what you asked for. Go through it yourself before you order.
 - With a failed check you still see the result, marked, but get no files to order or print from.
 - The checks are computed. Nobody has built the thing yet, so look it over before you order.

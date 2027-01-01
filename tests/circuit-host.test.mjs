@@ -95,3 +95,14 @@ test("the kit's entry module for Node is in no page bundle", () => {
   const source = readFileSync(new URL("../src/circuit-host.mjs", import.meta.url), "utf8");
   assert.equal(source.match(/^import .*circuit-kit/m), null, "only asked for when a program has to be started");
 });
+
+test("a function that waits for its turn stops the clock, and only then", async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), ask = (kit, more) => askKit({ do: "circuit", code: "x" }, { kit, timeLimitMs: 300, ...more });
+  const queued = await ask(async (job, { pause }) => { const go = pause(), again = pause(); await wait(450); go(); go(); await wait(200); again(); return answer(); });
+  assert.equal(queued.report, "all good", "the time in the queue is not the time of the work, and a clock that is stopped twice needs both to go on");
+  const late = (kit) => assert.rejects(ask(kit), { code: "media-failed", message: /the circuit kit took longer than/ });
+  await late(async (job, { pause }) => { pause()(); await wait(900); return answer(); });
+  await late(async (job, { pause }) => { await wait(200); const go = pause(); await wait(200); go(); await wait(600); return answer(); });
+  const stopped = new AbortController(); setTimeout(() => stopped.abort(new Error("stopped by hand")), 100);
+  await assert.rejects(ask((job, { pause }) => { pause(); return new Promise(() => {}); }, { signal: stopped.signal }), /stopped by hand/, "a stop works all the same");
+});

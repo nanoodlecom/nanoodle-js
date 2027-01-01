@@ -217,7 +217,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 -->
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-kRvGBOoRgphCpdgwsA+6B2iqMCrWWr41nltRiwp0kJw='; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0TO+xRFKdBltFU5+j6rsgyj3Ve1a9DBQiWIHTMbfPi0='; require-trusted-types-for 'script'; trusted-types 'none'">
 <script>
 "use strict";
 const modules = {};
@@ -477,6 +477,9 @@ const CRAFT_ROUNDS = 2;
 const CRAFT_EFFORT = "low";
 /** Circuit and Case repair their work at most this often, when the step sets no number. A guess: nobody has measured models on them yet. */
 const HARDWARE_ROUNDS = 4;
+const HARDWARE_ROUNDS_MAX = 8;
+/** Comparisons of a Circuit or a Case with the request at most, besides the repairs. The last one is kept for a result whose checks hold. */
+const HARDWARE_LOOKS = 4;
 /**
  * Models that build a whole game on their own: they plan the map, draw and animate the characters,
  * write the rules, and prove by playing that the game can be won. No catalog says so. A model gets
@@ -633,7 +636,7 @@ const VOICE_SAMPLES = {
 const SONG_COUNT_RE = /^n$|^number_of_songs$|generation_count|num_?songs|song_?count/i;
 /** Covers a hosted source given as audio_url; other remix models take it as audio. */
 const AUDIO_URL_MODELS = new Set(["minimax/music-cover"]);
-return { get ruleFor() { return ruleFor; }, get FIXED_SAMPLING_MODELS() { return FIXED_SAMPLING_MODELS; }, get TEMPERATURE_LOCKED_RE() { return TEMPERATURE_LOCKED_RE; }, get RETIRED_DECIDE_MODELS() { return RETIRED_DECIDE_MODELS; }, get GAME_ROUNDS() { return GAME_ROUNDS; }, get CRAFT_ROUNDS() { return CRAFT_ROUNDS; }, get CRAFT_EFFORT() { return CRAFT_EFFORT; }, get HARDWARE_ROUNDS() { return HARDWARE_ROUNDS; }, get GAME_BUILDERS() { return GAME_BUILDERS; }, get ASPECT_RATIO_MODELS() { return ASPECT_RATIO_MODELS; }, get QUALITY_PRICED_RE() { return QUALITY_PRICED_RE; }, get LORA_PRICED_RE() { return LORA_PRICED_RE; }, get EXTRA_IMAGE_SIZES() { return EXTRA_IMAGE_SIZES; }, get IMG_INPUT_ROLES() { return IMG_INPUT_ROLES; }, get NO_PROMPT_MODELS() { return NO_PROMPT_MODELS; }, get PROMPT_OPTIONAL_RE() { return PROMPT_OPTIONAL_RE; }, get PICTURE_SIDES() { return PICTURE_SIDES; }, get PICTURE_BLOCKS() { return PICTURE_BLOCKS; }, get SVG_MODELS() { return SVG_MODELS; }, get MESH_MODE_MODELS() { return MESH_MODE_MODELS; }, get ONE_MESH_FORMAT() { return ONE_MESH_FORMAT; }, get MESH_KINDS() { return MESH_KINDS; }, get QUAD_FBX_RE() { return QUAD_FBX_RE; }, get LORA_FAMILIES() { return LORA_FAMILIES; }, get LORA_SLOTS() { return LORA_SLOTS; }, get IMAGE_LORA_RE() { return IMAGE_LORA_RE; }, get IMAGE_NO_LORA_RE() { return IMAGE_NO_LORA_RE; }, get CUSTOM_AIR_MODEL() { return CUSTOM_AIR_MODEL; }, get AIR_MODEL_RE() { return AIR_MODEL_RE; }, get AIR_NO_NEGATIVE_RE() { return AIR_NO_NEGATIVE_RE; }, get SAMPLE_COUNT_MODELS() { return SAMPLE_COUNT_MODELS; }, get AUDIO_PROMPT_MODEL_RE() { return AUDIO_PROMPT_MODEL_RE; }, get AUDIO_STYLE_MODEL_RE() { return AUDIO_STYLE_MODEL_RE; }, get AUDIO_LYRICS_MODEL_RE() { return AUDIO_LYRICS_MODEL_RE; }, get SOUND_EFFECT_RE() { return SOUND_EFFECT_RE; }, get AUDIO_FORMAT_MODELS() { return AUDIO_FORMAT_MODELS; }, get AUDIO_LANGUAGE_RE() { return AUDIO_LANGUAGE_RE; }, get FILLED_IN_LANGUAGES() { return FILLED_IN_LANGUAGES; }, get VOICE_SAMPLES() { return VOICE_SAMPLES; }, get SONG_COUNT_RE() { return SONG_COUNT_RE; }, get AUDIO_URL_MODELS() { return AUDIO_URL_MODELS; } };
+return { get ruleFor() { return ruleFor; }, get FIXED_SAMPLING_MODELS() { return FIXED_SAMPLING_MODELS; }, get TEMPERATURE_LOCKED_RE() { return TEMPERATURE_LOCKED_RE; }, get RETIRED_DECIDE_MODELS() { return RETIRED_DECIDE_MODELS; }, get GAME_ROUNDS() { return GAME_ROUNDS; }, get CRAFT_ROUNDS() { return CRAFT_ROUNDS; }, get CRAFT_EFFORT() { return CRAFT_EFFORT; }, get HARDWARE_ROUNDS() { return HARDWARE_ROUNDS; }, get HARDWARE_ROUNDS_MAX() { return HARDWARE_ROUNDS_MAX; }, get HARDWARE_LOOKS() { return HARDWARE_LOOKS; }, get GAME_BUILDERS() { return GAME_BUILDERS; }, get ASPECT_RATIO_MODELS() { return ASPECT_RATIO_MODELS; }, get QUALITY_PRICED_RE() { return QUALITY_PRICED_RE; }, get LORA_PRICED_RE() { return LORA_PRICED_RE; }, get EXTRA_IMAGE_SIZES() { return EXTRA_IMAGE_SIZES; }, get IMG_INPUT_ROLES() { return IMG_INPUT_ROLES; }, get NO_PROMPT_MODELS() { return NO_PROMPT_MODELS; }, get PROMPT_OPTIONAL_RE() { return PROMPT_OPTIONAL_RE; }, get PICTURE_SIDES() { return PICTURE_SIDES; }, get PICTURE_BLOCKS() { return PICTURE_BLOCKS; }, get SVG_MODELS() { return SVG_MODELS; }, get MESH_MODE_MODELS() { return MESH_MODE_MODELS; }, get ONE_MESH_FORMAT() { return ONE_MESH_FORMAT; }, get MESH_KINDS() { return MESH_KINDS; }, get QUAD_FBX_RE() { return QUAD_FBX_RE; }, get LORA_FAMILIES() { return LORA_FAMILIES; }, get LORA_SLOTS() { return LORA_SLOTS; }, get IMAGE_LORA_RE() { return IMAGE_LORA_RE; }, get IMAGE_NO_LORA_RE() { return IMAGE_NO_LORA_RE; }, get CUSTOM_AIR_MODEL() { return CUSTOM_AIR_MODEL; }, get AIR_MODEL_RE() { return AIR_MODEL_RE; }, get AIR_NO_NEGATIVE_RE() { return AIR_NO_NEGATIVE_RE; }, get SAMPLE_COUNT_MODELS() { return SAMPLE_COUNT_MODELS; }, get AUDIO_PROMPT_MODEL_RE() { return AUDIO_PROMPT_MODEL_RE; }, get AUDIO_STYLE_MODEL_RE() { return AUDIO_STYLE_MODEL_RE; }, get AUDIO_LYRICS_MODEL_RE() { return AUDIO_LYRICS_MODEL_RE; }, get SOUND_EFFECT_RE() { return SOUND_EFFECT_RE; }, get AUDIO_FORMAT_MODELS() { return AUDIO_FORMAT_MODELS; }, get AUDIO_LANGUAGE_RE() { return AUDIO_LANGUAGE_RE; }, get FILLED_IN_LANGUAGES() { return FILLED_IN_LANGUAGES; }, get VOICE_SAMPLES() { return VOICE_SAMPLES; }, get SONG_COUNT_RE() { return SONG_COUNT_RE; }, get AUDIO_URL_MODELS() { return AUDIO_URL_MODELS; } };
 })();
 
 // ---------- io-specs.mjs
@@ -15295,10 +15298,258 @@ async function craft({ kind, brief, start, about = "", art = {}, references = []
 return { get CRAFT_ROUNDS_MAX() { return CRAFT_ROUNDS_MAX; }, get craftCodeOf() { return craftCodeOf; }, get inspectCraft() { return inspectCraft; }, get craftFinished() { return craftFinished; }, get craftReport() { return craftReport; }, get craft() { return craft; } };
 })();
 
+// ---------- zlib.mjs
+modules["zlib.mjs"] = (() => {
+/**
+ * Env-adaptive zlib: node:zlib in Node (dynamic import, cached), Compression/
+ * DecompressionStream in the browser. Everything is async because browsers have
+ * no synchronous form — callers (PNG codec, share links) are async paths anyway.
+ */
+
+let _zlib; // undefined = untried, null = unavailable (browser)
+async function nodeZlib() {
+  // Browsers report a policy violation even when a blocked import is caught.
+  if (typeof process === "undefined" || !process?.versions?.node || process.browser) return null;
+  if (_zlib === undefined) {
+    try { _zlib = await import("node:zlib"); } catch { _zlib = null; }
+  }
+  return _zlib;
+}
+
+// The PNG decoder already has the bytes. Skip the asynchronous Blob read
+// for each pose of an animation, where WebKit can stall during playback.
+// Snapshot the input before returning and feed the codec in bounded chunks.
+function byteStream(bytes) {
+  const data = ArrayBuffer.isView(bytes)
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice()
+    : new Uint8Array(bytes).slice();
+  let offset = 0;
+  return new ReadableStream({
+    pull(controller) {
+      if (offset < data.length) {
+        const part = data.subarray(offset, offset + 65536);
+        offset += part.length;
+        controller.enqueue(part);
+      }
+      if (offset === data.length) controller.close();
+    },
+  });
+}
+
+async function pipeThrough(bytes, stream, maxOutputLength) {
+  const out = byteStream(bytes).pipeThrough(stream);
+  if (maxOutputLength === undefined) return new Uint8Array(await new Response(out).arrayBuffer());
+  const reader = out.getReader();
+  const data = new Uint8Array(maxOutputLength);
+  let size = 0;
+  try {
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) return data.subarray(0, size);
+      if (value.length > data.length-size) {
+        await reader.cancel();
+        throw new Error("Decompressed data exceeds the declared image size");
+      }
+      data.set(value, size);
+      size += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** Large data goes to zlib's worker threads, so that other steps keep running. Small data is faster in place. */
+async function nodeRun(z, method, bytes, options, size) {
+  const out = size < 256 * 1024 ? z[method + "Sync"](bytes, options)
+    : await new Promise((resolve, reject) => z[method](bytes, options, (e, data) => (e ? reject(e) : resolve(data))));
+  return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+}
+
+async function inflate(bytes, maxOutputLength) {
+  const z = await nodeZlib();
+  if (z) return nodeRun(z, "inflate", bytes, { maxOutputLength }, maxOutputLength ?? bytes.length);
+  return streamZlib.inflate(bytes, maxOutputLength);
+}
+
+async function deflate(bytes, { level = 9 } = {}) {
+  const z = await nodeZlib();
+  if (z) return nodeRun(z, "deflate", bytes, { level }, bytes.length);
+  return streamZlib.deflate(bytes); // level is a Node-only hint
+}
+
+/** The packed bytes of a file in a ZIP archive. */
+async function inflateRaw(bytes, maxOutputLength) {
+  const z = await nodeZlib();
+  if (z) return nodeRun(z, "inflateRaw", bytes, { maxOutputLength }, maxOutputLength ?? bytes.length);
+  return streamZlib.inflateRaw(bytes, maxOutputLength);
+}
+
+async function gunzip(bytes) {
+  const z = await nodeZlib();
+  if (z) return new Uint8Array(z.gunzipSync(bytes));
+  return streamZlib.gunzip(bytes);
+}
+
+/** Offset of the deflate body inside a gzip member, or -1 when the header is not gzip. */
+function gzipBodyStart(b) {
+  if (b.length < 11 || b[0] !== 0x1f || b[1] !== 0x8b || b[2] !== 8) return -1;
+  const flg = b[3];
+  let i = 10;
+  if (flg & 4) { if (i + 2 > b.length) return -1; i += 2 + (b[i] | (b[i + 1] << 8)); } // FEXTRA
+  if (flg & 8) { while (i < b.length && b[i] !== 0) i++; i++; }                        // FNAME
+  if (flg & 16) { while (i < b.length && b[i] !== 0) i++; i++; }                       // FCOMMENT
+  if (flg & 2) i += 2;                                                                 // FHCRC
+  return i < b.length ? i : -1;
+}
+
+async function streamInflateRawPartial(body) {
+  const chunks = [];
+  try {
+    const reader = byteStream(body).pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+      }
+    } catch { /* keep whatever decompressed before the stream errored */ }
+  } catch { return null; }
+  let len = 0;
+  for (const c of chunks) len += c.length;
+  if (!len) return null;
+  const out = new Uint8Array(len);
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out;
+}
+
+/**
+ * Best-effort gunzip for damaged members: inflates the raw deflate body and
+ * ignores the CRC32/ISIZE trailer entirely, returning partial output on
+ * truncation. null when nothing decompressible remains.
+ */
+async function gunzipLax(bytes) {
+  const start = gzipBodyStart(bytes);
+  if (start < 0) return null;
+  // The 8-byte trailer is junk to a raw-deflate decoder; dropping it up front
+  // keeps strict stream implementations from erroring on trailing garbage.
+  // (When the payload is truncated mid-body this trims real data — the
+  // partial-output paths below still salvage everything before the cut.)
+  const body = bytes.subarray(start, Math.max(start + 1, bytes.length - 8));
+  const z = await nodeZlib();
+  if (z) {
+    try { return new Uint8Array(z.inflateRawSync(body, { finishFlush: z.constants.Z_SYNC_FLUSH })); }
+    catch { return null; }
+  }
+  return streamInflateRawPartial(body);
+}
+
+// The browser implementations, exported so tests can exercise them in Node
+// (which also ships Compression/DecompressionStream) without hiding node:zlib.
+const streamZlib = {
+  inflate: (b, limit) => pipeThrough(b, new DecompressionStream("deflate"), limit),
+  inflateRaw: (b, limit) => pipeThrough(b, new DecompressionStream("deflate-raw"), limit),
+  deflate: (b) => pipeThrough(b, new CompressionStream("deflate")),
+  gunzip: (b) => pipeThrough(b, new DecompressionStream("gzip")),
+  gunzipLax: (b) => {
+    const start = gzipBodyStart(b);
+    return start < 0 ? Promise.resolve(null) : streamInflateRawPartial(b.subarray(start, Math.max(start + 1, b.length - 8)));
+  },
+};
+
+const CRC32_TABLE = Uint32Array.from({ length: 256 }, (_, i) => {
+  let c = i;
+  for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  return c;
+});
+
+function crc32(buf) {
+  let c = ~0;
+  for (let i = 0; i < buf.length; i++) c = (c >>> 8) ^ CRC32_TABLE[(c ^ buf[i]) & 0xff];
+  return (~c) >>> 0;
+}
+
+function catBytes(parts) {
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+return { get inflate() { return inflate; }, get deflate() { return deflate; }, get inflateRaw() { return inflateRaw; }, get gunzip() { return gunzip; }, get gunzipLax() { return gunzipLax; }, get streamZlib() { return streamZlib; }, get crc32() { return crc32; }, get catBytes() { return catBytes; } };
+})();
+
+// ---------- circuit-files.mjs
+modules["circuit-files.mjs"] = (() => {
+/**
+ * The archive that the circuit kit packs for a factory or a printer, with the report of the step in it. The kit makes the
+ * archive before anybody compares the result with the request, so its own report cannot say what is missing.
+ */
+const { bytesToBase64, dataUrlBytes } = modules["data-url.mjs"];
+const { catBytes, crc32, inflateRaw } = modules["zlib.mjs"];
+
+const END = 0x06054b50, ENTRY = 0x02014b50, FILE = 0x04034b50, UTF8 = 0x0800;
+const REPORT = "report.txt", README = "READ ME.txt", MOST_README = 1024 * 1024;
+
+/** The list at the end of an archive. Each file has its own record there, and its packed bytes further up. */
+function readZip(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), files = [];
+  let end = bytes.length - 22;
+  while (end >= 0 && view.getUint32(end, true) !== END) end--;
+  if (end < 0) throw new Error("no archive");
+  let at = view.getUint32(end + 16, true);
+  for (let left = view.getUint16(end + 10, true); left > 0; left--) {
+    if (view.getUint32(at, true) !== ENTRY) throw new Error("no archive");
+    const length = view.getUint16(at + 28, true), next = at + 46 + length + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+    const from = view.getUint32(at + 42, true), body = from + 30 + view.getUint16(from + 26, true) + view.getUint16(from + 28, true), to = body + view.getUint32(at + 20, true);
+    if (view.getUint16(at + 8, true) & 8 || view.getUint32(from, true) !== FILE || to > bytes.length) throw new Error("no archive that the kit makes"); // 8: its sizes stand behind the file
+    files.push({ name: new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + length)), record: bytes.slice(at, next), whole: bytes.subarray(from, to), packed: bytes.subarray(body, to), method: view.getUint16(at + 10, true) });
+    at = next;
+  }
+  return files;
+}
+
+/** A text as a file of an archive, as it is: a report is short. */
+function textFile(name, text, date) {
+  const title = new TextEncoder().encode(name), body = new TextEncoder().encode(text), head = new Uint8Array(30), record = new Uint8Array(46), view = new DataView(head.buffer), list = new DataView(record.buffer);
+  view.setUint32(0, FILE, true); view.setUint16(4, 20, true); view.setUint16(6, UTF8, true); view.setUint32(10, date, true);
+  view.setUint32(14, crc32(body), true); view.setUint32(18, body.length, true); view.setUint32(22, body.length, true); view.setUint16(26, title.length, true);
+  list.setUint32(0, ENTRY, true); list.setUint16(4, 20, true); record.set(head.subarray(4, 30), 6);
+  return { name, record: catBytes([record, title]), whole: catBytes([head, title, body]) };
+}
+
+function writeZip(files) {
+  const end = new Uint8Array(22), view = new DataView(end.buffer);
+  let at = 0;
+  for (const { record, whole } of files) { new DataView(record.buffer, record.byteOffset).setUint32(42, at, true); at += whole.length; }
+  view.setUint32(0, END, true); view.setUint16(8, files.length, true); view.setUint16(10, files.length, true);
+  view.setUint32(12, files.reduce((sum, { record }) => sum + record.length, 0), true); view.setUint32(16, at, true);
+  return catBytes([...files.map((f) => f.whole), ...files.map((f) => f.record), end]);
+}
+
+/**
+ * The archive with this report in place of the kit's own, and the first line of it at the top of what to do with the files.
+ * @param {string} url the archive as a data: URL. One that cannot be read stays as it is: it is the person's file, and was paid for
+ */
+async function withReport(url, report) {
+  try {
+    const files = readZip(dataUrlBytes(url).bytes), old = files.find(({ name }) => name === README), [verdict] = report.split("\n");
+    const date = files.length ? new DataView(files[0].record.buffer).getUint32(12, true) : 0x5c210000; // 2026-01-01
+    const words = old && new TextDecoder().decode(old.method ? await inflateRaw(old.packed, MOST_README) : old.packed);
+    const mine = [...(old ? [textFile(README, `${verdict}\n\n${words}`, date)] : []), textFile(REPORT, report, date)];
+    return "data:application/zip;base64," + bytesToBase64(writeZip([...mine, ...files.filter(({ name }) => name !== README && name !== REPORT)]));
+  } catch { return url; }
+}
+return { get withReport() { return withReport; } };
+})();
+
 // ---------- circuit-text.mjs
 modules["circuit-text.mjs"] = (() => {
 /** What the text on a circuit wire says it is. The circuit kit writes it and reads it again. */
 const FORMAT = "nanoodle-circuit/1";
+/** What a Case and a Program say of a circuit that they did not get from a Circuit step. */
+const PASTED = "came as a text and not straight from a Circuit step. What that text says of its checks was believed and not checked again.";
 
 /** The circuit on a wire. Anybody may have edited the text, so the kit checks the rest. → null for something else */
 function readCircuit(text) {
@@ -15306,7 +15557,7 @@ function readCircuit(text) {
   try { circuit = JSON.parse(text); } catch { /* something else */ }
   return circuit?.format === FORMAT && typeof circuit.code === "string" && circuit.board ? circuit : null;
 }
-return { get readCircuit() { return readCircuit; } };
+return { get PASTED() { return PASTED; }, get readCircuit() { return readCircuit; } };
 })();
 
 // ---------- json-depth.mjs
@@ -15344,16 +15595,14 @@ modules["hardware.mjs"] = (() => {
  * process, and its answers are only data. The host supplies `chat` and `kit(job)`. What the kit does is in its README.
  */
 const { attachments, patchPictures } = modules["asset-references.mjs"];
-const { readCircuit } = modules["circuit-text.mjs"];
+const { withReport } = modules["circuit-files.mjs"];
+const { PASTED, readCircuit } = modules["circuit-text.mjs"];
 const { NanoodleError } = modules["errors.mjs"];
 const { applyParts, EMPTY, GAME_REPAIR_MODEL } = modules["game.mjs"];
 const { safeJson } = modules["json-depth.mjs"];
 const { liveReport } = modules["live.mjs"];
-const { HARDWARE_ROUNDS } = modules["model-rules.mjs"];
+const { HARDWARE_LOOKS, HARDWARE_ROUNDS } = modules["model-rules.mjs"];
 
-const HARDWARE_ROUNDS_MAX = 8;
-/** Comparisons with the list at most, besides the repairs. The last one is kept for a result whose checks hold. */
-const HARDWARE_LOOKS = 4;
 /** What a plan may bring: points on the list, and searches for parts. The kit takes no more searches. A list that is longer than asked for still holds. */
 const POINTS = 20, MOST_POINTS = 40, POINT_LENGTH = 160, SEARCHES = 8, SEARCH_LENGTH = 60;
 
@@ -15431,6 +15680,7 @@ const missingOf = (points) => withState(points, "missing");
 /** An answer that says nothing about any point was no comparison. */
 const isCompared = (points) => !!points?.some((p) => p.state !== "cannot tell" && !p.measured);
 const unsaidIn = (points) => points.filter((p) => p.why === UNSAID).length;
+const unclearIn = (points) => withState(points, "cannot tell");
 const named = (points) => points.map(({ what, why }) => `- ${what}${why ? ": " + why : ""}`).join("\n");
 
 const PLUGS = /header|socket|connector|\bpins?\b/i;
@@ -15511,7 +15761,7 @@ function placesOf({ board, parts, nets }) {
   return [...groups].map(([key, at]) => `- ${key}: ${at.join("; ")}`).join("\n").slice(0, 4000);
 }
 
-/** The first line of the report: whether it is finished. An open check is never a pass, and a board that holds but lacks what was asked for is not finished. */
+/** The first line of the report: whether it is finished. An open check is never a pass, and no more is a point that nobody could judge. A board that holds but lacks what was asked for is not finished either. */
 function hardwareVerdict({ checks }, kind, { points = null, inside = {}, less = [] } = {}) {
   const k = KINDS[kind], all = Object.entries(checks), bad = failedOf(all), open = openOf(all), missing = [...missingOf(points).map(({ what }) => what), ...(inside.missing ?? []).map((what) => "on the board: " + what)];
   const lacks = missing.length ? `${missing.length} ${missing.length === 1 ? "point that was" : "points that were"} asked for ${missing.length === 1 ? "is" : "are"} missing (${missing.map((what) => line(what, 90)).join("; ")})` : "";
@@ -15522,17 +15772,18 @@ function hardwareVerdict({ checks }, kind, { points = null, inside = {}, less = 
   const [doubt, todo] = !isCompared(points) ? ["the result was not compared with the request", "Do that"]
     : gone.length ? [`a repair took parts away (${fewerOf(gone)}), and only the model that did it says that nothing is missing`, "Count them"]
       : unsaid ? [`the comparison with the request left out ${unsaid} of ${points.length} points`, "Go through them"]
-        : inside.compared === false ? ["the board inside was not compared with the request", "Do that"] : [];
-  if (unchecked) return `NOT FULLY CHECKED: ${unchecked}. This is not a pass: make them yourself ${k.before}${doubt ? ". Besides, " + doubt : ""}`;
+        : inside.compared === false ? ["the board inside was not compared with the request, or not all of it", "Do that"] : [];
+  const unclear = unclearIn(points), unseen = unclear.length ? `${unclear.length} of ${points.length} points that were asked for could not be judged (${unclear.map(({ what }) => line(what, 90)).join("; ")})` : "";
+  if (unchecked) return `NOT FULLY CHECKED: ${unchecked}. This is not a pass: make them yourself ${k.before}${doubt || unseen ? ". Besides, " + (doubt || unseen) : ""}`;
   if (doubt) return `NOT COMPARED: ${passed}, but ${doubt}. ${todo} yourself ${k.before}`;
-  const unclear = withState(points, "cannot tell").length;
-  return `finished: ${passed}, ${k.made}${unclear ? `. ${unclear} of ${points.length} points that were asked for could not be judged, so look at them yourself` : ""}`;
+  if (unseen) return `NOT FULLY CHECKED: ${passed}, but ${unseen}. Look at them yourself ${k.before}`;
+  return `finished: ${passed}, ${k.made}`;
 }
 
 /** What was asked for and how the result compares with it, then the report of the kit. A text after "stopped early" stays at the very end: makers-page.mjs fills it in there. */
 function hardwareReport({ result, points, less, asked, remarks, inside, untested, stopped }, kind) {
   const part = (title, text) => (text ? `${title}\n${text}\n\n` : "");
-  const list = points ? part("MISSING. It was asked for and is not in this result", named(missingOf(points))) + part("CANNOT TELL. It was asked for, so look at it yourself", named(withState(points, "cannot tell"))) + part("THERE, as the model sees it", named(withState(points, "there")))
+  const list = points ? part("MISSING. It was asked for and is not in this result", named(missingOf(points))) + part("CANNOT TELL. It was asked for, so look at it yourself", named(unclearIn(points))) + part("THERE, as the model sees it", named(withState(points, "there")))
     : part("ASKED FOR, AND NOT COMPARED WITH THIS RESULT. Go through it yourself", asked.map((what) => "- " + what).join("\n"));
   return `${hardwareVerdict(result, kind, { points, inside, less })}\n\n${list}${part("MISSING ON THE BOARD INSIDE", (inside.missing ?? []).map((what) => "- " + what).join("\n"))}${part("REMARKS", remarks.map((text) => "- " + text).join("\n"))}${result.report.trim()}`
     + (untested ? `\n\nThis code was written last and could not be checked, so it is not in this result:\n${untested.trim()}\n` : "") + (stopped ? "\nstopped early: " + stopped : "");
@@ -15544,6 +15795,7 @@ function hardwareReport({ result, points, less, asked, remarks, inside, untested
  * @param {string} job.brief what to make. With a circuit to change, the change
  * @param {string} [job.circuit] the text of a circuit: for `circuit` the one to change, for `case` the one to go around
  * @param {string[]} [job.pictures] what it should be like, as data: URLs
+ * @param {boolean} [job.pasted] the circuit came as a text that somebody put there, and not from a Circuit step of this run
  * @param {string} [job.mesh] the 3D model of the board, for the picture of the finished thing
  * @param {boolean} [job.sees] the model can look at pictures
  * @param {number} [job.rounds] repairs at most
@@ -15551,7 +15803,7 @@ function hardwareReport({ result, points, less, asked, remarks, inside, untested
  * @param {(messages: object[], model?: string, onText?: Function) => Promise<string>} job.chat
  * @returns {Promise<{ outputs: object, report: string }>} the best attempt
  */
-async function design({ kind, brief, circuit, pictures = [], mesh, sees = true, rounds = HARDWARE_ROUNDS, chat: send, kit, patchling, progress = () => {}, live: tell, signal }) {
+async function design({ kind, brief, circuit, pasted = false, pictures = [], mesh, sees = true, rounds = HARDWARE_ROUNDS, chat: send, kit, patchling, progress = () => {}, live: tell, signal }) {
   const live = liveReport(tell, kind, { signal }), k = KINDS[kind], wired = circuit ? readCircuit(circuit) : null;
   if (circuit && !wired) throw new NanoodleError(`the text on the circuit port is not a circuit. Wire the circuit output of a Circuit step there`, { code: "invalid-input" });
   const chat = async (messages, other, onText = live.text) => {
@@ -15587,7 +15839,7 @@ async function design({ kind, brief, circuit, pictures = [], mesh, sees = true, 
   const shown = (words) => (pictures.length ? `\n\nPICTURES\n${pictures.length === 1 ? "One picture comes" : pictures.length + " pictures come"} with the request.${words}` : "");
 
   progress("listing what is asked for…"); live.stage("plan");
-  const remarks = [], hand = kind === "circuit" ? atHand(contract) : [];
+  const remarks = kind === "case" && pasted ? [`The board inside ${PASTED}`] : [], hand = kind === "circuit" ? atHand(contract) : [];
   const plan = jsonIn(await question(`${k.plan} Reply with one JSON object and nothing else:
 {"asked": ["..."], "size": {"w": 75, "d": 75, "h": 110, "round": true}${kind === "circuit" ? `, "search": ["..."]` : ""}}
 
@@ -15738,10 +15990,13 @@ Send small diffs of ${k.file}. If nothing needs to change, reply DONE.`;
   if (best.less.length) remarks.push(`A repair did with fewer parts, and the model says that nothing on the list needs them: ${fewerOf(best.less)}.`);
   const outputs = { ...best.result.outputs }, made = kind === "circuit" ? readCircuit(outputs.circuit) : null;
   // A Case, or a later change, has to know what the thing is for and what it lacks.
-  if (made) outputs.circuit = JSON.stringify({ ...made, request: changing ? line(`${before} Then changed: ${brief}`, 4000) : line(brief, 4000), missing: missingOf(best.points).map(({ what }) => what), compared: isCompared(best.points) && !unsaidIn(best.points) && !goneFrom(best.less).length, ...(size && { object: size }) });
-  return { outputs, report: hardwareReport({ ...best, asked, remarks, inside, untested, stopped }, kind) };
+  if (made) outputs.circuit = JSON.stringify({ ...made, request: changing ? line(`${before} Then changed: ${brief}`, 4000) : line(brief, 4000), missing: missingOf(best.points).map(({ what }) => what), compared: isCompared(best.points) && !unclearIn(best.points).length && !goneFrom(best.less).length, ...(size && { object: size }) });
+  const report = (why) => hardwareReport({ ...best, asked, remarks, inside, untested, stopped: why }, kind);
+  // The kit packed the files before the result was compared. Whoever gets only the archive has to read the same as the person here.
+  if (outputs.files) outputs.files = await withReport(outputs.files, report(stopped && "the report of the step says why"));
+  return { outputs, report: report(stopped) };
 }
-return { get HARDWARE_ROUNDS_MAX() { return HARDWARE_ROUNDS_MAX; }, get HARDWARE_LOOKS() { return HARDWARE_LOOKS; }, get HARDWARE_STEPS() { return HARDWARE_STEPS; }, get hardwareCodeOf() { return hardwareCodeOf; }, get pointsOf() { return pointsOf; }, get sizeOf() { return sizeOf; }, get measured() { return measured; }, get hardwareVerdict() { return hardwareVerdict; }, get hardwareReport() { return hardwareReport; }, get design() { return design; } };
+return { get HARDWARE_STEPS() { return HARDWARE_STEPS; }, get hardwareCodeOf() { return hardwareCodeOf; }, get pointsOf() { return pointsOf; }, get sizeOf() { return sizeOf; }, get measured() { return measured; }, get hardwareVerdict() { return hardwareVerdict; }, get hardwareReport() { return hardwareReport; }, get design() { return design; } };
 })();
 
 // ---------- gltf-data.mjs
@@ -18435,7 +18690,7 @@ function readPython(source) {
       if (!handlers.length && !last.length) throw new PythonError("“try” has neither “except” nor “finally”", line);
       return [node("try", { body, handlers, other, last }, line)];
     }
-    if (take("@")) { value(); ended(); const [made] = statement(); if (!["def", "class"].includes(made?.t)) fail(); return [made]; }
+    if (take("@")) { const by = value(); ended(); const [made] = statement(); if (!["def", "class"].includes(made?.t)) fail(); made.by ??= by; return [made]; } // by: the decorator that stands next to it
     const late = take("async");
     if (take("for")) { const target = values(() => binary(0)); need("in"); const of = values(), body = block(); return [node("for", { target, of, body, other: take("else") ? block() : [] }, line)]; }
     if (take("with")) {
@@ -18645,13 +18900,21 @@ class Scope {
 }
 const isConst = (v) => v !== null && Object.hasOwn(v, "c");
 const each = (v) => (v?.any ? v.any : [v]);
+/** These values go where nobody here can follow them, so the devices among them may be read or set there. */
+function letGo(values, deep = 0) {
+  for (const v of values.flatMap(each)) {
+    if (!v || deep > 4) continue;
+    if (v.dev) v.touched = true;
+    else if (v.seq) letGo(v.seq, deep + 1); else if (v.map) letGo([...v.map.values()], deep + 1); else if (v.attrs) letGo([...v.attrs.values()], deep + 1); else if (v.self) letGo([v.self], deep + 1);
+  }
+}
 /** One of these values, whichever it is then. What is not known stays among them. */
 function oneOf(values) {
   const all = new Map();
   for (const value of values) for (const v of each(value)) {
     const key = v === null ? "?" : v.pin ? "pin " + v.pin : isConst(v) ? typeof v.c + v.c : v.path ? "path " + v.path : v;
     if (!all.has(key)) all.set(key, v);
-    if (all.size > MOST_KINDS) return { any: [null, ...[...all.values()].slice(0, MOST_KINDS)] };
+    if (all.size > MOST_KINDS) { letGo(values); return { any: [null, ...[...all.values()].slice(0, MOST_KINDS)] }; }
   }
   const [first = null] = all.values();
   return all.size > 1 ? { any: [...all.values()] } : first;
@@ -18661,12 +18924,12 @@ const join = (a, b) => oneOf([a, b]);
 class Follower {
   constructor(tree, chip) {
     this.chip = chip; this.steps = 0; this.deep = 0; this.unsure = 0; this.idle = false;
-    this.named = []; this.uses = []; this.imports = []; this.defs = []; this.entered = new Set(); this.names = new Map();
+    this.named = []; this.uses = []; this.imports = []; this.defs = []; this.entered = new Set(); this.names = new Map(); this.owners = new Map(); this.made = []; // the class of a method, and the objects of all classes
     this.top = new Scope();
     try {
       this.run(tree, this.top);
       this.idle = true; // what nobody calls, such as what is handed to a library
-      for (const fn of this.defs) if (!this.entered.has(fn.def)) this.enter(fn, [], new Map());
+      for (const fn of this.defs) if (!this.entered.has(fn.def)) { const own = this.owners.get(fn.def), selves = own ? this.made.filter((m) => this.isA(m.of, own)) : []; this.enter(fn, selves.length ? [oneOf(selves)] : [], new Map()); }
     } catch (error) { if (!(error instanceof TooLong) && !(error instanceof RangeError)) throw error; this.cut = true; }
   }
 
@@ -18688,8 +18951,8 @@ class Follower {
         if (!s.names) { if (s.module === "board") this.star = true; return false; }
         for (const { name, as } of s.names) scope.vars.set(as, this.member(s.module, name, s.line));
         return false;
-      case "def": { const fn = { def: s, scope: scope.owner ? scope.up : scope }; if (!this.defs.some((d) => d.def === s)) this.defs.push(fn); this.set(s.name, { fn }, scope); return false; }
-      case "class": { const body = new Scope(scope); body.owner = true; const made = { cls: s.name, bases: s.bases.map((b) => this.eval(b, scope)), body }; this.run(s.body, body); this.set(s.name, made, scope); return false; }
+      case "def": { const fn = { def: s, scope: scope.owner ? scope.up : scope }; this.keep(fn); if (!(s.by?.t === "attr" && /^(?:setter|deleter)$/.test(s.by.name) && scope.vars.has(s.name))) this.set(s.name, { fn }, scope); return false; } // what changes a property does not replace what reads it
+      case "class": { const body = new Scope(scope); body.owner = true; const made = { cls: s.name, bases: s.bases.map((b) => this.eval(b, scope)), body }; for (const d of s.body) if (d.t === "def") this.owners.set(d, made); this.run(s.body, body); this.set(s.name, made, scope); return false; }
       case "if": { this.eval(s.test, scope); const a = this.maybe(s.body, scope), b = this.maybe(s.other, scope); return a && b && s.other.length > 0; }
       case "while": this.eval(s.test, scope); this.run(s.body, scope); this.run(s.other, scope); return false;
       case "for": for (const item of this.items(this.eval(s.of, scope))) { this.assign(s.target, item, scope); this.run(s.body, scope); } this.run(s.other, scope); return false;
@@ -18704,6 +18967,8 @@ class Follower {
       default: return false; // pass
     }
   }
+  keep(fn) { if (!this.defs.some((d) => d.def === fn.def)) this.defs.push(fn); }
+  isA(cls, kind) { return cls === kind || (cls?.bases ?? []).some((base) => each(base).some((b) => b && this.isA(b, kind))); }
   take(module, line) { if (!this.guarded && !this.idle) this.imports.push({ module, line }); }
   set(name, value, scope) {
     let to = scope;
@@ -18723,10 +18988,11 @@ class Follower {
         if (to?.attrs) to.attrs.set(target.name, this.unsure && to.attrs.has(target.name) ? join(to.attrs.get(target.name), value) : value);
         else if (to?.dev && target.name === "direction") to.ways.push(...each(value).map((v) => (/Direction\.INPUT$/.test(v?.path) ? "in" : /Direction\.OUTPUT$/.test(v?.path) ? "out" : null)));
         else if (to?.dev && target.name === "pull") this.pull(to, value);
+        else { if (to?.dev) to.touched = true; letGo([value]); }
       }
     } else if (target.t === "index") {
       const into = this.eval(target.of, scope), key = this.eval(target.key, scope);
-      if (into?.map && key && isConst(key)) into.map.set(key.c, value); else if (into?.map) into.map.set(Symbol("some"), value); else if (into?.seq) this.append(into, value);
+      if (into?.map && key && isConst(key)) into.map.set(key.c, value); else if (into?.map) into.map.set(Symbol("some"), value); else if (into?.seq) this.append(into, value); else letGo([value, ...each(into).filter((v) => v?.dev)]); // pixels[0] = a colour
     }
   }
   pull(dev, value) { dev.pulls.push(...each(value).map((v) => (/Pull\.UP$/.test(v?.path) ? "up" : /Pull\.DOWN$/.test(v?.path) ? "down" : v && isConst(v) && v.c === null ? "none" : null))); }
@@ -18763,6 +19029,7 @@ class Follower {
       case "index": return this.index(this.eval(v.of, scope), v.key, scope);
       case "seq": return { seq: v.items.flatMap((item) => (item.t === "star" ? this.items(this.eval(item.of, scope)) : [this.eval(item, scope)])).slice(0, MOST_ITEMS) };
       case "star": return this.eval(v.of, scope);
+      case "known": return v.value;
       case "dict": {
         if (v.pairs.length && v.pairs.every((p) => !p.key)) { const sets = v.pairs.map((p) => this.eval(p.value, scope)); return sets.some((s) => s?.map) ? { map: new Map(sets.flatMap((s) => [...s?.map ?? []])) } : { seq: sets }; }
         const map = new Map();
@@ -18770,14 +19037,15 @@ class Follower {
         return { map };
       }
       case "comp": return this.comprehension(v, scope);
-      case "lambda": return { fn: { def: { params: v.params, body: [{ t: "return", value: v.body, line: v.line }], line: v.line }, scope } };
+      case "lambda": { v.def ??= { params: v.params, body: [{ t: "return", value: v.body, line: v.line }], line: v.line }; const fn = { def: v.def, scope }; this.keep(fn); return { fn }; }
       case "either": this.eval(v.test, scope); return join(this.eval(v.yes, scope), this.eval(v.no, scope));
       case "any": return oneOf(v.items.map((one) => this.eval(one, scope)));
-      case "plus": { const parts = v.items.map((one) => this.eval(one, scope)); return parts.every((p) => p?.seq) ? { seq: parts.flatMap((p) => p.seq).slice(0, MOST_ITEMS) } : null; }
+      case "plus": { const parts = v.items.map((one) => this.eval(one, scope)); if (parts.every((p) => p?.seq)) return { seq: parts.flatMap((p) => p.seq).slice(0, MOST_ITEMS) }; letGo(parts); return null; }
       case "slice": return all(v.parts);
       case "mix": {
         const parts = v.parts.map((one) => this.eval(one, scope)), list = parts.find((p) => p?.seq);
-        return list && parts.length === 2 && parts.some((p) => p === null || isConst(p) && typeof p.c === "number") ? { seq: list.seq } : null; // [x] * 3
+        if (list && parts.length === 2 && parts.some((p) => p === null || isConst(p) && typeof p.c === "number")) return { seq: list.seq }; // [x] * 3
+        letGo(parts); return null;
       }
       case "call": return this.call(v, scope);
       default: return null;
@@ -18796,7 +19064,8 @@ class Follower {
     if (of?.any) return oneOf(of.any.map((one) => this.attr(one, name, line)));
     if (!of) return null;
     if (of.path) return this.member(of.path, name, line);
-    if (of.attrs) { if (of.attrs.has(name)) return of.attrs.get(name); const found = this.method(of.of, name); return found?.fn ? { fn: found.fn, self: of } : found ?? null; }
+    if (of.attrs) { if (of.attrs.has(name)) return of.attrs.get(name); const found = this.method(of.of, name); return !found?.fn ? found ?? null : found.fn.def.by?.name === "property" ? this.enter(found.fn, [of], new Map()) : { fn: found.fn, self: of }; }
+    if (of.dev && !/^(?:direction|pull|deinit|switch_to_(?:in|out)put|__enter__|__exit__)$/.test(name)) of.touched = true; // its value, or something that it does
     if (of.cls) return this.method(of, name) ?? null;
     return of.seq || of.map || of.dev ? { method: name, self: of } : null;
   }
@@ -18807,6 +19076,7 @@ class Follower {
     return oneOf(each(of).map((v) => {
       if (v?.seq) return at && isConst(at) && Number.isInteger(at.c) ? v.seq.at(at.c) ?? null : oneOf(v.seq);
       if (v?.map) return at && isConst(at) && v.map.has(at.c) ? v.map.get(at.c) : oneOf(v.map.values());
+      if (v?.dev) v.touched = true;
       return null;
     }));
   }
@@ -18823,7 +19093,8 @@ class Follower {
   ask(to, list, named, line, scope) {
     if (to?.fn) return this.enter(to.fn, to.self ? [to.self, ...list] : list, named);
     if (to?.cls) {
-      const made = { attrs: new Map(), of: to }, init = this.method(to, "__init__");
+      const made = { attrs: new Map(), of: to }; this.made.push(made);
+      const init = this.method(to, "__init__");
       if (init?.fn) this.enter(init.fn, [made, ...list], named); else this.hand([...list, ...named.values()], to.cls, line);
       return made;
     }
@@ -18833,10 +19104,10 @@ class Follower {
     return null;
   }
   /** A pin went somewhere that nobody here knows. */
-  hand(values, where, line) { const look = (v, deep = 0) => { for (const one of each(v)) { if (++this.steps > MOST_STEPS) throw new TooLong(); if (one?.pin) this.use("other", one, line, { where }); else if (one?.seq && deep < 3) one.seq.forEach((x) => look(x, deep + 1)); else if (one?.map && deep < 3) for (const x of one.map.values()) look(x, deep + 1); } }; values.forEach((v) => look(v)); }
+  hand(values, where, line) { letGo(values); const look = (v, deep = 0) => { for (const one of each(v)) { if (++this.steps > MOST_STEPS) throw new TooLong(); if (one?.pin) this.use("other", one, line, { where }); else if (one?.seq && deep < 3) one.seq.forEach((x) => look(x, deep + 1)); else if (one?.map && deep < 3) for (const x of one.map.values()) look(x, deep + 1); } }; values.forEach((v) => look(v)); }
   enter(fn, list, named) {
     this.entered.add(fn.def);
-    if (this.deep >= DEEPEST) return null;
+    if (this.deep >= DEEPEST) { letGo([...list, ...named.values()]); return null; }
     const inner = new Scope(fn.scope), { params, body } = fn.def, given = [...list], was = this.unsure;
     for (const { name, star, usual } of params) {
       if (star === 1) inner.vars.set(name, { seq: given.splice(0) });
@@ -18850,7 +19121,7 @@ class Follower {
   builtin(self, name, list, named) {
     if (self.dev) {
       if (name === "switch_to_input") { self.ways.push("in"); this.pull(self, named.get("pull") ?? list[0] ?? { c: null }); }
-      if (name === "switch_to_output") self.ways.push("out");
+      if (name === "switch_to_output") { self.ways.push("out"); if (named.has("value") || list.length) self.touched = true; }
       return name === "__enter__" ? self : null;
     }
     if (self.seq) {
@@ -18882,12 +19153,12 @@ class Follower {
       case "filter": return { seq: items(list[1]) };
       case "len": { const all = list[0]?.seq?.length ?? list[0]?.map?.size; return all !== undefined && all < MOST_ITEMS ? { c: all } : null; }
       case "getattr": return list[1] && isConst(list[1]) ? this.attr(list[0], String(list[1].c), line) : null;
-      case "setattr": return null;
+      case "setattr": { const name = list[1] && isConst(list[1]) ? String(list[1].c) : ""; this.assign({ t: "attr", of: { t: "known", value: list[0] ?? null }, name }, list[2] ?? null, scope); return null; }
       case "super": { let s = scope; while (s && !s.vars.has("self")) s = s.up; const self = s?.vars.get("self"); return self?.of ? { attrs: self.attrs, of: { bases: self.of.bases, body: new Scope() } } : null; }
-      default: if (BUILTINS.has(path)) return null;
+      default: if (BUILTINS.has(path)) { letGo([...list, ...named.values()]); return null; }
     }
     if (Object.hasOwn(BOARD_BUSES, path)) { const [opens, ...pins] = BOARD_BUSES[path]; return this.library(opens, pins.map((pin) => ({ pin })), new Map(), line, scope); }
-    if (path === "neopixel_write.neopixel_write") { for (const dev of each(list[0] ?? named.get("digitalinout"))) if (dev?.dev) dev.colours = true; return null; }
+    if (path === "neopixel_write.neopixel_write") { for (const dev of each(list[0] ?? named.get("digitalinout"))) if (dev?.dev) dev.colours = dev.touched = true; return null; }
     if (path === "keypad.Keys") {
       const at = named.get("value_when_pressed"), pull = named.get("pull");
       for (const pin of items(list[0] ?? named.get("pins"))) this.use("keys", pin, line, { pressed: at && isConst(at) && typeof at.c === "boolean" ? (at.c ? "high" : "low") : null, held: !pull ? true : isConst(pull) ? !!pull.c : null });
@@ -18898,6 +19169,8 @@ class Follower {
     const dev = { dev: path, ways: [], pulls: [] };
     opens.forEach(([name, how], i) => { const given = list.length > i || named.has(name); if (given) this.use(how, list[i] ?? named.get(name) ?? null, line, { dev }); });
     if (named.has("pull")) this.pull(dev, named.get("pull"));
+    const level = named.get("duty_cycle") ?? (path === "pwmio.PWMOut" ? list[1] : undefined);
+    if (level !== undefined && !(level && isConst(level) && !level.c)) dev.touched = true; // it starts with a level of its own. From 0 a light is still dark
     return dev;
   }
   use(how, value, line, more) {
@@ -18970,8 +19243,10 @@ function checkProgram(source, { ref, what, chip, pins }) {
 
   const touched = (pin, sure) => seen.uses.some((u) => u.pins.includes(pin) && (!sure || u.sure && !u.idle)), unused = pins.filter((p) => !touched(p.pin)), doubtful = pins.filter((p) => touched(p.pin) && !touched(p.pin, true));
   const lost = seen.uses.some((u) => u.lost) || cut;
-  const missing = unused.map((p) => `${p.pin} is wired and never used. It ${pinWords(p)}`);
-  set("every_pin", missing.length ? (lost ? null : false) : doubtful.length ? null : true, [...missing, ...doubtful.map((p) => `nobody can tell from here whether ${p.pin} is really used. It ${pinWords(p)}`)].join(". ") || `all ${pins.length} wired pins are used`);
+  // To open a pin is not to use it: a light that nobody sets stays dark, and a button that nobody reads does nothing. What has no device here, such as keypad.Keys, is read by itself.
+  const alone = pins.filter((p) => touched(p.pin) && seen.uses.every((u) => !u.pins.includes(p.pin) || u.dev && !u.dev.touched));
+  const missing = [...unused.map((p) => `${p.pin} is wired and never used. It ${pinWords(p)}`), ...alone.map((p) => `${called(p.pin)} is opened and never ${/^(?:drive|led data)$/.test(p.role) ? "set" : "read"}. It ${pinWords(p)}`)];
+  set("every_pin", missing.length ? (lost ? null : false) : doubtful.length ? null : true, [...missing, ...doubtful.filter((p) => !alone.includes(p)).map((p) => `nobody can tell from here whether ${p.pin} is really used. It ${pinWords(p)}`)].join(". ") || `all ${pins.length} wired pins are opened, and read or set somewhere`);
 
   const buttons = pins.filter((p) => p.role === "button");
   if (buttons.length) {
@@ -19006,6 +19281,7 @@ modules["program.mjs"] = (() => {
  * Patchling diff, and the report says what was read and that nobody has run it. The host supplies `chat`.
  */
 const { patchPictures } = modules["asset-references.mjs"];
+const { PASTED } = modules["circuit-text.mjs"];
 const { NanoodleError } = modules["errors.mjs"];
 const { applyParts, EMPTY, GAME_REPAIR_MODEL } = modules["game.mjs"];
 const { liveReport } = modules["live.mjs"];
@@ -19067,19 +19343,25 @@ function boardCheck({ status, failed, notChecked }) {
     : { ok: null, why: `the board itself is not fully checked${said(notChecked) && ": " + said(notChecked)}` };
 }
 
-/** The first line of the report. Even a program that holds was only read. */
-function programVerdict({ checks }) {
-  const all = Object.entries(checks), bad = failedOf(all), open = openOf(all);
-  if (bad.length) return `NOT FINISHED: ${bad.length} of ${all.length} checks failed (${names(bad)}), and nobody has run the program`;
-  if (open.length) return `NOT FULLY CHECKED: ${open.length} of ${all.length} checks could not be made (${names(open)}), and nobody has run the program. This is not a pass: make them yourself`;
-  return `finished, but nobody has run it: all ${all.length} checks passed by reading the program. Try it on the board before you close the case`;
+/**
+ * The first line of the report. Even a program that holds was only read, and nobody compared it with the request.
+ * lacks: what was asked for and is not on the board. compared: somebody went through the request with the whole board.
+ */
+function programVerdict({ checks }, { lacks = [], compared = true } = {}) {
+  const all = Object.entries(checks), bad = failedOf(all), open = openOf(all), unmade = open.length ? `${open.length} of ${all.length} checks could not be made (${names(open)})` : "";
+  const gone = lacks.length ? `the board lacks ${lacks.length} ${lacks.length === 1 ? "point that was" : "points that were"} asked for (${lacks.map((what) => line(what, 90)).join("; ")})` : "";
+  if (bad.length) return `NOT FINISHED: ${bad.length} of ${all.length} checks failed (${names(bad)}), and nobody has run the program${gone && ". Besides, " + gone}`;
+  if (gone) return `NOT AS ASKED: ${gone}, and no program can make up for that. ${unmade ? `Besides, ${unmade}` : `All ${all.length} checks passed by reading the program`}, and nobody has run it`;
+  if (unmade) return `NOT FULLY CHECKED: ${unmade}, and nobody has run the program. This is not a pass: make them yourself`;
+  if (!compared) return `NOT COMPARED: all ${all.length} checks passed by reading the program, but the board was not compared with the request, or not all of it. Do that yourself. Nobody has run the program either`;
+  return `finished, but nobody has run it: all ${all.length} checks passed by reading the program. Whether it does what was asked for, nobody has checked. Try it on the board before you close the case`;
 }
 
 /** A text after "stopped early" stays at the very end: makers-page.mjs fills it in there. */
-function programReport({ checks, uses }, { lacks = [], stopped = "" } = {}) {
+function programReport({ checks, uses }, { lacks = [], compared, pasted = false, stopped = "" } = {}) {
   const all = Object.entries(checks), part = (title, list) => (list.length ? `${title}\n${list.join("\n")}\n\n` : ""), said = (list) => list.map(([name, { why }]) => `${name}: ${why}`);
-  return `${programVerdict({ checks })}\n\n${part("FAILED", said(failedOf(all)))}${part("NOT CHECKED", said(openOf(all)))}${part("PASSED, by reading the program and the wires of the board", said(all.filter(([, { ok }]) => ok === true)))}`
-    + part("WHAT EACH PIN IS USED FOR", uses.map((use) => "- " + use)) + part("MISSING ON THE BOARD, so no program can do it", lacks.map((what) => "- " + what))
+  return `${programVerdict({ checks }, { lacks, compared })}\n\n${part("FAILED", said(failedOf(all)))}${part("NOT CHECKED", said(openOf(all)))}${part("PASSED, by reading the program and the wires of the board", said(all.filter(([, { ok }]) => ok === true)))}`
+    + part("WHAT EACH PIN IS USED FOR", uses.map((use) => "- " + use)) + part("MISSING ON THE BOARD, so no program can do it", lacks.map((what) => "- " + what)) + part("REMARKS", pasted ? [`- The board ${PASTED}`] : [])
     + `NOT TRIED BY ANYBODY\nWhether it does what was asked for. No light, button, sensor or motor was there, and no number in it was measured. The module first needs CircuitPython 9, from circuitpython.org. Then save this as ${FILE} on its CIRCUITPY drive, try everything once, and change the numbers at its top where needed.`
     + (stopped ? "\nstopped early: " + stopped : "");
 }
@@ -19088,12 +19370,13 @@ function programReport({ checks, uses }, { lacks = [], stopped = "" } = {}) {
  * @param {object} job
  * @param {string} job.brief what the finished thing should do
  * @param {string} job.circuit the text of a circuit
+ * @param {boolean} [job.pasted] that text did not come straight from a Circuit step
  * @param {string[]} [job.pictures] what came with the request, as data: URLs
  * @param {number} [job.rounds] repairs at most
  * @param {(messages: object[], model?: string, onText?: Function) => Promise<string>} job.chat
  * @returns {Promise<{ program: string, report: string }>} the best attempt
  */
-async function writeProgram({ brief, circuit: text, pictures = [], rounds = HARDWARE_ROUNDS, chat: send, patchling, progress = () => {}, live: tell, signal }) {
+async function writeProgram({ brief, circuit: text, pasted = false, pictures = [], rounds = HARDWARE_ROUNDS, chat: send, patchling, progress = () => {}, live: tell, signal }) {
   const { circuit, wiring } = boardOf(text), live = liveReport(tell, "program", { signal }), before = line(circuit.request, 4000);
   const lacks = (Array.isArray(circuit.missing) ? circuit.missing : []).map((what) => line(what, 160)).filter(Boolean).slice(0, 40);
   const chat = async (messages, other) => {
@@ -19151,7 +19434,7 @@ Mend each of these at its cause, with as small a change as will do, and keep eve
   }
   live.end();
   const { code, result } = best, holds = !failedOf(Object.entries(result.checks)).length;
-  return { program: `# ${holds ? "Nobody has run this program yet. It was only read against the wires of its board" : "NOT FINISHED, see its report. Nobody has run this program"}.\n${code.trim()}\n`, report: programReport(result, { lacks, stopped }) };
+  return { program: `# ${holds ? "Nobody has run this program yet. It was only read against the wires of its board" : "NOT FINISHED, see its report. Nobody has run this program"}.\n${code.trim()}\n`, report: programReport(result, { lacks, compared: circuit.compared === true, pasted, stopped }) };
 }
 return { get programOf() { return programOf; }, get programVerdict() { return programVerdict; }, get programReport() { return programReport; }, get writeProgram() { return writeProgram; } };
 })();
@@ -19233,6 +19516,7 @@ modules["makers.mjs"] = (() => {
  * @property {boolean} sees the model takes pictures
  * @property {Record<string, string>} [networks] Game's local recipes, keyed by input name
  * @property {string} [circuit] the text on the circuit port of Circuit, Case and Program
+ * @property {boolean} [pasted] Case and Program: that text does not come straight from a Circuit step
  * @property {string[]} ports the ports that bring something. `game` is also there for a game kept in the step
  *
  * @typedef {object} Host
@@ -19257,7 +19541,7 @@ const { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } = modules["craft.m
 const { craftPage } = modules["craft-kit.mjs"];
 const { bytesToBase64, dataUrlBytes, isDataUrl } = modules["data-url.mjs"];
 const { NanoodleError } = modules["errors.mjs"];
-const { design, HARDWARE_LOOKS, HARDWARE_ROUNDS_MAX, HARDWARE_STEPS } = modules["hardware.mjs"];
+const { design, HARDWARE_STEPS } = modules["hardware.mjs"];
 const { makeFace } = modules["face/maker.mjs"];
 const { faceInterface } = modules["face/sync.mjs"];
 const { readNetworks } = modules["game-network-settings.mjs"];
@@ -19266,7 +19550,7 @@ const { GAME_FILES_MAX, gamePage, modelNames, unpackGame, videoNames } = modules
 const { describeModel, pictureReferences } = modules["asset-references.mjs"];
 const { previewSheet } = modules["game-references.mjs"];
 const { unpackGlb } = modules["gltf-scene.mjs"];
-const { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS, HARDWARE_ROUNDS } = modules["model-rules.mjs"];
+const { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS, HARDWARE_LOOKS, HARDWARE_ROUNDS, HARDWARE_ROUNDS_MAX } = modules["model-rules.mjs"];
 const { writeNote } = modules["png-note.mjs"];
 const { writeProgram } = modules["program.mjs"];
 const { boardOf } = modules["program-check.mjs"];
@@ -19495,7 +19779,7 @@ async function makeHardware(job, host) {
   const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort), { live, hush } = liveOf(host);
   try {
     const { outputs, report } = await design({
-      kind: type, brief: prompt, circuit, pictures, mesh: mesh?.url, sees, signal: host.signal, progress: host.progress, live, kit: host.kit, rounds: roundsOf(job, type === "circuit" && !!circuit),
+      kind: type, brief: prompt, circuit, pasted: !!job.pasted, pictures, mesh: mesh?.url, sees, signal: host.signal, progress: host.progress, live, kit: host.kit, rounds: roundsOf(job, type === "circuit" && !!circuit),
       chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
     });
     return { ...outputs, report };
@@ -19510,7 +19794,7 @@ async function makeProgram(job, host) {
   const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort);
   try {
     return await writeProgram({
-      brief: prompt, circuit, pictures, signal: host.signal, progress: host.progress, live, rounds: roundsOf(job, false),
+      brief: prompt, circuit, pasted: !!job.pasted, pictures, signal: host.signal, progress: host.progress, live, rounds: roundsOf(job, false),
       chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
     });
   } finally { hush(); }

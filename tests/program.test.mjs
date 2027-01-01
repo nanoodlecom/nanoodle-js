@@ -105,37 +105,38 @@ test("a program that fits its board passes, and each mistake is found by the che
 test("pins are followed through tuples, dictionaries, loops, functions and classes", () => {
   const two = boardWith({ A: ["J1.D0", "R1.1"], AA: ["R1.2", "D1.anode"], B: ["J1.D1", "R2.1"], BB: ["R2.2", "D2.anode"], K: ["J1.D2", "SW1.1"], GND: ["SW1.2", "D1.cathode", "D2.cathode", "J1.GND"] },
     [{ ref: "D1", what: "LED" }, { ref: "D2", what: "LED" }, { ref: "SW1", what: "push button" }, { ref: "R1", what: "resistor" }, { ref: "R2", what: "resistor" }]);
-  const key = "k = digitalio.DigitalInOut(board.D2)\nk.pull = digitalio.Pull.UP", all = (...code) => states(lines(...code, key), two), good = { reads: true, names: true, modules: true, pins: true, uses: true, every_pin: true, pull_ups: true };
+  const key = "k = digitalio.DigitalInOut(board.D2)\nk.pull = digitalio.Pull.UP\nx = k.value", all = (...code) => states(lines(...code, key), two), good = { reads: true, names: true, modules: true, pins: true, uses: true, every_pin: true, pull_ups: true };
   for (const code of [
-    ["lights = {name: pwmio.PWMOut(pin) for name, pin in {'a': board.A0, 'b': board.A1}.items()}"],
-    ["P = [('a', board.D0)]", "P.append(('b', board.D1))", "for i, (name, pin) in enumerate(P):", "    pwmio.PWMOut(pin, frequency=2000)"],
-    ["def light(pin=board.D0):", "    out = digitalio.DigitalInOut(pin)", "    out.direction = digitalio.Direction.OUTPUT", "    return out", "a, b = light(), light(pin=board.D1)"],
+    ["lights = {name: pwmio.PWMOut(pin, duty_cycle=9) for name, pin in {'a': board.A0, 'b': board.A1}.items()}"],
+    ["P = [('a', board.D0)]", "P.append(('b', board.D1))", "for i, (name, pin) in enumerate(P):", "    pwmio.PWMOut(pin, frequency=2000).duty_cycle = 9"],
+    ["def light(pin=board.D0):", "    out = digitalio.DigitalInOut(pin)", "    out.direction = digitalio.Direction.OUTPUT", "    out.value = True", "    return out", "a, b = light(), light(pin=board.D1)"],
     ["class Base:", "    def __init__(self, pin): self.out = digitalio.DigitalInOut(pin); self.go()", "    def go(self): self.out.switch_to_output(value=False)", "class Light(Base):", "    PINS = (board.D0, board.D1)", "    def __init__(self, n):", "        super().__init__(self.PINS[n])", "for n in range(2): Light(n)"],
-    ["from pwmio import PWMOut as Out", "from board import D0, D1 as second", "x = list(map(Out, [D0, second]))"],
-    ["def make(*pins, **more):", "    return [pwmio.PWMOut(p, **more) for p in pins]", "make(*(board.D0, board.D1), frequency=2000)"],
-    ["import microcontroller", "pwmio.PWMOut(microcontroller.pin.GPIO26)", "pwmio.PWMOut(getattr(board, 'D1'))"],
-    ["PINS = (board.D0, board.D1)", "outs = []", "for i in range(len(PINS)):", "    outs.append(pwmio.PWMOut(PINS[i]))"],
-    ["def main():", "    global led", "    led = pwmio.PWMOut(board.D0)", "    pwmio.PWMOut(pin=board.D1)", "    while True:", "        led.duty_cycle = 1", "main()"],
+    ["from pwmio import PWMOut as Out", "from board import D0, D1 as second", "for light in list(map(Out, [D0, second])): light.duty_cycle = 9"],
+    ["def make(*pins, **more):", "    return [pwmio.PWMOut(p, **more) for p in pins]", "make(*(board.D0, board.D1), frequency=2000, duty_cycle=9)"],
+    ["import microcontroller", "pwmio.PWMOut(microcontroller.pin.GPIO26, 9)", "pwmio.PWMOut(getattr(board, 'D1'), 9)"],
+    ["PINS = (board.D0, board.D1)", "outs = []", "for i in range(len(PINS)):", "    outs.append(pwmio.PWMOut(PINS[i]))", "outs[0].duty_cycle = outs[1].duty_cycle = 9"],
+    ["def main():", "    global led", "    led = pwmio.PWMOut(board.D0)", "    pwmio.PWMOut(pin=board.D1, duty_cycle=9)", "    while True:", "        led.duty_cycle = 1", "main()"],
   ]) assert.deepEqual(all(...code), good, code.join("\n"));
   const keys = (args) => states(lines("import keypad", "pwmio.PWMOut(board.D0), pwmio.PWMOut(board.D1)", `keys = keypad.Keys((board.D2,), ${args})`), two).pull_ups;
   assert.deepEqual([keys("value_when_pressed=False"), keys("value_when_pressed=False, pull=True"), keys("value_when_pressed=True"), keys("value_when_pressed=False, pull=False"), keys("value_when_pressed=LEVEL")], [true, true, false, false, null]);
 });
 
 test("what cannot be told from reading stays open, and is no pass and no failure", () => {
+  const ON = "pwmio.PWMOut(board.D0).duty_cycle = 9";
   const nothing = { ref: "U1", what: "XIAO RP2040", chip: "RP2040", pins: [{ pin: "D0", net: "A", role: "drive", on: "D1" }] };
   assert.deepEqual(states(lines("from helpers import *", "pwmio.PWMOut(pick_a_pin())"), nothing), { reads: true, names: null, modules: false, pins: true, uses: null, every_pin: null });
   assert.deepEqual(states(lines("def driver(x): return x.go(y)", "from ulab import numpy as y", "y.thing(board.D0)"), nothing), { reads: true, names: true, modules: true, pins: true, uses: null, every_pin: true }, "handed to something that nobody here knows");
-  assert.equal(states(lines("fast = 1", "pwmio.PWMOut(board.D0 if fast else board.D1)"), nothing).every_pin, null);
-  assert.equal(states(lines("def setup():", "    pwmio.PWMOut(board.D0)"), nothing).every_pin, null, "nobody calls it");
-  assert.equal(states(lines("try:", "    import neopixel", "except ImportError:", "    neopixel = None", "pwmio.PWMOut(board.D0)"), nothing).modules, true, "it does without the library");
-  assert.equal(states(lines("import os", "pin = os.getenv('PIN') or board.D0", "pwmio.PWMOut(pin)"), nothing).uses, null, "it may be another one");
+  assert.equal(states(lines("fast = 1", "pwmio.PWMOut(board.D0 if fast else board.D1).duty_cycle = 9"), nothing).every_pin, null);
+  assert.equal(states(lines("def setup():", "    " + ON), nothing).every_pin, null, "nobody calls it");
+  assert.equal(states(lines("try:", "    import neopixel", "except ImportError:", "    neopixel = None", ON), nothing).modules, true, "it does without the library");
+  assert.equal(states(lines("import os", "pin = os.getenv('PIN') or board.D0", "pwmio.PWMOut(pin).duty_cycle = 9"), nothing).uses, null, "it may be another one");
   const other = { ...nothing, what: "XIAO SAMD21", chip: null };
-  assert.equal(states(lines("pwmio.PWMOut(board.D0)", "x = board.BLUE_LED"), other).pins, null);
-  assert.equal(states(lines("pwmio.PWMOut(board.D0)", "x = pwmio.PWMOut(board.LED_RED)"), nothing).pins, true, "a light on the module itself");
-  assert.deepEqual(states(lines("def f(n):", "    return f(n) or f(n)", "f(1)", "pwmio.PWMOut(board.D0)"), nothing), { reads: true, names: true, modules: true, pins: true, uses: true, every_pin: true }, "a call that never ends");
+  assert.equal(states(lines(ON, "x = board.BLUE_LED"), other).pins, null);
+  assert.equal(states(lines(ON, "x = pwmio.PWMOut(board.LED_RED)"), nothing).pins, true, "a light on the module itself");
+  assert.deepEqual(states(lines("def f(n):", "    return f(n) or f(n)", "f(1)", ON), nothing), { reads: true, names: true, modules: true, pins: true, uses: true, every_pin: true }, "a call that never ends");
   const heap = lines("x = [board.D0]", ...Array.from({ length: 40 }, () => "x = [x, x, x, x, x, x, x, x]"), "y = {i: x for i in range(64)}", "import storage", "for i in y: storage.thing(y, x, [y, x])", "pwmio.PWMOut(y[i][z])", "z = 1"), since = performance.now();
   checkProgram(heap, nothing); assert.ok(performance.now() - since < 5000, "values in values");
-  const long = lines(...Array.from({ length: 12 }, (_, i) => `${"    ".repeat(i)}for a${i} in range(60):`), "    ".repeat(12) + "x = 1", "pwmio.PWMOut(board.D0)"), from = performance.now();
+  const long = lines(...Array.from({ length: 12 }, (_, i) => `${"    ".repeat(i)}for a${i} in range(60):`), "    ".repeat(12) + "x = 1", ON), from = performance.now();
   assert.equal(states(long, nothing).every_pin, null, "too much to follow"); assert.ok(performance.now() - from < 5000);
 });
 
@@ -163,7 +164,7 @@ async function runWith(t, { text = CANDLE, answers = [], fields, nodes = [], lin
 test("a program is written, mended where it does not fit, and the report says that nobody ran it", async (t) => {
   const pull = "button.switch_to_input(pull=digitalio.Pull.UP)", none = "button.switch_to_input()";
   const { result, out, asked, texts, said } = await runWith(t, { answers: [fenced(put(pull, none)), edit(none, pull)], nodes: [{ id: "sketch", type: "upload", fields: { image: PNG_DATA_URL } }], links: [wire("sketch.image", "light.image")] });
-  assert.match(out.report, /^finished, but nobody has run it: all 8 checks passed by reading the program\. Try it on the board/);
+  assert.match(out.report, /^finished, but nobody has run it: all 8 checks passed by reading the program\. Whether it does what was asked for, nobody has checked\. Try it on the board/);
   assert.match(out.report, /\nNOT TRIED BY ANYBODY\n/); assert.match(out.report, /- D4 \(BUTTON\): an input\. It reads the button SW1\. Pressed it is low/);
   assert.equal(out.program, "# Nobody has run this program yet. It was only read against the wires of its board.\n" + CODE);
   assert.equal(result.outputs.light, out.program); assert.deepEqual(result.warnings, []);
@@ -191,10 +192,66 @@ test("what does not fit in the end is said at once, in the program too, and as a
 
 test("the state of the board goes along: what it lacks, and what nobody could check", async (t) => {
   const open = await runWith(t, { text: JSON.stringify({ ...circuit, status: "not fully checked", notChecked: ["high_current"], missing: ["a second button"] }), answers: [fenced(CODE)] });
-  assert.match(open.out.report, /^NOT FULLY CHECKED: 1 of 8 checks could not be made \(circuit\), and nobody has run the program/); assert.match(open.out.report, /the board itself is not fully checked: high current/);
+  assert.match(open.out.report, /^NOT AS ASKED: the board lacks 1 point that was asked for \(a second button\), [^\n]*Besides, 1 of 8 checks could not be made \(circuit\), and nobody has run it\n/); assert.match(open.out.report, /the board itself is not fully checked: high current/);
   assert.match(open.out.report, /MISSING ON THE BOARD, so no program can do it\n- a second button/);
   const failed = await runWith(t, { text: JSON.stringify({ ...circuit, status: "failed", failed: ["routed"] }), answers: [fenced(CODE)] });
   assert.match(failed.out.report, /^NOT FINISHED: 1 of 8 checks failed \(circuit\)/); assert.equal(failed.asked.length, 1, "no repair of a program mends the board");
+});
+
+test("a board that lacks what was asked for, or that nobody compared, has no finished program", async (t) => {
+  const first = async (more) => { const { out, result } = await runWith(t, { text: JSON.stringify({ ...circuit, ...more }), answers: [fenced(CODE)] }); return [out.report.split("\n")[0], result.warnings.map(({ code }) => code), out.program.split("\n")[0]]; };
+  const [lacks, warned, top] = await first({ missing: ["a second button", "a buzzer"], compared: false });
+  assert.match(lacks, /^NOT AS ASKED: the board lacks 2 points that were asked for \(a second button; a buzzer\), and no program can make up for that\. All 8 checks passed by reading the program, and nobody has run it$/);
+  assert.deepEqual(warned, ["not-finished"]); assert.match(top, /Nobody has run this program yet/);
+  for (const compared of [false, undefined, "yes"]) { const [line, codes] = await first({ compared }); assert.match(line, /^NOT COMPARED: [^\n]*the board was not compared with the request, or not all of it/); assert.deepEqual(codes, ["not-finished"]); }
+  assert.match((await first({ missing: ["a buzzer"], status: "failed", failed: ["routed"] }))[0], /^NOT FINISHED: 1 of 8 checks failed \(circuit\)[^\n]*Besides, the board lacks 1 point/);
+  assert.match((await first({}))[0], /^finished, but nobody has run it: all 8 checks passed by reading the program\. Whether it does what was asked for, nobody has checked\. Try it on the board before you close the case$/);
+  assert.match((await runWith(t, { answers: [fenced(CODE)] })).out.report, /\nREMARKS\n- The board came as a text and not straight from a Circuit step\./);
+});
+
+test("a pin that is opened and then left alone is not used", () => {
+  // The candle that does nothing: each pin is opened once, the lights stay dark, and nobody listens to the button or the microphone.
+  const idle = `import time
+import board
+import pwmio
+import digitalio
+import audiobusio
+lights = [pwmio.PWMOut(pin, frequency=2000) for pin in (board.D0, board.D1, board.D2, board.D3)]
+button = digitalio.DigitalInOut(board.D4)
+button.switch_to_input(pull=digitalio.Pull.UP)
+mic = audiobusio.PDMIn(board.D8, board.D7, sample_rate=24000, bit_depth=16)
+while True:
+    time.sleep(0.01)
+`;
+  assert.equal(states(idle).every_pin, false);
+  const said = why(idle, "every_pin");
+  assert.match(said, /D0 \(pin\) is opened and never set\. It switches/); assert.match(said, /D4 is opened and never read\. It reads the button/); assert.match(said, /D7 is opened and never read/); assert.match(said, /D8 is opened and never read/);
+  const good = idle.replace("    time", `    for light in lights: light.duty_cycle = 0 if button.value else 65535
+    mic.record(buffer, 256)
+    time`).replace("lights =", "buffer = bytearray(512)\nlights =");
+  assert.equal(states(good).every_pin, true);
+  // However a program gets there, a device that it reads or sets somewhere is used.
+  const two = { ref: "U1", what: "XIAO RP2040", chip: "RP2040", pins: [{ pin: "D0", net: "A", role: "drive", on: "D1" }, { pin: "D1", net: "B", role: "button", on: "SW1", pressed: "low" }] };
+  const used = (...code) => states(lines(...code), two).every_pin, open = "a, b = pwmio.PWMOut(board.D0), digitalio.DigitalInOut(board.D1, pull=digitalio.Pull.UP)";
+  assert.equal(used(open), false); assert.equal(used(open, "a.duty_cycle = 1"), false); assert.equal(used(open, "a.duty_cycle = 1", "x = b.value"), true);
+  assert.equal(used("a = digitalio.DigitalInOut(board.D0)", "a.direction = digitalio.Direction.OUTPUT", "b = digitalio.DigitalInOut(board.D1)", "b.pull = digitalio.Pull.UP", "x = b.value"), false, "its direction sets no level");
+  for (const code of [
+    ["a.duty_cycle += 1", "if not b.value: pass"],
+    ["def show(out, key): out.duty_cycle = 5 if key.value else 0", "show(a, b)"],
+    ["class Key:", "    def __init__(self, pin): self.pin = pin", "    @property", "    def down(self): return not self.pin.value", "k = Key(b)", "a.duty_cycle = 9 if k.down else 0"],
+    ["class Lamp:", "    def __init__(self, out): self.out = out", "    def update(self, v): self.out.duty_cycle = v", "for lamp in [Lamp(a)]: lamp.update(b.value)"],
+    ["parts = {'lamp': a, 'key': b}", "parts['lamp'].duty_cycle = 3", "x = [p.value for p in (parts['key'],)]"],
+    ["setattr(a, 'duty_cycle', 3)", "x = getattr(b, 'value')"],
+    ["import supervisor", "supervisor.runtime.thing = (a, {'x': [b]})"],
+    ["import displayio", "displayio.Thing(a, key=b)"],
+    ["a[0] = (1, 2, 3)", "x = b[0]"],
+    ["lamp = a if fast else None", "lamp[0] = 3", "x = b.value"],
+    ["class Lamp:", "    def __init__(self, out): self.fns = {'on': self.on}; self.out = out", "    def on(self): self.out.value = 1", "Lamp(a).fns['on' if b.value else 'x']()"],
+    ["def reader():", "    def read(): return b.value", "    return read", "a.duty_cycle = 9 if reader()() else 0"],
+    ["def later(): a.duty_cycle = 1 if b.value else 2", "import atexit", "atexit.register(later)"],
+  ]) assert.notEqual(used(open, ...code), false, code.join("\n"));
+  assert.equal(used("with digitalio.DigitalInOut(board.D0) as a:", "    a.switch_to_output(value=True)", "    b = digitalio.DigitalInOut(board.D1, pull=digitalio.Pull.UP)", "    print(b.value)"), true, "the first value of an output is one that somebody chose");
+  assert.equal(used("import keypad", "keys = keypad.Keys((board.D1,), value_when_pressed=False)", "pwmio.PWMOut(board.D0).duty_cycle = 9"), true, "its own reader");
 });
 
 test("what cannot work is refused before anything is paid for, and a paid answer is never lost", async (t) => {

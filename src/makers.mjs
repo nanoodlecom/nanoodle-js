@@ -25,6 +25,7 @@
  * @property {boolean} sees the model takes pictures
  * @property {Record<string, string>} [networks] Game's local recipes, keyed by input name
  * @property {string} [circuit] the text on the circuit port of Circuit, Case and Program
+ * @property {boolean} [pasted] Case and Program: that text does not come straight from a Circuit step
  * @property {string[]} ports the ports that bring something. `game` is also there for a game kept in the step
  *
  * @typedef {object} Host
@@ -49,7 +50,7 @@ import { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } from "./craft.mjs
 import { craftPage } from "./craft-kit.mjs";
 import { bytesToBase64, dataUrlBytes, isDataUrl } from "./data-url.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { design, HARDWARE_LOOKS, HARDWARE_ROUNDS_MAX, HARDWARE_STEPS } from "./hardware.mjs";
+import { design, HARDWARE_STEPS } from "./hardware.mjs";
 import { makeFace } from "./face/maker.mjs";
 import { faceInterface } from "./face/sync.mjs";
 import { readNetworks } from "./game-network-settings.mjs";
@@ -58,7 +59,7 @@ import { GAME_FILES_MAX, gamePage, modelNames, unpackGame, videoNames } from "./
 import { describeModel, pictureReferences } from "./asset-references.mjs";
 import { previewSheet } from "./game-references.mjs";
 import { unpackGlb } from "./gltf-scene.mjs";
-import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS, HARDWARE_ROUNDS } from "./model-rules.mjs";
+import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS, HARDWARE_LOOKS, HARDWARE_ROUNDS, HARDWARE_ROUNDS_MAX } from "./model-rules.mjs";
 import { writeNote } from "./png-note.mjs";
 import { writeProgram } from "./program.mjs";
 import { boardOf } from "./program-check.mjs";
@@ -287,7 +288,7 @@ async function makeHardware(job, host) {
   const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort), { live, hush } = liveOf(host);
   try {
     const { outputs, report } = await design({
-      kind: type, brief: prompt, circuit, pictures, mesh: mesh?.url, sees, signal: host.signal, progress: host.progress, live, kit: host.kit, rounds: roundsOf(job, type === "circuit" && !!circuit),
+      kind: type, brief: prompt, circuit, pasted: !!job.pasted, pictures, mesh: mesh?.url, sees, signal: host.signal, progress: host.progress, live, kit: host.kit, rounds: roundsOf(job, type === "circuit" && !!circuit),
       chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
     });
     return { ...outputs, report };
@@ -302,7 +303,7 @@ async function makeProgram(job, host) {
   const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort);
   try {
     return await writeProgram({
-      brief: prompt, circuit, pictures, signal: host.signal, progress: host.progress, live, rounds: roundsOf(job, false),
+      brief: prompt, circuit, pasted: !!job.pasted, pictures, signal: host.signal, progress: host.progress, live, rounds: roundsOf(job, false),
       chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
     });
   } finally { hush(); }

@@ -141,13 +141,21 @@ class Scope {
 }
 const isConst = (v) => v !== null && Object.hasOwn(v, "c");
 const each = (v) => (v?.any ? v.any : [v]);
+/** These values go where nobody here can follow them, so the devices among them may be read or set there. */
+function letGo(values, deep = 0) {
+  for (const v of values.flatMap(each)) {
+    if (!v || deep > 4) continue;
+    if (v.dev) v.touched = true;
+    else if (v.seq) letGo(v.seq, deep + 1); else if (v.map) letGo([...v.map.values()], deep + 1); else if (v.attrs) letGo([...v.attrs.values()], deep + 1); else if (v.self) letGo([v.self], deep + 1);
+  }
+}
 /** One of these values, whichever it is then. What is not known stays among them. */
 function oneOf(values) {
   const all = new Map();
   for (const value of values) for (const v of each(value)) {
     const key = v === null ? "?" : v.pin ? "pin " + v.pin : isConst(v) ? typeof v.c + v.c : v.path ? "path " + v.path : v;
     if (!all.has(key)) all.set(key, v);
-    if (all.size > MOST_KINDS) return { any: [null, ...[...all.values()].slice(0, MOST_KINDS)] };
+    if (all.size > MOST_KINDS) { letGo(values); return { any: [null, ...[...all.values()].slice(0, MOST_KINDS)] }; }
   }
   const [first = null] = all.values();
   return all.size > 1 ? { any: [...all.values()] } : first;
@@ -157,12 +165,12 @@ const join = (a, b) => oneOf([a, b]);
 class Follower {
   constructor(tree, chip) {
     this.chip = chip; this.steps = 0; this.deep = 0; this.unsure = 0; this.idle = false;
-    this.named = []; this.uses = []; this.imports = []; this.defs = []; this.entered = new Set(); this.names = new Map();
+    this.named = []; this.uses = []; this.imports = []; this.defs = []; this.entered = new Set(); this.names = new Map(); this.owners = new Map(); this.made = []; // the class of a method, and the objects of all classes
     this.top = new Scope();
     try {
       this.run(tree, this.top);
       this.idle = true; // what nobody calls, such as what is handed to a library
-      for (const fn of this.defs) if (!this.entered.has(fn.def)) this.enter(fn, [], new Map());
+      for (const fn of this.defs) if (!this.entered.has(fn.def)) { const own = this.owners.get(fn.def), selves = own ? this.made.filter((m) => this.isA(m.of, own)) : []; this.enter(fn, selves.length ? [oneOf(selves)] : [], new Map()); }
     } catch (error) { if (!(error instanceof TooLong) && !(error instanceof RangeError)) throw error; this.cut = true; }
   }
 
@@ -184,8 +192,8 @@ class Follower {
         if (!s.names) { if (s.module === "board") this.star = true; return false; }
         for (const { name, as } of s.names) scope.vars.set(as, this.member(s.module, name, s.line));
         return false;
-      case "def": { const fn = { def: s, scope: scope.owner ? scope.up : scope }; if (!this.defs.some((d) => d.def === s)) this.defs.push(fn); this.set(s.name, { fn }, scope); return false; }
-      case "class": { const body = new Scope(scope); body.owner = true; const made = { cls: s.name, bases: s.bases.map((b) => this.eval(b, scope)), body }; this.run(s.body, body); this.set(s.name, made, scope); return false; }
+      case "def": { const fn = { def: s, scope: scope.owner ? scope.up : scope }; this.keep(fn); if (!(s.by?.t === "attr" && /^(?:setter|deleter)$/.test(s.by.name) && scope.vars.has(s.name))) this.set(s.name, { fn }, scope); return false; } // what changes a property does not replace what reads it
+      case "class": { const body = new Scope(scope); body.owner = true; const made = { cls: s.name, bases: s.bases.map((b) => this.eval(b, scope)), body }; for (const d of s.body) if (d.t === "def") this.owners.set(d, made); this.run(s.body, body); this.set(s.name, made, scope); return false; }
       case "if": { this.eval(s.test, scope); const a = this.maybe(s.body, scope), b = this.maybe(s.other, scope); return a && b && s.other.length > 0; }
       case "while": this.eval(s.test, scope); this.run(s.body, scope); this.run(s.other, scope); return false;
       case "for": for (const item of this.items(this.eval(s.of, scope))) { this.assign(s.target, item, scope); this.run(s.body, scope); } this.run(s.other, scope); return false;
@@ -200,6 +208,8 @@ class Follower {
       default: return false; // pass
     }
   }
+  keep(fn) { if (!this.defs.some((d) => d.def === fn.def)) this.defs.push(fn); }
+  isA(cls, kind) { return cls === kind || (cls?.bases ?? []).some((base) => each(base).some((b) => b && this.isA(b, kind))); }
   take(module, line) { if (!this.guarded && !this.idle) this.imports.push({ module, line }); }
   set(name, value, scope) {
     let to = scope;
@@ -219,10 +229,11 @@ class Follower {
         if (to?.attrs) to.attrs.set(target.name, this.unsure && to.attrs.has(target.name) ? join(to.attrs.get(target.name), value) : value);
         else if (to?.dev && target.name === "direction") to.ways.push(...each(value).map((v) => (/Direction\.INPUT$/.test(v?.path) ? "in" : /Direction\.OUTPUT$/.test(v?.path) ? "out" : null)));
         else if (to?.dev && target.name === "pull") this.pull(to, value);
+        else { if (to?.dev) to.touched = true; letGo([value]); }
       }
     } else if (target.t === "index") {
       const into = this.eval(target.of, scope), key = this.eval(target.key, scope);
-      if (into?.map && key && isConst(key)) into.map.set(key.c, value); else if (into?.map) into.map.set(Symbol("some"), value); else if (into?.seq) this.append(into, value);
+      if (into?.map && key && isConst(key)) into.map.set(key.c, value); else if (into?.map) into.map.set(Symbol("some"), value); else if (into?.seq) this.append(into, value); else letGo([value, ...each(into).filter((v) => v?.dev)]); // pixels[0] = a colour
     }
   }
   pull(dev, value) { dev.pulls.push(...each(value).map((v) => (/Pull\.UP$/.test(v?.path) ? "up" : /Pull\.DOWN$/.test(v?.path) ? "down" : v && isConst(v) && v.c === null ? "none" : null))); }
@@ -259,6 +270,7 @@ class Follower {
       case "index": return this.index(this.eval(v.of, scope), v.key, scope);
       case "seq": return { seq: v.items.flatMap((item) => (item.t === "star" ? this.items(this.eval(item.of, scope)) : [this.eval(item, scope)])).slice(0, MOST_ITEMS) };
       case "star": return this.eval(v.of, scope);
+      case "known": return v.value;
       case "dict": {
         if (v.pairs.length && v.pairs.every((p) => !p.key)) { const sets = v.pairs.map((p) => this.eval(p.value, scope)); return sets.some((s) => s?.map) ? { map: new Map(sets.flatMap((s) => [...s?.map ?? []])) } : { seq: sets }; }
         const map = new Map();
@@ -266,14 +278,15 @@ class Follower {
         return { map };
       }
       case "comp": return this.comprehension(v, scope);
-      case "lambda": return { fn: { def: { params: v.params, body: [{ t: "return", value: v.body, line: v.line }], line: v.line }, scope } };
+      case "lambda": { v.def ??= { params: v.params, body: [{ t: "return", value: v.body, line: v.line }], line: v.line }; const fn = { def: v.def, scope }; this.keep(fn); return { fn }; }
       case "either": this.eval(v.test, scope); return join(this.eval(v.yes, scope), this.eval(v.no, scope));
       case "any": return oneOf(v.items.map((one) => this.eval(one, scope)));
-      case "plus": { const parts = v.items.map((one) => this.eval(one, scope)); return parts.every((p) => p?.seq) ? { seq: parts.flatMap((p) => p.seq).slice(0, MOST_ITEMS) } : null; }
+      case "plus": { const parts = v.items.map((one) => this.eval(one, scope)); if (parts.every((p) => p?.seq)) return { seq: parts.flatMap((p) => p.seq).slice(0, MOST_ITEMS) }; letGo(parts); return null; }
       case "slice": return all(v.parts);
       case "mix": {
         const parts = v.parts.map((one) => this.eval(one, scope)), list = parts.find((p) => p?.seq);
-        return list && parts.length === 2 && parts.some((p) => p === null || isConst(p) && typeof p.c === "number") ? { seq: list.seq } : null; // [x] * 3
+        if (list && parts.length === 2 && parts.some((p) => p === null || isConst(p) && typeof p.c === "number")) return { seq: list.seq }; // [x] * 3
+        letGo(parts); return null;
       }
       case "call": return this.call(v, scope);
       default: return null;
@@ -292,7 +305,8 @@ class Follower {
     if (of?.any) return oneOf(of.any.map((one) => this.attr(one, name, line)));
     if (!of) return null;
     if (of.path) return this.member(of.path, name, line);
-    if (of.attrs) { if (of.attrs.has(name)) return of.attrs.get(name); const found = this.method(of.of, name); return found?.fn ? { fn: found.fn, self: of } : found ?? null; }
+    if (of.attrs) { if (of.attrs.has(name)) return of.attrs.get(name); const found = this.method(of.of, name); return !found?.fn ? found ?? null : found.fn.def.by?.name === "property" ? this.enter(found.fn, [of], new Map()) : { fn: found.fn, self: of }; }
+    if (of.dev && !/^(?:direction|pull|deinit|switch_to_(?:in|out)put|__enter__|__exit__)$/.test(name)) of.touched = true; // its value, or something that it does
     if (of.cls) return this.method(of, name) ?? null;
     return of.seq || of.map || of.dev ? { method: name, self: of } : null;
   }
@@ -303,6 +317,7 @@ class Follower {
     return oneOf(each(of).map((v) => {
       if (v?.seq) return at && isConst(at) && Number.isInteger(at.c) ? v.seq.at(at.c) ?? null : oneOf(v.seq);
       if (v?.map) return at && isConst(at) && v.map.has(at.c) ? v.map.get(at.c) : oneOf(v.map.values());
+      if (v?.dev) v.touched = true;
       return null;
     }));
   }
@@ -319,7 +334,8 @@ class Follower {
   ask(to, list, named, line, scope) {
     if (to?.fn) return this.enter(to.fn, to.self ? [to.self, ...list] : list, named);
     if (to?.cls) {
-      const made = { attrs: new Map(), of: to }, init = this.method(to, "__init__");
+      const made = { attrs: new Map(), of: to }; this.made.push(made);
+      const init = this.method(to, "__init__");
       if (init?.fn) this.enter(init.fn, [made, ...list], named); else this.hand([...list, ...named.values()], to.cls, line);
       return made;
     }
@@ -329,10 +345,10 @@ class Follower {
     return null;
   }
   /** A pin went somewhere that nobody here knows. */
-  hand(values, where, line) { const look = (v, deep = 0) => { for (const one of each(v)) { if (++this.steps > MOST_STEPS) throw new TooLong(); if (one?.pin) this.use("other", one, line, { where }); else if (one?.seq && deep < 3) one.seq.forEach((x) => look(x, deep + 1)); else if (one?.map && deep < 3) for (const x of one.map.values()) look(x, deep + 1); } }; values.forEach((v) => look(v)); }
+  hand(values, where, line) { letGo(values); const look = (v, deep = 0) => { for (const one of each(v)) { if (++this.steps > MOST_STEPS) throw new TooLong(); if (one?.pin) this.use("other", one, line, { where }); else if (one?.seq && deep < 3) one.seq.forEach((x) => look(x, deep + 1)); else if (one?.map && deep < 3) for (const x of one.map.values()) look(x, deep + 1); } }; values.forEach((v) => look(v)); }
   enter(fn, list, named) {
     this.entered.add(fn.def);
-    if (this.deep >= DEEPEST) return null;
+    if (this.deep >= DEEPEST) { letGo([...list, ...named.values()]); return null; }
     const inner = new Scope(fn.scope), { params, body } = fn.def, given = [...list], was = this.unsure;
     for (const { name, star, usual } of params) {
       if (star === 1) inner.vars.set(name, { seq: given.splice(0) });
@@ -346,7 +362,7 @@ class Follower {
   builtin(self, name, list, named) {
     if (self.dev) {
       if (name === "switch_to_input") { self.ways.push("in"); this.pull(self, named.get("pull") ?? list[0] ?? { c: null }); }
-      if (name === "switch_to_output") self.ways.push("out");
+      if (name === "switch_to_output") { self.ways.push("out"); if (named.has("value") || list.length) self.touched = true; }
       return name === "__enter__" ? self : null;
     }
     if (self.seq) {
@@ -378,12 +394,12 @@ class Follower {
       case "filter": return { seq: items(list[1]) };
       case "len": { const all = list[0]?.seq?.length ?? list[0]?.map?.size; return all !== undefined && all < MOST_ITEMS ? { c: all } : null; }
       case "getattr": return list[1] && isConst(list[1]) ? this.attr(list[0], String(list[1].c), line) : null;
-      case "setattr": return null;
+      case "setattr": { const name = list[1] && isConst(list[1]) ? String(list[1].c) : ""; this.assign({ t: "attr", of: { t: "known", value: list[0] ?? null }, name }, list[2] ?? null, scope); return null; }
       case "super": { let s = scope; while (s && !s.vars.has("self")) s = s.up; const self = s?.vars.get("self"); return self?.of ? { attrs: self.attrs, of: { bases: self.of.bases, body: new Scope() } } : null; }
-      default: if (BUILTINS.has(path)) return null;
+      default: if (BUILTINS.has(path)) { letGo([...list, ...named.values()]); return null; }
     }
     if (Object.hasOwn(BOARD_BUSES, path)) { const [opens, ...pins] = BOARD_BUSES[path]; return this.library(opens, pins.map((pin) => ({ pin })), new Map(), line, scope); }
-    if (path === "neopixel_write.neopixel_write") { for (const dev of each(list[0] ?? named.get("digitalinout"))) if (dev?.dev) dev.colours = true; return null; }
+    if (path === "neopixel_write.neopixel_write") { for (const dev of each(list[0] ?? named.get("digitalinout"))) if (dev?.dev) dev.colours = dev.touched = true; return null; }
     if (path === "keypad.Keys") {
       const at = named.get("value_when_pressed"), pull = named.get("pull");
       for (const pin of items(list[0] ?? named.get("pins"))) this.use("keys", pin, line, { pressed: at && isConst(at) && typeof at.c === "boolean" ? (at.c ? "high" : "low") : null, held: !pull ? true : isConst(pull) ? !!pull.c : null });
@@ -394,6 +410,8 @@ class Follower {
     const dev = { dev: path, ways: [], pulls: [] };
     opens.forEach(([name, how], i) => { const given = list.length > i || named.has(name); if (given) this.use(how, list[i] ?? named.get(name) ?? null, line, { dev }); });
     if (named.has("pull")) this.pull(dev, named.get("pull"));
+    const level = named.get("duty_cycle") ?? (path === "pwmio.PWMOut" ? list[1] : undefined);
+    if (level !== undefined && !(level && isConst(level) && !level.c)) dev.touched = true; // it starts with a level of its own. From 0 a light is still dark
     return dev;
   }
   use(how, value, line, more) {
@@ -466,8 +484,10 @@ export function checkProgram(source, { ref, what, chip, pins }) {
 
   const touched = (pin, sure) => seen.uses.some((u) => u.pins.includes(pin) && (!sure || u.sure && !u.idle)), unused = pins.filter((p) => !touched(p.pin)), doubtful = pins.filter((p) => touched(p.pin) && !touched(p.pin, true));
   const lost = seen.uses.some((u) => u.lost) || cut;
-  const missing = unused.map((p) => `${p.pin} is wired and never used. It ${pinWords(p)}`);
-  set("every_pin", missing.length ? (lost ? null : false) : doubtful.length ? null : true, [...missing, ...doubtful.map((p) => `nobody can tell from here whether ${p.pin} is really used. It ${pinWords(p)}`)].join(". ") || `all ${pins.length} wired pins are used`);
+  // To open a pin is not to use it: a light that nobody sets stays dark, and a button that nobody reads does nothing. What has no device here, such as keypad.Keys, is read by itself.
+  const alone = pins.filter((p) => touched(p.pin) && seen.uses.every((u) => !u.pins.includes(p.pin) || u.dev && !u.dev.touched));
+  const missing = [...unused.map((p) => `${p.pin} is wired and never used. It ${pinWords(p)}`), ...alone.map((p) => `${called(p.pin)} is opened and never ${/^(?:drive|led data)$/.test(p.role) ? "set" : "read"}. It ${pinWords(p)}`)];
+  set("every_pin", missing.length ? (lost ? null : false) : doubtful.length ? null : true, [...missing, ...doubtful.filter((p) => !alone.includes(p)).map((p) => `nobody can tell from here whether ${p.pin} is really used. It ${pinWords(p)}`)].join(". ") || `all ${pins.length} wired pins are opened, and read or set somewhere`);
 
   const buttons = pins.filter((p) => p.role === "button");
   if (buttons.length) {

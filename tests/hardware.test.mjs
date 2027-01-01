@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { crc32 } from "node:zlib";
 import { estimateGraphCost, Workflow } from "../src/index.mjs";
 import { readCircuit } from "../src/circuit-text.mjs";
 import { askKit } from "../src/circuit-host.mjs";
@@ -165,9 +166,9 @@ test("a result whose checks hold but that lacks what was asked for is repaired, 
   assert.equal(picturesIn(asked[1]).length, 3, "the sketch is there again when something is missing from it");
   assert.match(all(compared), /1\. 6 lights in a ring\\n2\. flame: 3 groups[\s\S]*NUMBER OF PARTS\\n12 LED/);
   const { out } = result.nodes.candle;
-  assert.match(out.report, /^finished: all 3 checks passed in simulation, no board was built or tested\. 1 of 3 points that were asked for could not be judged, so look at them yourself\n/);
+  assert.match(out.report, /^NOT FULLY CHECKED: all 3 checks passed in simulation, but 1 of 3 points that were asked for could not be judged \(goes together without soldering\)\. Look at them yourself before you order it\n/);
   assert.match(out.report, /\nCANNOT TELL[^\n]*\n- goes together without soldering: that is up to the module\n[\s\S]*\nTHERE[^\n]*\n- 6 lights in a ring: D7 to D12\n/);
-  assert.deepEqual(result.warnings, []);
+  assert.deepEqual(result.warnings.map(({ code }) => code), ["not-finished"]);
 });
 
 test("what is still missing when a repair had to be undone is named, and the result is not finished", async (t) => {
@@ -238,6 +239,56 @@ test("a comparison that leaves points out does not make a result finished", asyn
   // A list that is longer than it should be holds all the same.
   const many = Array.from({ length: 25 }, (_, i) => "point " + i), long = await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 0 })], plans: [listOf(many)], answers: [fenced(board())], looks: [found(...many.map((_, i) => (i === 24 ? "missing: none" : "there")))] });
   assert.match(long.result.nodes.lamp.out.report, /^NOT AS ASKED: [^\n]*\(point 24\)/);
+});
+
+test("a point that the comparison could not judge keeps a result from being finished", async (t) => {
+  const graph = { nodes: [step("lamp", "circuit", { rounds: 0 }), step("box", "case", { rounds: 0 })], links: [wire("lamp.circuit", "box.circuit")] };
+  const { result, order } = await runWith(t, { ...graph, plans: [CANDLE, listOf(["a pillar", "it looks warm"])], answers: [fenced(board()), fenced(CASE)], looks: [found("there", "cannot tell: no picture shows it", "cannot tell"), found("there", "cannot tell")] });
+  assert.deepEqual(order, ["plan", "code", "compare", "plan", "code", "compare"], "nobody pays for a repair of it");
+  const { lamp, box } = result.nodes;
+  assert.match(lamp.out.report, /^NOT FULLY CHECKED: all 3 checks passed in simulation, but 2 of 3 points that were asked for could not be judged \(flame: 3 groups[^\n]*\)\. Look at them yourself before you order it\n/);
+  assert.ok(lamp.out.files, "as with an open check, the files are there");
+  assert.equal(readCircuit(lamp.out.circuit).compared, false, "the board was not compared in full");
+  assert.match(box.out.report, /^NOT COMPARED: [^\n]*the board inside was not compared with the request, or not all of it/);
+  assert.deepEqual(result.warnings.map(({ code, nodeId }) => [code, nodeId]), [["not-finished", "lamp"], ["not-finished", "box"]]);
+  const alone = { checks: { leds: { ok: true, why: "" } } }, points = [{ what: "a", state: "there", why: "" }, { what: "b", state: "cannot tell", why: "dark" }];
+  assert.match(hardwareVerdict(alone, "case", { points }), /^NOT FULLY CHECKED: [^\n]*1 of 2 points[^\n]*\(b\)[^\n]*before you print it$/);
+  assert.match(hardwareVerdict({ checks: { ...alone.checks, size: { ok: null, why: "" } } }, "case", { points }), /^NOT FULLY CHECKED: 1 of 2 checks could not be made \(size\)[^\n]*Besides, 1 of 2 points/);
+});
+
+/** The texts in an archive that the kit made: name → text. Read from its list, as any program for archives does. */
+async function textsIn(url) {
+  const bytes = Buffer.from(url.split(",")[1], "base64"), out = {}, { inflateRawSync } = await import("node:zlib");
+  let end = bytes.length - 22; while (bytes.readUInt32LE(end) !== 0x06054b50) end--;
+  for (let i = bytes.readUInt16LE(end + 10), at = bytes.readUInt32LE(end + 16); i--;) {
+    const name = bytes.toString("utf8", at + 46, at + 46 + bytes.readUInt16LE(at + 28)), from = bytes.readUInt32LE(at + 42), body = from + 30 + bytes.readUInt16LE(from + 26) + bytes.readUInt16LE(from + 28), packed = bytes.subarray(body, body + bytes.readUInt32LE(at + 20));
+    assert.equal(bytes.readUInt32LE(from), 0x04034b50, name); assert.equal(bytes.toString("utf8", from + 30, from + 30 + bytes.readUInt16LE(from + 26)), name);
+    assert.ok(!(name in out), name + " is there once");
+    const text = bytes.readUInt16LE(at + 10) ? inflateRawSync(packed) : packed; assert.equal(crc32(text), bytes.readUInt32LE(at + 16), name); assert.equal(text.length, bytes.readUInt32LE(at + 24));
+    out[name] = text.toString("utf8"); at += 46 + bytes.readUInt16LE(at + 28) + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+  }
+  return out;
+}
+
+test("the archive for the factory or the printer says how the result ended, as the step does", async (t) => {
+  const graph = { nodes: [step("lamp", "circuit", { rounds: 0 }), step("box", "case", { rounds: 0 })], links: [wire("lamp.circuit", "box.circuit")] };
+  const { result } = await runWith(t, { ...graph, plans: [CANDLE, listOf(["a pillar"])], answers: [fenced(board()), fenced(CASE)], looks: [found("there", "missing: no groups", "there"), found("there")] });
+  for (const [name, code] of [["lamp", "circuit.tsx"], ["box", "case.js"]]) {
+    const { files, report } = result.nodes[name].out, texts = await textsIn(files), [verdict] = report.split("\n");
+    assert.match(verdict, /^NOT AS ASKED: [^\n]*flame: 3 groups/); assert.equal(texts["report.txt"], report);
+    assert.ok(texts["READ ME.txt"].startsWith(verdict + "\n\n"), texts["READ ME.txt"]); assert.match(texts["READ ME.txt"], /\n\nWhat to do with these files: ü\n$/, "and then what the kit wrote");
+    assert.ok(texts[code], "all other files stay as they are");
+  }
+  const good = await runWith(t, { nodes: [step("lamp", "circuit")], answers: [fenced(board())] });
+  assert.match((await textsIn(good.result.nodes.lamp.out.files))["READ ME.txt"], /^finished: all 3 checks passed in simulation, no board was built or tested\n\n/);
+});
+
+test("a board that came as a text and not from a Circuit step of the run is named as such", async (t) => {
+  const { result } = await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 0 }), step("box", "case", { rounds: 0 })], links: [wire("lamp.circuit", "box.circuit")], answers: [fenced(board()), fenced(CASE)] });
+  assert.doesNotMatch(result.nodes.box.out.report, /came as a text/);
+  const text = result.nodes.lamp.out.circuit, again = (nodes, links) => runWith(t, { nodes: [...nodes, step("box", "case", { rounds: 0 })], links, answers: [fenced(CASE)] });
+  const saved = await again([{ id: "saved", type: "text", fields: { text } }], [wire("saved.text", "box.circuit")]);
+  assert.match(saved.result.nodes.box.out.report, /^finished: [\s\S]*\nREMARKS\n- The board inside came as a text and not straight from a Circuit step\. What that text says of its checks was believed and not checked again\.\n/);
 });
 
 test("a repair that loses more of the request than it brings is undone", async (t) => {
@@ -523,6 +574,10 @@ test("the estimate counts the list, a design, a repair and two comparisons, and 
   const change = (rounds) => cost({ rounds }, "circuit", [wire("saved.text", "lamp.circuit")]).usd.toFixed(4);
   assert.deepEqual([0, 1, 4].map(change), ["0.0353", "0.0353", "0.0668"], "the list, the change and a comparison, then a repair and another one");
   assert.ok(cost({ reasoningEffort: "high" }).usd > 2 * usual.usd);
+  const most = (fields, type, links) => cost(fields, type, links).items[0].guesses.join(" ").match(/With (all \d+|the 1) repairs? it can come to about \$([\d.]+)/)?.slice(1);
+  assert.deepEqual(most({}), ["all 4", "0.152"], "100,800 tokens in, 25,500 out: 4 repairs and 4 comparisons"); // 1,800 + 9,000 + 4 x 14,000 + 4 x 8,500 and 1,000 + 6,500 + 4 x 3,000 + 4 x 1,500
+  assert.deepEqual([most({ rounds: 1 }), most({ rounds: 99 }), most({ rounds: 0 })], [undefined, ["all 8", "0.232"], undefined], "no more than the estimate itself, no more than the step allows, and none");
+  assert.deepEqual(most({ rounds: 1 }, "program"), ["the 1", "0.0278"]); assert.deepEqual(most({}, "program"), ["all 4", "0.0710"]); assert.equal(most({ rounds: 0 }, "program"), undefined);
   const pictures = (count, fields) => cost(fields, "circuit", Array.from({ length: count }, (_, i) => wire("sketch.image", `lamp.image${i ? i + 1 : ""}`))).usd;
   assert.equal(pictures(1), usual.usd, "one sketch is in the measured sizes");
   assert.equal((pictures(4) - usual.usd).toFixed(4), "0.0132", "three more, for the list, the design and both comparisons");
