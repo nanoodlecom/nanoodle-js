@@ -7,15 +7,16 @@ import { faceTrack } from "../face/track.mjs";
 import { PHONES } from "../page-assets/face/phones.mjs";
 import { VOICE } from "../page-assets/face/voice.mjs";
 import { englishWords } from "./english.mjs";
-import { articulator, particles } from "./network.mjs";
+import { articulator, particles, pulseBank, pulseProfile } from "./network.mjs";
 import { voicePlanner } from "./plan.mjs";
 import { voiceSettings } from "./settings.mjs";
 import { transforms, voiceSources } from "./source.mjs";
 import { vocalFilter } from "./wave.mjs";
 
 function voiceEngine(data, phones, warm) {
-  const plan = voicePlanner(data, phones);
-  let filter = warm && vocalFilter(data);
+  const bank = pulseBank(data);
+  const plan = voicePlanner(data, phones, bank);
+  let filter = warm && vocalFilter(data, bank);
   return ({ text, settings, rate, audio }) => {
     const line = plan(text, settings, rate);
     const words = line.words.map(({ index: offset, word, start, end }, index) =>
@@ -23,7 +24,7 @@ function voiceEngine(data, phones, warm) {
     const { duration, expressions, mouthCues } = line;
     const score = { duration, expressions, mouthCues, words };
     if (audio && duration) {
-      filter ||= vocalFilter(data);
+      filter ||= vocalFilter(data, bank);
       score.samples = filter(line);
     }
     return score;
@@ -43,7 +44,7 @@ function voiceWorker() {
 }
 
 function processorSource() {
-  return [base64ToBytes, decodeLayers, convolve, makeSpeller, englishWords, particles, articulator,
+  return [base64ToBytes, decodeLayers, convolve, makeSpeller, englishWords, particles, pulseProfile, pulseBank, articulator,
     voicePlanner, transforms, voiceSources, vocalFilter, voiceEngine, voiceWorker].join("\n");
 }
 
@@ -153,7 +154,28 @@ export function voicePlayer(view, data, phones, playtest = false, warm = true, o
     } catch { /* Captions and mouth cues work without audio. */ }
   }
 
-  function speaker(settings, model) {
+  // One audio context and one synthesis worker for the whole cast. Give
+  // overlapping lines headroom, then bring the last speaker back to full level.
+  let mix;
+  function connect(ctx, source) {
+    if (!ctx.createGain) {
+      source.connect(ctx.destination);
+      return () => {};
+    }
+    if (mix?.context !== ctx) {
+      const output = ctx.createGain();
+      output.connect(ctx.destination);
+      mix = { context: ctx, output, count: 0 };
+    }
+    const bus = mix;
+    source.connect(bus.output);
+    if (++bus.count > 1) bus.output.gain.setTargetAtTime(1 / bus.count, ctx.currentTime, 0.008);
+    return () => {
+      if (--bus.count) bus.output.gain.setTargetAtTime(1 / bus.count, ctx.currentTime, 0.035);
+    };
+  }
+
+  function speaker(settings, model, id) {
     const rig = model?.json?.asset?.extras?.nanoodleFace;
     if (model != null && (!model.face || !rig?.poses))
       throw new Error("Pass a Face Rig or Lip Sync 3D model to kitNetwork.voice(), or omit it for a narrator.");
@@ -202,28 +224,29 @@ export function voicePlayer(view, data, phones, playtest = false, warm = true, o
       }
       return null;
     }
-    function lineJob(value, rate) {
+    function lineJob(value, rate, delivery) {
       const text = String(value ?? "").trim().slice(0, 320);
       if (!/[a-z0-9]/i.test(text.normalize("NFKD"))) return;
       rate = Number.isFinite(rate) ? Math.max(0.5, Math.min(2, rate)) : 1;
-      return { text, rate, settings, audio: true };
+      const style = ["natural", "upbeat", "gentle"].includes(delivery) ? delivery : settings.delivery;
+      return { text, rate, settings: { ...settings, delivery: style }, audio: true };
     }
-    function prepare(value, { rate = 1 } = {}) {
+    function prepare(value, { rate = 1, delivery } = {}) {
       if (playtest || !view.Worker) return;
-      const job = lineJob(value, rate);
+      const job = lineJob(value, rate, delivery);
       if (!job) return;
       render ??= voiceProcessor(view, data, phones, false);
       render(job);
     }
-    function say(value, { muted = false, rate = 1 } = {}) {
+    function say(value, { muted = false, rate = 1, delivery } = {}) {
       stop();
-      const job = lineJob(value, rate);
+      const job = lineJob(value, rate, delivery);
       if (!job) return;
       // Resume in the user gesture, before waiting for the worker.
       const gesture = view.navigator?.userActivation?.isActive;
       const ctx = !playtest && !muted && device();
       const current = line = { text: job.text, start: clock(), stop, spoken: false };
-      if (ctx || (playtest && interacted && !muted)) {
+      if (!id && (ctx || (playtest && interacted && !muted))) {
         talking?.stop();
         talking = current;
       }
@@ -284,12 +307,14 @@ export function voicePlayer(view, data, phones, playtest = false, warm = true, o
           buffer.getChannelData(0).set(samples);
           const source = ctx.createBufferSource();
           source.buffer = buffer;
-          source.connect(ctx.destination);
+          const leave = connect(ctx, source);
           source.onended = () => { if (line === current) stop(); };
           function suspended() {
-            if (ctx.state !== "running") current.cancel();
+            if (ctx.state !== "running") current.cancel?.();
           }
           current.cancel = () => {
+            current.cancel = null;
+            leave();
             ctx.removeEventListener?.("statechange", suspended);
             current.audio = null;
             source.onended = null;
@@ -299,11 +324,11 @@ export function voicePlayer(view, data, phones, playtest = false, warm = true, o
           source.start();
           current.audio = ctx;
           ctx.addEventListener?.("statechange", suspended);
-        } catch { /* Keep captions and motion on the page clock. */ }
+        } catch { current.cancel?.(); /* Captions and motion follow the page clock. */ }
       }
     }
     return {
-      model, say, stop, prepare,
+      model, id, speaker: settings.speaker, say, stop, prepare,
       get text() { elapsed(); return line?.text || ""; },
       get word() { return cue("words"); },
       get viseme() { return cue("mouthCues")?.value || "rest"; },
@@ -323,7 +348,7 @@ export function voicePreview(view, fields = {}, model) {
 }
 
 /** Private audition. The line lives in the input, outside the graph and its history. */
-export function voiceControls(input, button, fields, { play = "Try voice", stop = "Stop", onError } = {}) {
+export function voiceControls(input, button, fields, { play = "Try voice", stop = "Stop", onError, cast } = {}) {
   const doc = input.ownerDocument, view = doc.defaultView;
   let person, frame;
   function finish() {
@@ -338,11 +363,35 @@ export function voiceControls(input, button, fields, { play = "Try voice", stop 
     if (!input.isConnected || !person?.active) return finish();
     frame = view.requestAnimationFrame(watch);
   }
+  // Keep the audition choice out of saved fields. Re-read live text wires
+  // when showing the list and before an audition.
+  function updateCast() {
+    if (!cast) return;
+    const previous = cast.value;
+    let entries = [];
+    try { entries = voiceSettings(fields()).cast?.split("\n") || []; }
+    catch { /* Report malformed settings only when the user asks to play. */ }
+    while (cast.options.length > 1) cast.remove(1);
+    for (const line of entries) {
+      const option = doc.createElement("option");
+      const [id, profile] = line.split(" = ");
+      option.value = id;
+      option.textContent = id + " · " + profile;
+      cast.append(option);
+      if (id === previous) option.selected = true;
+    }
+    cast.hidden = !entries.length;
+  }
   function start() {
     finish();
     if (!/[a-z0-9]/i.test(input.value.normalize("NFKD"))) { input.focus(); return; }
     try {
-      person = voicePreview(view, fields());
+      const settings = voiceSettings(fields());
+      if (cast?.value) {
+        const named = new Map(settings.cast?.split("\n").map(line => line.split(" = ")));
+        settings.speaker = named.get(cast.value) || settings.speaker;
+      }
+      person = voicePreview(view, settings);
       person.say(input.value);
       button.textContent = stop;
       button.setAttribute("aria-pressed", "true");
@@ -357,6 +406,12 @@ export function voiceControls(input, button, fields, { play = "Try voice", stop 
   });
   input.addEventListener("input", finish);
   button.onclick = () => person?.active ? finish() : start();
+  if (cast) {
+    cast.addEventListener("focus", updateCast);
+    cast.addEventListener("change", finish);
+    finish.updateCast = updateCast;
+    updateCast();
+  }
   finish();
   return finish;
 }
@@ -365,7 +420,21 @@ export function voiceControls(input, button, fields, { play = "Try voice", stop 
 function withVoice(kit, config, view, model, phones, playtest) {
   const player = voicePlayer(view, model, phones, playtest, true, () => kit.used.add("voice"));
   const settings = Object.freeze({ ...kit.settings, voice: Object.freeze(config) });
-  const voice = actor => player.speaker(settings.voice, actor);
+  const cast = new Map(config.cast?.split("\n").map(line => line.split(" = ")));
+  const people = new Map();
+  function voice(name, actor) {
+    if (typeof name !== "string") return player.speaker(settings.voice, name);
+    const id = name.trim().toLowerCase();
+    if (!cast.has(id)) throw new Error("Use a name from Cast in the connected Voice Network.");
+    if (!people.has(id)) {
+      const profile = { ...config, speaker: cast.get(id) };
+      people.set(id, Object.freeze(player.speaker(profile, actor, id)));
+    }
+    const person = people.get(id);
+    if (actor != null && person.model !== actor) throw new Error("This cast member is already bound to another actor.");
+    return person;
+  }
+  voice.names = Object.freeze([...cast.keys()]);
   Object.defineProperty(voice, "spoken", { get: () => player.spoken });
   return Object.freeze({ ...kit, settings, voice: Object.freeze(voice) });
 }

@@ -2,10 +2,10 @@ import { transforms, voiceSources } from "./source.mjs";
 
 /** Overlap-add two time-varying minimum phase filters. One shapes voiced
  * pulses and one shapes the turbulent air in and between consonants. */
-export function vocalFilter(data) {
+export function vocalFilter(data, pulses) {
   const n = 512, bins = 257, hop = 80, width = 10 + data.frequencies;
   const fft = transforms(n);
-  const bank = voiceSources(data, fft, n);
+  const sources = voiceSources(data, fft, n, pulses);
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const mix = (a, b, t) => a + (b - a) * t;
   const window = Float64Array.from({ length: hop * 2 }, (_, j) => 1 - Math.abs(j - hop) / hop);
@@ -52,6 +52,7 @@ export function vocalFilter(data) {
 
   return function render(plan) {
     if (!plan.segments.length) return new Float32Array();
+    const bank = sources(plan.speaker);
     const count = Math.ceil(plan.duration * data.hz / hop);
     const x = interpolate(plan, count);
     const freq = new Float32Array(count), voiced = new Float32Array(count);

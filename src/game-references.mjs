@@ -12,21 +12,32 @@ Pass a face model to kit3d exactly like any other model. Read model.size, model.
   { model: hero, face: { happy: .8, blinkLeft: 1 } } // a per-actor override. Omit a key to release it.
 Keep the face large and visible. Never include files or model internals in code, state, logs or errors.`;
 
-const VOICE_KIT = `
+function voiceNotes(cast) {
+  const name = cast ? JSON.stringify(cast.split(" = ")[0]) : "";
+  const roles = cast ? `
+Use the names below as stable character IDs. The assigned voices survive scene changes and restarts.
+${cast}
+Each name always returns the same speaker. Use kitNetwork.voice.names to list the IDs. Keep each speaker’s captions and mouth separate. Different speakers can overlap. Usually let one finish before the next starts. Reserve unnamed speech for narration.` : "";
+  return `
 
 VOICE NETWORK
-The wired Voice Network adds kitNetwork.voice(). Make it speak during gameplay. Create a speaker once:
-  const pilot = kitNetwork.voice(); // works in 2D and 3D
+The wired Voice Network adds kitNetwork.voice(). Make it speak during gameplay.${roles}
+Create each speaker once.
+  const pilot = kitNetwork.voice(${name});
   pilot.say("You found " + count + " stars!"); // once on a game event after a key press or tap
 If you know a short line ahead of time, pilot.prepare("Ready?") can warm it up silently. Still call pilot.say("Ready?") on the event.
 During drawing, pilot.word?.index highlights a spoken word (zero-based, numbers expanded). For a sprite mouth use pilot.viseme, e.g. "rest", "mbp", "aa". Both work while muted.
-Write short English lines. Trigger a real line in a playtest. Draw pilot.text as a legible caption while pilot.active. Call pilot.stop() on reset. New lines replace the previous line. Keep play working with sound off. Never wait for speech, speak every frame or use any other speech engine.`;
+Write short English lines. Trigger a real line in a playtest. For expression try pilot.say("We did it!", { delivery: "upbeat" }). Draw pilot.text as a legible caption while pilot.active. Call pilot.stop() on reset. New lines replace the same speaker’s previous line. Keep play working with sound off. Never wait for speech, speak every frame or use any other speech engine.`;
+}
 
-const ACTOR_KIT = `
-For a talking character, create the speaker with its loaded model:
-  const pilot = kitNetwork.voice(hero);  // once after kit3d.model
+function actorNotes(cast) {
+  const first = cast ? JSON.stringify(cast.split(" = ")[0]) + ", " : "";
+  return `
+For a fitted character pass the model on the first call, after kit3d.model.
+  const pilot = kitNetwork.voice(${first}hero);
   { model: hero, clip: idleName, time: elapsed, speech: pilot }  // in things on every draw, including body motion
 The speaker animates the mouth. Use a separate speaker per character.`;
+}
 
 const RECORDING = `
 RECORDED LINE
@@ -84,7 +95,7 @@ async function timelines(audio, videos, play, signal) {
 
 /** Only the callable interface enters a chat. An edit needs the same information as a build. */
 function networkNotes(networks) {
-  const kits = Object.entries(readNetworks(networks)).filter(([role]) => role !== "voice");
+  const kits = Object.entries(networks).filter(([role]) => role !== "voice");
   if (!kits.length) return "";
   const how = {
     collision: "const hit=kitNetwork.collision(a,b,{event}); a,b use {x,y,r,vx,vy,mass} or centered boxes with w,h instead of r (default mass 1, 0 fixed). Null on a miss. For fast bodies pass dt BEFORE moving. Contact occurs at hit.time seconds, then integrate the remainder. On contact Object.assign(a,hit.a); Object.assign(b,hit.b). Use hit.x,y,nx,ny,energy for effects, hit.squash and hit.duration for a brief visual compression. Trigger once on approach (hit.impulse>0).",
@@ -105,8 +116,9 @@ function networkNotes(networks) {
  * @param {{words:string,look?:string}|null} job.three surveyed model interface
  */
 export async function gameReferences({ art, images, three, videos, clips, networks = {}, sees, play, signal, kit3d }) {
-  const local = networkNotes(networks);
-  const voice = networks.voice;
+  const settings = readNetworks(networks);
+  const local = networkNotes(settings);
+  const voice = settings.voice;
   const pictures = await pictureReferences(art, sees ? images : {}, play, signal);
   const names = Object.keys(videos);
   const artInfo = {
@@ -138,13 +150,13 @@ export async function gameReferences({ art, images, three, videos, clips, networ
       }).join("\n") + "\n\n" + VIDEO_KIT;
       if (three) text += "\nFor a screen in 3D: view.draw({ ..., screens: [{ picture: clip.picture, at: [x,y,z], turn, size: [w,h] }] }). It faces +z at turn 0. Put its wall at least 0.02 behind it.";
     }
-    if (voice) text += VOICE_KIT;
+    if (voice) text += voiceNotes(voice.cast);
     else if (three?.face || phase === "change") text += "\nUse captions for new lines. There is no speech engine connected. Remove any calls to an earlier speaker.";
     if (three) {
       const look = !three.face && show(three.look);
       text += "\n\n3D MODELS\nUse each finished model from window.art with its clips" + (look ? " (see " + look + ")" : "") + ".\n" + three.words + "\n\n" + kit3d;
       if (three.face) text += FACE_KIT;
-      if (voice && three.face) text += ACTOR_KIT;
+      if (voice && three.face) text += actorNotes(voice.cast);
       if (voice && dialogue.length) text += "\nGive each dialogue character (" + dialogue.map(name => "art." + name).join(", ") +
         ") different lines that respond to gameplay. Include a playtest that triggers and shows each one speaking. Use no recording for these lines.";
       if (three.speech && art.audio) text += RECORDING + (voice ? " Use the speaker for new words. Never play both for the same line." : "");
