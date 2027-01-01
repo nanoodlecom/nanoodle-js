@@ -1,7 +1,7 @@
 [
   {
     "name": "circuit-repair",
-    "note": "a failed check is repaired with a diff, and then the model compares the circuit with the request. Every result is saved, the files for the factory as one archive",
+    "note": "the model lists what is asked for, writes the circuit, and repairs a failed check with a diff. Then it goes through its list with the result. Every result is saved, the files for the factory as one archive",
     "requires": [
       "circuit-kit"
     ],
@@ -32,6 +32,36 @@
       {
         "method": "POST",
         "path": "/chat/completions$",
+        "match": "You prepare the work of an engineer",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"asked\": [\"a light\"], \"search\": [\"pdm microphone\"]}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "You compare a finished design",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"points\": [{\"n\": 1, \"state\": \"there\", \"why\": \"D1\"}]}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
         "times": 1,
         "json": {
           "choices": [
@@ -58,20 +88,6 @@
           ],
           "cost": 0.01
         }
-      },
-      {
-        "method": "POST",
-        "path": "/chat/completions$",
-        "json": {
-          "choices": [
-            {
-              "message": {
-                "content": "DONE"
-              }
-            }
-          ],
-          "cost": 0.01
-        }
       }
     ],
     "expect": {
@@ -85,7 +101,7 @@
           "height": 20
         }
       },
-      "costUsd": 0.03,
+      "costUsd": 0.04,
       "costExact": true,
       "ordered": true,
       "report": {
@@ -110,7 +126,9 @@
             "circuit": {
               "$json": {
                 "format": "nanoodle-circuit/1",
-                "status": "passed"
+                "status": "passed",
+                "missing": [],
+                "request": "a lamp"
               }
             },
             "report": {
@@ -127,12 +145,11 @@
           },
           "body": {
             "model": "m",
-            "reasoning_effort": "low",
             "messages": [
               {
                 "role": "system",
                 "content": {
-                  "$contains": "CONTRACT OF A CIRCUIT"
+                  "$contains": "You prepare the work of an engineer"
                 }
               },
               {
@@ -150,7 +167,25 @@
             "$re": "/chat/completions$"
           },
           "body": {
-            "model": "m"
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "CONTRACT OF A CIRCUIT"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": [
+                    "1. a light",
+                    "pdm microphone\n- C9000"
+                  ]
+                }
+              }
+            ],
+            "reasoning_effort": "low"
           }
         },
         {
@@ -160,6 +195,34 @@
           },
           "body": {
             "model": "m"
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You compare a finished design"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": {
+                    "type": "text",
+                    "text": {
+                      "$contains": "a lamp"
+                    }
+                  }
+                }
+              }
+            ]
           }
         }
       ]
@@ -199,6 +262,21 @@
       {
         "method": "POST",
         "path": "/chat/completions$",
+        "match": "You prepare the work of an engineer",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"asked\": [\"a light\"], \"search\": []}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
         "json": {
           "choices": [
             {
@@ -220,7 +298,7 @@
           "$media": "image/png"
         }
       },
-      "costUsd": 0.01,
+      "costUsd": 0.02,
       "report": {
         "warnings": [
           {
@@ -237,7 +315,7 @@
               "$absent": true
             },
             "report": {
-              "$re": "^NOT FINISHED"
+              "$re": "^NOT FINISHED[\\s\\S]*ASKED FOR, AND NOT COMPARED WITH THIS RESULT[^\\n]*\\n- a light\\n"
             }
           }
         }
@@ -251,13 +329,813 @@
           "body": {
             "model": "m"
           }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "circuit-not-as-asked",
+    "note": "every check holds, but the comparison says that something is missing. The repair does not bring it, so the result is shown with its files and named as not as asked",
+    "requires": [
+      "circuit-kit"
+    ],
+    "assets": {
+      "kit": {
+        "fixture": "fixtures/circuit-kit.mjs",
+        "ext": "mjs"
+      }
+    },
+    "env": {
+      "NANOODLE_CIRCUIT_KIT": "{{file:kit}}"
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "c",
+          "type": "circuit",
+          "name": "Lamp",
+          "fields": {
+            "model": "m",
+            "prompt": "a lamp"
+          }
+        }
+      ],
+      "links": []
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "You prepare the work of an engineer",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"asked\": [\"3 lights\"], \"search\": []}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "You compare a finished design",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"points\": [{\"n\": 1, \"state\": \"missing\", \"why\": \"there is one\"}]}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "times": 1,
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "```tsx\nexport default () => (\n  <board width=\"20mm\" height=\"10mm\">\n    <led name=\"D1\" />\n  </board>\n)\n```"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "times": 1,
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "DONE"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      }
+    ],
+    "expect": {
+      "statuses": {
+        "c": "done"
+      },
+      "outputs": {
+        "Lamp": {
+          "$media": "image/png"
+        }
+      },
+      "costUsd": 0.04,
+      "ordered": true,
+      "report": {
+        "warnings": [
+          {
+            "code": "not-finished",
+            "nodeId": "c",
+            "message": {
+              "$re": "^NOT AS ASKED: 1 point that was asked for is missing \\(3 lights\\)"
+            }
+          }
+        ],
+        "extraOutputs": {
+          "c": {
+            "files": {
+              "$re": "_files\\.zip$"
+            },
+            "circuit": {
+              "$json": {
+                "missing": [
+                  "3 lights"
+                ]
+              }
+            },
+            "report": {
+              "$re": "^NOT AS ASKED[\\s\\S]*\\nMISSING[^\\n]*\\n- 3 lights: there is one\\n"
+            }
+          }
+        }
+      },
+      "requests": [
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You prepare the work of an engineer"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": "a lamp"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m"
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You compare a finished design"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": {
+                    "type": "text",
+                    "text": {
+                      "$contains": "a lamp"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "messages": [
+              {},
+              {
+                "content": {
+                  "$contains": {
+                    "type": "text",
+                    "text": {
+                      "$contains": "missing:\n- 3 lights: there is one"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "circuit-compared-again",
+    "note": "what is missing is put in, and then the list is gone through again",
+    "requires": [
+      "circuit-kit"
+    ],
+    "assets": {
+      "kit": {
+        "fixture": "fixtures/circuit-kit.mjs",
+        "ext": "mjs"
+      }
+    },
+    "env": {
+      "NANOODLE_CIRCUIT_KIT": "{{file:kit}}"
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "c",
+          "type": "circuit",
+          "name": "Lamp",
+          "fields": {
+            "model": "m",
+            "prompt": "a lamp"
+          }
+        }
+      ],
+      "links": []
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "You prepare the work of an engineer",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"asked\": [\"3 lights\"], \"search\": []}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "You compare a finished design",
+        "times": 1,
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"points\": [{\"n\": 1, \"state\": \"missing\", \"why\": \"there is one\"}]}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "You compare a finished design",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"points\": [{\"n\": 1, \"state\": \"there\", \"why\": \"D1 to D3\"}]}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "times": 1,
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "```tsx\nexport default () => (\n  <board width=\"20mm\" height=\"10mm\">\n    <led name=\"D1\" />\n  </board>\n)\n```"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "times": 1,
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "```diff\n--- a/circuit.tsx\n+++ b/circuit.tsx\n@@ -4,2 +4,4 @@\n     <led name=\"D1\" />\n+    <led name=\"D2\" />\n+    <led name=\"D3\" />\n   </board>\n```"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      }
+    ],
+    "expect": {
+      "statuses": {
+        "c": "done"
+      },
+      "costUsd": 0.05,
+      "ordered": true,
+      "report": {
+        "warnings": [],
+        "extraOutputs": {
+          "c": {
+            "report": {
+              "$re": "^finished: all 3 checks passed[\\s\\S]*- 3 lights: D1 to D3\\n"
+            }
+          }
+        }
+      },
+      "requests": [
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You prepare the work of an engineer"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": "a lamp"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m"
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You compare a finished design"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": {
+                    "type": "text",
+                    "text": {
+                      "$contains": "a lamp"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m"
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You compare a finished design"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": {
+                    "type": "text",
+                    "text": {
+                      "$contains": "a lamp"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "circuit-takes-away",
+    "note": "a repair that makes a check hold by leaving out lights that are on the list is undone",
+    "requires": [
+      "circuit-kit"
+    ],
+    "assets": {
+      "kit": {
+        "fixture": "fixtures/circuit-kit.mjs",
+        "ext": "mjs"
+      }
+    },
+    "env": {
+      "NANOODLE_CIRCUIT_KIT": "{{file:kit}}"
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "c",
+          "type": "circuit",
+          "name": "Lamp",
+          "fields": {
+            "model": "m",
+            "prompt": "a lamp",
+            "rounds": "1"
+          }
+        }
+      ],
+      "links": []
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "You prepare the work of an engineer",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"asked\": [\"3 lights\"], \"search\": []}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "You compare a finished design",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"points\": [{\"n\": 1, \"state\": \"missing\", \"why\": \"there is one\"}]}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "times": 1,
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "```tsx\nexport default () => (\n  <board width=\"20mm\" height=\"10mm\">\n    <led name=\"D1\" />\n    <led name=\"D2\" />\n    <led name=\"D3\" />\n  </board>\n)\n// routed: false the circuit was not finished after 60 s\n```"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "times": 1,
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "```diff\n--- a/circuit.tsx\n+++ b/circuit.tsx\n@@ -4,5 +4,3 @@\n     <led name=\"D1\" />\n-    <led name=\"D2\" />\n-    <led name=\"D3\" />\n   </board>\n )\n@@ -8,1 +6,0 @@\n-// routed: false the circuit was not finished after 60 s\n```"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      }
+    ],
+    "expect": {
+      "statuses": {
+        "c": "done"
+      },
+      "costUsd": 0.04,
+      "ordered": true,
+      "report": {
+        "warnings": [
+          {
+            "code": "not-finished",
+            "nodeId": "c",
+            "message": {
+              "$re": "^NOT FINISHED: 1 of 4 checks failed \\(routed\\)"
+            }
+          }
+        ],
+        "extraOutputs": {
+          "c": {
+            "files": {
+              "$absent": true
+            },
+            "circuit": {
+              "$json": {
+                "code": {
+                  "$contains": "<led name=\"D3\" />"
+                }
+              }
+            }
+          }
+        }
+      },
+      "requests": [
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You prepare the work of an engineer"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": "a lamp"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m"
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m"
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You compare a finished design"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": {
+                    "type": "text",
+                    "text": {
+                      "$contains": "a lamp"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "circuit-without-list",
+    "note": "an answer that is no list does not stop the run. The comparison makes the list then, and the report says so",
+    "requires": [
+      "circuit-kit"
+    ],
+    "assets": {
+      "kit": {
+        "fixture": "fixtures/circuit-kit.mjs",
+        "ext": "mjs"
+      }
+    },
+    "env": {
+      "NANOODLE_CIRCUIT_KIT": "{{file:kit}}"
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "c",
+          "type": "circuit",
+          "name": "Lamp",
+          "fields": {
+            "model": "m",
+            "prompt": "a lamp"
+          }
+        }
+      ],
+      "links": []
+    },
+    "routes": [
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "You prepare the work of an engineer",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "I would take an LED."
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "You compare a finished design",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"points\": [{\"point\": \"a light\", \"state\": \"there\", \"why\": \"D1\"}]}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "times": 1,
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "```tsx\nexport default () => (\n  <board width=\"20mm\" height=\"10mm\">\n    <led name=\"D1\" />\n  </board>\n)\n```"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      }
+    ],
+    "expect": {
+      "statuses": {
+        "c": "done"
+      },
+      "costUsd": 0.03,
+      "ordered": true,
+      "report": {
+        "warnings": [],
+        "extraOutputs": {
+          "c": {
+            "report": {
+              "$re": "^finished[\\s\\S]*- a light: D1\\n[\\s\\S]*\\nREMARKS\\n- The model gave no list"
+            }
+          }
+        }
+      },
+      "requests": [
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You prepare the work of an engineer"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": "a lamp"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m"
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You compare a finished design"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": {
+                    "type": "text",
+                    "text": {
+                      "$contains": "a lamp"
+                    }
+                  }
+                }
+              }
+            ]
+          }
         }
       ]
     }
   },
   {
     "name": "case",
-    "note": "the case is designed around the board on the wire, and the wired model of the board is drawn inside it",
+    "note": "the case is designed around the board on the wire, and the wired model of the board is drawn inside it. Its list knows where things sit on the board",
     "requires": [
       "circuit-kit"
     ],
@@ -322,6 +1200,51 @@
       {
         "method": "POST",
         "path": "/chat/completions$",
+        "match": "You prepare the work of an engineer",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"asked\": [\"a light\"], \"search\": []}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "You prepare the work of a designer",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"asked\": [\"the light shines out\"], \"search\": []}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
+        "match": "You compare a finished design",
+        "json": {
+          "choices": [
+            {
+              "message": {
+                "content": "{\"points\": [{\"n\": 1, \"state\": \"there\", \"why\": \"seen\"}]}"
+              }
+            }
+          ],
+          "cost": 0.01
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/chat/completions$",
         "match": "CONTRACT OF A CIRCUIT",
         "json": {
           "choices": [
@@ -360,7 +1283,7 @@
           "$media": "model/gltf-binary"
         }
       },
-      "costUsd": 0.02,
+      "costUsd": 0.06,
       "report": {
         "warnings": [],
         "extraOutputs": {
@@ -386,7 +1309,21 @@
             "$re": "/chat/completions$"
           },
           "body": {
-            "model": "m"
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You prepare the work of an engineer"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": "a lamp"
+                }
+              }
+            ]
           }
         },
         {
@@ -397,8 +1334,97 @@
           "body": {
             "model": "m"
           }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You compare a finished design"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": {
+                    "type": "text",
+                    "text": {
+                      "$contains": "a lamp"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You prepare the work of a designer"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": "LED red, switched together as RING: D1 at 3, 4"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m"
+          }
+        },
+        {
+          "method": "POST",
+          "path": {
+            "$re": "/chat/completions$"
+          },
+          "body": {
+            "model": "m",
+            "messages": [
+              {
+                "role": "system",
+                "content": {
+                  "$contains": "You compare a finished design"
+                }
+              },
+              {
+                "role": "user",
+                "content": {
+                  "$contains": {
+                    "type": "text",
+                    "text": {
+                      "$contains": "a lamp"
+                    }
+                  }
+                }
+              }
+            ]
+          }
         }
-      ]
+      ],
+      "ordered": true
     }
   },
   {

@@ -197,7 +197,7 @@ export type ProgressEvent =
   | { type: "node-progress"; nodeId: string; name: string; message: string }
   /** How a step is coming along in which a model writes code. It comes often, so a log can leave it out. */
   | { type: "node-live"; nodeId: string; name: string;
-      stage: "write" | "look" | "repair" | "again" | "change";
+      stage: "plan" | "write" | "look" | "compare" | "repair" | "again" | "change";
       /** The usual time of the whole step in seconds, from and to. */
       usual?: [number, number];
       round?: number; rounds?: number;

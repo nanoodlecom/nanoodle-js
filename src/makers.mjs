@@ -49,7 +49,7 @@ import { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } from "./craft.mjs
 import { craftPage } from "./craft-kit.mjs";
 import { bytesToBase64, dataUrlBytes, isDataUrl } from "./data-url.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { design, hardwareVerdict, HARDWARE_ROUNDS_MAX, HARDWARE_STEPS } from "./hardware.mjs";
+import { design, HARDWARE_LOOKS, HARDWARE_ROUNDS_MAX, HARDWARE_STEPS } from "./hardware.mjs";
 import { makeFace } from "./face/maker.mjs";
 import { faceInterface } from "./face/sync.mjs";
 import { readNetworks } from "./game-network-settings.mjs";
@@ -83,7 +83,8 @@ function roundsOf({ type, rounds }, changes) {
 export function chatLimit(job) {
   if (["localskeleton", "moveset", "lipsync3d"].includes(job.type) || ASSET_STEPS.includes(job.type)) return 0;
   if (["skeleton", "facerig", "artdirector"].includes(job.type)) return 1;
-  return 1 + (job.type === "animated" ? roundsOf(job, false) : 2 * roundsOf(job, true));
+  // Circuit and Case also ask for a list of what is wanted, and go through it with the result.
+  return 1 + (HARDWARE_STEPS.includes(job.type) ? 1 + HARDWARE_LOOKS : 0) + (job.type === "animated" ? roundsOf(job, false) : 2 * roundsOf(job, true));
 }
 
 /** The ports of a family that bring something, in the order of their numbers: image, image2, … */
@@ -276,19 +277,18 @@ async function makeCraft(job, host) {
   } finally { hush(); await close(); }
 }
 
-/** Circuit and Case (hardware.mjs). A result with a failed check comes with pictures that say so, and without files to order or print from. */
+/** Circuit and Case (hardware.mjs). A result with a failed check comes with pictures that say so, and without files to order or print from. What was asked for and is missing stands in the report. */
 async function makeHardware(job, host) {
   const { type, prompt, sees, ports, circuit } = job;
   const pictures = (await all(portsOf(job, "image"), host.picture)).map((p) => p.picture ?? p);
   const [mesh] = type === "case" && ports.includes("mesh") ? await meshes(["mesh"], host) : [];
   const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort), { live, hush } = liveOf(host);
   try {
-    const { result, stopped, untested } = await design({
+    const { outputs, report } = await design({
       kind: type, brief: prompt, circuit, pictures, mesh: mesh?.url, sees, signal: host.signal, progress: host.progress, live, kit: host.kit, rounds: roundsOf(job, type === "circuit" && !!circuit),
       chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
     });
-    const last = untested ? "\n\nThis code was written last and could not be checked, so it is not in this result:\n" + untested.trim() + "\n" : "";
-    return { ...result.outputs, report: hardwareVerdict(result, type) + "\n\n" + result.report.trim() + last + (stopped ? "\nstopped early: " + stopped : "") };
+    return { ...outputs, report };
   } finally { hush(); }
 }
 

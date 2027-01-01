@@ -2,6 +2,9 @@
  * Circuit and Case: a chat model writes a small circuit board, or the printable parts around one, as code. The
  * circuit kit runs and checks the code, the model gets the report, and repairs its code with a Patchling diff.
  *
+ * The checks say that a board can be made, not that it is the one that was asked for. So the model first lists what
+ * the request asks for, and when the checks hold it goes through that list with the result in front of it.
+ *
  * The kit is a program of its own (circuit-kit.mjs). Nothing that a model wrote runs in this process, and the kit's
  * answers are only data. The host supplies `chat` and `kit(job)`. What the kit does is in its README.
  */
@@ -9,26 +12,35 @@ import { attachments, patchPictures } from "./asset-references.mjs";
 import { readCircuit } from "./circuit-text.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { applyParts, EMPTY, GAME_REPAIR_MODEL } from "./game.mjs";
+import { safeJson } from "./json-depth.mjs";
 import { liveReport } from "./live.mjs";
 import { HARDWARE_ROUNDS } from "./model-rules.mjs";
 
 export const HARDWARE_ROUNDS_MAX = 8;
+/** Comparisons with the list at most, besides the repairs. The last one is kept for a result whose checks hold. */
+export const HARDWARE_LOOKS = 4;
+/** What a plan may bring: points on the list, and searches for parts. The kit takes no more than these. */
+const POINTS = 20, POINT_LENGTH = 160, SEARCHES = 8, SEARCH_LENGTH = 60;
 
 const KINDS = {
   circuit: {
     file: "circuit.tsx", fence: "tsx", what: "circuit", main: "board", look: "schematic", shows: { schematic: "the schematic", board: "the board from above" },
     writes: /\bexport\s+default\b|<board\b/,
-    build: `You are an electronics engineer. You design small boards that a factory can assemble and that a beginner can finish at home. Plan first: what the thing has to do, which parts do it, which pin of the controller does what, and what each part may take. Choose common parts. Then write the code.`,
+    plan: `You prepare the work of an engineer who designs a small circuit board. Do not design it. The program for it and the printed case around it are made later, by others.`,
+    points: `Take what the board can show: parts with their number and values, what is switched together and what by itself, what is wired to what, how it gets its power, where things have to sit for the finished object, and how a person puts it together. Examples from other things: "6 lights in a ring", "4 motors, each with its own plug", "the display at the upper edge, free of other parts", "runs from a 9 V battery", "goes together without soldering".`,
+    build: `You are an electronics engineer. You design small boards that a factory can assemble and that a beginner can finish at home. Plan first: what the thing has to do, which parts do it, which pin of the controller does what, what each part may take, and where lights, buttons, sensors and plugs have to sit for the finished object. Choose common parts. Then write the code.`,
     wired: "They show what to build: a sketch, a schematic or a photo. Build a circuit that is drawn there as it is drawn, with its parts, values and connections. Where it is open or cannot be read, take the usual solution and say so in a comment.",
-    review: "Every check holds. No check says whether this is the right circuit, so compare it with the request and its pictures now: does it do all that was asked, and has it the parts, values and connections that are drawn there?",
+    judge: "Count the parts in the list of parts. The netlist says what is switched together and what is wired to what, the picture of the board and the code say where things sit. What plugs in needs no soldering, and a module whose pins come loose does.",
     none: "There are no files for the factory", before: "before you order it", made: "no board was built or tested",
   },
   case: {
     file: "case.js", fence: "js", what: "case", main: "model", look: "image", shows: { image: "the case: whole, from the side, cut in half and taken apart" },
     writes: /\bmodule\.exports\b/,
+    plan: `You prepare the work of a designer who makes the printed case around a finished circuit board. Do not design it. The board is made already, so leave out what only the board or its program can do.`,
+    points: `Take what the case can show: its shape and character, its parts and colours, and how it goes together. Add a point for each thing on the board that has to do with the outside: where its light has to shine, what a finger has to reach, where sound or air has to get in, which plug goes in. Examples from other things: "looks like an old radio", "the lights D1 to D4 shine through the round window", "button SW2 can be pressed from outside", "sound gets out at the front", "goes together without glue".`,
     build: `You are a product designer. You design printed cases that hold a circuit board, go together without glue, and look like the thing that was asked for. Plan first: where the board sits, how the parts hold it and each other, what has to stay open for plugs, buttons, light and sound. Then write the code.`,
     wired: "They show how it should look. Take the shape and the character from them, and the measures from the board.",
-    review: "Every check holds. No check says whether it looks right, so look at the picture as a demanding designer now: is it what was asked for, are its proportions good, and can a person use every plug, button, light and sensor?",
+    judge: "Look at the pictures as a demanding designer. Compare the places of the things on the board with the openings in the code: does each light shine where it has to, can a finger press each button from outside, do sound and air get to the microphone, does the plug go in? A button under a closed lid cannot be pressed.",
     none: "There are no files for the printer", before: "before you print it", made: "nothing was printed",
   },
 };
@@ -50,12 +62,92 @@ const scoreOf = (result) => { const list = own(result); return list.filter(([, {
 const hiddenBy = (result, before) => { const open = new Map(openOf(own(result))); return failedOf(own(before)).filter(([name]) => open.has(name)).map(([name]) => [name, { why: "failed before, and now it cannot be checked: " + open.get(name).why }]); };
 const names = (list) => list.map(([name]) => name.replaceAll("_", " ")).join(", ");
 
-/** The first line of the report: whether it is finished. A check that could not be made is never a pass. */
-export function hardwareVerdict({ checks }, kind) {
-  const k = KINDS[kind], all = Object.entries(checks), bad = failedOf(all), open = openOf(all);
-  if (bad.length) return `NOT FINISHED: ${bad.length} of ${all.length} checks failed (${names(bad)}). ${k.none}`;
-  if (open.length || !all.length) return `NOT FULLY CHECKED: ${open.length} of ${all.length} checks could not be made (${names(open)}). This is not a pass: make them yourself ${k.before}`;
-  return `finished: all ${all.length} checks passed in simulation, ${k.made}`;
+const line = (value, most = 300) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, most) : "");
+const lines = (list, most, length) => [...new Set((Array.isArray(list) ? list : []).map((value) => line(value, length)).filter(Boolean))].slice(0, most);
+/** The JSON object in a reply, whatever stands around it, or null. */
+function jsonIn(reply) {
+  const text = String(reply);
+  try { const value = safeJson(text.slice(Math.max(0, text.indexOf("{")), text.lastIndexOf("}") + 1)); return value && !Array.isArray(value) ? value : null; } catch { return null; }
+}
+
+/**
+ * What the comparison says of each point of the list: there, missing or cannot tell. Whatever the answer leaves out or
+ * words in another way cannot be told. With no list, the answer brings its own.
+ */
+export function pointsOf(reply, asked) {
+  const list = (Array.isArray(jsonIn(reply)?.points) ? jsonIn(reply).points : []).filter((p) => p && typeof p === "object");
+  const say = (what, p) => { const state = line(p?.state).toLowerCase(); return { what, state: ["there", "missing"].includes(state) ? state : "cannot tell", why: p ? line(p.why) : "the comparison did not say" }; };
+  if (!asked.length) return list.filter((p) => line(p.point)).slice(0, POINTS).map((p) => say(line(p.point, POINT_LENGTH), p));
+  return asked.map((what, i) => say(what, list.find((p) => Number(p.n) === i + 1) ?? (list[i]?.n == null ? list[i] : undefined)));
+}
+const withState = (points, state) => (points ?? []).filter((p) => p.state === state);
+const missingOf = (points) => withState(points, "missing");
+/** An answer that says nothing about any point was no comparison. */
+const isCompared = (points) => !!points?.some((p) => p.state !== "cannot tell");
+const named = (points) => points.map(({ what, why }) => `- ${what}${why ? ": " + why : ""}`).join("\n");
+
+const PLUGS = /header|socket|connector|\bpins?\b/i;
+/** Parts that only serve others. A repair may do with fewer of them, unless the list names them. All others were asked for. */
+const SERVING = [
+  [/resistor/i, /resistor|ohm|Ω|\bR\d/i], [/capacitor/i, /capacitor|\d ?[µμunp]F\b|\bC\d/i], [/inductor|ferrite/i, /inductor|coil|ferrite|\bL\d/i], [/diode/i, /diode/i],
+  [/transistor|mosfet/i, /transistor|mosfet|\bQ\d/i], [PLUGS, /header|socket|connector|plug|\bpins?\b/i], [/test ?point|jumper|hole|fiducial/i, /test ?point|jumper|hole/i],
+  [/regulator|converter|crystal|oscillator|fuse/i, /regulator|converter|crystal|oscillator|fuse/i],
+];
+/** The kinds of parts of which there are fewer than before, while the list still asks for them. */
+function takenAway(before, after, asked) {
+  if (!before.counts || !after.counts || !asked.length) return [];
+  const isAsked = (kind) => { const word = SERVING.find(([kinds]) => kinds.test(kind))?.[1]; return !word || asked.some((what) => word.test(what)); };
+  return Object.entries(before.counts).filter(([kind, count]) => count > (after.counts[kind] ?? 0) && isAsked(kind)).map(([kind, count]) => `${kind}: ${count} before, ${after.counts[kind] ?? 0} now`);
+}
+
+/** The parts in the table of the kit's contract. The plan needs to know them, and nothing else of the contract. */
+const atHand = (contract) => [...contract.matchAll(/^\|\s*([^|\n]+?)\s*\|\s*C\d+\s*\|/gm)].map(([, what]) => what);
+
+/**
+ * Where the things sit that the outside of an object has to do with: lights, buttons, microphones, modules, plugs. The contract of
+ * a case has them among all parts, with their measures. It does not say which lights belong together, and the plan and the
+ * comparison do without it. Anybody may have edited the text of the circuit.
+ */
+function placesOf({ board, parts, nets }) {
+  const records = (list) => (Array.isArray(list) ? list : []).filter((v) => v && typeof v === "object");
+  const what = new Map(records(parts).map((p) => [p.ref, [p.what, p.value].map((v) => line(v, 80)).filter(Boolean).join(" ")])), groups = new Map();
+  const wires = records(nets).filter((n) => line(n.name) && Array.isArray(n.pins)).map((n) => ({ name: line(n.name, 40), refs: n.pins.map((pin) => String(pin).split(".")[0]) }));
+  const on = (ref) => wires.filter(({ refs }) => refs.includes(ref));
+  /** A wire that somebody named, such as RING. Supplies say nothing here, nor names made from a pin, such as D1_anode. */
+  const says = ({ name }) => !/^(?:GND|V[A-Z]*(?:\d\w*)?)$/i.test(name) && !what.has(name.split("_")[0]);
+  /** What a light hangs on, itself or behind its resistor. */
+  const groupOf = (ref) => [...on(ref), ...on(ref).filter((wire) => what.has(wire.name.split("_")[0])).flatMap(({ refs }) => refs.filter((r) => /resistor/i.test(what.get(r))).flatMap(on))].find(says)?.name;
+  const taken = new Set(records(parts).flatMap((p) => p.plugsInto)), round = (v) => Math.round(v * 10) / 10;
+  for (const { ref, x, y } of records(board.components)) {
+    const is = what.get(ref);
+    if (!is || ![x, y].every(Number.isFinite) || taken.has(ref) || SERVING.some(([kinds]) => kinds !== PLUGS && kinds.test(is))) continue; // a socket with a module in it takes no cable
+    const group = /\bLED\b|light|lamp/i.test(is) && groupOf(ref), key = is + (group ? `, switched together as ${group}` : "");
+    groups.set(key, [...groups.get(key) ?? [], `${ref} at ${round(x)}, ${round(y)}`]);
+  }
+  return [...groups].map(([key, at]) => `- ${key}: ${at.join("; ")}`).join("\n").slice(0, 4000);
+}
+
+/** The first line of the report: whether it is finished. An open check is never a pass, and a board that holds but lacks what was asked for is not finished. */
+export function hardwareVerdict({ checks }, kind, { points = null, inside = {} } = {}) {
+  const k = KINDS[kind], all = Object.entries(checks), bad = failedOf(all), open = openOf(all), missing = [...missingOf(points).map(({ what }) => what), ...(inside.missing ?? []).map((what) => "on the board: " + what)];
+  const lacks = missing.length ? `${missing.length} ${missing.length === 1 ? "point that was" : "points that were"} asked for ${missing.length === 1 ? "is" : "are"} missing (${missing.map((what) => line(what, 90)).join("; ")})` : "";
+  if (bad.length) return `NOT FINISHED: ${bad.length} of ${all.length} checks failed (${names(bad)}). ${k.none}${lacks && ". Besides, " + lacks}`;
+  const unchecked = open.length || !all.length ? `${open.length} of ${all.length} checks could not be made (${names(open)})` : "", passed = `all ${all.length} checks passed in simulation`;
+  if (lacks) return `NOT AS ASKED: ${lacks}. ${unchecked ? "Besides, " + unchecked : passed[0].toUpperCase() + passed.slice(1) + ", but they do not look for that"}`;
+  const alone = !isCompared(points) || inside.compared === false ? "compared with the request" : "";
+  if (unchecked) return `NOT FULLY CHECKED: ${unchecked}. This is not a pass: make them yourself ${k.before}${alone && `. It was not ${alone} either`}`;
+  if (alone) return `NOT COMPARED: ${passed}, but ${isCompared(points) ? "the board inside" : "the result"} was not ${alone}. Do that yourself ${k.before}`;
+  const unclear = withState(points, "cannot tell").length;
+  return `finished: ${passed}, ${k.made}${unclear ? `. ${unclear} of ${points.length} points that were asked for could not be judged, so look at them yourself` : ""}`;
+}
+
+/** What was asked for and how the result compares with it, then the report of the kit. A text after "stopped early" stays at the very end: makers-page.mjs fills it in there. */
+export function hardwareReport({ result, points, asked, remarks, inside, untested, stopped }, kind) {
+  const part = (title, text) => (text ? `${title}\n${text}\n\n` : "");
+  const list = points ? part("MISSING. It was asked for and is not in this result", named(missingOf(points))) + part("CANNOT TELL. It was asked for, so look at it yourself", named(withState(points, "cannot tell"))) + part("THERE, as the model sees it", named(withState(points, "there")))
+    : part("ASKED FOR, AND NOT COMPARED WITH THIS RESULT. Go through it yourself", asked.map((what) => "- " + what).join("\n"));
+  return `${hardwareVerdict(result, kind, { points, inside })}\n\n${list}${part("MISSING ON THE BOARD INSIDE", (inside.missing ?? []).map((what) => "- " + what).join("\n"))}${part("REMARKS", remarks.map((text) => "- " + text).join("\n"))}${result.report.trim()}`
+    + (untested ? `\n\nThis code was written last and could not be checked, so it is not in this result:\n${untested.trim()}\n` : "") + (stopped ? "\nstopped early: " + stopped : "");
 }
 
 /**
@@ -69,13 +161,19 @@ export function hardwareVerdict({ checks }, kind) {
  * @param {number} [job.rounds] repairs at most
  * @param {(job: object) => Promise<object>} job.kit asks the circuit kit
  * @param {(messages: object[], model?: string, onText?: Function) => Promise<string>} job.chat
- * @returns {Promise<{ code: string, result: object, stopped?: string, untested: string }>} the best attempt. untested: a later one that the kit could not check any more
+ * @returns {Promise<{ outputs: object, report: string }>} the best attempt
  */
 export async function design({ kind, brief, circuit, pictures = [], mesh, sees = true, rounds = HARDWARE_ROUNDS, chat: send, kit, patchling, progress = () => {}, live: tell, signal }) {
   const live = liveReport(tell, kind, { signal }), k = KINDS[kind], wired = circuit ? readCircuit(circuit) : null;
   if (circuit && !wired) throw new NanoodleError(`the text on the circuit port is not a circuit. Wire the circuit output of a Circuit step there`, { code: "invalid-input" });
-  const chat = async (messages, other) => {
-    try { return await send(messages, other, other ? undefined : live.text); } catch (error) { throw error?.code === "empty-result" ? new NanoodleError(EMPTY, { code: error.code, cause: error }) : error; }
+  const chat = async (messages, other, onText = live.text) => {
+    try { return await send(messages, other, other ? undefined : onText); } catch (error) { throw error?.code === "empty-result" ? new NanoodleError(EMPTY, { code: error.code, cause: error }) : error; }
+  };
+  /** A question whose answer is a list and no code. An empty answer is paid for like any other, and never asked for again. */
+  const question = async (system, text, urls) => {
+    try {
+      return await chat([{ role: "system", content: system }, { role: "user", content: urls.length ? [{ type: "text", text }, ...urls.map((url) => ({ type: "image_url", image_url: { url } }))] : text }], undefined, ({ text, reasoning }) => live.text({ text: "", reasoning: reasoning + text }));
+    } catch (error) { if (error?.code !== "empty-result") throw error; return ""; }
   };
   // Free, and the first thing of all: without the kit nothing is paid for.
   const { text: contract } = await kit({ do: "contract", step: kind, ...(kind === "case" && { circuit }) });
@@ -94,10 +192,37 @@ export async function design({ kind, brief, circuit, pictures = [], mesh, sees =
     }
   };
   let code = kind === "circuit" ? wired?.code : undefined, written = "", said = "", untested = "";
-  const changing = !!code;
+  const changing = !!code, before = line(wired?.request, 4000), places = kind === "case" ? placesOf(wired) : "";
+  const inside = kind === "case" ? { missing: lines(wired.missing, POINTS, POINT_LENGTH), compared: wired.compared !== false } : {};
+  const request = (changing ? `${before && `The circuit is there already. It was made for this request:\n${before}\n\n`}Keep it as it is, except for this change:\n${brief}` : brief)
+    + (kind === "case" && before && !line(brief, 4000).includes(before) ? `\n\nWHAT THE FINISHED THING DOES, as it was said for its circuit\n${before}` : "") + (places && `\n\nWHERE THINGS SIT ON THE BOARD, in mm from its middle. x is right, y is away from you\n${places}`);
+  const shown = (words) => (pictures.length ? `\n\nPICTURES\n${pictures.length === 1 ? "One picture comes" : pictures.length + " pictures come"} with the request.${words}` : "");
+
+  progress("listing what is asked for…"); live.stage("plan");
+  const remarks = [], hand = kind === "circuit" ? atHand(contract) : [];
+  const plan = jsonIn(await question(`${k.plan} Reply with one JSON object and nothing else:
+{"asked": ["..."]${kind === "circuit" ? `, "search": ["..."]` : ""}}
+
+asked: up to ${POINTS} short points that the request and its pictures ask for, each of them something that a person can tick off on the finished ${k.what}, with the counts and values that are asked for or drawn. ${k.points} Add nothing that nobody asked for. In English.${kind === "circuit" ? `
+
+search: up to ${SEARCHES} phrases for the search of a parts shop, in English, each of at most ${SEARCH_LENGTH} characters, such as "pdm microphone". Only for parts that this thing needs and that are not at hand. An empty list when nothing is missing.` : ""}`,
+  "REQUEST\n" + request + (hand.length ? "\n\nAT HAND, besides resistors and ceramic capacitors\n" + hand.map((what) => "- " + what).join("\n") : "") + shown(""), pictures));
+  let asked = lines(plan?.asked, POINTS, POINT_LENGTH), found = "";
+  if (!asked.length) remarks.push("The model gave no list of what is asked for before it began, so nothing held it to one while it worked.");
+  const search = kind === "circuit" ? lines(plan?.search, SEARCHES, SEARCH_LENGTH) : [];
+  if (search.length) {
+    progress("looking for parts…");
+    let note;
+    try { const answer = await kit({ do: "parts", queries: search }); found = typeof answer.text === "string" ? answer.text.trim().slice(0, 16000) : ""; note = answer.note; } catch (error) { signal?.throwIfAborted(); note = error?.message; }
+    if (!found) remarks.push(`Nobody could look up these parts: ${search.join(", ")}. ${line(note)}`.trim());
+  }
+  const wanted = () => (asked.length ? `\n\nASKED FOR. Somebody goes through this list when it is done\n${asked.map((what, i) => `${i + 1}. ${what}`).join("\n")}` : "")
+    + (found ? `\n\nFOUND IN THE PARTS SHOP, beyond the table above\n${found}` : search.length ? `\n\nThe parts shop could not be asked for: ${search.join(", ")}. Never make up a part number. Use what is in the table, and where that will not do, say in a comment which part is missing.` : "");
+  const keep = `Nothing ${asked.length ? "on the list" : "that is asked for"} may be taken away or made less to make a check pass. Move parts, make the ${kind === "circuit" ? "board" : "case"} larger or choose another part instead.`;
+
   if (!code) {
     progress(`designing the ${k.what}…`); live.stage("write");
-    const text = "REQUEST\n" + brief + (pictures.length ? `\n\nPICTURES\n${pictures.length === 1 ? "One picture comes" : pictures.length + " pictures come"} with the request. ${k.wired}` : "");
+    const text = "REQUEST\n" + request + wanted() + shown(" " + k.wired);
     const reply = await chat([
       { role: "system", content: `${k.build}\n\n${contract}\n\nReply with the complete ${k.file} in one \`\`\`${k.fence} block and nothing after it.` },
       { role: "user", content: pictures.length ? [{ type: "text", text }, ...pictures.map((url) => ({ type: "image_url", image_url: { url } }))] : text },
@@ -106,35 +231,69 @@ export async function design({ kind, brief, circuit, pictures = [], mesh, sees =
     if (!code) throw new NanoodleError(`the model answered without code for a ${k.what}. Try again, or choose a stronger model`, { code: "empty-result", text: reply });
     written = code;
   }
+
+  let looks = 0, stopped = "";
+  /** The pictures of a request: those that came with it, and the result as it is now. */
+  const views = (result, withRequest) => {
+    const { urls, present } = attachments(sees);
+    const words = [withRequest && pictures.length && `The request came with ${pictures.map(present).join(", ")}. ${k.wired}`,
+      ...Object.entries(k.shows).map(([port, what]) => { const at = present(result.outputs[port]); return at && `${at[0].toUpperCase() + at.slice(1)} is ${what}, as it is now.`; })].filter(Boolean).join("\n");
+    return { urls, words };
+  };
+  /** Go through the list once. → the points, or null when nobody answered */
+  const compare = async ({ code, result }) => {
+    looks++;
+    progress("comparing it with the request…"); live.stage("compare");
+    const { urls, words } = views(result, true), { parts, netlist } = result.outputs;
+    const system = `You compare a finished design with what was asked for, on behalf of the person who pays for it. You did not make it. ${asked.length ? "Go through the list." : `Make a list first: up to ${POINTS} points that the request and its pictures ask for, each of them something that a person can tick off. ${k.points}`} Reply with one JSON object and nothing else:
+{"points": [{${asked.length ? `"n": 1` : `"point": "..."`}, "state": "there", "why": "..."}]}
+
+One entry for each point. state is one of these:
+- there: you see it in the pictures, the lists or the code.
+- missing: it is not there, or there is less of it or something else than was asked for. 3 lights are not 6. A note that leaves it to the person is not it either.
+- cannot tell: nothing that you have shows it.
+why: one short sentence, with what you counted or where you saw it.
+
+Comments and names in the code say what was meant, not what is there. ${k.judge}`;
+    const text = `REQUEST\n${request}${asked.length ? `\n\nTHE LIST\n${asked.map((what, i) => `${i + 1}. ${what}`).join("\n")}` : ""}\n\nREPORT OF THE ENGINE THAT CHECKED IT\n${result.report.trim()}`
+      + (result.counts ? `\n\nNUMBER OF PARTS\n${Object.entries(result.counts).map(([what, count]) => `${count} ${what}`).join(", ")}` : "") + (parts ? `\n\nPARTS\n${parts.trim()}` : "") + (netlist ? `\n\n${netlist.trim()}` : "") + `\n\nCODE, ${k.file}\n${code.trim()}${words && "\n\nPICTURES\n" + words}`;
+    let reply;
+    try { reply = await question(system, text, urls); } catch (error) { signal?.throwIfAborted(); stopped = String(error?.message || error).slice(0, 240); return null; } // the design is paid for and stays
+    const points = pointsOf(reply, asked);
+    if (!asked.length) asked = points.map(({ what }) => what); // from now on it holds
+    return points.length ? points : null;
+  };
+  const holds = (result) => !result.gone && !!result.outputs[k.main] && !failedOf(own(result)).length;
+
   progress("checking it…"); live.stage("look");
-  let best = { code, result: await test(code) }, wish = changing ? brief : "", reviewed = changing, trouble = "", stopped = best.result.gone;
+  let best = { code, result: await test(code), points: null }, wish = changing ? brief : "", trouble = "";
+  stopped = best.result.gone ?? "";
+  if (!wish && holds(best.result)) best.points = await compare(best);
   for (let round = 1; round <= rounds && !stopped; round++) {
     signal?.throwIfAborted();
-    const list = own(best.result), failing = failedOf(list).length > 0, open = openOf(list).length > 0;
-    if (!wish && !failing && reviewed) break;
-    if (!wish && !failing) reviewed = true;
-    progress(wish ? "making the change…" : failing ? `repair ${round} of ${rounds}…` : "comparing it with the request…"); live.stage(wish && round === 1 ? "change" : "repair", { round, rounds });
+    const list = own(best.result), failing = failedOf(list).length > 0, open = openOf(list).length > 0, missing = missingOf(best.points);
+    if (!wish && !failing && (!missing.length || looks >= HARDWARE_LOOKS)) break; // done, or nobody could say any more whether a repair helped
+    progress(wish ? "making the change…" : `repair ${round} of ${rounds}…`); live.stage(wish && round === 1 ? "change" : "repair", { round, rounds });
     const { buildEnvironment, generateDiff, smartapply } = await patchling();
     const answers = [], ask = (model) => async ({ messages }) => { const text = await chat(messages, model); answers.push(text); if (!model) said = text; return { choices: [{ message: { content: text } }] }; };
     let diff;
     try {
-      const { urls, present } = attachments(sees);
-      // As in Build 3D, a repair of a failed check does without the pictures of the request. They come again for the comparison.
-      const seen = [pictures.length && (wish || !failing) && `The request came with ${pictures.map(present).join(", ")}. ${k.wired}`,
-        ...Object.entries(k.shows).map(([port, words]) => { const at = present(best.result.outputs[port]); return at && `${at[0].toUpperCase() + at.slice(1)} is ${words}, as it is now.`; })].filter(Boolean).join("\n");
+      // As in Build 3D, a repair of a failed check does without the pictures of the request. What they ask for stands in the list.
+      const { urls, words } = views(best.result, wish || missing.length);
+      const lacks = missing.length ? `This was asked for and is missing:\n${named(missing)}\n` : "";
       const task = `${k.file} makes a ${k.what} for the request below. An engine ran it, and this is its report.
 
 REQUEST
-${changing ? "Keep it as it is, except for the requested change." : brief}
+${request}
 
-${contract}
+${contract}${wanted()}
 
 REPORT
 ${best.result.report}${trouble}
 ${wish ? `\nREQUESTED CHANGE\n${wish}\n\nMake the requested change completely and keep everything else as it is. Fix every failed check.`
-    : failing ? "\nFix every failed check at its cause, with as small a change as will do. Keep what holds."
-      : `\n${open ? "Nothing failed, but some checks could not be made. Add a number that the report asks for only if you know it from the datasheet. Never make one up: then the check stays open, and a person makes it. Besides that, no check says whether this is what was asked for, so compare it with the request and its pictures now." : k.review} Change only what is wrong.`}
-${seen}
+    : failing ? `\n${lacks}Fix every failed check at its cause, with as small a change as will do. Keep what holds. ${keep}`
+      : `\nNo check failed, but somebody compared the result with the request. ${lacks}\nPut in what is missing, completely, and keep everything else. Every check has to hold again afterwards. ${keep}${open ? " Add a number that the report asks for only if you know it from the datasheet. Never make one up: then the check stays open, and a person makes it." : ""}`}
+${words}
 Send small diffs of ${k.file}. If nothing needs to change, reply DONE.`;
       const files = buildEnvironment({ [k.file]: best.code });
       diff = await generateDiff(files, task, { model: "hardware", apiKey: "host", callLlm: ask(), signal, images: patchPictures(urls) });
@@ -145,22 +304,35 @@ Send small diffs of ${k.file}. If nothing needs to change, reply DONE.`;
       break;
     }
     if (!diff.trim()) { if (/\bDONE\b/.test(answers[0] || "") && !wish) break; trouble = "\nYour last reply held no diff."; continue; }
-    const { html: next, missed } = await applyParts(diff, best.code, smartapply, ask(GAME_REPAIR_MODEL), k.file);
+    const { html: edited, missed } = await applyParts(diff, best.code, smartapply, ask(GAME_REPAIR_MODEL), k.file);
     signal?.throwIfAborted();
     const left = missed.length ? "\nThese parts of your last diff match no lines of the file, or several places in it, and are not in it. Copy the lines from the file exactly, with enough of them around each change to fit one place only:\n" + missed.join("\n").slice(0, 6000) : "";
-    if (!next || next === best.code) { trouble = left || "\nYour last diff changed nothing."; continue; }
+    if (!edited || edited === best.code) { trouble = left || "\nYour last diff changed nothing."; continue; }
     progress("checking it again…"); live.stage(wish && round === 1 ? "look" : "again", { round, rounds });
-    written = next;
-    const result = await test(next), hidden = hiddenBy(result, best.result);
-    stopped = result.gone;
-    if (stopped) untested = next;
-    else if ((!hidden.length && scoreOf(result) >= scoreOf(best.result)) || (wish && result.outputs[k.main])) { best = { code: next, result }; trouble = left; wish = ""; }
-    else trouble = "\nYour last diff made it worse and was undone:\n" + [...failedOf(own(result)), ...hidden].map(([name, { why }]) => `${name}: ${why}`).join("\n").slice(0, 4000);
+    written = edited;
+    const next = { code: edited, result: await test(edited), points: null }, { result } = next;
+    stopped = result.gone ?? "";
+    if (stopped) { untested = edited; break; }
+    const hidden = hiddenBy(result, best.result), worse = hidden.length || scoreOf(result) < scoreOf(best.result);
+    let undone = worse && !(wish && result.outputs[k.main]) ? "made it worse and was undone:\n" + [...failedOf(own(result)), ...hidden].map(([name, { why }]) => `${name}: ${why}`).join("\n") : "";
+    if (!undone) {
+      // Fewer lights are the easy way to make a board hold. Only the comparison can say that nothing is missing all the same, and one comparison is kept for the end.
+      const fewer = wish ? [] : takenAway(best.result, result, asked);
+      if (fewer.length ? looks < HARDWARE_LOOKS - 1 : holds(result) && looks < HARDWARE_LOOKS) next.points = await compare(next);
+      const lost = missingOf(next.points);
+      if (fewer.length && !next.points?.every((p) => p.state === "there")) undone = `took away parts that are asked for, and was undone. ${fewer.join("; ")}.${lost.length ? " Missing then:\n" + named(lost) : ""}\n${keep}`;
+      else if (lost.length > missingOf(best.points).length && best.points) undone = "left out more of what is asked for than there was missing before, and was undone. Missing then:\n" + named(lost);
+    }
+    if (undone) trouble = "\nYour last diff " + undone.slice(0, 4000);
+    else { best = next; trouble = left; wish = ""; }
   }
   live.end();
   // What the model wrote is paid for, so it goes along with the error.
   const text = wish || stopped ? written || said : best.code, lost = (message) => new NanoodleError(message, { code: stopped ? "media-failed" : "empty-result", ...(text && { text }) });
   if (wish) throw lost("the change could not be made: " + (stopped || trouble.trim() || "the model sent no edit"));
   if (!best.result.outputs[k.main]) throw lost(`the ${k.what} cannot be shown: ` + (stopped || failedOf(own(best.result)).map(([name, { why }]) => `${name}: ${why}`).join("; ").slice(0, 600) || "the circuit kit gave no result"));
-  return { ...best, stopped, untested };
+  const outputs = { ...best.result.outputs }, made = kind === "circuit" ? readCircuit(outputs.circuit) : null;
+  // A Case, or a later change, has to know what the thing is for and what it lacks.
+  if (made) outputs.circuit = JSON.stringify({ ...made, request: changing ? line(`${before} Then changed: ${brief}`, 4000) : line(brief, 4000), missing: missingOf(best.points).map(({ what }) => what), compared: isCompared(best.points) });
+  return { outputs, report: hardwareReport({ ...best, asked, remarks, inside, untested, stopped }, kind) };
 }

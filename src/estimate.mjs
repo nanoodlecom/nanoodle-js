@@ -83,7 +83,7 @@ function pricedModelId(node) {
 }
 
 // Fallback assumptions when a run's real quantity isn't knowable up front.
-const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, circuitIn: 8000, circuitOut: 8000, circuitLookIn: 14000, circuitLookOut: 2500, circuitPicture: 1100, motionIn: 950, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, songSeconds: 180, clipSeconds: 5, videoFps: 30 };
+const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, circuitPlanIn: 1800, circuitPlanOut: 1000, circuitIn: 9000, circuitOut: 6500, circuitRepairIn: 14000, circuitRepairOut: 3000, circuitLookIn: 8500, circuitLookOut: 1500, circuitPicture: 1100, motionIn: 950, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, songSeconds: 180, clipSeconds: 5, videoFps: 30 };
 
 function pickDur(p, raw, fields) {
   const f = parseFloat(fields && fields.duration);
@@ -1686,12 +1686,14 @@ function nodeUnitUsd(node, catItem, graph) {
     return chatUnitUsd(pricing, (changing ? 0 : EST.craftIn) + looks * EST.craftLookIn, more * ((changing ? 0 : EST.craftOut) + looks * EST.craftLookOut));
   }
   if (node.type === "circuit" || node.type === "case") {
-    guess("a circuit and its case take as many tokens and repairs as their model needs. Nobody has measured it yet");
-    const changing = node.type === "circuit" && !!graph?.links?.some((l) => l.to?.node === node.id && l.to.port === "circuit");
-    const asked = String(f.rounds ?? "").trim() === "" ? HARDWARE_ROUNDS : Number(f.rounds), looks = Math.max(changing ? 1 : 0, Math.min(2, Math.trunc(asked) || 0)); // one repair, and the look at what holds
+    guess("a circuit and its case take as many tokens and repairs as their model needs. The sizes of a design and a repair come from three trial runs of one model");
+    const changing = node.type === "circuit" && !!graph?.links?.some((l) => l.to?.node === node.id && l.to.port === "circuit"), design = changing ? 0 : 1;
+    const asked = String(f.rounds ?? "").trim() === "" ? HARDWARE_ROUNDS : Number(f.rounds), rounds = Math.max(changing ? 1 : 0, Math.trunc(asked) || 0);
+    const repairs = Math.min(rounds, 2 - design), looks = 1 + (repairs + design > 1 ? 1 : 0); // one repair (after the change, if it is one), and a comparison before and after it
     const more = isUnset(f.reasoningEffort) || f.reasoningEffort === CRAFT_EFFORT ? 1 : 6; // as for a 3D model
-    const extra = Math.max(0, sumOf(picturesAt(node, catItem, graph, EDIT_IMG_RE)) - 1), shown = (changing ? 0 : 1) + (looks ? 1 : 0); // one picture is in the sizes above. A repair goes without them
-    return chatUnitUsd(pricing, (changing ? 0 : EST.circuitIn) + looks * EST.circuitLookIn + extra * shown * EST.circuitPicture, more * ((changing ? 0 : EST.circuitOut) + looks * EST.circuitLookOut));
+    const extra = Math.max(0, sumOf(picturesAt(node, catItem, graph, EDIT_IMG_RE)) - 1), shown = 1 + design + looks; // one picture is in the sizes above. A repair of a failed check goes without them
+    return chatUnitUsd(pricing, EST.circuitPlanIn + design * EST.circuitIn + repairs * EST.circuitRepairIn + looks * EST.circuitLookIn + extra * shown * EST.circuitPicture,
+      more * (EST.circuitPlanOut + design * EST.circuitOut + repairs * EST.circuitRepairOut + looks * EST.circuitLookOut));
   }
   if (node.type === "motiondirector" || node.type === "artdirector") {
     // The brief of the step and the plan come to about 950 tokens. Like the editor, count a text that only the run can tell as its placeholder.

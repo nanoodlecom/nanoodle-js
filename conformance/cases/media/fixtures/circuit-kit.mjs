@@ -5,9 +5,9 @@
  *
  *   // leds: false D1 has no resistor        // voltages: null the range of U1 is not known        // no board
  *
- * With "// too much for the kit" it ends without an answer, as with KIT_MODE "crash".
+ * It counts the parts of a board by their tags. With "// too much for the kit" it ends without an answer, as with KIT_MODE "crash".
  *
- * KIT_MODE: "old" speaks another version, "broken" cannot start a browser, "flat" has one that cannot draw a case, "crash" ends without an answer to a design,
+ * KIT_MODE: "offline" does not reach the parts search, "no-parts" ends when it is asked for parts, "old" speaks another version, "broken" cannot start a browser, "flat" has one that cannot draw a case, "crash" ends without an answer to a design,
  * "slow" never answers one. KIT_LOG: a file that gets a line for every job.
  */
 import { appendFileSync } from "node:fs";
@@ -36,16 +36,29 @@ function judge(code, names) {
 }
 const reportOf = (checks) => Object.entries(checks).map(([name, { ok, why }]) => `${ok ? "ok" : ok === false ? "FAILED" : "NOT CHECKED"} ${name}: ${why}`).join("\n") + "\n";
 
+/** How many parts of each kind are on the board: { LED: 12, resistor: 12 }. */
+function countsOf(code) {
+  const counts = {};
+  for (const [, tag] of code.matchAll(/<([a-z]+) name=/g)) { const kind = { led: "LED", pushbutton: "push button" }[tag] ?? tag; counts[kind] = (counts[kind] ?? 0) + 1; }
+  return counts;
+}
+
+/** What stands in the circuit's text for a Case: a light on a wire called RING, behind its resistor, and a button. */
+const PARTS = [{ ref: "D1", what: "LED", value: "red" }, { ref: "R1", what: "resistor", value: "330Ω" }, { ref: "SW1", what: "push button", value: "" }];
+const NETS = [{ name: "V5", pins: ["D1.anode"] }, { name: "D1_cathode", pins: ["D1.cathode", "R1.1"] }, { name: "RING", pins: ["R1.2"] }, { name: "GND", pins: ["SW1.B1"] }];
+
 const JOBS = {
   hello: () => ({}),
+  parts: ({ queries }) => (mode === "offline" ? { text: "", note: "The parts search was not reached." }
+    : { text: queries.map((query, i) => `${query}\n- C${9000 + i}, maker's name X${i}, package LGA-5, 1200 in stock, $0.50, footprint jlcpcb:C${9000 + i}, pins 1 VDD 2 GND\n`).join("") }),
   contract: ({ step, circuit }) => ({ text: step === "case" ? `CONTRACT OF A CASE, board ${JSON.parse(circuit).board.width} mm wide` : "CONTRACT OF A CIRCUIT" }),
   circuit({ code }) {
     const gone = /\/\/ no board/.test(code), checks = gone ? { compiles: { ok: false, why: "the code has no board" } } : judge(code, ["compiles", "leds", "voltages"]);
     const states = Object.values(checks).map(({ ok }) => ok), failed = states.includes(false);
-    const board = { width: 20, height: 10, thickness: 1.6, holes: [], components: [] };
-    return { ok: states.every((ok) => ok === true), checks, report: reportOf(checks), outputs: gone ? {} : {
+    const board = { width: 20, height: 10, thickness: 1.6, holes: [], components: PARTS.map(({ ref }, i) => ({ ref, x: [3, 6, -5][i], y: [4, 4, 0][i], rotation: 0, side: "top", w: 2, h: 1, tall: 1 })) };
+    return { ok: states.every((ok) => ok === true), checks, ...(!gone && { counts: countsOf(code) }), report: reportOf(checks), outputs: gone ? {} : {
       board: png(40, 20, failed ? "aa2222" : "116644"), schematic: png(30, 20, "eeeeee"), model: glb("board"), ...(!failed && { files: ZIP }), parts: "1 x LED | D1 | 15 in stock | $0.0218 each\n", netlist: "NETS\nGND D1.cathode\n",
-      circuit: JSON.stringify({ format: "nanoodle-circuit/1", status: failed ? "failed" : states.includes(null) ? "not fully checked" : "passed", failed: [], notChecked: [], code, board, parts: [], nets: [] }) } };
+      circuit: JSON.stringify({ format: "nanoodle-circuit/1", status: failed ? "failed" : states.includes(null) ? "not fully checked" : "passed", failed: [], notChecked: [], code, board, parts: PARTS, nets: NETS }) } };
   },
   case({ code, circuit, mesh }) {
     const { status } = JSON.parse(circuit), checks = judge(code, ["runs", "walls"]);
@@ -58,7 +71,8 @@ const JOBS = {
 let text = "";
 for await (const chunk of process.stdin.setEncoding("utf8")) { text += chunk; if (chunk.includes("\n")) break; }
 const job = JSON.parse(text), design = ["circuit", "case"].includes(job.do);
-if (log) appendFileSync(log, JSON.stringify({ do: job.do, code: job.code, pid: process.pid, env: Object.keys(process.env).filter((name) => /key|token|secret/i.test(name)) }) + "\n");
+if (log) appendFileSync(log, JSON.stringify({ do: job.do, code: job.code, queries: job.queries, pid: process.pid, env: Object.keys(process.env).filter((name) => /key|token|secret/i.test(name)) }) + "\n");
+if (job.do === "parts" && mode === "no-parts") { console.error("no such job"); process.exit(3); }
 if (design && (mode === "crash" || /\/\/ too much for the kit/.test(job.code))) { console.error("out of memory"); process.exit(3); }
 if (design && mode === "slow") { setInterval(() => {}, 1000); await new Promise(() => {}); }
 const answer = mode === "flat" && job.do === "hello" && job.step === "case" ? { error: { code: "missing-tool", message: "this Chromium cannot draw in 3D" } } : mode === "broken" ? { error: { code: "missing-tool", message: "Chromium could not start its sandbox on this computer" } } : JOBS[job.do](job);

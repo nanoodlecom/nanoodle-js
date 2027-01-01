@@ -458,7 +458,9 @@ export NANOODLE_CIRCUIT_KIT=/path/to/circuit-kit   # the kit is not published ye
 nanoodle run candle-light.json --input "Sketch=@sketch.jpg" --out ./candle --save-step circuit --save-step program
 ```
 
-- Read the first line of each report. Only `finished` means that every check passed.
+- Read the first line of each report. Only `finished` means that every check passed and that the
+  model found everything you asked for. `NOT AS ASKED` names what is missing.
+- Below it stands the list of what you asked for. Go through it yourself before you order.
 - With a failed check you still see the result, marked, but get no files to order or print from.
 - The checks are computed. Nobody has built the thing yet, so look it over before you order.
 - Nothing is ordered for you. The files are `gerbers.zip`, `bom.csv` and `cpl.csv`, and an STL

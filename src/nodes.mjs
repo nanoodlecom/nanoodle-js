@@ -296,6 +296,7 @@ export function makerJob(type, n, inp, ctx) {
   const networks = type === "game" && Object.fromEntries(Object.keys(GAME_NETWORKS)
     .filter((port) => inp[port] != null && inp[port] !== "").map((port) => [port, inp[port]]));
   const each = (port, read) => Promise.all([files[port]].flat().filter(Boolean).map(read));
+  let hasCode = false; // Circuit and Case: until there is code, a list is all that was paid for
   return {
     job: {
       type, model, prompt: promptOf(n, inp), rounds: jsNumber(n.fields.rounds), effort: n.fields.reasoningEffort, sees: chatModelCan(ctx.catalog, model, "vision"),
@@ -321,11 +322,15 @@ export function makerJob(type, n, inp, ctx) {
       stills: (url) => (canPlayInFrame() ? browserStills(url, { signal: ctx.signal }) : videoStills(url, { fetch: ctx.fetch, signal: ctx.signal })),
       open: async (three, size) => (ctx.playGame ? { play: ctx.playGame, close() {} } : openHost(ctx, type === "game" ? "game" : NODE_TYPES[type].title, three, size)),
       kit: async (job) => {
-        if (job.code && job.code !== readCircuit(inp.circuit)?.code) ctx.wrote?.(job.code);
+        if (job.code && job.code !== readCircuit(inp.circuit)?.code) { hasCode = true; ctx.wrote?.(job.code); }
         return (await headless(() => import("./circuit-kit.mjs"))).askKit(job, { signal: ctx.signal, step: NODE_TYPES[type].title });
       },
-      chat: (messages, { repair, effort }, onText) => (repair ? ctx.chat(messages, GAME_REPAIR_MODEL, { temperature: 0, reasoning_effort: "none" }, onText)
-        : ctx.chat(messages, model, { ...opts, ...(effort && { reasoning_effort: effort }) }, onText)),
+      chat: async (messages, { repair, effort }, onText) => {
+        if (repair) return ctx.chat(messages, GAME_REPAIR_MODEL, { temperature: 0, reasoning_effort: "none" }, onText);
+        const reply = await ctx.chat(messages, model, { ...opts, ...(effort && { reasoning_effort: effort }) }, onText);
+        if (HARDWARE_STEPS.includes(type) && !hasCode) ctx.wrote?.(reply);
+        return reply;
+      },
       progress: (message) => ctx.progress?.(message),
       live: (info) => ctx.live?.(info),
       patchling: loadPatchling(ctx),
@@ -340,7 +345,7 @@ function runMaker(type, n, inp, ctx) {
   return make(job, host);
 }
 
-/** Circuit and Case: a result that is not finished, or not fully checked, is also a warning of the run. */
+/** Circuit and Case: a result that is not finished, not as asked, or not fully checked or compared, is also a warning of the run. */
 export function warnUnfinished(out, ctx) {
   const [verdict] = out.report.split("\n");
   if (!verdict.startsWith("finished")) noteChanged(ctx, "not-finished", verdict);

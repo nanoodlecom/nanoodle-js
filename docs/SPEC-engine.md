@@ -756,7 +756,7 @@ It ends when every check holds and the model has had one look at it, or after `r
 | | `files` | What a factory needs, a ZIP archive: gerbers, parts list, placement, the code and the report |
 | | `parts` | The parts with order number, stock and price, as text |
 | | `netlist` | What is connected with what, as text |
-| | `circuit` | The whole circuit as JSON, for a `case` or for another `circuit` |
+| | `circuit` | The whole circuit as JSON, for a `case` or for another `circuit`. `request` has the words it was made for (up to 4,000 characters), `missing` the points that are missing, and `compared` is `false` when no comparison judged it |
 | `case` | `model` | The finished thing with the board in it, a GLB file. The main output |
 | | `image` | The case whole, from the side, cut in half and taken apart, a PNG |
 | | `files` | What a printer needs, a ZIP archive: an STL file for each part, the code and the report |
@@ -766,25 +766,42 @@ It ends when every check holds and the model has had one look at it, or after `r
 
 **Where the code of the model runs.** Never in the process of the executor. The executor starts the kit as a child process without any variable whose name looks like a key, hands it one line of JSON and reads one line back. The kit runs the code in a page of a Chromium with its sandbox on, without files and without addresses. Look at the answer as at any file from a stranger.
 
-1. The design: the kit's contract (what the code may use and what is checked), the prompt and the wired pictures. The answer is the code.
-2. The kit runs and checks it.
-3. A repair: the code, the report and, for a model that sees, pictures of the result. The answer is a diff, or `DONE`. The kit checks again. A result with a lower score is undone, and the next request says what it broke. So is one in which a check that failed before can no longer be made: a fault that only went out of sight is no repair.
-4. When no check fails, the model compares the result with the request once. That counts as a repair.
+1. The list: up to 20 short points that the prompt and the wired pictures ask for, each of them something that a person can tick off on the result. For a `circuit` also up to 8 phrases, of 60 characters at most, for parts that the contract's table lacks. This request holds the prompt, the pictures and the names of the parts in that table, not the contract itself. The answer is JSON.
+2. The kit looks those parts up, all in one job. Without an answer the step goes on, and the report names the parts that nobody could look up.
+3. The design: the kit's contract (what the code may use and what is checked), the prompt, the list, the parts that were found and the pictures. The answer is the code.
+4. The kit runs and checks it.
+5. A repair: the code, the report, the list, the parts and, for a model that sees, pictures of the result. The answer is a diff, or `DONE`. The kit checks again. A result with a lower score is undone, and the next request says what it broke. So is one in which a check that failed before can no longer be made: a fault that only went out of sight is no repair.
+6. As soon as no check fails, the comparison: the model goes through the list with the pictures of the request and of the result, the report, the parts, the netlist and the code. It says of each point `there`, `missing` or `cannot tell`, with a reason. Missing points are repaired like failed checks, and then the list is gone through again.
 
-`rounds` is the largest number of repairs: 4 when it is not set, at most 8. 0 only designs. A change to a wired circuit has at least one. `reasoningEffort` is `low` when it is not set, and `default` sends none.
+`rounds` is the largest number of repairs: 4 when it is not set, at most 8. With 0 there is the list, the design and one comparison. A change to a wired circuit has at least one. It has a list and a comparison too, and no design. There are at most 4 comparisons, and no repair of a missing point that none is left for. `reasoningEffort` is `low` when it is not set, and `default` sends none.
 
-- **Three ways to end.** The first line of `report` starts with `finished`, `NOT FULLY CHECKED` or `NOT FINISHED`. The last two are also a warning of the run with the code `not-finished`, and stand in the pictures.
+- **How it can end.** The first line of `report` starts with one of these words. All but the first are also a warning of the run with the code `not-finished`:
+
+  | Word | Meaning | `files` |
+  | --- | --- | --- |
+  | `finished` | Every check holds, and nothing on the list is missing | yes |
+  | `NOT COMPARED` | Every check holds, but no comparison judged this result: the answer could not be read, the request failed, or the board inside a `case` was not compared | yes |
+  | `NOT FULLY CHECKED` | A check could not be made | yes |
+  | `NOT AS ASKED` | No check fails, and the points that it names are missing | yes |
+  | `NOT FINISHED` | A check failed | no |
+
+  A failed check and a check that could not be made also stand in the pictures. What is missing stands only in the report: the kit makes the pictures and the archive before the comparison.
+- **The list stands in the report**, each point with the reason. Points that the comparison could not judge are there for the person, and do not keep a result from being `finished`. What an answer leaves out, or words in another way than asked, counts as `cannot tell`.
+- **An answer without a list** does not stop the step. The report says so, and the comparison makes the list then.
+- **Nothing is taken away to make a check hold.** The kit counts the parts of a board by kind. When a repair leaves fewer of a kind than before, the comparison has to find every point there, or the repair is undone with that reason. Parts that only serve others, such as resistors, capacitors, transistors and plugs, count only when the list names them. One of the 4 comparisons is kept for the end: when only that one is left, the repair is undone without asking. So is a repair after which more points are missing than before.
+- **What a `case` knows.** Its list comes from its own prompt and pictures. Every request also says where the lights, buttons, microphones, modules and plugs of the board sit, which lights are switched together, and what the circuit was made for. A `case` around a board that is `NOT AS ASKED` is not as asked either.
+- No request is sent twice. An empty or unreadable list or comparison is not asked for again.
 - **A check that failed**: the step is still `done` and shows what there is, but `files` is missing. A `case` around a circuit with a failed check has no `files` either.
 - **A check that could not be made is not a pass.** Its state is `null`, for example when the kit does not know the voltage range of a part. `files` is there, and the report names the check, for a person to make it.
 - The score is the number of checks that hold minus twice the number that failed. Between equal scores the newer one stays.
 - All checks are computed. None of them has measured a real board or a printed part. `finished` says that they hold, not that the thing works.
 - When the code gives no board or no body at all, when a change could not be made, and when an answer holds no code, the step fails with `empty-result`. The error carries what the model wrote as `text`.
 - When the kit itself fails, the same job goes to it once more. Then the step fails with `media-failed` and the newest code in `text`, or ends with the best result so far. In that case `report` ends with the code that could not be checked. No repair is paid for that nobody could check.
-- When the step is stopped, runs out of time or fails in another way after the model wrote code, its error has the newest code as `text` too, whatever its code is.
+- When the step is stopped, runs out of time or fails in another way after the model wrote code, its error has the newest code as `text` too, whatever its code is. Before there is code, it has the model's last answer, such as the list.
 - The port `circuit` takes the output of that name, or a saved one from a `text` step. Another output of a `circuit`, or the result of a step that asks a provider, is `invalid-target-port`. A text in the graph that is no circuit is `invalid-input` before the run. `files` can be saved but not wired.
 - `mesh` of `case` is the `model` of the `circuit`. With it the finished thing shows the real board. Without it, blocks of the same size.
 
-**What goes out.** The kit looks up parts at `jlcsearch.tscircuit.com` and their shapes at `easyeda.com`. These addresses get order numbers and search words that the model wrote, at most 600 questions for a check, and nothing else of the run. Nothing is ordered.
+**What goes out.** The kit looks up parts at `jlcsearch.tscircuit.com` and their shapes at `easyeda.com`. These addresses get order numbers and search words that the model wrote, at most 8 phrases before the design and 600 questions for a check, and nothing else of the run. Nothing is ordered.
 
 ### Game assets
 
@@ -1012,7 +1029,7 @@ frames of a one-shot include both endpoints and the layout specifies `loop: fals
 
 ### The chat requests of Game, Draw 2D, Build 3D, Animated, Skeleton and Moveset
 
-Circuit and Case use the same form: one design, then for each round at most one repair and one request to the small model.
+Circuit and Case use the same form: one request for the list, one design, then for each round at most one repair and one request to the small model, and at most 4 comparisons in all. The list and the comparison go to the model of the step with its effort, as a `system` and a `user` message. Their answer is the JSON object between the first `{` and the last `}`.
 
 The prompts, the checks and the repairs are the same code in every executor. nanoodle-js runs it directly. The others run it in a page of their own, `src/page-assets/makers`, which asks the executor for files, plays and chat answers. The README there has the protocol, and what the executor refuses.
 

@@ -8,7 +8,7 @@ import { estimateGraphCost, Workflow } from "../src/index.mjs";
 import { readCircuit } from "../src/circuit-text.mjs";
 import { askKit } from "../src/circuit-kit.mjs";
 import { NODE_TYPES } from "../src/graph.mjs";
-import { hardwareCodeOf, hardwareVerdict } from "../src/hardware.mjs";
+import { hardwareCodeOf, hardwareVerdict, pointsOf } from "../src/hardware.mjs";
 import { liveLine } from "../src/live-panel.mjs";
 import { cliFolder, runCli } from "./harness/cli.mjs";
 import { mockOpts, PNG_DATA_URL, startMockServer } from "./harness/mock-server.mjs";
@@ -28,25 +28,36 @@ const MODELS = { chat: [{ id: "test/engineer", capabilities: { vision: true }, p
 const step = (id, type, fields = {}) => ({ id, type, name: id, fields: { model: "test/engineer", prompt: "a lamp", ...fields } });
 const wire = (from, to) => { const [a, b] = [from, to].map((end) => { const [node, port] = end.split("."); return { node, port }; }); return { from: a, to: b }; };
 
-async function runWith(t, { nodes, links = [], answers = [], catalog, run = {} }) {
+/** What a model answers to the two questions around a design: what is asked for, and how the result compares with it. */
+const listOf = (asked, search) => JSON.stringify({ asked, ...(search && { search }) });
+const found = (...states) => "My answer:\n```json\n" + JSON.stringify({ points: states.map((state, i) => { const [is, why = "I looked"] = state.split(": "); return { n: i + 1, state: is, why }; }) }) + "\n```";
+
+/**
+ * plans and looks answer those questions, each list in its order. Unless a test says otherwise one thing is asked for, and it is there.
+ * answers are for the requests that write code. Of these are asked and texts, and order has all of them.
+ */
+async function runWith(t, { nodes, links = [], answers = [], plans = [], looks = [], catalog, run = {} }) {
   const srv = await startMockServer(); t.after(() => srv.close());
-  const asked = [], said = [];
+  const asked = [], planned = [], compared = [], order = [], said = [];
   srv.script("POST /api/v1/chat/completions", (req) => {
-    const answer = answers[asked.length] ?? "DONE";
-    asked.push(req.json);
+    const words = JSON.stringify(req.json.messages[0]), [kind, list, mine, usual] = /You prepare the work of/.test(words) ? ["plan", planned, plans, listOf(["a lamp"], [])]
+      : /You compare a finished design/.test(words) ? ["compare", compared, looks, found("there")] : ["code", asked, answers, "DONE"];
+    const answer = mine[list.length] ?? usual;
+    list.push(req.json); order.push(kind);
     return typeof answer === "string" ? { json: { choices: [{ message: { content: answer } }], cost: 0.01 } } : answer;
   });
   const wf = Workflow.fromJSON({ v: 1, nodes, links }, { ...mockOpts(srv), catalog });
   const ended = await wf.run({}, { onProgress: (event) => said.push(event), ...run }).then((result) => ({ result }), (error) => ({ error, result: error.result }));
-  return { ...ended, asked, said, texts: asked.map((body) => JSON.stringify(body)) };
+  return { ...ended, asked, planned, compared, order, said, texts: asked.map((body) => JSON.stringify(body)) };
 }
+const all = (bodies) => bodies.map((body) => JSON.stringify(body)).join("\n");
 const picturesIn = (body) => body.messages.flatMap(({ content }) => content).filter((part) => part.type === "image_url").map((part) => part.image_url.url);
 
 test("a failed check is repaired with a diff, and the finished circuit comes with its files", async (t) => {
   const sketch = { id: "sketch", type: "upload", fields: { image: PNG_DATA_URL } };
-  const { result, asked, texts, said } = await runWith(t, {
+  const { result, asked, planned, compared, order, texts, said } = await runWith(t, {
     nodes: [sketch, step("lamp", "circuit")], links: [wire("sketch.image", "lamp.image")],
-    answers: [fenced(board("leds: false D1 has no resistor")), fix("leds: false D1 has no resistor", "D1 has its resistor R1"), "DONE"],
+    answers: [fenced(board("leds: false D1 has no resistor")), fix("leds: false D1 has no resistor", "D1 has its resistor R1")],
   });
   const { out } = result.nodes.lamp;
   assert.match(out.report, /^finished: all 3 checks passed in simulation, no board was built or tested\n/);
@@ -54,19 +65,21 @@ test("a failed check is repaired with a diff, and the finished circuit comes wit
   assert.match(out.files, /^data:application\/zip;base64,/);
   assert.match(readCircuit(out.circuit).code, /has its resistor R1/);
   assert.deepEqual(result.warnings, []);
-  assert.equal(asked.length, 3, "one design, one repair, one comparison with the sketch");
+  assert.deepEqual(order, ["plan", "code", "code", "compare"], "a list, a design, a repair, and a comparison as soon as the checks hold");
   assert.match(texts[0], /CONTRACT OF A CIRCUIT/);
   assert.equal(picturesIn(asked[0]).length, 1, "the sketch");
   assert.match(texts[1], /FAILED leds: D1 has no resistor/);
   assert.equal(picturesIn(asked[1]).length, 2, "the schematic and the board, as they are now");
-  assert.match(texts[2], /No check says whether this is the right circuit/);
-  assert.equal(picturesIn(asked[2]).length, 3, "the sketch is there again to compare with");
+  assert.equal(picturesIn(planned[0]).length, 1, "the list is read from the sketch too");
+  assert.doesNotMatch(all(planned), /CONTRACT OF A CIRCUIT/, "and does without the long contract");
+  assert.equal(picturesIn(compared[0]).length, 3, "the sketch is there again to compare with");
+  assert.match(all(compared), /1 x LED[\s\S]*GND D1\.cathode[\s\S]*has its resistor R1/, "with parts, wires and code");
   assert.ok(said.some((event) => event.type === "node-live" && /^data:image\/png/.test(event.picture)), "the person who waits sees the schematic");
 });
 
 test("a circuit with a failed check is shown and marked, and has no files for a factory", async (t) => {
   const bad = board("leds: false D1 burns", "voltages: null the range of U1 is not known");
-  const { result, asked } = await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 1 })], answers: [fenced(bad), "I cannot."] });
+  const { result, asked, compared } = await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 1 })], answers: [fenced(bad), "I cannot."] });
   const { out, status } = result.nodes.lamp;
   assert.equal(status, "done");
   assert.match(out.report, /^NOT FINISHED: 1 of 3 checks failed \(leds\)\. There are no files for the factory\n[\s\S]*FAILED leds: D1 burns/);
@@ -74,17 +87,22 @@ test("a circuit with a failed check is shown and marked, and has no files for a 
   assert.equal(out.files, undefined);
   assert.deepEqual(result.warnings.map(({ code, nodeId }) => [code, nodeId]), [["not-finished", "lamp"]]);
   assert.equal(asked.length, 2);
+  assert.equal(compared.length, 0, "there is nothing to compare before the checks hold");
+  assert.match(out.report, /ASKED FOR, AND NOT COMPARED WITH THIS RESULT[^\n]*\n- a lamp\n/);
 });
 
 test("a check that could not be made is no pass, and the model may not make up a number for it", async (t) => {
   const open = board("voltages: null the range of U1 is not known");
-  const { result, asked, texts } = await runWith(t, { nodes: [step("lamp", "circuit")], answers: [fenced(open), "DONE"] });
+  const { result, texts, order } = await runWith(t, { nodes: [step("lamp", "circuit")], answers: [fenced(open), "DONE"], looks: [found("missing: there is no lamp")] });
   const { out } = result.nodes.lamp;
-  assert.match(out.report, /^NOT FULLY CHECKED: 1 of 3 checks could not be made \(voltages\)\. This is not a pass/);
+  assert.match(out.report, /^NOT AS ASKED: [^\n]*Besides, 1 of 3 checks could not be made \(voltages\)\n/);
   assert.ok(out.files, "nothing failed, so the files are there, and the report says what is open");
   assert.equal(result.warnings[0].code, "not-finished");
   assert.match(texts[1], /Never make one up/);
-  assert.equal(asked.length, 2, "and it is asked once, not until the rounds are used up");
+  assert.deepEqual(order, ["plan", "code", "compare", "code"], "and it is asked once, not until the rounds are used up");
+  const alone = await runWith(t, { nodes: [step("lamp", "circuit")], answers: [fenced(open)] });
+  assert.match(alone.result.nodes.lamp.out.report, /^NOT FULLY CHECKED: 1 of 3 checks could not be made \(voltages\)\. This is not a pass: make them yourself before you order it\n/);
+  assert.deepEqual(alone.order, ["plan", "code", "compare"], "a check that only a person can make is left to the person, and no repair is paid for it");
   assert.match(hardwareVerdict({ checks: {} }, "circuit"), /^NOT FULLY CHECKED/);
 });
 
@@ -105,20 +123,186 @@ test("a failed check that the next attempt only hides is no repair", async (t) =
   assert.match(texts[2], /undone:\\nvoltages: failed before, and now it cannot be checked: the range of MK1 is not known/);
 });
 
-test("with an earlier circuit the prompt is a change, and only the change is paid for", async (t) => {
+/** A board with so many lights, one line for each, and with the notes that say how its checks end. */
+const lights = (count, ...notes) => board(...notes).replace(/ +<led name="D1" \/>\n/, Array.from({ length: count }, (_, i) => `    <led name="D${i + 1}" />\n`).join(""));
+/** The diff from one file to another that share their first and last lines. */
+function diffTo(a, b, file = "circuit.tsx") {
+  const [from, to] = [a, b].map((text) => text.trimEnd().split("\n"));
+  let top = 0, end = 0;
+  while (from[top] === to[top]) top++;
+  while (from.at(-1 - end) === to.at(-1 - end) && end < Math.min(from.length, to.length) - top) end++;
+  const old = from.slice(top, from.length - end), now = to.slice(top, to.length - end);
+  return `\`\`\`diff\n--- a/${file}\n+++ b/${file}\n@@ -${top},${old.length + 1} +${top},${now.length + 1} @@\n ${from[top - 1]}\n${[...old.map((l) => "-" + l), ...now.map((l) => "+" + l)].join("\n")}\n\`\`\``;
+}
+const ledsOf = (out) => readCircuit(out.circuit).code.match(/<led /g).length;
+const CANDLE = listOf(["6 lights in a ring", "flame: 3 groups of lights that flicker separately", "goes together without soldering"], ["pdm microphone"]);
+const STUCK = "routed: false the circuit was not finished after 60 s";
+
+test("the trial of the candle: 12 lights that cannot be routed do not become 6 that can", async (t) => {
+  const first = lights(12, STUCK), fewer = lights(6), moved = lights(12, "a larger board");
+  const looks = [found("missing: there are only 3 lights in the ring", "missing: there are 2 groups", "there"), found("there", "there", "there")];
+  const { result, order, texts } = await runWith(t, { nodes: [step("candle", "circuit")], plans: [CANDLE], answers: [fenced(first), diffTo(first, fewer), diffTo(first, moved)], looks });
+  const { out } = result.nodes.candle;
+  assert.equal(ledsOf(out), 12);
+  assert.match(out.report, /^finished: all 3 checks passed/);
+  assert.deepEqual(order, ["plan", "code", "code", "compare", "code", "compare"]);
+  assert.match(texts[1], /FAILED routed[\s\S]*Nothing on the list may be taken away or made less to make a check pass/);
+  assert.match(texts[2], /took away parts that are asked for, and was undone\. LED: 12 before, 6 now\.[\s\S]*6 lights in a ring: there are only 3 lights/, "and it learns why");
+
+  // When no other repair comes, the board with a fault stands, and it gets no files.
+  const ended = (await runWith(t, { nodes: [step("candle", "circuit", { rounds: 1 })], plans: [CANDLE], answers: [fenced(first), diffTo(first, fewer)], looks })).result;
+  assert.match(ended.nodes.candle.out.report, /^NOT FINISHED: 1 of 4 checks failed \(routed\)/);
+  assert.equal(ledsOf(ended.nodes.candle.out), 12);
+  assert.equal(ended.nodes.candle.out.files, undefined);
+});
+
+test("a result whose checks hold but that lacks what was asked for is repaired, and compared again", async (t) => {
+  const sketch = { id: "sketch", type: "upload", fields: { image: PNG_DATA_URL } };
+  const { result, order, asked, texts, compared } = await runWith(t, { nodes: [sketch, step("candle", "circuit")], links: [wire("sketch.image", "candle.image")], plans: [CANDLE],
+    answers: [fenced(lights(6)), diffTo(lights(6), lights(12))], looks: [found("missing: 3 of 6", "there", "there"), found("there: D7 to D12", "there", "cannot tell: that is up to the module")] });
+  assert.deepEqual(order, ["plan", "code", "compare", "code", "compare"]);
+  assert.match(texts[1], /This was asked for and is missing:\\n- 6 lights in a ring: 3 of 6/);
+  assert.equal(picturesIn(asked[1]).length, 3, "the sketch is there again when something is missing from it");
+  assert.match(all(compared), /1\. 6 lights in a ring\\n2\. flame: 3 groups[\s\S]*NUMBER OF PARTS\\n12 LED/);
+  const { out } = result.nodes.candle;
+  assert.match(out.report, /^finished: all 3 checks passed in simulation, no board was built or tested\. 1 of 3 points that were asked for could not be judged, so look at them yourself\n/);
+  assert.match(out.report, /\nCANNOT TELL[^\n]*\n- goes together without soldering: that is up to the module\n[\s\S]*\nTHERE[^\n]*\n- 6 lights in a ring: D7 to D12\n/);
+  assert.deepEqual(result.warnings, []);
+});
+
+test("what is still missing when a repair had to be undone is named, and the result is not finished", async (t) => {
+  const { result, order, texts } = await runWith(t, { nodes: [step("candle", "circuit", { rounds: 2 })], plans: [CANDLE], answers: [fenced(lights(6)), diffTo(lights(6), lights(12, STUCK)), "DONE"], looks: [found("missing: 3 of 6", "there", "there")] });
+  assert.deepEqual(order, ["plan", "code", "compare", "code", "code"]);
+  assert.match(texts[2], /made it worse and was undone:\\nrouted: the circuit was not finished/);
+  const { out } = result.nodes.candle;
+  assert.match(out.report, /^NOT AS ASKED: 1 point that was asked for is missing \(6 lights in a ring\)\. All 3 checks passed in simulation, but they do not look for that\n\nMISSING[^\n]*\n- 6 lights in a ring: 3 of 6\n/);
+  assert.ok(out.files && out.board, "its checks hold, so it is shown with its files");
+  assert.deepEqual(result.warnings.map(({ code, message }) => [code, message]), [["not-finished", out.report.split("\n")[0]]]);
+  assert.deepEqual(JSON.parse(out.circuit).missing, ["6 lights in a ring"]);
+});
+
+test("a repair may do with fewer parts when nothing that was asked for is missing then", async (t) => {
+  const bad = lights(12, "voltages: false 5 V is too much"), chip = board().replace("led name", "chip name");
+  const swapped = await runWith(t, { nodes: [step("candle", "circuit", { rounds: 1 })], plans: [CANDLE], answers: [fenced(bad), diffTo(bad, chip)], looks: [found("there: in one chip", "there", "there")] });
+  assert.deepEqual(swapped.order, ["plan", "code", "code", "compare"]);
+  assert.match(swapped.result.nodes.candle.out.report, /^finished/);
+  // A resistor only serves the others. The comparison comes when the checks hold, and not for its sake.
+  const resistors = (count, ...notes) => board(...notes).replace("  </board>", "    <resistor name=\"R1\" />\n".repeat(count) + "  </board>"), worn = resistors(2, "leds: false D1 burns", "voltages: false too much"), less = resistors(1, "leds: false D1 burns");
+  const one = async (...plan) => (await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 1 })], plans: [listOf(plan)], answers: [fenced(worn), diffTo(worn, less)], looks: [found("missing: there is one")] }));
+  const free = await one("a lamp"), drawn = await one("R1 and R2, 330 ohm each");
+  assert.deepEqual(free.order, ["plan", "code", "code"]);
+  assert.match(free.result.nodes.lamp.out.report, /^NOT FINISHED: 1 of 3/);
+  assert.deepEqual(drawn.order, ["plan", "code", "code", "compare"]);
+  assert.match(drawn.result.nodes.lamp.out.report, /^NOT FINISHED: 2 of 3/, "undone");
+});
+
+test("a repair that loses more of the request than it brings is undone", async (t) => {
+  const two = board("a light and a button"), { result, texts } = await runWith(t, { nodes: [step("candle", "circuit", { rounds: 2 })], plans: [CANDLE], answers: [fenced(two), fix("a light and a button", "a ring and nothing else"), "DONE"],
+    looks: [found("missing: no ring", "there", "there"), found("there", "missing: no groups", "missing: it has to be soldered")] });
+  assert.match(texts[2], /left out more of what is asked for than there was missing before, and was undone/);
+  assert.equal(readCircuit(result.nodes.candle.out.circuit).code, two.trimEnd());
+  assert.match(result.nodes.candle.out.report, /^NOT AS ASKED: [^\n]*\(6 lights in a ring\)/);
+});
+
+test("an answer without a list does not stop the run, and the report says so", async (t) => {
+  const own = JSON.stringify({ points: [{ point: "a lamp", state: "there", why: "D1" }, { point: "a button", state: "missing", why: "there is none" }] });
+  for (const plan of ["I would use an LED.", "{\"asked\": [\"a lamp\"", "", "[]", "{\"asked\": \"a lamp\", \"search\": [3, null]}"]) {
+    const { result, order, texts, compared } = await runWith(t, { nodes: [step("lamp", "circuit")], plans: [plan], answers: [fenced(board("one light")), fix("one light", "one light and a button")], looks: [own, found("there", "there")] });
+    assert.deepEqual(order, ["plan", "code", "compare", "code", "compare"], plan);
+    assert.doesNotMatch(texts[0], /ASKED FOR\./);
+    assert.match(JSON.stringify(compared[0]), /Make a list first/);
+    assert.match(JSON.stringify(compared[1]), /1\. a lamp\\n2\. a button/, "the list of the first comparison stands from then on");
+    assert.match(result.nodes.lamp.out.report, /^finished[\s\S]*\nREMARKS\n- The model gave no list of what is asked for before it began/);
+  }
+});
+
+test("a comparison that says nothing is none, and is not paid for twice", async (t) => {
+  for (const look of ["It looks great!", "", found("cannot tell", "maybe", "probably there")]) {
+    const { result, order } = await runWith(t, { nodes: [step("candle", "circuit")], plans: [CANDLE], answers: [fenced(lights(6))], looks: [look] });
+    assert.deepEqual(order, ["plan", "code", "compare"]);
+    assert.match(result.nodes.candle.out.report, /^NOT COMPARED: all 3 checks passed in simulation, but the result was not compared with the request\. Do that yourself before you order it\n/);
+    assert.equal(result.warnings[0].code, "not-finished");
+  }
+  const failed = await runWith(t, { nodes: [step("candle", "circuit")], plans: [CANDLE], answers: [fenced(lights(6))], looks: [{ status: 500, json: { error: { message: "busy" } } }] });
+  assert.deepEqual(failed.order, ["plan", "code", "compare"]);
+  assert.match(failed.result.nodes.candle.out.report, /^NOT COMPARED[\s\S]*ASKED FOR, AND NOT COMPARED WITH THIS RESULT[^\n]*\n- 6 lights in a ring\n[\s\S]*\nstopped early: .*busy/, "the design was paid for and stays");
+  assert.deepEqual(pointsOf(JSON.stringify({ points: [{ n: 2, state: "Missing", why: " a\n b " }, { n: "1", state: "there" }, null, { n: 9, state: "there" }] }), ["a", "b", "c"]),
+    [{ what: "a", state: "there", why: "" }, { what: "b", state: "missing", why: "a b" }, { what: "c", state: "cannot tell", why: "the comparison did not say" }]);
+});
+
+test("there is an end to comparing, and no repair is paid for that nobody would compare", async (t) => {
+  const steps = Array.from({ length: 9 }, (_, i) => "attempt " + i), never = found("missing: no ring", "there", "there");
+  const { result, order } = await runWith(t, { nodes: [step("candle", "circuit", { rounds: 8 })], plans: [CANDLE], answers: [fenced(board(steps[0])), ...steps.slice(1).map((name, i) => fix(steps[i], name))], looks: Array(9).fill(never) });
+  assert.deepEqual(order, ["plan", "code", "compare", "code", "compare", "code", "compare", "code", "compare"]);
+  assert.match(result.nodes.candle.out.report, /^NOT AS ASKED/);
+  // The easy way out again and again: one comparison is kept for the board that holds in the end.
+  const bad = lights(12, STUCK), easy = [1, 2, 3, 4].map((n) => diffTo(bad, lights(n)));
+  const last = await runWith(t, { nodes: [step("candle", "circuit", { rounds: 5 })], plans: [CANDLE], answers: [fenced(bad), ...easy, diffTo(bad, lights(12))], looks: [never, never, never, found("there", "there", "there")] });
+  assert.deepEqual(last.order, ["plan", "code", "code", "compare", "code", "compare", "code", "compare", "code", "code", "compare"]);
+  assert.match(last.result.nodes.candle.out.report, /^finished/);
+});
+
+test("parts that the table lacks are looked up before the design, and stay known in every repair", async (t) => {
+  const log = join(mkdtempSync(join(tmpdir(), "kit-")), "log"); t.after(() => rmSync(join(log, ".."), { recursive: true }));
+  kitMode(t, { KIT_LOG: log });
+  const long = "a phrase that is a good deal longer than the sixty characters that the kit takes", many = ["pdm  microphone", long, ...Array.from({ length: 9 }, (_, i) => "part " + i)], bad = board("leds: false D1 burns");
+  const plans = [listOf(["a lamp"], many)], answers = [fenced(bad), fix("leds: false D1 burns", "D1 has its resistor R1")];
+  const { result, texts } = await runWith(t, { nodes: [step("lamp", "circuit")], plans, answers });
+  const jobs = readFileSync(log, "utf8").trim().split("\n").map((entry) => JSON.parse(entry));
+  assert.deepEqual(jobs.map((job) => job.do), ["hello", "contract", "parts", "circuit", "circuit"]);
+  assert.deepEqual(jobs[2].queries, ["pdm microphone", long.slice(0, 60), ...many.slice(2, 8)]);
+  for (const text of texts) assert.match(text, /FOUND IN THE PARTS SHOP[^"]*pdm microphone\\n- C9000, maker's name X0/);
+  assert.doesNotMatch(result.nodes.lamp.out.report, /REMARKS/);
+  for (const mode of ["offline", "no-parts"]) {
+    process.env.KIT_MODE = mode;
+    try {
+      const without = await runWith(t, { nodes: [step("lamp", "circuit")], plans, answers });
+      assert.match(without.texts[0], /The parts shop could not be asked for: pdm microphone,[^"]*Never make up a part number/, mode);
+      assert.match(without.result.nodes.lamp.out.report, /^finished[\s\S]*\nREMARKS\n- Nobody could look up these parts: pdm microphone, /, mode);
+    } finally { delete process.env.KIT_MODE; }
+  }
+});
+
+test("the case has a list of its own, knows where things sit and what the thing does, and takes over what its board lacks", async (t) => {
+  const round = listOf(["a round pillar", "button SW1 can be pressed from outside"]), graph = { nodes: [step("lamp", "circuit", { rounds: 0, prompt: "a light that goes out when you blow" }), step("box", "case", { rounds: 1, prompt: "like a pillar" })], links: [wire("lamp.circuit", "box.circuit")] };
+  const { result, order, planned, texts, compared } = await runWith(t, { ...graph, plans: [listOf(["a lamp"]), round], answers: [fenced(board()), fenced(CASE), diffOf("case.js", "  const wall = 2;", "  const wall = 2, hole = 8;")], looks: [found("there"), found("there", "missing: the lid covers it"), found("there", "there")] });
+  assert.deepEqual(order, ["plan", "code", "compare", "plan", "code", "compare", "code", "compare"]);
+  for (const text of [JSON.stringify(planned[1]), texts[1], texts[2], JSON.stringify(compared[1])]) assert.match(text, /REQUEST\\nlike a pillar\\n\\nWHAT THE FINISHED THING DOES[^"]*\\na light that goes out when you blow\\n\\nWHERE THINGS SIT ON THE BOARD[^"]*\\n- LED red, switched together as RING: D1 at 3, 4\\n- push button: SW1 at -5, 0(?:\\n|")/);
+  assert.doesNotMatch(JSON.stringify(planned[1]), /CONTRACT|resistor: R1/);
+  assert.match(texts[2], /button SW1 can be pressed from outside: the lid covers it/);
+  assert.match(result.nodes.box.out.report, /^finished: all 2 checks passed in simulation, nothing was printed\n/);
+
+  const lacks = await runWith(t, { ...graph, plans: [CANDLE, round], answers: [fenced(board()), fenced(CASE)], looks: [found("missing: no ring", "there", "there"), found("there", "there")] });
+  assert.match(lacks.result.nodes.box.out.report, /^NOT AS ASKED: 1 point that was asked for is missing \(on the board: 6 lights in a ring\)\. All 2 checks/);
+  assert.equal(lacks.asked.length, 2, "the case cannot mend that");
+  assert.deepEqual(lacks.result.warnings.map(({ nodeId }) => nodeId), ["lamp", "box"]);
+  const unseen = await runWith(t, { ...graph, plans: [CANDLE, round], answers: [fenced(board()), fenced(CASE)], looks: ["no idea", found("there", "there")] });
+  assert.match(unseen.result.nodes.box.out.report, /^NOT COMPARED: all 2 checks passed in simulation, but the board inside was not compared/);
+});
+
+test("a list that was paid for goes along with the error when no design follows", async (t) => {
+  const { error, result, order } = await runWith(t, { nodes: [step("candle", "circuit")], plans: [CANDLE], answers: [{ status: 500, json: { error: { message: "busy" } } }] });
+  assert.match(error.message, /busy/);
+  assert.deepEqual(order, ["plan", "code"]);
+  assert.match(result.errors[0].text, /6 lights in a ring/);
+});
+
+test("with an earlier circuit the prompt is a change, and no design is paid for", async (t) => {
   const made = await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 0 })], answers: [fenced(board("one light"))] });
-  const { result, asked, texts } = await runWith(t, {
+  const { result, order, compared, texts } = await runWith(t, {
     nodes: [{ id: "saved", type: "text", fields: { text: made.result.nodes.lamp.out.circuit } }, step("more", "circuit", { prompt: "add a button", rounds: 0 })],
     links: [wire("saved.text", "more.circuit")], answers: [fix("one light", "one light and a button")],
   });
   assert.match(readCircuit(result.nodes.more.out.circuit).code, /one light and a button/);
-  assert.equal(asked.length, 1);
+  assert.deepEqual(order, ["plan", "code", "compare"], "no new design, and the change is compared like one");
   assert.match(texts[0], /REQUESTED CHANGE\\nadd a button/);
+  assert.match(all(compared), /made for this request:\\na lamp\\n\\nKeep it as it is, except for this change:\\nadd a button/, "what the circuit was made for goes along with it");
+  assert.equal(JSON.parse(result.nodes.more.out.circuit).request, "a lamp Then changed: add a button");
 });
 
 test("the case goes around the board of the circuit, and says when that board is not finished", async (t) => {
   const graph = (notes) => ({ nodes: [step("lamp", "circuit", { rounds: 0 }), step("box", "case", { rounds: 2 })], links: [wire("lamp.circuit", "box.circuit"), wire("lamp.model", "box.mesh")],
-    answers: [fenced(board(...notes)), fenced(CASE), "DONE"] });
+    answers: [fenced(board(...notes)), fenced(CASE)] });
   const good = await runWith(t, graph([])), { out } = good.result.nodes.box;
   assert.match(out.report, /^finished: all 2 checks passed in simulation, nothing was printed/);
   assert.match(good.texts[1], /CONTRACT OF A CASE, board 20 mm wide/);
@@ -127,7 +311,7 @@ test("the case goes around the board of the circuit, and says when that board is
   const bad = await runWith(t, graph(["leds: false D1 burns"]));
   assert.match(bad.result.nodes.box.out.report, /^NOT FINISHED: 1 of 3 checks failed \(circuit\)\. There are no files for the printer/);
   assert.equal(bad.result.nodes.box.out.files, undefined);
-  assert.equal(bad.asked.length, 3, "no repair of the case can mend the board, so none is paid for");
+  assert.equal(bad.asked.length, 2, "no repair of the case can mend the board, so none is paid for");
 });
 
 test("an optional picture that was left out is no picture", async (t) => {
@@ -140,7 +324,7 @@ test("an answer without code ends the step, and a circuit without a board too. W
   const none = await runWith(t, { nodes: [step("lamp", "circuit")], answers: ["What voltage do you have?"] });
   assert.match(none.error.message, /answered without code for a circuit/);
   assert.deepEqual([none.result.errors[0].code, none.result.errors[0].text], ["empty-result", "What voltage do you have?"]);
-  assert.equal(none.result.costUsd, 0.01);
+  assert.equal(none.result.costUsd, 0.02, "the list and the answer");
   const empty = await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 1 })], answers: [fenced(board("no board")), "DONE"] });
   assert.match(empty.error.message, /the circuit cannot be shown: compiles: the code has no board/);
   assert.equal(empty.result.errors[0].code, "empty-result", "as docs/SPEC-engine.md says");
@@ -169,11 +353,11 @@ test("without the kit, or with one that cannot work here, nothing is paid for", 
 test("a kit that ends in the middle is asked again, and then the design goes along with the error", async (t) => {
   const log = join(mkdtempSync(join(tmpdir(), "kit-")), "log"); t.after(() => rmSync(join(log, ".."), { recursive: true }));
   kitMode(t, { KIT_MODE: "crash", KIT_LOG: log, TEST_API_KEY: "secret" });
-  const { error, result, asked } = await runWith(t, { nodes: [step("lamp", "circuit")], answers: [fenced(board("a good lamp"))] });
+  const { error, result, order } = await runWith(t, { nodes: [step("lamp", "circuit")], answers: [fenced(board("a good lamp"))] });
   assert.match(error.message, /the circuit kit ended without an answer: out of memory/);
   assert.equal(result.errors[0].code, "media-failed");
   assert.match(result.errors[0].text, /a good lamp/);
-  assert.equal(asked.length, 1, "no repair is paid for when none can be checked");
+  assert.deepEqual(order, ["plan", "code"], "no repair is paid for when none can be checked");
   const jobs = readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.deepEqual(jobs.map((job) => job.do), ["hello", "contract", "circuit", "circuit"]);
   assert.deepEqual(jobs[0].env, [], "the kit gets no key");
@@ -255,23 +439,26 @@ test("the kit itself is found as a folder too, and refuses what is no job", asyn
   finally { process.env.NANOODLE_CIRCUIT_KIT = KIT; }
 });
 
-test("the estimate counts a design, a repair and a comparison, and says that it is a guess", () => {
+test("the estimate counts the list, a design, a repair and two comparisons, and says that it is a guess", () => {
   const cost = (fields, type = "circuit", links = []) => estimateGraphCost({ nodes: [step("lamp", type, fields), { id: "saved", type: "text", fields: { text: "{}" } }], links }, MODELS);
   const usual = cost({});
-  assert.equal(usual.usd.toFixed(4), "0.0620"); assert.equal(usual.items[0].basis, "guess");
+  assert.equal(usual.usd.toFixed(4), "0.0688"); assert.equal(usual.items[0].basis, "guess"); // 41,800 tokens in, 13,500 out
   assert.equal(cost({}, "case").usd, usual.usd);
-  assert.equal(cost({ rounds: 0 }).usd.toFixed(4), "0.0240");
-  assert.equal(cost({ rounds: 1 }, "circuit", [wire("saved.text", "lamp.circuit")]).usd.toFixed(4), "0.0190");
+  assert.equal(cost({ rounds: 0 }).usd.toFixed(4), "0.0373", "the list, the design and one comparison");
+  const change = (rounds) => cost({ rounds }, "circuit", [wire("saved.text", "lamp.circuit")]).usd.toFixed(4);
+  assert.deepEqual([0, 1, 4].map(change), ["0.0353", "0.0353", "0.0668"], "the list, the change and a comparison, then a repair and another one");
   assert.ok(cost({ reasoningEffort: "high" }).usd > 2 * usual.usd);
   const pictures = (count, fields) => cost(fields, "circuit", Array.from({ length: count }, (_, i) => wire("sketch.image", `lamp.image${i ? i + 1 : ""}`))).usd;
   assert.equal(pictures(1), usual.usd, "one sketch is in the measured sizes");
-  assert.equal((pictures(4) - usual.usd).toFixed(4), "0.0066", "three more, in the design and in the comparison");
-  assert.equal((pictures(4, { rounds: 0 }) - pictures(1, { rounds: 0 })).toFixed(4), "0.0033");
+  assert.equal((pictures(4) - usual.usd).toFixed(4), "0.0132", "three more, for the list, the design and both comparisons");
+  assert.equal((pictures(4, { rounds: 0 }) - pictures(1, { rounds: 0 })).toFixed(4), "0.0099");
 });
 
 test("the person who waits reads that a check is repaired, not that something is improved", () => {
   assert.equal(liveLine({ stage: "repair", round: 1, rounds: 4 }, "circuit"), "Repair 1 of 4");
   assert.equal(liveLine({ stage: "repair", round: 2, rounds: 4 }, "case"), "Repair 2 of 4");
+  assert.equal(liveLine({ stage: "plan", thinking: 40 }, "circuit"), "Planning · 40 words of thought");
+  assert.equal(liveLine({ stage: "compare" }, "case"), "Comparing it with the request");
 });
 
 test("the example for a candle light is a workflow that only lacks its kit and a key", () => {

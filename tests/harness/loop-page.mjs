@@ -103,7 +103,7 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
   signal.throwIfAborted();
   const loop = await openLoop(html, signal);
   const given = new Set(), failures = new Map(), pages = new Map();
-  let plays, opened = false, chats = 0, contracts = 0, checks = 0, chatting = false, messages = 0, working = 0;
+  let plays, opened = false, chats = 0, contracts = 0, searches = 0, checks = 0, chatting = false, messages = 0, working = 0;
 
   let fail;
   const broken = new Promise((_, reject) => { fail = reject; });
@@ -167,7 +167,9 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
       return null;
     },
     async kit({ job: wanted, mesh }) {
-      const fits = only(wanted, ["do", "step", "code", "circuit"]) && HARDWARE_STEPS.includes(type) && (wanted.do === "contract" ? wanted.step === type && ++contracts === 1 : wanted.do === type && typeof wanted.code === "string" && ++checks <= 2 * (limit + 1));
+      const fits = only(wanted, ["do", "step", "code", "circuit", "queries"]) && HARDWARE_STEPS.includes(type) && (wanted.do === "contract" ? wanted.step === type && ++contracts === 1
+        : wanted.do === "parts" ? type === "circuit" && only(wanted, ["do", "queries"]) && ++searches === 1 && Array.isArray(wanted.queries) && wanted.queries.length <= 8 && wanted.queries.every((query) => typeof query === "string" && query.length <= 60)
+          : wanted.do === type && typeof wanted.code === "string" && wanted.queries === undefined && ++checks <= 2 * (limit + 1));
       if (!fits || wanted.circuit !== undefined && wanted.circuit !== job.circuit || mesh && type !== "case") refuse("another job for the circuit kit");
       const answer = await host.kit({ ...wanted, ...(mesh && { mesh: await take(mesh) }) });
       opened = true;

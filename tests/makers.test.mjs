@@ -147,12 +147,13 @@ test("what a loop page may not ask for ends the step, without another request", 
   for (const [name, type, message] of [
     ["the circuit kit in a game", "game", kit({ do: "contract", step: "circuit" })], ["the start of the kit", "circuit", kit({ do: "hello" })], ["the job of the other step", "circuit", kit({ do: "case", code: "x" })],
     ["a circuit that nobody wired", "circuit", kit({ do: "circuit", code: "x", circuit: "y" })], ["a model beside a circuit", "circuit", kit({ do: "circuit", code: "x" }, { mesh: { text: 0, length: 26 } })], ["a key that no job has", "circuit", kit({ do: "circuit", code: "x", path: "/etc/passwd" })],
+    ["a search for a case", "case", kit({ do: "parts", queries: ["motor"] })], ["too many searches", "circuit", kit({ do: "parts", queries: Array(9).fill("motor") })], ["a long search", "circuit", kit({ do: "parts", queries: ["x".repeat(61)] })], ["a search for something that is no text", "circuit", kit({ do: "parts", queries: [{}] })],
   ]) await t.test(name, async () => {
     const jobs = [], { error, asked } = await loop(asking(message), { type, kit: async (job) => { jobs.push(job); return {}; } });
     assert.match(error?.message ?? "no error", /^the loop page asked for what it may not have/);
     assert.deepEqual([jobs, asked.chats], [[], []]);
   });
-  assert.deepEqual([null, 0, 99].map((rounds) => chatLimit({ type: "circuit", rounds })), [9, 3, 17]);
+  assert.deepEqual([null, 0, 99].map((rounds) => chatLimit({ type: "circuit", rounds })), [14, 8, 22]);
   assert.deepEqual([null, 0, 99, -4].map((rounds) => chatLimit({ type: "game", rounds })), [7, 3, 17, 3]);
   assert.deepEqual([null, 0, 99].map((rounds) => chatLimit({ type: "draw2d", rounds })), [5, 3, 13]);
 });

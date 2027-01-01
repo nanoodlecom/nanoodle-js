@@ -425,7 +425,7 @@ Without `--json`, `inspect` prints a list for people.
 
 The same words are in `errors`, in `runError`, in the library's exceptions and in progress events. "Cost" says whether the failing step may have cost money. "Again" says what to do before you run it again.
 
-An entry of `circuit` or `case` in `errors` has the key `text` whenever the model had already written something, also after `timeout` and `cancelled`. It was paid for.
+An entry of `circuit` or `case` in `errors` has the key `text` whenever the model had already written something, be it only the list of what is asked for, also after `timeout` and `cancelled`. It was paid for.
 
 ### Before anything is sent
 
@@ -514,7 +514,7 @@ A warning does not stop `inspect`. The codes in the first row refuse a run.
 | `sound-reduced` | A sound was too large, so a [smaller copy](SPEC-engine.md#sounds-that-share-a-request) in mono went out, or was made. The message has the rates. |
 | `text-cut` | The parts of a [long text](SPEC-engine.md#a-long-text-to-speak) could not be joined, so only the first ones are read out. The message says how many characters that is. |
 | `parts-kept` | The run ended with [paid parts](SPEC-engine.md#paid-parts) of an unfinished step. The message names the folder. The same command with the same `--out` uses them. Only the command line has this one. |
-| `not-finished` | A `circuit` or `case` is done, but a check failed or could not be made. The message is the first line of its report. See [what that means](SPEC-engine.md#a-circuit-board-and-its-case). |
+| `not-finished` | A `circuit` or `case` is done, but a check failed or could not be made, something that was asked for is missing, or nobody compared it with the request. The message is the first line of its report. See [what that means](SPEC-engine.md#a-circuit-board-and-its-case). |
 | `download` | A file beside the main result, or one of several pictures, could not be collected. Its link is in `url`. The step still counts as done. |
 | `graph` | Another remark about the graph. |
 
@@ -526,7 +526,7 @@ The libraries call your function while a run works. Each event has a type, the s
 | --- | --- | --- |
 | `node-start` | A step begins. | — |
 | `node-progress` | A remark, such as a picture made smaller. Every warning of a step is one too. | `message` |
-| `node-live` | A step in which a model writes code is coming along. It may come several times a second. Optional: an executor that does not stream answers sends none. | `stage`: `write`, `look`, `repair`, `again` or `change`. When known: `usual` (seconds of the whole step, from and to), `round`, `rounds`, `passed`, `checks`, `thinking` (words), `lines`, `code` (the last few lines), `picture` with `label` |
+| `node-live` | A step in which a model writes code is coming along. It may come several times a second. Optional: an executor that does not stream answers sends none. | `stage`: `write`, `look`, `repair`, `again` or `change`, and for `circuit` and `case` also `plan` (the list of what is asked for) and `compare`. When known: `usual` (seconds of the whole step, from and to), `round`, `rounds`, `passed`, `checks`, `thinking` (words), `lines`, `code` (the last few lines), `picture` with `label` |
 | `node-run-id` | The provider accepted a job, or the step waits for one that an earlier run paid for. Store the id. | `runId` |
 | `poll` | A status check was answered. | `runId`, `status`, `elapsedMs`, `queuePosition` when known |
 | `prompt-trimmed` | A prompt was shortened. | `from`, `to`, `cap` |
