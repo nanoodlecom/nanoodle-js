@@ -26,6 +26,7 @@ Create each speaker once.
   const pilot = kitNetwork.voice(${name});
   pilot.say("You found " + count + " stars!"); // once on a game event after a key press or tap
 If you know a short line ahead of time, pilot.prepare("Ready?") can warm it up silently. Still call pilot.say("Ready?") on the event.
+For a repeated line, pilot.say("Time to go!", { take: 2 }) changes the reading while keeping the speaker. Pass the same take (1 to 4) to prepare and say.
 During drawing, pilot.word?.index highlights a spoken word (zero-based, numbers expanded). For a sprite mouth use pilot.viseme, e.g. "rest", "mbp", "aa". Both work while muted.
 Write short English lines. Trigger a real line in a playtest. For expression try pilot.say("We did it!", { delivery: "upbeat" }). Draw pilot.text as a legible caption while pilot.active. Call pilot.stop() on reset. New lines replace the same speaker’s previous line. Keep play working with sound off. Never wait for speech, speak every frame or use any other speech engine.`;
 }

@@ -3,7 +3,7 @@ import { base64ToBytes } from "../data-url.mjs";
 
 export function decodeLayers(data) {
   return data.map(([width, dilation, scale, bias, data]) => {
-    const bytes = base64ToBytes(data);
+    const bytes = data instanceof Uint8Array ? data : base64ToBytes(data);
     const q = new Int8Array(bytes.buffer, bytes.byteOffset, bytes.length),
       size = q.length / bias.length;
     // Unpack one output channel at a time. Avoid constructing an intermediate
