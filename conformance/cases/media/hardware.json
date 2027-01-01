@@ -2100,7 +2100,7 @@
         "role": "user",
         "content": {
          "$contains": [
-          "pins: line 6: nothing on this board hangs on D5 (key)",
+          "pins: line 6: nothing on this board hangs on D5",
           "every_pin: D4 is wired and never used"
          ]
         }
