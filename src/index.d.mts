@@ -162,6 +162,8 @@ export interface NodeError {
   message: string;
   /** The link that could not be collected, for the code "download". It may be signed, so no message holds it. */
   url?: string;
+  /** What a model wrote for a Circuit or Case that failed. It was paid for. */
+  text?: string;
   /** Set for x402 payments. Check it before paying again. */
   paymentId?: string;
   statusUrl?: string | null;
@@ -174,8 +176,8 @@ export interface NodeError {
 export interface GatedStep { nodeId: string; name: string; yes: number | null; message: string; skipped: string[] }
 export interface PromptTrim { nodeId: string; name: string; from: number; to: number; cap: number }
 /** `code` is "media-placeholder", "share-link-recovered", "input-dropped", "setting-dropped", "file-not-opened", "output-missing", "image-resized",
- * "audio-trimmed", "sound-reduced", "text-cut", "parts-kept", "qr-colors", "cycle", the code of a bad wire, or "download": a file beside the main result could not be collected. */
-export interface Warning { code: ErrorCode | "media-placeholder" | "share-link-recovered" | "input-dropped" | "setting-dropped" | "file-not-opened" | "output-missing" | "image-resized" | "audio-trimmed" | "sound-reduced" | "text-cut" | "parts-kept" | "qr-colors"; message: string; nodeId?: string;
+ * "audio-trimmed", "sound-reduced", "text-cut", "parts-kept", "qr-colors", "not-finished", "cycle", the code of a bad wire, or "download": a file beside the main result could not be collected. */
+export interface Warning { code: ErrorCode | "not-finished" | "media-placeholder" | "share-link-recovered" | "input-dropped" | "setting-dropped" | "file-not-opened" | "output-missing" | "image-resized" | "audio-trimmed" | "sound-reduced" | "text-cut" | "parts-kept" | "qr-colors"; message: string; nodeId?: string;
   /** The link of a file that was left out, for the code "download". It may be signed. */
   url?: string;
 }

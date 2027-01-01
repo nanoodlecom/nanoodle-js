@@ -13,7 +13,7 @@ import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, portIdx, soundPorts } from "./gra
 import { linkKind } from "./link-only.mjs";
 import { checkedLink } from "./public-link.mjs";
 import { avatarNeedsPortrait, checkRequirements, decideLimits, deliveredLists, deliveredPorts, meshSource, soundTooLong } from "./requirements.mjs";
-import { chosenOption, jsNumber, wholeNumber } from "./values.mjs";
+import { chosenOption, jsNumber, wholeNumber, wiredText } from "./values.mjs";
 import { checkInlineClip, clipType, isDataUrl, MEDIA_INLINE_MAX, requestTooLarge, soundFormat } from "./media.mjs";
 import {
   resizeCropImage, trimAudioToWav, extractAudioToWav,
@@ -57,6 +57,7 @@ import { gameNetwork } from "./game-network-settings.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
 import { GAME_NETWORKS, GAME_NETWORK_STEPS, SETTING_SPECS } from "./io-specs.mjs";
 import { DESIGN_STEPS } from "./atelier/settings.mjs";
+import { HARDWARE_STEPS } from "./hardware.mjs";
 import { make } from "./makers.mjs";
 import { runDirector } from "./motion-director.mjs";
 import { browserStills } from "./browser-media.mjs";
@@ -302,6 +303,7 @@ export function makerJob(type, n, inp, ctx) {
       ...(type === "lipsync3d" && { mode: n.fields.mode, take: n.fields.take, strength: n.fields.strength, expression: n.fields.expression, blink: n.fields.blink, dialogue: n.fields.dialogue, cues: n.fields.cues }),
       ...(type === "animated" && { clip: n.fields.clip, duration: n.fields.duration, loop: n.fields.loop }),
       ...(type === "moveset" && { moves: n.fields.moves, take: n.fields.take, speed: n.fields.speed }),
+      ...(HARDWARE_STEPS.includes(type) && filledText(inp.circuit) && { circuit: wiredText(inp.circuit) }),
       ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
     },
     host: {
@@ -317,6 +319,7 @@ export function makerJob(type, n, inp, ctx) {
       },
       stills: (url) => (canPlayInFrame() ? browserStills(url, { signal: ctx.signal }) : videoStills(url, { fetch: ctx.fetch, signal: ctx.signal })),
       open: async (three, size) => (ctx.playGame ? { play: ctx.playGame, close() {} } : openHost(ctx, type === "game" ? "game" : NODE_TYPES[type].title, three, size)),
+      kit: async (job) => (await headless(() => import("./circuit-kit.mjs"))).askKit(job, { signal: ctx.signal, step: NODE_TYPES[type].title }),
       chat: (messages, { repair, effort }, onText) => (repair ? ctx.chat(messages, GAME_REPAIR_MODEL, { temperature: 0, reasoning_effort: "none" }, onText)
         : ctx.chat(messages, model, { ...opts, ...(effort && { reasoning_effort: effort }) }, onText)),
       progress: (message) => ctx.progress?.(message),
@@ -331,6 +334,13 @@ export function makerJob(type, n, inp, ctx) {
 function runMaker(type, n, inp, ctx) {
   const { job, host } = makerJob(type, n, inp, ctx);
   return make(job, host);
+}
+
+/** Circuit and Case: a result that is not finished, or not fully checked, is also a warning of the run. */
+export function warnUnfinished(out, ctx) {
+  const [verdict] = out.report.split("\n");
+  if (!verdict.startsWith("finished")) noteChanged(ctx, "not-finished", verdict);
+  return out;
 }
 
 async function openHost(ctx, step, three, size) {
@@ -684,6 +694,8 @@ const STEPS = {
   facerig: (n, inp, ctx) => runMaker("facerig", n, inp, ctx),
   lipsync3d: (n, inp, ctx) => runMaker("lipsync3d", n, inp, ctx),
   animated: (n, inp, ctx) => runMaker("animated", n, inp, ctx),
+  circuit: async (n, inp, ctx) => warnUnfinished(await runMaker("circuit", n, inp, ctx), ctx),
+  case: async (n, inp, ctx) => warnUnfinished(await runMaker("case", n, inp, ctx), ctx),
 
   async motiondirector(n, inp, ctx) {
     const { prompt, plan, target } = n.fields;

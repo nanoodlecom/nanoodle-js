@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { abortReason } from "../../src/deadline.mjs";
 import { NanoodleError } from "../../src/errors.mjs";
+import { HARDWARE_STEPS } from "../../src/hardware.mjs";
 import { chatLimit, pickedEffort } from "../../src/makers.mjs";
 import { makerJob } from "../../src/nodes.mjs";
 import { Cdp, chromiumClosed, chromiumProfile, ENDS_WITH_US, findChromium, REMOVE_PROFILE, waitForDevTools } from "../../src/chromium.mjs";
@@ -18,14 +19,15 @@ const PIECE = 16 * 1024 * 1024, MOST_TEXT = 512 * 1024 * 1024;
 const MOST_MESSAGES = 100_000, HEAR_EVERY_MS = 200;
 
 const OUTPUTS = {
+  circuit: ["board", "schematic", "model", "files", "parts", "netlist", "circuit", "report"], case: ["model", "image", "files", "report"],
   artdirector: ["plan"],
   livingworlds: ["model", "image", "sheet", "map", "plan", "report"],
   spellforge: ["image", "sheet", "layout", "plan", "report"],
   game: ["game", "image", "map", "cast", "report"], draw2d: ["image", "sheet", "layout", "report"], build3d: ["model", "image", "sheet", "report"], animated: ["model", "image", "sheet", "report"],
   facerig: ["model", "image", "sheet", "controls", "report"], lipsync3d: ["model", "image", "sheet", "controls", "report", "audio", "cues"] };
-const FILE_OUTPUT = { audio: /^data:audio\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/]+=*$/, game: /^data:text\/html;base64,[A-Za-z0-9+/]+=*$/, model: /^data:model\/gltf-binary;base64,[A-Za-z0-9+/]+=*$/, image: /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/ };
+const FILE_OUTPUT = { audio: /^data:audio\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/]+=*$/, game: /^data:text\/html;base64,[A-Za-z0-9+/]+=*$/, files: /^data:application\/zip;base64,[A-Za-z0-9+/]+=*$/, model: /^data:model\/gltf-binary;base64,[A-Za-z0-9+/]+=*$/, image: /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/ };
 const METHODS = {
-  artdirector: [], livingworlds: ["palette", "preview"], spellforge: ["palette", "preview"],
+  circuit: [], case: [], artdirector: [], livingworlds: ["palette", "preview"], spellforge: ["palette", "preview"],
   game: ["info", "basics", "view", "play", "replay", "sheet", "survey"], draw2d: ["drawing", "survey"], build3d: ["sculpture", "survey"], animated: ["survey", "animate"], facerig: ["preview"], lipsync3d: ["decode", "preview"] };
 const LIVE = { stage: "string", round: "number", rounds: "number", passed: "number", checks: "number", thinking: "number", lines: "number", code: "string", picture: "string", label: "string" };
 
@@ -101,7 +103,7 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
   signal.throwIfAborted();
   const loop = await openLoop(html, signal);
   const given = new Set(), failures = new Map(), pages = new Map();
-  let plays, opened = false, chats = 0, chatting = false, messages = 0, working = 0;
+  let plays, opened = false, chats = 0, contracts = 0, checks = 0, chatting = false, messages = 0, working = 0;
 
   let fail;
   const broken = new Promise((_, reject) => { fail = reject; });
@@ -164,6 +166,13 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
       opened = true;
       return null;
     },
+    async kit({ job: wanted, mesh }) {
+      const fits = only(wanted, ["do", "step", "code", "circuit"]) && HARDWARE_STEPS.includes(type) && (wanted.do === "contract" ? wanted.step === type && ++contracts === 1 : wanted.do === type && typeof wanted.code === "string" && ++checks <= 2 * (limit + 1));
+      if (!fits || wanted.circuit !== undefined && wanted.circuit !== job.circuit || mesh && type !== "case") refuse("another job for the circuit kit");
+      const answer = await host.kit({ ...wanted, ...(mesh && { mesh: await take(mesh) }) });
+      opened = true;
+      return answer;
+    },
     async play({ page, method, args }) {
       if (!opened || !METHODS[type].includes(method) || !Array.isArray(args)) refuse("a play of another kind");
       const { play } = await plays;
@@ -198,7 +207,7 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
     catch (error) {
       if (error instanceof LoopError || signal.aborted) throw error;
       failures.set(id, error);
-      value = { error: { code: typeof error.code === "string" ? error.code : null, ...(kind === "play" && { message: String(error.message ?? error) }) } };
+      value = { error: { code: typeof error.code === "string" ? error.code : null, ...(["play", "kit"].includes(kind) && { message: String(error.message ?? error) }) } };
     } finally { working--; }
     await answer(id, value);
   };
@@ -206,16 +215,17 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
   const withWords = (text, before, most) => text.replace(new RegExp(`(${before})\\[\\[error (\\d+)\\]\\]$`), (all, start, id) => (failures.has(+id) ? start + String(failures.get(+id).message).slice(0, most) : all));
   const finish = async ({ outputs, error }) => {
     if (error) {
-      if (!only(error, ["message", "code", "from"]) || typeof error.message !== "string") refuse("an error of another shape");
+      if (!only(error, ["message", "code", "from", "text"]) || typeof error.message !== "string" || !["undefined", "string"].includes(typeof error.text)) refuse("an error of another shape");
       // The executor's own error knows more: a status, an address, a price. What it says is what the page says of it.
       const own = failures.get(error.from) ?? new NanoodleError("", typeof error.code === "string" ? { code: error.code } : {});
       own.message = withWords(error.message, "^");
+      if (error.text !== undefined) own.text = error.text;
       throw own;
     }
     const out = {};
     if (!only(outputs, OUTPUTS[type])) refuse("other outputs");
     for (const [port, value] of Object.entries(outputs)) {
-      if (["report", "layout", "controls", "cues", "plan"].includes(port) || (type === "livingworlds" && port === "map")) { if (typeof value !== "string") refuse("an output of another kind"); out[port] = withWords(value, "\nstopped early: ", 240); continue; }
+      if (["report", "layout", "controls", "cues", "plan", "parts", "netlist", "circuit"].includes(port) || (type === "livingworlds" && port === "map")) { if (typeof value !== "string") refuse("an output of another kind"); out[port] = withWords(value, "\nstopped early: ", 240); continue; }
       if (value === null) continue; // a picture that did not come out
       out[port] = await take(value);
       if (!(FILE_OUTPUT[port] ?? FILE_OUTPUT.image).test(out[port])) refuse("an output that is no file");

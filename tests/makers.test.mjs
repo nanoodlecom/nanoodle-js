@@ -49,7 +49,7 @@ test("the loop page asks for, says and makes what the direct call does, in every
   const dir = mkdtempSync(join(tmpdir(), "nanoodle-loop-")), log = join(dir, "log");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // The one that is left out changes a table of the module, which the page has a copy of.
-  const { code, said } = await node(["--import", "./tests/harness/loop-mode.mjs", "--test", "--test-skip-pattern=a marked model gets the effort", "tests/game.test.mjs", "tests/craft.test.mjs"], { LOOP_LOG: log });
+  const { code, said } = await node(["--import", "./tests/harness/loop-mode.mjs", "--test", "--test-skip-pattern=a marked model gets the effort", "tests/game.test.mjs", "tests/craft.test.mjs", "tests/hardware.test.mjs"], { LOOP_LOG: log });
   assert.equal(code, 0, said.slice(-6000));
   const steps = readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.ok(steps.every((step) => step.same));
@@ -143,6 +143,16 @@ test("what a loop page may not ask for ends the step, without another request", 
     assert.match(error?.message ?? "no error", /^the loop page asked for what it may not have/);
     assert.equal(asked.chats.length, chats);
   });
+  const kit = (job, change) => ({ type: "kit", job, id: 1, ...change });
+  for (const [name, type, message] of [
+    ["the circuit kit in a game", "game", kit({ do: "contract", step: "circuit" })], ["the start of the kit", "circuit", kit({ do: "hello" })], ["the job of the other step", "circuit", kit({ do: "case", code: "x" })],
+    ["a circuit that nobody wired", "circuit", kit({ do: "circuit", code: "x", circuit: "y" })], ["a model beside a circuit", "circuit", kit({ do: "circuit", code: "x" }, { mesh: { text: 0, length: 26 } })], ["a key that no job has", "circuit", kit({ do: "circuit", code: "x", path: "/etc/passwd" })],
+  ]) await t.test(name, async () => {
+    const jobs = [], { error, asked } = await loop(asking(message), { type, kit: async (job) => { jobs.push(job); return {}; } });
+    assert.match(error?.message ?? "no error", /^the loop page asked for what it may not have/);
+    assert.deepEqual([jobs, asked.chats], [[], []]);
+  });
+  assert.deepEqual([null, 0, 99].map((rounds) => chatLimit({ type: "circuit", rounds })), [9, 3, 17]);
   assert.deepEqual([null, 0, 99, -4].map((rounds) => chatLimit({ type: "game", rounds })), [7, 3, 17, 3]);
   assert.deepEqual([null, 0, 99].map((rounds) => chatLimit({ type: "draw2d", rounds })), [5, 3, 13]);
 });

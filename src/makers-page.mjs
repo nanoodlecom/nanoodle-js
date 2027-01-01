@@ -48,6 +48,10 @@ const host = {
     await ask({ type: "open", three, size });
     return { play, close() {} };
   },
+  async kit({ mesh, ...job }) {
+    const file = mesh && shelve(mesh);
+    try { return await ask({ type: "kit", job, ...(file && { mesh: file }) }); } finally { if (file) texts.delete(file.text); }
+  },
   chat: (messages, { repair, effort }, onText) => ask({ type: "chat", model: repair ? "repair" : "step", effort: effort || null, stream: !!onText, messages }, onText),
   progress: (message) => tell({ type: "progress", message }),
   live: (info) => tell({ type: "live", info }),
@@ -65,7 +69,7 @@ window.__makers = {
     make(job, host).then(
       (outputs) => tell({ type: "end", outputs: Object.fromEntries(Object.entries(outputs).map(([port, value]) => [port, /^data:/.test(value) ? shelve(value) : value])) }),
       (error) => {
-        const said = { message: String(error?.message ?? error), code: error?.code ?? null, from: error?.from ?? error?.cause?.from ?? null };
+        const said = { message: String(error?.message ?? error), code: error?.code ?? null, from: error?.from ?? error?.cause?.from ?? null, ...(typeof error?.text === "string" && { text: error.text }) };
         tell({ type: "end", error: said });
       });
   },

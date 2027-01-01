@@ -36,8 +36,8 @@ import { fillWiredSettings } from "./wired-settings.mjs";
 /** Steps in flight at once unless the caller says otherwise. The same in every executor. */
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
-/** The data inputs that carry strings (including Game network recipes), with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
-export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list|collision|effects|steering|voice)$/;
+/** The data inputs that carry strings (including Game network recipes and circuits), with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
+export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list|collision|effects|steering|voice|circuit)$/;
 /** The error for a value on such an input that is neither a link nor a file. `from`: the name of the step that brings it. */
 export const noFile = (port, from) => new NanoodleError(`the ${port} port needs a link to a file or the file itself, but ${from} gave something else`, { code: "invalid-input" });
 /** What a file has to be for a port that takes one: the first part of its type. */
@@ -59,7 +59,7 @@ export function mediaOutputKeys(node, out) {
     for (const k of Object.keys(out)) if (/^frame\d+$/.test(k)) add(k);
   } else {
     for (const p of NODE_TYPES[node.type]?.outputs || []) {
-      if (MEDIA_OUT_TYPES.has(p.type)) add(p.name);
+      if (MEDIA_OUT_TYPES.has(p.type) || (p.type === "document" && node.type !== "dupload")) add(p.name); // a document that came in is no result
     }
   }
   if (node.type === "model3d") {
@@ -710,7 +710,8 @@ class GraphRun {
     }
     const code = typeof e?.code === "string" ? { code: e.code } : {};
     // The lost link may be signed, so it is in no message.
-    const lost = code.code === "download" && typeof e.url === "string" ? { url: e.url } : {};
+    const lost = code.code === "download" && typeof e.url === "string" ? { url: e.url }
+      : ["empty-result", "media-failed"].includes(code.code) && typeof e.text === "string" ? { text: e.text } : {}; // what a model wrote and was paid for
     const error = { nodeId: n.id, name, ...code, ...lost, ...this.paymentReference(step, failure) };
     message += paymentAdvice(step.payments, e);
     rec.error = message;

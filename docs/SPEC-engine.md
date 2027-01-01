@@ -238,7 +238,7 @@ All paths are relative to the base URL, `https://nano-gpt.com` by default.
 
 | Steps | Request |
 | --- | --- |
-| `llm`, `vision`, `game`, `draw2d`, `build3d`, `animated`, `skeleton`, `facerig`, `motiondirector`, `artdirector` | `POST /api/v1/chat/completions` |
+| `llm`, `vision`, `game`, `draw2d`, `build3d`, `circuit`, `case`, `animated`, `skeleton`, `facerig`, `motiondirector`, `artdirector` | `POST /api/v1/chat/completions` |
 | `decide` | `POST /api/v1/decisions` |
 | `image`, `edit`, `inpaint` | `POST /v1/images/generations` |
 | `tvideo`, `ivideo`, `vedit`, `lipsync`, `model3d` | `POST /api/generate-video`, then `GET /api/video/status` |
@@ -505,7 +505,7 @@ A length, size, shape, frame rate, number of samples or token limit is empty whe
 | `llm` | `img1…` | — |
 | `decide` | `img1…` | [Refused](#decide) |
 | `edit` | `image`, `image2…`. Not with a model that has [a place for each picture](#pictures) | Left out, with the warning `input-dropped` |
-| `composite`, `game`, `draw2d`, `build3d`, `animated` | `image`, `image2…` | — |
+| `composite`, `game`, `draw2d`, `build3d`, `circuit`, `case`, `animated` | `image`, `image2…` | — |
 | `model3d` | `image`, `image2…` when the model takes several pictures and [names no sides](#what-a-3d-model-is-given) | Left out, with the warning `input-dropped` |
 | `tvideo`, `ivideo`, `vedit` | `ref1…`, `refvideo1…`, `refaudio1…`, `middle1…` | Left out, with the warning `input-dropped` |
 | `endpoint` | every one. It always gets a list, also when that holds one picture | — |
@@ -744,6 +744,47 @@ It ends when every check holds and the model has had one look at it, or after `r
 - `reasoningEffort` is `low` when it is not set, and `default` sends none.
 - `report` starts with `finished` or `not finished`.
 
+### A circuit board and its case
+
+`circuit` and `case` ask a chat model for code, as `build3d` does. `circuit` takes a description and optional sketches, schematics or photos, and gives a board that a factory can assemble. `case` takes that board and a description, and gives the printed parts around it.
+
+| Step | Output | What it is |
+| --- | --- | --- |
+| `circuit` | `board` | The board from above, a PNG. The main output |
+| | `schematic` | The schematic, a PNG |
+| | `model` | The board with its parts, a GLB file |
+| | `files` | What a factory needs, a ZIP archive: gerbers, parts list, placement, the code and the report |
+| | `parts` | The parts with order number, stock and price, as text |
+| | `netlist` | What is connected with what, as text |
+| | `circuit` | The whole circuit as JSON, for a `case` or for another `circuit` |
+| `case` | `model` | The finished thing with the board in it, a GLB file. The main output |
+| | `image` | The case whole, from the side, cut in half and taken apart, a PNG |
+| | `files` | What a printer needs, a ZIP archive: an STL file for each part, the code and the report |
+| both | `report` | How it ended, then every check with its reason |
+
+**The circuit kit** compiles, routes, checks and draws. It is a program of its own, outside this package, because it is large. `NANOODLE_CIRCUIT_KIT` names its folder or its `kit.mjs`. Without it the package `nanoodle-circuit-kit` is looked for beside this one. Before the run the kit is started once and asked whether it can work. When it is missing, speaks another version or cannot start its browser, the run ends with `missing-tool` and nothing is paid for.
+
+**Where the code of the model runs.** Never in the process of the executor. The executor starts the kit as a child process without any variable whose name looks like a key, hands it one line of JSON and reads one line back. The kit runs the code in a page of a Chromium with its sandbox on, without files and without addresses. Look at the answer as at any file from a stranger.
+
+1. The design: the kit's contract (what the code may use and what is checked), the prompt and the wired pictures. The answer is the code.
+2. The kit runs and checks it.
+3. A repair: the code, the report and, for a model that sees, pictures of the result. The answer is a diff, or `DONE`. The kit checks again. A result with a lower score is undone, and the next request says what it broke.
+4. When no check fails, the model compares the result with the request once. That counts as a repair.
+
+`rounds` is the largest number of repairs: 4 when it is not set, at most 8. 0 only designs. A change to a wired circuit has at least one. `reasoningEffort` is `low` when it is not set, and `default` sends none.
+
+- **Three ways to end.** The first line of `report` starts with `finished`, `NOT FULLY CHECKED` or `NOT FINISHED`. The last two are also a warning of the run with the code `not-finished`, and stand in the pictures.
+- **A check that failed**: the step is still `done` and shows what there is, but `files` is missing. A `case` around a circuit with a failed check has no `files` either.
+- **A check that could not be made is not a pass.** Its state is `null`, for example when the kit does not know the voltage range of a part. `files` is there, and the report names the check, for a person to make it.
+- The score is the number of checks that hold minus twice the number that failed. Between equal scores the newer one stays.
+- All checks are computed. None of them has measured a real board or a printed part. `finished` says that they hold, not that the thing works.
+- When the code gives no board or no body at all, the step fails with `media-failed`. An answer without code is `empty-result`. Both errors carry what the model wrote as `text`.
+- When the kit itself fails, the same job goes to it once more. Then the step fails with the code in `text`, or ends with the best result so far. No repair is paid for that nobody could check.
+- The port `circuit` takes the output of that name, or a saved one from a `text` step. Another output of a `circuit`, or the result of a step that asks a provider, is `invalid-target-port`. A text in the graph that is no circuit is `invalid-input` before the run. `files` can be saved but not wired.
+- `mesh` of `case` is the `model` of the `circuit`. With it the finished thing shows the real board. Without it, blocks of the same size.
+
+**What goes out.** The kit looks up parts at `jlcsearch.tscircuit.com` and their shapes at `easyeda.com`. These addresses get order numbers and search words that the model wrote, and nothing else of the run. Nothing is ordered.
+
 ### Game assets
 
 **Spell Forge and Living Worlds** run locally with embedded ParticleGAN weights. A network samples visual and motion parameters. Fixed drawing code turns the results into a model or a loop. A seed identifies a variation within a release. A new version of the weights can change the art.
@@ -970,6 +1011,8 @@ frames of a one-shot include both endpoints and the layout specifies `loop: fals
 
 ### The chat requests of Game, Draw 2D, Build 3D, Animated, Skeleton and Moveset
 
+Circuit and Case use the same form: one design, then for each round at most one repair and one request to the small model.
+
 The prompts, the checks and the repairs are the same code in every executor. nanoodle-js runs it directly. The others run it in a page of their own, `src/page-assets/makers`, which asks the executor for files, plays and chat answers. The README there has the protocol, and what the executor refuses.
 
 | Request | Model | Messages |
@@ -1097,7 +1140,7 @@ The provider opens some files itself, so these inputs take a public link and no 
 Which wires are sure to bring a file is known before the run. Such a run is refused before it starts:
 
 - An `upload`, `aupload`, `vupload` or `mupload` that holds a file, a texture recipe or a link to the user's own network. One that holds another link in the place of the file, or no file and a [`url`](SPEC-format.md#public-links), brings a link. A [known](#checks-before-a-run) text on a wire into the step counts like a saved value.
-- These steps always make a file: `trim`, `extractaudio`, `mixaudio`, `soundtrack`, `combine`, `transitionvideo`, `overlayvideo`, `vlettering`, `particles`, `animate2d`, `transitionimage`, `vframes`, `resize`, `mask`, `composite`, `lettering`, `qr`, `draw2d`, `build3d`, `animated`, `facerig`, `lipsync3d`, `game`, `render3d`, `slice-3d`, `sprite-stack-render`, `depthshift` and `videosound`.
+- These steps always make a file: `trim`, `extractaudio`, `mixaudio`, `soundtrack`, `combine`, `transitionvideo`, `overlayvideo`, `vlettering`, `particles`, `animate2d`, `transitionimage`, `vframes`, `resize`, `mask`, `composite`, `lettering`, `qr`, `draw2d`, `build3d`, `circuit`, `case`, `animated`, `facerig`, `lipsync3d`, `game`, `render3d`, `slice-3d`, `sprite-stack-render`, `depthshift` and `videosound`.
 - `trimvideo` hands on a link as it came when nothing has to be cut. It is sure to make a file when its `start` is known and 0.01 or more, or when its own clip is sure to be a file. The `start` is known when it is saved and no wire decides it, or when a [known](#checks-before-a-run) text does. An optional `text` that is blank decides nothing.
 - The port `image` of `decide` hands on one of its pictures: in the mode `pick` any of them, in the other modes the first by number that arrives. A picture is sure to arrive when its step is sure to run and to stop the run when it fails, unless the step can finish without it: `endpoint`, `vframes`, `render3d`, `game`, the pictures beside the model of `model3d`, and the `layers` of `edit` and `inpaint`. So the port is sure to bring a file when all pictures up to the first sure one are files. For a `pick`, and while a wire still has to say the mode, all have to be.
 - `tts` makes a file when its text is [known](#checks-before-a-run) before the run and goes out [in more than one part](#a-long-text-to-speak), because the sounds are joined here.
@@ -1599,7 +1642,7 @@ These are refused before anything is paid, because the result would lack a pictu
 
 A setting in `modelOpts` that the entry lists as `array` or `object` and that is still text has a mistake in its JSON. It is refused with `invalid-setting`.
 
-**The format.** When the `model` output is wired to the `model` port of a `render3d` or `slice-3d`, or to a `mesh` port of `game`, `build3d`, `animated`, `facerig`, `lipsync3d`, `skeleton` or `moveset`, the model is asked for as GLB, which those open. The setting is one whose key is `format`, ends in `_format` or is `target_formats`, and whose `options` have `glb` in any letter case. When they have no `glb` but `gltf`, and one of these steps is a `render3d` or `slice-3d`, which open that too, it is glTF instead. Its value now is the one in `modelOpts`, else the one in `supported_parameters.defaults`, else its own `default`. When there is one and it is another kind, a single choice becomes GLB or glTF, and it is added to a list. When a single choice was made in `modelOpts`, the warning `setting-dropped` tells so.
+**The format.** When the `model` output is wired to the `model` port of a `render3d` or `slice-3d`, or to a `mesh` port of `game`, `build3d`, `case`, `animated`, `facerig`, `lipsync3d`, `skeleton` or `moveset`, the model is asked for as GLB, which those open. The setting is one whose key is `format`, ends in `_format` or is `target_formats`, and whose `options` have `glb` in any letter case. When they have no `glb` but `gltf`, and one of these steps is a `render3d` or `slice-3d`, which open that too, it is glTF instead. Its value now is the one in `modelOpts`, else the one in `supported_parameters.defaults`, else its own `default`. When there is one and it is another kind, a single choice becomes GLB or glTF, and it is added to a list. When a single choice was made in `modelOpts`, the warning `setting-dropped` tells so.
 
 Some models make one kind of file whatever they are asked for: `meshy/print/multi-color` a 3MF, `tripo3d/splat` a SPLAT, `speridlabs/idol` a PLY, and `tripo3d/v2.5`, `tripo3d/h3.0`, `tripo3d/p2` and `tripo3d/convert` an FBX when `quad` in `modelOpts` is on. Their format is left as it is. When a next step cannot open that kind, the step runs all the same, because the file is still good to save, and gives the warning `file-not-opened` with the name of the first such step: `Quads make this an FBX file, which {step} can’t open. Turn quads off.` or `This model makes a 3MF file, which {step} can’t open. Pick another model.` `slice-3d` opens a PLY.
 
@@ -1847,6 +1890,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
 | `spellforge`, `livingworlds` | Sandboxed Chromium or Chrome. Living Worlds needs WebGL 2. |
 | `artdirector` | The JS executor can apply a Patchling edit directly. Python and Rust use the shared page in sandboxed Chromium or Chrome. |
 | `game`, `draw2d`, `build3d`, `animated`, `skeleton`, `localskeleton`, `moveset`, `facerig`, `lipsync3d` | Chromium or Chrome, with its sandbox. For a `game` with a video also `ffmpeg` and `ffprobe`. |
+| `circuit`, `case` | [The circuit kit](#a-circuit-board-and-its-case), which needs Chromium or Chrome with its sandbox |
 
 - Other formats need `ffmpeg` and `ffprobe` on `PATH`, version 4.4 or later. A step that finds them missing fails with `missing-tool`.
 - `NANOODLE_CHROME` selects the browser executable. An unusable explicit path gives `missing-tool`. Otherwise check `CHROME_PATH`, the installed Chrome on Linux, Playwright's folder and `PATH`. Linux may allow the installed browser’s sandbox while refusing a downloaded one. When a `qr` without a side of its own lacks Chromium, the message also names the `look` that does without: `plain`.
@@ -1869,7 +1913,7 @@ PNG pictures, PCM WAV sound of any length and matching MP4 clips (`combine` with
   | --- | --- |
   | `render3d` | GLB, glTF |
   | `slice-3d` | GLB, glTF, PLY |
-  | `game`, `build3d`, `animated`, `skeleton`, `localskeleton`, `moveset`, `facerig`, `lipsync3d` | GLB |
+  | `game`, `build3d`, `case`, `animated`, `skeleton`, `localskeleton`, `moveset`, `facerig`, `lipsync3d` | GLB |
   | `model3d` with `tripo3d/smart-segment/model` | GLB |
   | `model3d` with `tripo3d/smart-uv` | GLB, glTF, OBJ, STL |
   | `model3d` with `tripo3d/texture`, `tripo3d/convert`, `tripo3d/rig` or any `meshy/…` | GLB, glTF, FBX, OBJ, STL |

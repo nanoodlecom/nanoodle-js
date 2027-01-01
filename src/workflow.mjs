@@ -120,7 +120,7 @@ const CHECKED_LATER = {
     refaudio: ["tvideo", "ivideo", "vedit"], presenter_audio: ["tvideo", "vedit"], guest_audio: ["tvideo", "vedit"],
   },
   vupload: { video: ["trimvideo", "transitionvideo", "overlayvideo", "extractaudio", "vframes", "vlettering"], top: ["overlayvideo"], vid: ["game"] },
-  mupload: { mesh: ["skeleton", "localskeleton", "moveset", "game", "build3d", "animated", "facerig", "lipsync3d"] },
+  mupload: { mesh: ["skeleton", "localskeleton", "moveset", "game", "build3d", "animated", "facerig", "lipsync3d", "case"] },
 };
 
 /** Does this file only feed such steps? */
@@ -583,7 +583,7 @@ export class Workflow {
       const asFile = (l) => (TEXT_PORT.test(l.to.port) ? undefined : textOf(l)?.trim()); // a text where a file belongs
       const ports = new Map(wires.map((l) => [l.to.port, brings(l) && asFile(l) !== ""]));
       const heldBy = { split: textOf, compare: textOf, music: (l) => broughtTo(l.to.port, wires, textOf) }[n.type] ?? ((l) => heldMedia(l, byId, fields, pending));
-      const media = new Map(wires.map((l) => [l.to.port, heldBy(l)]));
+      const media = new Map(wires.map((l) => [l.to.port, l.to.port === "circuit" ? textOf(l) : heldBy(l)]));
       const svg = new Map(wires.map((l) => [l.to.port, svgFrom(l, byId, fields, pending)]).filter(([, from]) => from));
       const lists = new Map();
       for (const { from, to } of wires) {

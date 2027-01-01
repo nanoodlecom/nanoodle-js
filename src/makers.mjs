@@ -1,11 +1,11 @@
 /**
- * The shared runner for Game, Draw 2D, Build 3D, Animated, Face Rig and Lip Sync 3D, from their wired files to
+ * The shared runner for Game, Draw 2D, Build 3D, Animated, Face Rig, Lip Sync 3D, Circuit and Case, from their wired files to
  * their outputs. It needs neither Node nor a network, and runs nothing that a model wrote. What it wants from
  * outside it asks of a small host. In Node that is nodes.mjs. nanoodle-py and nanoodle-rs run this same file in
  * a page of its own and answer for the host there (makers-page.mjs, page-assets/makers/README.md).
  *
  * @typedef {object} Job
- * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"|"skeleton"|"localskeleton"|"moveset"|"artdirector"|"livingworlds"|"spellforge"} type
+ * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"|"skeleton"|"localskeleton"|"moveset"|"artdirector"|"livingworlds"|"spellforge"|"circuit"|"case"} type
  * @property {string} model the step's chat model
  * @property {string} prompt
  * @property {string} [clip] name for the new animation
@@ -24,6 +24,7 @@
  * @property {unknown} effort the setting reasoningEffort, as it stands in the step
  * @property {boolean} sees the model takes pictures
  * @property {Record<string, string>} [networks] Game's local recipes, keyed by input name
+ * @property {string} [circuit] the text on the circuit port of Circuit and Case
  * @property {string[]} ports the ports that bring something. `game` is also there for a game kept in the step
  *
  * @typedef {object} Host
@@ -31,6 +32,7 @@
  * @property {(port: string) => Promise<string|Array<string|{file:string,picture:string}>>} picture a model-ready copy. also keep the original if different
  * @property {(video: string) => Promise<object>} stills { width, height, seconds, sound, stills } of a data: URL
  * @property {(three: boolean, size: number) => Promise<{ play: Function, close: Function }>} open gets ready to play pages with files of so many characters, or fails before anything is paid for
+ * @property {(job: object) => Promise<object>} [kit] Circuit and Case: an answer of the circuit kit, a program of its own that runs what a model wrote
  * @property {(messages: object[], how: { repair: boolean, effort?: string }, onText?: Function) => Promise<string>} chat repair: ask the small model for repairs, not the step's own
  * @property {(message: string) => void} progress
  * @property {(info: object) => void} live
@@ -47,6 +49,7 @@ import { craft, craftFinished, craftReport, CRAFT_ROUNDS_MAX } from "./craft.mjs
 import { craftPage } from "./craft-kit.mjs";
 import { bytesToBase64, dataUrlBytes, isDataUrl } from "./data-url.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { design, hardwareVerdict, HARDWARE_ROUNDS_MAX, HARDWARE_STEPS } from "./hardware.mjs";
 import { makeFace } from "./face/maker.mjs";
 import { faceInterface } from "./face/sync.mjs";
 import { readNetworks } from "./game-network-settings.mjs";
@@ -55,7 +58,7 @@ import { GAME_FILES_MAX, gamePage, modelNames, unpackGame, videoNames } from "./
 import { describeModel, pictureReferences } from "./asset-references.mjs";
 import { previewSheet } from "./game-references.mjs";
 import { unpackGlb } from "./gltf-scene.mjs";
-import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS } from "./model-rules.mjs";
+import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS, HARDWARE_ROUNDS } from "./model-rules.mjs";
 import { writeNote } from "./png-note.mjs";
 import { savedDrawing, withDrawing } from "./saved-drawing.mjs";
 import { isUnset } from "./unset.mjs";
@@ -71,7 +74,7 @@ export function pickedEffort(value) {
 
 /** How many repairs or looks at most. A change needs one. */
 function roundsOf({ type, rounds }, changes) {
-  const [usual, most] = type === "game" ? [GAME_ROUNDS, GAME_ROUNDS_MAX] : [CRAFT_ROUNDS, CRAFT_ROUNDS_MAX];
+  const [usual, most] = type === "game" ? [GAME_ROUNDS, GAME_ROUNDS_MAX] : HARDWARE_STEPS.includes(type) ? [HARDWARE_ROUNDS, HARDWARE_ROUNDS_MAX] : [CRAFT_ROUNDS, CRAFT_ROUNDS_MAX];
   return rounds == null ? usual : Math.max(changes ? 1 : 0, Math.min(most, Math.trunc(rounds)));
 }
 
@@ -273,6 +276,21 @@ async function makeCraft(job, host) {
   } finally { hush(); await close(); }
 }
 
+/** Circuit and Case (hardware.mjs). A result with a failed check comes with pictures that say so, and without files to order or print from. */
+async function makeHardware(job, host) {
+  const { type, prompt, sees, ports, circuit } = job;
+  const pictures = (await all(portsOf(job, "image"), host.picture)).map((p) => p.picture ?? p);
+  const [mesh] = type === "case" && ports.includes("mesh") ? await meshes(["mesh"], host) : [];
+  const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort), { live, hush } = liveOf(host);
+  try {
+    const { result, stopped } = await design({
+      kind: type, brief: prompt, circuit, pictures, mesh: mesh?.url, sees, signal: host.signal, progress: host.progress, live, kit: host.kit, rounds: roundsOf(job, type === "circuit" && !!circuit),
+      chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
+    });
+    return { ...result.outputs, report: hardwareVerdict(result, type) + "\n\n" + result.report.trim() + (stopped ? "\nstopped early: " + stopped : "") };
+  } finally { hush(); }
+}
+
 async function makeAnimation(job, host) {
   const settings = animationSettings(job);
   if (!job.ports.includes("mesh") || !job.prompt?.trim())
@@ -301,6 +319,8 @@ export function make(job, host) {
     case "moveset": return makeHumanoid(job, host);
     case "game": return makeGame(job, host);
     case "animated": return makeAnimation(job, host);
+    case "circuit":
+    case "case": return makeHardware(job, host);
     case "facerig":
     case "lipsync3d": return makeFace(job, host);
     default: return makeCraft(job, host);

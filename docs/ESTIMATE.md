@@ -131,6 +131,8 @@ It is a guess when a wire sets the `duration`, `model`, `modelOpts`, one of its 
 **Face Rig** forecasts one placement edit using the token counts for inspecting a Build 3D result.
 The provider's recorded usage determines the final cost. **Lip Sync 3D** runs locally and costs zero.
 
+**Circuit** and **Case** each forecast one design, one repair and one comparison with the request, fewer with a lower `rounds`. The sizes of the requests are those of one recorded example. How much a model thinks is a guess, and no paid run was measured. With an effort other than `low` the answers count six times, as for a 3D model. A run can need up to `rounds` repairs, so it can cost more. The circuit kit is free.
+
 **Animated** forecasts one edit at the same rates as a change to an existing Build 3D model.
 It can spend more on a rejected edit, up to `rounds` further calls to the same chat model.
 No repair call is needed for a valid first edit.

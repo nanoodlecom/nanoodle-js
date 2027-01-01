@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+/**
+ * A stand-in for the circuit kit, for the Circuit and Case steps: the same questions and answers without an engine. It
+ * runs nothing of the code it gets. A comment in the code says how a check ends:
+ *
+ *   // leds: false D1 has no resistor        // voltages: null the range of U1 is not known        // no board
+ *
+ * KIT_MODE: "old" speaks another version, "broken" cannot start a browser, "crash" ends without an answer to a design,
+ * "slow" never answers one. KIT_LOG: a file that gets a line for every job.
+ */
+import { appendFileSync } from "node:fs";
+import { crc32, deflateSync } from "node:zlib";
+
+const { KIT_MODE: mode, KIT_LOG: log } = process.env;
+const chunk = (type, body) => { const b = Buffer.concat([Buffer.from(type), body]), out = Buffer.alloc(b.length + 8); out.writeUInt32BE(body.length); b.copy(out, 4); out.writeUInt32BE(crc32(b), b.length + 4); return out; };
+/** A picture of one color, so that a test can tell them apart. */
+function png(width, height, color) {
+  const head = Buffer.alloc(13); head.writeUInt32BE(width); head.writeUInt32BE(height, 4); head.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, Buffer.from(color, "hex"))]);
+  return "data:image/png;base64," + Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", deflateSync(Buffer.concat(Array(height).fill(row)))), chunk("IEND", Buffer.alloc(0))]).toString("base64");
+}
+function glb(name) {
+  const json = Buffer.from(JSON.stringify({ asset: { version: "2.0", generator: name } }).padEnd(64)), head = Buffer.alloc(20);
+  head.write("glTF", "latin1"); head.writeUInt32LE(2, 4); head.writeUInt32LE(20 + json.length, 8); head.writeUInt32LE(json.length, 12); head.write("JSON", 16, "latin1");
+  return "data:model/gltf-binary;base64," + Buffer.concat([head, json]).toString("base64");
+}
+/** An archive with nothing in it is the smallest valid one. */
+const ZIP = "data:application/zip;base64," + Buffer.from("PK\x05\x06".padEnd(22, "\0"), "latin1").toString("base64");
+
+function judge(code, names) {
+  const checks = Object.fromEntries(names.map((name) => [name, { ok: true, why: "fine" }]));
+  for (const [, name, ok, why] of code.matchAll(/\/\/ (\w+): (false|null) ?(.*)/g)) checks[name] = { ok: JSON.parse(ok), why };
+  return checks;
+}
+const reportOf = (checks) => Object.entries(checks).map(([name, { ok, why }]) => `${ok ? "ok" : ok === false ? "FAILED" : "NOT CHECKED"} ${name}: ${why}`).join("\n") + "\n";
+
+const JOBS = {
+  hello: () => ({}),
+  contract: ({ step, circuit }) => ({ text: step === "case" ? `CONTRACT OF A CASE, board ${JSON.parse(circuit).board.width} mm wide` : "CONTRACT OF A CIRCUIT" }),
+  circuit({ code }) {
+    const gone = /\/\/ no board/.test(code), checks = gone ? { compiles: { ok: false, why: "the code has no board" } } : judge(code, ["compiles", "leds", "voltages"]);
+    const states = Object.values(checks).map(({ ok }) => ok), failed = states.includes(false);
+    const board = { width: 20, height: 10, thickness: 1.6, holes: [], components: [] };
+    return { ok: states.every((ok) => ok === true), checks, report: reportOf(checks), outputs: gone ? {} : {
+      board: png(40, 20, failed ? "aa2222" : "116644"), schematic: png(30, 20, "eeeeee"), model: glb("board"), ...(!failed && { files: ZIP }), parts: "1 x LED | D1 | 15 in stock | $0.0218 each\n", netlist: "NETS\nGND D1.cathode\n",
+      circuit: JSON.stringify({ format: "nanoodle-circuit/1", status: failed ? "failed" : states.includes(null) ? "not fully checked" : "passed", failed: [], notChecked: [], code, board, parts: [], nets: [] }) } };
+  },
+  case({ code, circuit, mesh }) {
+    const { status } = JSON.parse(circuit), checks = judge(code, ["runs", "walls"]);
+    if (status !== "passed") checks.circuit = { ok: status === "failed" ? false : null, why: "the board inside is not finished" };
+    const states = Object.values(checks).map(({ ok }) => ok);
+    return { ok: states.every((ok) => ok === true), checks, report: reportOf(checks), outputs: { model: glb(mesh ? "case with its board" : "case with a block"), image: png(40, 30, "ddccaa"), ...(!states.includes(false) && { files: ZIP }) } };
+  },
+};
+
+let text = "";
+for await (const chunk of process.stdin.setEncoding("utf8")) { text += chunk; if (chunk.includes("\n")) break; }
+const job = JSON.parse(text), design = ["circuit", "case"].includes(job.do);
+if (log) appendFileSync(log, JSON.stringify({ do: job.do, code: job.code, pid: process.pid, env: Object.keys(process.env).filter((name) => /key|token|secret/i.test(name)) }) + "\n");
+if (design && mode === "crash") { console.error("out of memory"); process.exit(3); }
+if (design && mode === "slow") { setInterval(() => {}, 1000); await new Promise(() => {}); }
+const answer = mode === "broken" ? { error: { code: "missing-tool", message: "Chromium could not start its sandbox on this computer" } } : JOBS[job.do](job);
+process.stdout.write(JSON.stringify({ api: mode === "old" ? 0 : 1, version: "0.0.0", ...answer }) + "\n", () => process.exit(answer.error ? 1 : 0));

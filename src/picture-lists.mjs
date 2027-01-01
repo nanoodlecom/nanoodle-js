@@ -8,7 +8,7 @@ import { inAnyOrder } from "./model3d-request.mjs";
 import { IMG_INPUT_ROLES, ruleFor } from "./model-rules.mjs";
 
 /** The steps that work with every picture that comes, and their ports for them. */
-const TAKES_ALL = { edit: EDIT_IMG_RE, composite: EDIT_IMG_RE, game: EDIT_IMG_RE, draw2d: EDIT_IMG_RE, build3d: EDIT_IMG_RE, animated: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
+const TAKES_ALL = { edit: EDIT_IMG_RE, composite: EDIT_IMG_RE, game: EDIT_IMG_RE, draw2d: EDIT_IMG_RE, build3d: EDIT_IMG_RE, animated: EDIT_IMG_RE, circuit: EDIT_IMG_RE, case: EDIT_IMG_RE, llm: IMG_PORT_RE, decide: IMG_PORT_RE };
 /** The extra inputs of a video step that go out as one list. A keyframe is a single picture with its time. */
 const VIDEO_LIST_RE = /^(?:ref|refvideo|refaudio|middle)\d*$/;
 

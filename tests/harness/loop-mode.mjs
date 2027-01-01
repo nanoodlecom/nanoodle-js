@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { make } from "../../src/makers.mjs";
-import { makerJob, RUNNERS } from "../../src/nodes.mjs";
+import { makerJob, RUNNERS, warnUnfinished } from "../../src/nodes.mjs";
 import { runInLoop } from "./loop-page.mjs";
 
 const hash = (value) => createHash("sha256").update(typeof value === "string" ? value : JSON.stringify(value) ?? "nothing").digest("hex").slice(0, 16);
@@ -24,6 +24,7 @@ function traced(host, answer) {
       const plays = await ask("browsers", `browser ${three} ${size}`, () => host.open(three, size));
       return { close: () => plays.close(), play: (html, method, args) => ask("plays", `play ${hash(html)} ${method} ${hash(args)}`, () => plays.play(html, method, args)) };
     },
+    kit: (job) => ask("plays", `kit ${hash(job)}`, () => host.kit(job)),
     chat: (messages, how, onText) => ask("chats", `chat ${how.repair ? "repair" : "step"} ${how.effort || "-"} ${onText ? "streamed" : "whole"} ${hash(messages)}`, () => host.chat(messages, how, onText)),
     progress(message) { trace.remarks.push(message); host.progress(message); },
     live(info) { if (trace.stages.at(-1) !== info.stage) trace.stages.push(info.stage); host.live(info); },
@@ -58,3 +59,4 @@ async function runBoth(type, n, inp, ctx) {
 }
 
 for (const type of ["game", "draw2d", "build3d", "animated", "facerig", "lipsync3d", "artdirector", "spellforge", "livingworlds"]) RUNNERS[type] = (n, inp, ctx) => runBoth(type, n, inp, ctx);
+for (const type of ["circuit", "case"]) RUNNERS[type] = async (n, inp, ctx) => warnUnfinished(await runBoth(type, n, inp, ctx), ctx);
