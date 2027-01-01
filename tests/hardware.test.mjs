@@ -8,7 +8,7 @@ import { estimateGraphCost, Workflow } from "../src/index.mjs";
 import { readCircuit } from "../src/circuit-text.mjs";
 import { askKit } from "../src/circuit-kit.mjs";
 import { NODE_TYPES } from "../src/graph.mjs";
-import { hardwareCodeOf, hardwareVerdict, pointsOf } from "../src/hardware.mjs";
+import { hardwareCodeOf, hardwareVerdict, measured, pointsOf, sizeOf } from "../src/hardware.mjs";
 import { liveLine } from "../src/live-panel.mjs";
 import { cliFolder, runCli } from "./harness/cli.mjs";
 import { mockOpts, PNG_DATA_URL, startMockServer } from "./harness/mock-server.mjs";
@@ -326,6 +326,33 @@ test("the case has a list of its own, knows where things sit and what the thing 
   const { compared: _, ...silent } = JSON.parse(result.nodes.lamp.out.circuit);
   const saved = await runWith(t, { nodes: [{ id: "saved", type: "text", fields: { text: JSON.stringify(silent) } }, graph.nodes[1]], links: [wire("saved.text", "box.circuit")], plans: [round], answers: [fenced(CASE)], looks: [found("there", "there")] });
   assert.match(saved.result.nodes.box.out.report, /^NOT COMPARED: [^\n]*the board inside was not compared/);
+});
+
+test("the size of the thing is measured: a flat board for a slim pillar is not as asked, whatever the model says of it", async (t) => {
+  const plan = (...size) => JSON.stringify({ asked: ["a pillar"], size: { w: size[0], d: size[1], h: size[2], round: true } }), wide = board().replace('width="20mm" height="10mm"', 'width="46mm" height="72mm"');
+  const graph = { nodes: [step("lamp", "circuit", { rounds: 1 }), step("box", "case", { rounds: 1 })], links: [wire("lamp.circuit", "box.circuit")] }, puck = CASE + "// size: 92 93 66\n", drum = CASE + "// size: 167 168 115\n";
+  const slim = diffOf("circuit.tsx", '  <board width="46mm" height="72mm">', '  <board width="40mm" height="40mm">');
+  const good = await runWith(t, { ...graph, plans: [plan(76, 76, 120), plan(200, 200, 30)], answers: [fenced(wide), slim, fenced(puck), diffOf("case.js", "// size: 92 93 66", "// size: 78 78 125")] });
+  assert.match(good.texts[0], /HOW LARGE\\nThe finished object is about 76 x 76 x 120 mm[^"]*lies flat in it[^"]*at most 66 mm across and round/);
+  assert.match(good.texts[1], /is missing:\\n- the board lies flat in the finished object, so it is at most 66 mm across and round: measured: 46 x 72 mm/);
+  assert.match(good.texts[2], /The finished object is about 76 x 76 x 120 mm/, "the case takes over the size that its board was made for");
+  for (const name of ["lamp", "box"]) assert.match(good.result.nodes[name].out.report, /^finished: /);
+  assert.match(good.result.nodes.box.out.report, /- the object is about 76 x 76 x 120 mm large \(wide, deep, high\): measured: 78 x 78 x 125 mm/);
+
+  const bad = await runWith(t, { ...graph, plans: [plan(76, 76, 120), plan(90, 90, 130)], answers: [fenced(wide), "DONE", fenced(drum), "DONE"] });
+  assert.match(bad.result.nodes.lamp.out.report, /^NOT AS ASKED: 1 point that was asked for is missing \(the board lies flat/);
+  assert.match(bad.result.nodes.box.out.report, /^NOT AS ASKED: 2 points[^\n]*the object is about 90 x 90 x 130 mm large/, "a board that does not fit says nothing about the size of its case");
+  const silent = await runWith(t, { ...graph, plans: [plan(76, 76, 120)], answers: [fenced(board()), fenced(CASE)], looks: ["no idea"] });
+  assert.match(silent.result.nodes.lamp.out.report, /^NOT COMPARED: /, "what is measured is no comparison");
+});
+
+test("a size is only judged when there is one, and a place for the board is measured around its middle", () => {
+  for (const no of [undefined, null, "75", { w: 75, d: 75 }, { w: 5, d: 75, h: 90 }, { w: 75, d: 75, h: 1e9 }]) assert.equal(sizeOf(no), null);
+  const circuit = (width, height, outline) => ({ outputs: { circuit: JSON.stringify({ format: "nanoodle-circuit/1", code: "", board: { width, height, outline } }) } });
+  const square = [[-25, -25], [25, -25], [25, 25], [-25, 25]], state = (size, result, kind = "circuit") => measured(kind, sizeOf(size), result).map((p) => p.state).join();
+  assert.equal(state({ w: 70, d: 70, h: 90 }, circuit(50, 50, square)), "there"); assert.equal(state({ w: 70, d: 70, h: 90, round: true }, circuit(50, 50, square)), "missing");
+  assert.equal(state({ w: 40, d: 90, h: 20 }, circuit(75, 28)), "there", "it may lie the other way round"); assert.equal(state(null, circuit(900, 900)), "");
+  assert.equal(state({ w: 80, d: 80, h: 120 }, {}, "case"), "", "an older kit does not say how large a case is"); assert.equal(state({ w: 80, d: 80, h: 120 }, { size: [110, 110, 90] }, "case"), "missing", "not of another shape");
 });
 
 test("a list that was paid for goes along with the error when no design follows", async (t) => {

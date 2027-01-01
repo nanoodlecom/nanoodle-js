@@ -5,7 +5,8 @@
  *
  *   // leds: false D1 has no resistor        // voltages: null the range of U1 is not known        // no board
  *
- * It counts the parts of a board by their tags. With "// too much for the kit" it ends without an answer, as with KIT_MODE "crash".
+ * It counts the parts of a board by their tags, and takes its size from them. A case says its own: // size: 90 90 30
+ * With "// too much for the kit" it ends without an answer, as with KIT_MODE "crash".
  *
  * KIT_MODE: "offline" does not reach the parts search, "no-parts" ends when it is asked for parts, "old" speaks another version, "broken" cannot start a browser, "flat" has one that cannot draw a case, "crash" ends without an answer to a design,
  * "slow" never answers one. KIT_LOG: a file that gets a line for every job.
@@ -55,7 +56,7 @@ const JOBS = {
   circuit({ code }) {
     const gone = /\/\/ no board/.test(code), checks = gone ? { compiles: { ok: false, why: "the code has no board" } } : judge(code, ["compiles", "leds", "voltages"]);
     const states = Object.values(checks).map(({ ok }) => ok), failed = states.includes(false);
-    const board = { width: 20, height: 10, thickness: 1.6, holes: [], components: PARTS.map(({ ref }, i) => ({ ref, x: [3, 6, -5][i], y: [4, 4, 0][i], rotation: 0, side: "top", w: 2, h: 1, tall: 1 })) };
+    const [width, height] = /width="(\d+)mm" height="(\d+)mm"/.exec(code)?.slice(1).map(Number) ?? [20, 10], board = { width, height, thickness: 1.6, holes: [], components: PARTS.map(({ ref }, i) => ({ ref, x: [3, 6, -5][i], y: [4, 4, 0][i], rotation: 0, side: "top", w: 2, h: 1, tall: 1 })) };
     return { ok: states.every((ok) => ok === true), checks, ...(!gone && { counts: countsOf(code) }), report: reportOf(checks), outputs: gone ? {} : {
       board: png(40, 20, failed ? "aa2222" : "116644"), schematic: png(30, 20, "eeeeee"), model: glb("board"), ...(!failed && { files: ZIP }), parts: "1 x LED | D1 | 15 in stock | $0.0218 each\n", netlist: "NETS\nGND D1.cathode\n",
       circuit: JSON.stringify({ format: "nanoodle-circuit/1", status: failed ? "failed" : states.includes(null) ? "not fully checked" : "passed", failed: [], notChecked: [], code, board, parts: PARTS, nets: NETS }) } };
@@ -64,7 +65,8 @@ const JOBS = {
     const { status } = JSON.parse(circuit), checks = judge(code, ["runs", "walls"]);
     if (status !== "passed") checks.circuit = { ok: status === "failed" ? false : null, why: "the board inside is not finished" };
     const states = Object.values(checks).map(({ ok }) => ok);
-    return { ok: states.every((ok) => ok === true), checks, report: reportOf(checks), outputs: { model: glb(mesh ? "case with its board" : "case with a block"), image: png(40, 30, "ddccaa"), ...(!states.includes(false) && { files: ZIP }) } };
+    const size = /\/\/ size: (\d+) (\d+) (\d+)/.exec(code)?.slice(1).map(Number);
+    return { ok: states.every((ok) => ok === true), checks, report: reportOf(checks), ...(size && { size }), outputs: { model: glb(mesh ? "case with its board" : "case with a block"), image: png(40, 30, "ddccaa"), ...(!states.includes(false) && { files: ZIP }) } };
   },
 };
 

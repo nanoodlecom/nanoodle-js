@@ -30,7 +30,7 @@ const KINDS = {
     points: `Take what the board can show: parts with their number and values, what is switched together and what by itself, what is wired to what, how it gets its power, where things have to sit for the finished object, and how a person puts it together. Examples from other things: "6 lights in a ring", "4 motors, each with its own plug", "the display at the upper edge, free of other parts", "runs from a 9 V battery", "goes together without soldering".`,
     build: `You are an electronics engineer. You design small boards that a factory can assemble and that a beginner can finish at home. Plan first: what the thing has to do, which parts do it, which pin of the controller does what, what each part may take, and where lights, buttons, sensors and plugs have to sit for the finished object. Choose common parts. Then write the code.`,
     wired: "They show what to build: a sketch, a schematic or a photo. Build a circuit that is drawn there as it is drawn, with its parts, values and connections. Where it is open or cannot be read, take the usual solution and say so in a comment.",
-    judge: "Count the parts in the list of parts. The netlist says what is switched together and what is wired to what, the picture of the board and the code say where things sit. What plugs in needs no soldering, and a module whose pins come loose does.",
+    judge: "There is no program yet: for what only a program can do, judge whether the parts and wires that it needs are there. Count the parts in the list of parts. The netlist says what is switched together and what is wired to what, the picture of the board and the code say where things sit. What plugs in needs no soldering, and a module whose pins come loose does.",
     none: "There are no files for the factory", before: "before you order it", made: "no board was built or tested",
   },
   case: {
@@ -94,7 +94,7 @@ export function pointsOf(reply, asked) {
 const withState = (points, state) => (points ?? []).filter((p) => p.state === state);
 const missingOf = (points) => withState(points, "missing");
 /** An answer that says nothing about any point was no comparison. */
-const isCompared = (points) => !!points?.some((p) => p.state !== "cannot tell");
+const isCompared = (points) => !!points?.some((p) => p.state !== "cannot tell" && !p.measured);
 const unsaidIn = (points) => points.filter((p) => p.why === UNSAID).length;
 const named = (points) => points.map(({ what, why }) => `- ${what}${why ? ": " + why : ""}`).join("\n");
 
@@ -114,6 +114,40 @@ function takenAway(before, after, asked) {
 const fewerOf = (list, mark = "; ") => list.map((f) => `${f.kind}: ${f.before} before, ${f.now} now`).join(mark);
 /** Lights, buttons and chips that a repair did without. That nothing is missing now is only the word of the model that took them away. */
 const goneFrom = (less) => less.filter((f) => !f.word);
+
+/** What a wall and a little room beside the board take away from the outside of an object, both sides together. */
+const WALLS = 10;
+/** How large the finished object is, in mm, as a plan or the text of a circuit says it. → { w, d, h, round } or null */
+export function sizeOf(said) {
+  const [w, d, h] = ["w", "d", "h"].map((key) => Math.round(Number(said?.[key])));
+  return [w, d, h].every((v) => v >= 15 && v <= 1000) ? { w, d, h, round: said.round === true } : null;
+}
+const across = ({ w, d, round }) => (round ? `${Math.min(w, d)} mm across and round` : `${w} x ${d} mm`);
+const roomIn = (size) => ({ ...size, w: size.w - WALLS, d: size.d - WALLS });
+/** How far a board reaches: its two sides, or for a round place the circle around its middle. */
+function reachOf({ width, height, outline }, round) {
+  if (!round || !Array.isArray(outline) || !outline.length) return round ? [Math.hypot(width, height)] : [width, height].sort((a, b) => a - b);
+  const middle = [0, 1].map((i) => { const all = outline.map((p) => p[i]); return (Math.min(...all) + Math.max(...all)) / 2; });
+  return [2 * Math.max(...outline.map((p) => Math.hypot(p[0] - middle[0], p[1] - middle[1])))];
+}
+const fitsIn = (board, size) => { const room = roomIn(size), most = size.round ? [Math.min(room.w, room.d)] : [room.w, room.d].sort((a, b) => a - b); return reachOf(board, size.round).every((v, i) => v <= most[i] + 2); };
+/**
+ * Whether the result has the size that the object needs. This is measured and not asked: a model that made a wide drum for a slim
+ * pillar calls it a pillar. A board has to fit flat. A case may be somewhat larger or smaller than planned, but not of another shape.
+ */
+export function measured(kind, size, result) {
+  const point = (what, ok, why) => [{ what, state: ok ? "there" : "missing", why, measured: true }];
+  if (!size) return [];
+  if (kind === "circuit") {
+    const board = readCircuit(result.outputs.circuit)?.board;
+    return board ? point(`the board lies flat in the finished object, so it is at most ${across(roomIn(size))}`, fitsIn(board, size), `measured: ${Math.round(board.width)} x ${Math.round(board.height)} mm`) : [];
+  }
+  const is = result.size;
+  if (!Array.isArray(is) || is.length !== 3 || !is.every((v) => v > 0)) return [];
+  const slim = ([w, d, h]) => h / Math.max(w, d), plan = [size.w, size.d, size.h], sides = (v) => [...v.slice(0, 2)].sort((a, b) => a - b).concat(v[2]), ratio = (a, b) => Math.max(a / b, b / a);
+  const ok = sides(is).every((v, i) => ratio(v, sides(plan)[i]) <= 1.5) && ratio(slim(is), slim(plan)) <= 1.4;
+  return point(`the object is about ${plan.join(" x ")} mm large (wide, deep, high)`, ok, `measured: ${is.map(Math.round).join(" x ")} mm`);
+}
 
 /** The parts in the table of the kit's contract. The plan needs to know them, and nothing else of the contract. */
 const atHand = (contract) => [...contract.matchAll(/^\|\s*([^|\n]+?)\s*\|\s*C\d+\s*\|/gm)].map(([, what]) => what);
@@ -214,18 +248,21 @@ export async function design({ kind, brief, circuit, pictures = [], mesh, sees =
   const changing = !!code, before = line(wired?.request, 4000), places = kind === "case" ? placesOf(wired) : "";
   const inside = kind === "case" ? { missing: lines(wired.missing, MOST_POINTS, POINT_LENGTH), compared: wired.compared === true } : {}; // what the text does not say, nobody did
   const request = (changing ? `${before && `The circuit is there already. It was made for this request:\n${before}\n\n`}Keep it as it is, except for this change:\n${brief}` : brief)
-    + (kind === "case" && before && !line(brief, 4000).includes(before) ? `\n\nWHAT THE FINISHED THING DOES, as it was said for its circuit\n${before}` : "") + (places && `\n\nWHERE THINGS SIT ON THE BOARD, in mm from its middle. x is right, y is away from you\n${places}`);
+    + (kind === "case" && before && !line(brief, 4000).includes(before) ? `\n\nWHAT THE FINISHED THING DOES, as it was said for its circuit\n${before}` : "") + (places && `\n\nWHERE THINGS SIT ON THE BOARD, in mm from its middle. x is right, y is away from you. The board is ${Math.round(wired.board.width)} x ${Math.round(wired.board.height)} mm and lies flat\n${places}`);
   const shown = (words) => (pictures.length ? `\n\nPICTURES\n${pictures.length === 1 ? "One picture comes" : pictures.length + " pictures come"} with the request.${words}` : "");
 
   progress("listing what is asked for…"); live.stage("plan");
   const remarks = [], hand = kind === "circuit" ? atHand(contract) : [];
   const plan = jsonIn(await question(`${k.plan} Reply with one JSON object and nothing else:
-{"asked": ["..."]${kind === "circuit" ? `, "search": ["..."]` : ""}}
+{"asked": ["..."], "size": {"w": 75, "d": 75, "h": 110, "round": true}${kind === "circuit" ? `, "search": ["..."]` : ""}}
 
-asked: up to ${POINTS} short points that the request and its pictures ask for, each of them something that a person can tick off on the finished ${k.what}, with the counts and values that are asked for or drawn. ${k.points} Add nothing that nobody asked for. In English.${kind === "circuit" ? `
+asked: up to ${POINTS} short points that the request and its pictures ask for, each of them something that a person can tick off on the finished ${k.what}, with the counts and values that are asked for or drawn. ${k.points} Add nothing that nobody asked for. In English.
+
+size: how wide, deep and high the finished object is on the outside, in mm, as it stands on the table and with all that sticks out at its top. round: seen from above it is round. Take it from the request and its pictures, or from things of its kind, and keep their proportions. ${kind === "circuit" ? "A case is printed around the board, and the board lies flat in it, so leave room for the parts: a module in its sockets takes 18 x 21 mm. null when only a board is asked for, or when the board does not sit inside the object." : "The board lies flat in it. null when nothing says what it should be like."}${kind === "circuit" ? `
 
 search: up to ${SEARCHES} phrases for the search of a parts shop, in English, each of at most ${SEARCH_LENGTH} characters, such as "pdm microphone". Only for parts that this thing needs, that the factory puts on the board, and that are not at hand. Ready-made modules that a person plugs in are not in this shop. An empty list when nothing is missing.` : ""}`,
   "REQUEST\n" + request + (hand.length ? "\n\nAT HAND, besides resistors and ceramic capacitors\n" + hand.map((what) => "- " + what).join("\n") : "") + shown(""), pictures));
+  const planned = sizeOf(wired?.object), size = planned && (kind === "circuit" || fitsIn(wired.board, planned)) ? planned : sizeOf(plan?.size); // a case takes over the size that its board was made for
   let asked = lines(plan?.asked, MOST_POINTS, POINT_LENGTH), found = "";
   if (!asked.length) remarks.push("The model gave no list of what is asked for before it began, so nothing held it to one while it worked.");
   const search = kind === "circuit" ? lines(plan?.search, SEARCHES, SEARCH_LENGTH) : [];
@@ -235,9 +272,11 @@ search: up to ${SEARCHES} phrases for the search of a parts shop, in English, ea
     try { const answer = await kit({ do: "parts", queries: search }); found = typeof answer.text === "string" ? answer.text.trim().slice(0, 16000) : ""; note = answer.note; } catch (error) { signal?.throwIfAborted(); note = error?.message; }
     if (!found) remarks.push(`Nobody could look up these parts: ${search.join(", ")}. ${line(note)}`.trim());
   }
-  const wanted = () => (asked.length ? `\n\nASKED FOR. Somebody goes through this list when it is done\n${asked.map((what, i) => `${i + 1}. ${what}`).join("\n")}` : "")
+  const large = !size ? "" : kind === "case" ? `\n\nHOW LARGE\nThe finished object is about ${size.w} x ${size.d} x ${size.h} mm (wide, deep, high), with all that sticks out at its top${size.round ? ", and round seen from above" : ""}. It is measured when it is done. The board lies flat in it, at the height that suits the lights and plugs.`
+    : `\n\nHOW LARGE\nThe finished object is about ${size.w} x ${size.d} x ${size.h} mm (wide, deep, high)${size.round ? " and round seen from above" : ""}. A case is printed around the board, and the board lies flat in it, parts up. So the board is at most ${across(roomIn(size))}, and it is measured when it is done.${size.round ? " Give it a round outline." : ""} Lights for the top of the object sit in the middle of the board, lights for its sides in a ring near the edge, and what is touched or plugged in at the edge.`;
+  const wanted = () => large + (asked.length ? `\n\nASKED FOR. Somebody goes through this list when it is done\n${asked.map((what, i) => `${i + 1}. ${what}`).join("\n")}` : "")
     + (found ? `\n\nFOUND IN THE PARTS SHOP, beyond the table above\n${found}` : search.length ? `\n\nThe parts shop could not be asked for: ${search.join(", ")}. Never make up a part number. Use what is in the table, and where that will not do, say in a comment which part is missing.` : "");
-  const keep = `Nothing ${asked.length ? "on the list" : "that is asked for"} may be taken away or made less to make a check pass. Move parts, make the ${kind === "circuit" ? "board" : "case"} larger or choose another part instead.`;
+  const keep = `Nothing ${asked.length ? "on the list" : "that is asked for"} may be taken away or made less to make a check pass. Move parts, make the ${kind === "circuit" ? "board" : "case"} larger${size ? ", as far as HOW LARGE allows," : ""} or choose another part instead.`;
 
   if (!code) {
     progress(`designing the ${k.what}…`); live.stage("write");
@@ -281,7 +320,7 @@ Comments and names in the code say what was meant, not what is there. ${k.judge}
     try { reply = await question(system, text, urls); } catch (error) { signal?.throwIfAborted(); stopped = String(error?.message || error).slice(0, 240); return null; } // the design is paid for and stays
     const points = pointsOf(reply, asked);
     if (!asked.length) asked = points.map(({ what }) => what); // from now on it holds
-    return points.length ? points : null;
+    return points.length ? [...points, ...measured(kind, size, result)] : null;
   };
   const holds = (result) => !result.gone && !!result.outputs[k.main] && !failedOf(own(result)).length;
 
@@ -364,6 +403,6 @@ Send small diffs of ${k.file}. If nothing needs to change, reply DONE.`;
   if (best.less.length) remarks.push(`A repair did with fewer parts, and the model says that nothing on the list needs them: ${fewerOf(best.less)}.`);
   const outputs = { ...best.result.outputs }, made = kind === "circuit" ? readCircuit(outputs.circuit) : null;
   // A Case, or a later change, has to know what the thing is for and what it lacks.
-  if (made) outputs.circuit = JSON.stringify({ ...made, request: changing ? line(`${before} Then changed: ${brief}`, 4000) : line(brief, 4000), missing: missingOf(best.points).map(({ what }) => what), compared: isCompared(best.points) && !unsaidIn(best.points) && !goneFrom(best.less).length });
+  if (made) outputs.circuit = JSON.stringify({ ...made, request: changing ? line(`${before} Then changed: ${brief}`, 4000) : line(brief, 4000), missing: missingOf(best.points).map(({ what }) => what), compared: isCompared(best.points) && !unsaidIn(best.points) && !goneFrom(best.less).length, ...(size && { object: size }) });
   return { outputs, report: hardwareReport({ ...best, asked, remarks, inside, untested, stopped }, kind) };
 }
