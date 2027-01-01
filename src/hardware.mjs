@@ -90,7 +90,7 @@ const PLUGS = /header|socket|connector|\bpins?\b/i;
 /** Parts that only serve others. A repair may do with fewer of them, unless the list names them. All others were asked for. */
 const SERVING = [
   [/resistor/i, /resistor|ohm|Ω|\bR\d/i], [/capacitor/i, /capacitor|\d ?[µμunp]F\b|\bC\d/i], [/inductor|ferrite/i, /inductor|coil|ferrite|\bL\d/i], [/diode/i, /diode/i],
-  [/transistor|mosfet/i, /transistor|mosfet|\bQ\d/i], [PLUGS, /header|socket|connector|plug|\bpins?\b/i], [/test ?point|jumper|hole|fiducial/i, /test ?point|jumper|hole/i],
+  [/transistor|mosfet/i, /transistor|mosfet|\bQ\d/i], [PLUGS, /header|socket|connector|plug|\bpins?\b|usb|cable|terminal|battery|motor|servo|speaker/i], [/test ?point|jumper|hole|fiducial/i, /test ?point|jumper|hole/i],
   [/regulator|converter|crystal|oscillator|fuse/i, /regulator|converter|crystal|oscillator|fuse/i],
 ];
 /** The kinds of parts of which there are fewer than before, while the list still asks for them. */

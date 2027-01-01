@@ -39,7 +39,7 @@ const reportOf = (checks) => Object.entries(checks).map(([name, { ok, why }]) =>
 /** How many parts of each kind are on the board: { LED: 12, resistor: 12 }. */
 function countsOf(code) {
   const counts = {};
-  for (const [, tag] of code.matchAll(/<([a-z]+) name=/g)) { const kind = { led: "LED", pushbutton: "push button" }[tag] ?? tag; counts[kind] = (counts[kind] ?? 0) + 1; }
+  for (const [, tag] of code.matchAll(/<([a-z]+) name=/g)) { const kind = { led: "LED", pushbutton: "button" }[tag] ?? tag; counts[kind] = (counts[kind] ?? 0) + 1; }
   return counts;
 }
 
