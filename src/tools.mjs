@@ -10,7 +10,7 @@ import { textureRecipe } from "./texture-recipe.mjs";
 import { dropsSeam } from "./video-ops.mjs";
 import { needsConverting } from "./voice-sample.mjs";
 
-const H264 = "an H.264 encoder", CHROMIUM = "chromium", SANDBOX = "chromium with its sandbox", KIT = "the circuit kit";
+const H264 = "an H.264 encoder", CHROMIUM = "chromium", SANDBOX = "chromium with its sandbox", KIT = "the circuit kit", KIT_3D = "the circuit kit for a case";
 
 /** Step type → the programs it cannot do without. A step not listed may still use one for unusual files. */
 const NEEDS = {
@@ -44,7 +44,7 @@ const NEEDS = {
   animated: () => [SANDBOX],
   facerig: () => [SANDBOX],
   circuit: () => [KIT],
-  case: () => [KIT],
+  case: () => [KIT_3D], // it draws in 3D, which a browser may not be able to
   lipsync3d: () => [SANDBOX],
   spellforge: () => [SANDBOX],
   livingworlds: () => [SANDBOX],
@@ -89,7 +89,7 @@ export async function missingTool(tool, { signal, step } = {}) {
     const { missingBrowserTool } = await import("./browser-local.mjs");
     return missingBrowserTool(tool.slice("browser:".length));
   }
-  if (tool === KIT) return (await headless(() => import("./circuit-kit.mjs"))).missingKit({ signal, step });
+  if (tool === KIT || tool === KIT_3D) return (await headless(() => import("./circuit-kit.mjs"))).missingKit(tool === KIT ? "circuit" : "case", { signal, step });
   if (![H264, CHROMIUM, SANDBOX].includes(tool)) return (await findProgram(tool)) ? null : missingProgram(tool);
   try {
     if (tool === CHROMIUM) return (await headless(() => import("./chromium.mjs"))).missingChromium();

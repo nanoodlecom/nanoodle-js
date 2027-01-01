@@ -425,6 +425,8 @@ Without `--json`, `inspect` prints a list for people.
 
 The same words are in `errors`, in `runError`, in the library's exceptions and in progress events. "Cost" says whether the failing step may have cost money. "Again" says what to do before you run it again.
 
+An entry of `circuit` or `case` in `errors` has the key `text` whenever the model had already written something, also after `timeout` and `cancelled`. It was paid for.
+
 ### Before anything is sent
 
 These cost nothing when they stop the run before it starts. A step behind a gate, on a route or with a wired value can also fail with them later. It then sends nothing, but steps before it may have cost money.
@@ -474,8 +476,8 @@ These cost nothing when they stop the run before it starts. A step behind a gate
 | `job-failed` | The provider's job failed. | maybe | Read the reason. |
 | `poll-timeout` | 60 status checks in a row gave no usable answer. Transcriptions have only the time limit. The job may still finish. | yes | Look for the job first. |
 | `download` | A file or a finished result could not be fetched. The message names the address and the job. `url` has the whole link. | maybe | The result may still be at that address. |
-| `empty-result` | The answer had nothing usable in it. For `circuit` and `case` the answer is in `text`. | yes | Costs again. |
-| `media-failed` | A local step could not read or process a file. For `circuit` and `case` the code that was paid for is in `text`. | no | Use another file. |
+| `empty-result` | The answer had nothing usable in it. For `circuit` and `case` what the model wrote is in `text`. | yes | Costs again. |
+| `media-failed` | A local step could not read or process a file. For `circuit` and `case` the circuit kit ended, and the code that was paid for is in `text`. | no, except for `circuit` and `case` | Use another file. |
 | `decide-branch` | A branching Decide got no clear answer, or `yes`/`no` wires leave a Decide that does not branch. | maybe | Set `branch`, or ask again. |
 | `x402` | A payment did not go through, the invoice was not usable, or the answer after a deposit was an error. | maybe | Check `payments` before you pay again. |
 | `x402-expired` | The invoice ran out before a deposit was seen. | no, unless one was sent | Check `payments`, then run again for a new invoice. |

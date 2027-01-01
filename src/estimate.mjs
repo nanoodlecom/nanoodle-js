@@ -83,7 +83,7 @@ function pricedModelId(node) {
 }
 
 // Fallback assumptions when a run's real quantity isn't knowable up front.
-const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, circuitIn: 8000, circuitOut: 8000, circuitLookIn: 14000, circuitLookOut: 2500, motionIn: 950, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, songSeconds: 180, clipSeconds: 5, videoFps: 30 };
+const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, circuitIn: 8000, circuitOut: 8000, circuitLookIn: 14000, circuitLookOut: 2500, circuitPicture: 1100, motionIn: 950, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, songSeconds: 180, clipSeconds: 5, videoFps: 30 };
 
 function pickDur(p, raw, fields) {
   const f = parseFloat(fields && fields.duration);
@@ -1690,7 +1690,8 @@ function nodeUnitUsd(node, catItem, graph) {
     const changing = node.type === "circuit" && !!graph?.links?.some((l) => l.to?.node === node.id && l.to.port === "circuit");
     const asked = String(f.rounds ?? "").trim() === "" ? HARDWARE_ROUNDS : Number(f.rounds), looks = Math.max(changing ? 1 : 0, Math.min(2, Math.trunc(asked) || 0)); // one repair, and the look at what holds
     const more = isUnset(f.reasoningEffort) || f.reasoningEffort === CRAFT_EFFORT ? 1 : 6; // as for a 3D model
-    return chatUnitUsd(pricing, (changing ? 0 : EST.circuitIn) + looks * EST.circuitLookIn, more * ((changing ? 0 : EST.circuitOut) + looks * EST.circuitLookOut));
+    const extra = Math.max(0, sumOf(picturesAt(node, catItem, graph, EDIT_IMG_RE)) - 1), shown = (changing ? 0 : 1) + (looks ? 1 : 0); // one picture is in the sizes above. A repair goes without them
+    return chatUnitUsd(pricing, (changing ? 0 : EST.circuitIn) + looks * EST.circuitLookIn + extra * shown * EST.circuitPicture, more * ((changing ? 0 : EST.circuitOut) + looks * EST.circuitLookOut));
   }
   if (node.type === "motiondirector" || node.type === "artdirector") {
     // The brief of the step and the plan come to about 950 tokens. Like the editor, count a text that only the run can tell as its placeholder.

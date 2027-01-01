@@ -8,7 +8,7 @@
 - [examples/candle-light.json](examples/candle-light.json) turns a sketch of a candle into a board, a case and its program.
 
 ### Changed
-- When `circuit` or `case` fails after a paid answer, the error in the report has what the model wrote as `text`.
+- When `circuit` or `case` fails, runs out of time or is stopped after a paid answer, the error in the report has what the model wrote as `text`.
 
 ## 0.38.2 (2027-01-01)
 

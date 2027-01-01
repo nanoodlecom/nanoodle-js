@@ -283,11 +283,12 @@ async function makeHardware(job, host) {
   const [mesh] = type === "case" && ports.includes("mesh") ? await meshes(["mesh"], host) : [];
   const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort), { live, hush } = liveOf(host);
   try {
-    const { result, stopped } = await design({
+    const { result, stopped, untested } = await design({
       kind: type, brief: prompt, circuit, pictures, mesh: mesh?.url, sees, signal: host.signal, progress: host.progress, live, kit: host.kit, rounds: roundsOf(job, type === "circuit" && !!circuit),
       chat: (messages, other, onText) => host.chat(messages, { repair: !!other, effort }, onText), patchling: host.patchling,
     });
-    return { ...result.outputs, report: hardwareVerdict(result, type) + "\n\n" + result.report.trim() + (stopped ? "\nstopped early: " + stopped : "") };
+    const last = untested ? "\n\nThis code was written last and could not be checked, so it is not in this result:\n" + untested.trim() + "\n" : "";
+    return { ...result.outputs, report: hardwareVerdict(result, type) + "\n\n" + result.report.trim() + last + (stopped ? "\nstopped early: " + stopped : "") };
   } finally { hush(); }
 }
 

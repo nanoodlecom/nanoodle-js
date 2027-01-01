@@ -46,6 +46,8 @@ const own = ({ checks }) => Object.entries(checks).filter(([name]) => name !== "
 const failedOf = (list) => list.filter(([, { ok }]) => ok === false), openOf = (list) => list.filter(([, { ok }]) => ok !== true && ok !== false);
 /** A failed check weighs more than one that holds. One that could not be made counts for nothing. */
 const scoreOf = (result) => { const list = own(result); return list.filter(([, { ok }]) => ok === true).length - 2 * failedOf(list).length; };
+/** Checks that failed before and that nobody can make now: the change took away what they were judged by, such as the rating of a chip. */
+const hiddenBy = (result, before) => { const open = new Map(openOf(own(result))); return failedOf(own(before)).filter(([name]) => open.has(name)).map(([name]) => [name, { why: "failed before, and now it cannot be checked: " + open.get(name).why }]); };
 const names = (list) => list.map(([name]) => name.replaceAll("_", " ")).join(", ");
 
 /** The first line of the report: whether it is finished. A check that could not be made is never a pass. */
@@ -67,6 +69,7 @@ export function hardwareVerdict({ checks }, kind) {
  * @param {number} [job.rounds] repairs at most
  * @param {(job: object) => Promise<object>} job.kit asks the circuit kit
  * @param {(messages: object[], model?: string, onText?: Function) => Promise<string>} job.chat
+ * @returns {Promise<{ code: string, result: object, stopped?: string, untested: string }>} the best attempt. untested: a later one that the kit could not check any more
  */
 export async function design({ kind, brief, circuit, pictures = [], mesh, sees = true, rounds = HARDWARE_ROUNDS, chat: send, kit, patchling, progress = () => {}, live: tell, signal }) {
   const live = liveReport(tell, kind, { signal }), k = KINDS[kind], wired = circuit ? readCircuit(circuit) : null;
@@ -90,7 +93,7 @@ export async function design({ kind, brief, circuit, pictures = [], mesh, sees =
       }
     }
   };
-  let code = kind === "circuit" ? wired?.code : undefined;
+  let code = kind === "circuit" ? wired?.code : undefined, written = "", said = "", untested = "";
   const changing = !!code;
   if (!code) {
     progress(`designing the ${k.what}…`); live.stage("write");
@@ -101,6 +104,7 @@ export async function design({ kind, brief, circuit, pictures = [], mesh, sees =
     ]);
     code = hardwareCodeOf(reply, kind);
     if (!code) throw new NanoodleError(`the model answered without code for a ${k.what}. Try again, or choose a stronger model`, { code: "empty-result", text: reply });
+    written = code;
   }
   progress("checking it…"); live.stage("look");
   let best = { code, result: await test(code) }, wish = changing ? brief : "", reviewed = changing, trouble = "", stopped = best.result.gone;
@@ -111,7 +115,7 @@ export async function design({ kind, brief, circuit, pictures = [], mesh, sees =
     if (!wish && !failing) reviewed = true;
     progress(wish ? "making the change…" : failing ? `repair ${round} of ${rounds}…` : "comparing it with the request…"); live.stage(wish && round === 1 ? "change" : "repair", { round, rounds });
     const { buildEnvironment, generateDiff, smartapply } = await patchling();
-    const answers = [], ask = (model) => async ({ messages }) => { const text = await chat(messages, model); answers.push(text); return { choices: [{ message: { content: text } }] }; };
+    const answers = [], ask = (model) => async ({ messages }) => { const text = await chat(messages, model); answers.push(text); if (!model) said = text; return { choices: [{ message: { content: text } }] }; };
     let diff;
     try {
       const { urls, present } = attachments(sees);
@@ -146,15 +150,17 @@ Send small diffs of ${k.file}. If nothing needs to change, reply DONE.`;
     const left = missed.length ? "\nThese parts of your last diff match no lines of the file, or several places in it, and are not in it. Copy the lines from the file exactly, with enough of them around each change to fit one place only:\n" + missed.join("\n").slice(0, 6000) : "";
     if (!next || next === best.code) { trouble = left || "\nYour last diff changed nothing."; continue; }
     progress("checking it again…"); live.stage(wish && round === 1 ? "look" : "again", { round, rounds });
-    const result = await test(next);
+    written = next;
+    const result = await test(next), hidden = hiddenBy(result, best.result);
     stopped = result.gone;
-    if (!stopped && (scoreOf(result) >= scoreOf(best.result) || (wish && result.outputs[k.main]))) { best = { code: next, result }; trouble = left; wish = ""; }
-    else if (!stopped) trouble = "\nYour last diff made it worse and was undone:\n" + failedOf(own(result)).map(([name, { why }]) => `${name}: ${why}`).join("\n").slice(0, 4000);
+    if (stopped) untested = next;
+    else if ((!hidden.length && scoreOf(result) >= scoreOf(best.result)) || (wish && result.outputs[k.main])) { best = { code: next, result }; trouble = left; wish = ""; }
+    else trouble = "\nYour last diff made it worse and was undone:\n" + [...failedOf(own(result)), ...hidden].map(([name, { why }]) => `${name}: ${why}`).join("\n").slice(0, 4000);
   }
   live.end();
   // What the model wrote is paid for, so it goes along with the error.
-  const lost = (message) => new NanoodleError(message, { code: stopped ? "media-failed" : "empty-result", text: best.code });
+  const text = wish || stopped ? written || said : best.code, lost = (message) => new NanoodleError(message, { code: stopped ? "media-failed" : "empty-result", ...(text && { text }) });
   if (wish) throw lost("the change could not be made: " + (stopped || trouble.trim() || "the model sent no edit"));
   if (!best.result.outputs[k.main]) throw lost(`the ${k.what} cannot be shown: ` + (stopped || failedOf(own(best.result)).map(([name, { why }]) => `${name}: ${why}`).join("; ").slice(0, 600) || "the circuit kit gave no result"));
-  return { ...best, stopped };
+  return { ...best, stopped, untested };
 }

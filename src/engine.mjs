@@ -671,6 +671,8 @@ class GraphRun {
       // The inputs whose sound was cut here. A request gets a smaller copy of it.
       cuts: new Set(this.inbound.get(n.id).filter(({ from }) => /^(?:trim|extractaudio)$/.test(this.byId.get(from.node).type)).map(({ to }) => to.port)),
       progress,
+      // What a model has written so far in a step of many requests. It was paid for, so a step that is stopped or fails leaves it in its error.
+      wrote: (text) => { if (!frozen()) step.wrote = text; },
       // How a long step is coming along: live.mjs. Not a remark, so a log can leave it out.
       live: (info) => report({ type: "node-live", nodeId: n.id, name, ...info }),
       // Something else went out than what was wired or set. It stays in the result.
@@ -711,7 +713,8 @@ class GraphRun {
     const code = typeof e?.code === "string" ? { code: e.code } : {};
     // The lost link may be signed, so it is in no message.
     const lost = code.code === "download" && typeof e.url === "string" ? { url: e.url }
-      : ["empty-result", "media-failed"].includes(code.code) && typeof e.text === "string" ? { text: e.text } : {}; // what a model wrote and was paid for
+      : ["empty-result", "media-failed"].includes(code.code) && typeof e.text === "string" ? { text: e.text } // what a model wrote and was paid for
+      : step.wrote ? { text: step.wrote } : {};
     const error = { nodeId: n.id, name, ...code, ...lost, ...this.paymentReference(step, failure) };
     message += paymentAdvice(step.payments, e);
     rec.error = message;

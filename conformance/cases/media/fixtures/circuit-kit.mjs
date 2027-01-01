@@ -5,7 +5,9 @@
  *
  *   // leds: false D1 has no resistor        // voltages: null the range of U1 is not known        // no board
  *
- * KIT_MODE: "old" speaks another version, "broken" cannot start a browser, "crash" ends without an answer to a design,
+ * With "// too much for the kit" it ends without an answer, as with KIT_MODE "crash".
+ *
+ * KIT_MODE: "old" speaks another version, "broken" cannot start a browser, "flat" has one that cannot draw a case, "crash" ends without an answer to a design,
  * "slow" never answers one. KIT_LOG: a file that gets a line for every job.
  */
 import { appendFileSync } from "node:fs";
@@ -57,7 +59,7 @@ let text = "";
 for await (const chunk of process.stdin.setEncoding("utf8")) { text += chunk; if (chunk.includes("\n")) break; }
 const job = JSON.parse(text), design = ["circuit", "case"].includes(job.do);
 if (log) appendFileSync(log, JSON.stringify({ do: job.do, code: job.code, pid: process.pid, env: Object.keys(process.env).filter((name) => /key|token|secret/i.test(name)) }) + "\n");
-if (design && mode === "crash") { console.error("out of memory"); process.exit(3); }
+if (design && (mode === "crash" || /\/\/ too much for the kit/.test(job.code))) { console.error("out of memory"); process.exit(3); }
 if (design && mode === "slow") { setInterval(() => {}, 1000); await new Promise(() => {}); }
-const answer = mode === "broken" ? { error: { code: "missing-tool", message: "Chromium could not start its sandbox on this computer" } } : JOBS[job.do](job);
+const answer = mode === "flat" && job.do === "hello" && job.step === "case" ? { error: { code: "missing-tool", message: "this Chromium cannot draw in 3D" } } : mode === "broken" ? { error: { code: "missing-tool", message: "Chromium could not start its sandbox on this computer" } } : JOBS[job.do](job);
 process.stdout.write(JSON.stringify({ api: mode === "old" ? 0 : 1, version: "0.0.0", ...answer }) + "\n", () => process.exit(answer.error ? 1 : 0));

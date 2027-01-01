@@ -495,5 +495,78 @@
       "runError": "invalid-target-port",
       "requests": []
     }
+  },
+  {
+    "name": "case-wrong-file",
+    "note": "a case can show only a GLB of its board. Another kind of file is refused before the circuit is paid for",
+    "requires": [
+      "circuit-kit"
+    ],
+    "assets": {
+      "kit": {
+        "fixture": "fixtures/circuit-kit.mjs",
+        "ext": "mjs"
+      }
+    },
+    "env": {
+      "NANOODLE_CIRCUIT_KIT": "{{file:kit}}"
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": "c",
+          "type": "circuit",
+          "fields": {
+            "model": "m",
+            "prompt": "a lamp"
+          }
+        },
+        {
+          "id": "s",
+          "type": "mupload",
+          "fields": {
+            "model": "data:model/stl;base64,c29saWQgbGFtcApmYWNldCBub3JtYWwgMCAwIDEKb3V0ZXIgbG9vcAp2ZXJ0ZXggMCAwIDAKdmVydGV4IDEgMCAwCnZlcnRleCAwIDEgMAplbmRsb29wCmVuZGZhY2V0CmVuZHNvbGlkIGxhbXAK"
+          }
+        },
+        {
+          "id": "b",
+          "type": "case",
+          "name": "Box",
+          "fields": {
+            "model": "m",
+            "prompt": "a box"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "1",
+          "from": {
+            "node": "c",
+            "port": "circuit"
+          },
+          "to": {
+            "node": "b",
+            "port": "circuit"
+          }
+        },
+        {
+          "id": "2",
+          "from": {
+            "node": "s",
+            "port": "model"
+          },
+          "to": {
+            "node": "b",
+            "port": "mesh"
+          }
+        }
+      ]
+    },
+    "expect": {
+      "exit": 1,
+      "runError": "media-failed",
+      "requests": []
+    }
   }
 ]

@@ -762,13 +762,13 @@ It ends when every check holds and the model has had one look at it, or after `r
 | | `files` | What a printer needs, a ZIP archive: an STL file for each part, the code and the report |
 | both | `report` | How it ended, then every check with its reason |
 
-**The circuit kit** compiles, routes, checks and draws. It is a program of its own, outside this package, because it is large. `NANOODLE_CIRCUIT_KIT` names its folder or its `kit.mjs`. Without it the package `nanoodle-circuit-kit` is looked for beside this one. Before the run the kit is started once and asked whether it can work. When it is missing, speaks another version or cannot start its browser, the run ends with `missing-tool` and nothing is paid for.
+**The circuit kit** compiles, routes, checks and draws. It is a program of its own, outside this package, because it is large. `NANOODLE_CIRCUIT_KIT` names its folder or its `kit.mjs`. Without it the package `nanoodle-circuit-kit` is looked for beside this one. Before the run the kit is started once and asked whether it can work. When it is missing, speaks another version, cannot start its browser or, for a `case`, cannot draw in 3D, the run ends with `missing-tool` and nothing is paid for.
 
 **Where the code of the model runs.** Never in the process of the executor. The executor starts the kit as a child process without any variable whose name looks like a key, hands it one line of JSON and reads one line back. The kit runs the code in a page of a Chromium with its sandbox on, without files and without addresses. Look at the answer as at any file from a stranger.
 
 1. The design: the kit's contract (what the code may use and what is checked), the prompt and the wired pictures. The answer is the code.
 2. The kit runs and checks it.
-3. A repair: the code, the report and, for a model that sees, pictures of the result. The answer is a diff, or `DONE`. The kit checks again. A result with a lower score is undone, and the next request says what it broke.
+3. A repair: the code, the report and, for a model that sees, pictures of the result. The answer is a diff, or `DONE`. The kit checks again. A result with a lower score is undone, and the next request says what it broke. So is one in which a check that failed before can no longer be made: a fault that only went out of sight is no repair.
 4. When no check fails, the model compares the result with the request once. That counts as a repair.
 
 `rounds` is the largest number of repairs: 4 when it is not set, at most 8. 0 only designs. A change to a wired circuit has at least one. `reasoningEffort` is `low` when it is not set, and `default` sends none.
@@ -778,12 +778,13 @@ It ends when every check holds and the model has had one look at it, or after `r
 - **A check that could not be made is not a pass.** Its state is `null`, for example when the kit does not know the voltage range of a part. `files` is there, and the report names the check, for a person to make it.
 - The score is the number of checks that hold minus twice the number that failed. Between equal scores the newer one stays.
 - All checks are computed. None of them has measured a real board or a printed part. `finished` says that they hold, not that the thing works.
-- When the code gives no board or no body at all, the step fails with `media-failed`. An answer without code is `empty-result`. Both errors carry what the model wrote as `text`.
-- When the kit itself fails, the same job goes to it once more. Then the step fails with the code in `text`, or ends with the best result so far. No repair is paid for that nobody could check.
+- When the code gives no board or no body at all, when a change could not be made, and when an answer holds no code, the step fails with `empty-result`. The error carries what the model wrote as `text`.
+- When the kit itself fails, the same job goes to it once more. Then the step fails with `media-failed` and the newest code in `text`, or ends with the best result so far. In that case `report` ends with the code that could not be checked. No repair is paid for that nobody could check.
+- When the step is stopped, runs out of time or fails in another way after the model wrote code, its error has the newest code as `text` too, whatever its code is.
 - The port `circuit` takes the output of that name, or a saved one from a `text` step. Another output of a `circuit`, or the result of a step that asks a provider, is `invalid-target-port`. A text in the graph that is no circuit is `invalid-input` before the run. `files` can be saved but not wired.
 - `mesh` of `case` is the `model` of the `circuit`. With it the finished thing shows the real board. Without it, blocks of the same size.
 
-**What goes out.** The kit looks up parts at `jlcsearch.tscircuit.com` and their shapes at `easyeda.com`. These addresses get order numbers and search words that the model wrote, and nothing else of the run. Nothing is ordered.
+**What goes out.** The kit looks up parts at `jlcsearch.tscircuit.com` and their shapes at `easyeda.com`. These addresses get order numbers and search words that the model wrote, at most 600 questions for a check, and nothing else of the run. Nothing is ordered.
 
 ### Game assets
 

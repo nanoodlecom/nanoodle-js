@@ -66,9 +66,9 @@ export async function askKit(job, { signal = new AbortController().signal, step 
   return answer;
 }
 
-/** The error a run would end in without the kit, or null when it is there and ready. */
-export async function missingKit(how) {
-  try { await askKit({ do: "hello" }, how); return null; } catch (error) {
+/** The error a run would end in without the kit, or null when it is there and ready for this type of step. */
+export async function missingKit(type, how) {
+  try { await askKit({ do: "hello", step: type }, how); return null; } catch (error) {
     if (how?.signal?.aborted) throw error;
     return error.code === "missing-tool" ? error : new NanoodleError(error.message, { code: "missing-tool" });
   }

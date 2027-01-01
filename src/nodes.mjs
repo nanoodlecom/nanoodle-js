@@ -57,6 +57,7 @@ import { gameNetwork } from "./game-network-settings.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
 import { GAME_NETWORKS, GAME_NETWORK_STEPS, SETTING_SPECS } from "./io-specs.mjs";
 import { DESIGN_STEPS } from "./atelier/settings.mjs";
+import { readCircuit } from "./circuit-text.mjs";
 import { HARDWARE_STEPS } from "./hardware.mjs";
 import { make } from "./makers.mjs";
 import { runDirector } from "./motion-director.mjs";
@@ -319,7 +320,10 @@ export function makerJob(type, n, inp, ctx) {
       },
       stills: (url) => (canPlayInFrame() ? browserStills(url, { signal: ctx.signal }) : videoStills(url, { fetch: ctx.fetch, signal: ctx.signal })),
       open: async (three, size) => (ctx.playGame ? { play: ctx.playGame, close() {} } : openHost(ctx, type === "game" ? "game" : NODE_TYPES[type].title, three, size)),
-      kit: async (job) => (await headless(() => import("./circuit-kit.mjs"))).askKit(job, { signal: ctx.signal, step: NODE_TYPES[type].title }),
+      kit: async (job) => {
+        if (job.code && job.code !== readCircuit(inp.circuit)?.code) ctx.wrote?.(job.code);
+        return (await headless(() => import("./circuit-kit.mjs"))).askKit(job, { signal: ctx.signal, step: NODE_TYPES[type].title });
+      },
       chat: (messages, { repair, effort }, onText) => (repair ? ctx.chat(messages, GAME_REPAIR_MODEL, { temperature: 0, reasoning_effort: "none" }, onText)
         : ctx.chat(messages, model, { ...opts, ...(effort && { reasoning_effort: effort }) }, onText)),
       progress: (message) => ctx.progress?.(message),
