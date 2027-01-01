@@ -13,7 +13,7 @@ import { NanoodleError } from "./errors.mjs";
 import { withoutKeys } from "./game-host.mjs";
 
 const API = 1, PACKAGE = "nanoodle-circuit-kit", ENTRY = "kit.mjs";
-/** One check of a circuit tries up to three routers, each for a minute at most. */
+/** One check of a circuit takes up to 60 s for the code, 100 s for all routers together, and the waiting for the parts search. */
 const TIME_LIMIT_MS = 300_000, MOST_ANSWER = 400 * 1024 * 1024;
 
 /** The kit's program, or null: what NANOODLE_CIRCUIT_KIT names, else the installed package. */

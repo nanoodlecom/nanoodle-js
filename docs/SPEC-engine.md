@@ -756,7 +756,7 @@ It ends when every check holds and the model has had one look at it, or after `r
 | | `files` | What a factory needs, a ZIP archive: gerbers, parts list, placement, the code and the report |
 | | `parts` | The parts with order number, stock and price, as text |
 | | `netlist` | What is connected with what, as text |
-| | `circuit` | The whole circuit as JSON, for a `case` or for another `circuit`. `request` has the words it was made for (up to 4,000 characters), `missing` the points that are missing, and `compared` is `false` when no comparison judged it |
+| | `circuit` | The whole circuit as JSON, for a `case` or for another `circuit`. `request` has the words it was made for (up to 4,000 characters), `missing` the points that are missing, and `compared` is `true` only when a comparison judged all of it |
 | `case` | `model` | The finished thing with the board in it, a GLB file. The main output |
 | | `image` | The case whole, from the side, cut in half and taken apart, a PNG |
 | | `files` | What a printer needs, a ZIP archive: an STL file for each part, the code and the report |
@@ -766,12 +766,12 @@ It ends when every check holds and the model has had one look at it, or after `r
 
 **Where the code of the model runs.** Never in the process of the executor. The executor starts the kit as a child process without any variable whose name looks like a key, hands it one line of JSON and reads one line back. The kit runs the code in a page of a Chromium with its sandbox on, without files and without addresses. Look at the answer as at any file from a stranger.
 
-1. The list: up to 20 short points that the prompt and the wired pictures ask for, each of them something that a person can tick off on the result. For a `circuit` also up to 8 phrases, of 60 characters at most, for parts that the contract's table lacks. This request holds the prompt, the pictures and the names of the parts in that table, not the contract itself. The answer is JSON.
+1. The list: up to 20 short points that the prompt and the wired pictures ask for, each of them something that a person can tick off on the result. A longer list holds too, up to 40. For a `circuit` also up to 8 phrases, of 60 characters at most, for parts that the contract's table lacks. This request holds the prompt, the pictures and the names of the parts in that table, not the contract itself. The answer is JSON.
 2. The kit looks those parts up, all in one job. Without an answer the step goes on, and the report names the parts that nobody could look up.
 3. The design: the kit's contract (what the code may use and what is checked), the prompt, the list, the parts that were found and the pictures. The answer is the code.
 4. The kit runs and checks it.
 5. A repair: the code, the report, the list, the parts and, for a model that sees, pictures of the result. The answer is a diff, or `DONE`. The kit checks again. A result with a lower score is undone, and the next request says what it broke. So is one in which a check that failed before can no longer be made: a fault that only went out of sight is no repair.
-6. As soon as no check fails, the comparison: the model goes through the list with the pictures of the request and of the result, the report, the parts, the netlist and the code. It says of each point `there`, `missing` or `cannot tell`, with a reason. Missing points are repaired like failed checks, and then the list is gone through again.
+6. As soon as no check fails, the comparison: the model goes through the list with the pictures of the request and of the result, the report, the parts, the netlist and the code. It also gets the number of parts of each kind, and what the last change took away. It says of each point `there`, `missing` or `cannot tell`, with a reason. Missing points are repaired like failed checks, and then the list is gone through again.
 
 `rounds` is the largest number of repairs: 4 when it is not set, at most 8. With 0 there is the list, the design and one comparison. A change to a wired circuit has at least one. It has a list and a comparison too, and no design. There are at most 4 comparisons, and no repair of a missing point that none is left for. `reasoningEffort` is `low` when it is not set, and `default` sends none.
 
@@ -780,16 +780,16 @@ It ends when every check holds and the model has had one look at it, or after `r
   | Word | Meaning | `files` |
   | --- | --- | --- |
   | `finished` | Every check holds, and nothing on the list is missing | yes |
-  | `NOT COMPARED` | Every check holds, but no comparison judged this result: the answer could not be read, the request failed, or the board inside a `case` was not compared | yes |
+  | `NOT COMPARED` | Every check holds, but no comparison judged this result: the answer could not be read, the request failed, the answer left out points, the board inside a `case` was not compared, or a repair took parts away and only the model says that nothing is missing | yes |
   | `NOT FULLY CHECKED` | A check could not be made | yes |
   | `NOT AS ASKED` | No check fails, and the points that it names are missing | yes |
   | `NOT FINISHED` | A check failed | no |
 
   A failed check and a check that could not be made also stand in the pictures. What is missing stands only in the report: the kit makes the pictures and the archive before the comparison.
-- **The list stands in the report**, each point with the reason. Points that the comparison could not judge are there for the person, and do not keep a result from being `finished`. What an answer leaves out, or words in another way than asked, counts as `cannot tell`.
+- **The list stands in the report**, each point with the reason. Points that the comparison could not judge are there for the person, and do not keep a result from being `finished`. A point that is there only in part is missing. What an answer words in a way that nobody can read counts as `cannot tell`. So does what it leaves out, and then the result is `NOT COMPARED`.
 - **An answer without a list** does not stop the step. The report says so, and the comparison makes the list then.
-- **Nothing is taken away to make a check hold.** The kit counts the parts of a board by kind. When a repair leaves fewer of a kind than before, the comparison has to find every point there, or the repair is undone with that reason. Parts that only serve others, such as resistors, capacitors, transistors and plugs, count only when the list names them. One of the 4 comparisons is kept for the end: when only that one is left, the repair is undone without asking. So is a repair after which more points are missing than before.
-- **What a `case` knows.** Its list comes from its own prompt and pictures. Every request also says where the lights, buttons, microphones, modules and plugs of the board sit, which lights are switched together, and what the circuit was made for. A `case` around a board that is `NOT AS ASKED` is not as asked either.
+- **Nothing is taken away to make a check hold.** The kit counts the parts of a board by kind. When a repair leaves fewer of a kind than before, the comparison has to find every point there, or the repair is undone with that reason. Parts that only serve others, such as resistors, capacitors, transistors and plugs, count only when the list names them, and only for the points that name them. When the comparison finds every point there after lights, buttons or chips went, the repair stands and the result is `NOT COMPARED`: the model that took them away is also the one that judges, so the first line names the numbers for a person to count. A repair that takes away as much as one that a comparison has already turned down is undone without asking. One of the 4 comparisons is kept for the end: when only that one is left, the repair is undone without asking. So is a repair after which more points are missing than before.
+- **What a `case` knows.** Its list comes from its own prompt and pictures. Every request also says where the lights, buttons, microphones, modules and plugs of the board sit, which lights are switched together, and what the circuit was made for. A `case` around a board that is `NOT AS ASKED` is not as asked either. When the text of a circuit does not say that it was compared, it was not.
 - No request is sent twice. An empty or unreadable list or comparison is not asked for again.
 - **A check that failed**: the step is still `done` and shows what there is, but `files` is missing. A `case` around a circuit with a failed check has no `files` either.
 - **A check that could not be made is not a pass.** Its state is `null`, for example when the kit does not know the voltage range of a part. `files` is there, and the report names the check, for a person to make it.

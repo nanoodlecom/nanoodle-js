@@ -185,7 +185,12 @@ test("a repair may do with fewer parts when nothing that was asked for is missin
   const bad = lights(12, "voltages: false 5 V is too much"), chip = board().replace("led name", "chip name");
   const swapped = await runWith(t, { nodes: [step("candle", "circuit", { rounds: 1 })], plans: [CANDLE], answers: [fenced(bad), diffTo(bad, chip)], looks: [found("there: in one chip", "there", "there")] });
   assert.deepEqual(swapped.order, ["plan", "code", "code", "compare"]);
-  assert.match(swapped.result.nodes.candle.out.report, /^finished/);
+  assert.match(JSON.stringify(swapped.compared[0]), /TAKEN AWAY BY THE LAST CHANGE\\nLED: 12 before, 0 now\\n/, "the comparison knows what went");
+  // Whoever took the lights away also says that none is missing, so a person has to count.
+  const { out } = swapped.result.nodes.candle;
+  assert.match(out.report, /^NOT COMPARED: all 3 checks passed in simulation, but a repair took parts away \(LED: 12 before, 0 now\), and only the model that did it says that nothing is missing\. Count them yourself before you order it\n[\s\S]*\nREMARKS\n- A repair did with fewer parts[^\n]*LED: 12 before, 0 now/);
+  assert.equal(swapped.result.warnings[0].code, "not-finished"); assert.ok(out.files);
+  assert.equal(JSON.parse(out.circuit).compared, false, "a case around it says so too");
   // A resistor only serves the others. The comparison comes when the checks hold, and not for its sake.
   const resistors = (count, ...notes) => board(...notes).replace("  </board>", "    <resistor name=\"R1\" />\n".repeat(count) + "  </board>"), worn = resistors(2, "leds: false D1 burns", "voltages: false too much"), less = resistors(1, "leds: false D1 burns");
   const one = async (...plan) => (await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 1 })], plans: [listOf(plan)], answers: [fenced(worn), diffTo(worn, less)], looks: [found("missing: there is one")] }));
@@ -194,6 +199,45 @@ test("a repair may do with fewer parts when nothing that was asked for is missin
   assert.match(free.result.nodes.lamp.out.report, /^NOT FINISHED: 1 of 3/);
   assert.deepEqual(drawn.order, ["plan", "code", "code", "compare"]);
   assert.match(drawn.result.nodes.lamp.out.report, /^NOT FINISHED: 2 of 3/, "undone");
+});
+
+test("the same way out is not compared, and paid for, a second time", async (t) => {
+  const first = lights(12, STUCK), fewer = lights(6), again = lights(6, "in other places"), none = lights(3);
+  const { result, order, texts } = await runWith(t, { nodes: [step("candle", "circuit")], plans: [CANDLE], answers: [fenced(first), diffTo(first, fewer), diffTo(first, again), diffTo(first, none), diffTo(first, lights(12))],
+    looks: [found("missing: there are only 3 lights in the ring", "there", "there"), found("there", "there", "there")] });
+  assert.deepEqual(order, ["plan", "code", "code", "compare", "code", "code", "code", "compare"]);
+  for (const text of [texts[3], texts[4]]) assert.match(text, /took away parts that are asked for, and was undone\. LED: 12 before, \d now\.[\s\S]*there are only 3 lights in the ring/, "the reason is known already");
+  assert.equal(ledsOf(result.nodes.candle.out), 12); assert.match(result.nodes.candle.out.report, /^finished/);
+});
+
+test("a plug that goes is judged by the points that speak of plugs, and not by what was missing before", async (t) => {
+  const plugs = (count, ...notes) => board(...notes).replace("  </board>", "    <pinheader name=\"J1\" />\n".repeat(count) + "  </board>"), list = [listOf(["the lights lie free in the middle", "power from USB-C"])];
+  const three = plugs(3, "nets: false nothing plugs into J3", "leds: false D1 burns"), two = plugs(2, "leds: false D1 burns");
+  const one = async (...states) => (await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 1 })], plans: list, answers: [fenced(three), diffTo(three, two)], looks: [found(...states)] })).result.nodes.lamp.out.report;
+  assert.match(await one("missing: the module lies there", "there"), /^NOT FINISHED: 1 of 3 checks failed \(leds\)[^\n]*Besides, 1 point that was asked for is missing/, "the repair stands");
+  assert.match(await one("there", "missing: no plug is left"), /^NOT FINISHED: 2 of 4 checks failed/, "and this one is undone");
+});
+
+test("a good repair is not refused because an earlier one that took away more was", async (t) => {
+  const plugs = (count, leds, ...notes) => lights(leds, ...notes).replace("  </board>", "    <pinheader name=\"J1\" />\n".repeat(count) + "  </board>"), first = plugs(3, 12, STUCK);
+  const { result, order } = await runWith(t, { nodes: [step("candle", "circuit")], plans: [listOf(["12 lights", "power from USB-C"])], answers: [fenced(first), diffTo(first, plugs(2, 6)), diffTo(first, plugs(2, 12))],
+    looks: [found("missing: 6 of 12", "there"), found("there", "there")] });
+  assert.deepEqual(order, ["plan", "code", "code", "compare", "code", "compare"], "without the spare plug, and with all lights, it is a repair of its own");
+  assert.equal(ledsOf(result.nodes.candle.out), 12); assert.match(result.nodes.candle.out.report, /^finished/);
+});
+
+test("a comparison that leaves points out does not make a result finished", async (t) => {
+  const { result, order } = await runWith(t, { nodes: [step("candle", "circuit")], plans: [CANDLE], answers: [fenced(lights(6))], looks: [found("there")] });
+  assert.deepEqual(order, ["plan", "code", "compare"], "and it is not asked again");
+  assert.match(result.nodes.candle.out.report, /^NOT COMPARED: all 3 checks passed in simulation, but the comparison with the request left out 2 of 3 points\. Go through them yourself before you order it\n\nCANNOT TELL[^\n]*\n- flame: 3 groups[^\n]*: the comparison did not say\n/);
+  assert.equal(result.warnings[0].code, "not-finished");
+  const states = (points) => pointsOf(JSON.stringify({ points }), ["a", "b", "c"]).map(({ state }) => state);
+  assert.deepEqual(states([{ n: 1, state: "Missing." }, { n: 2, state: "partly there" }, { n: 3, state: "There." }]), ["missing", "missing", "there"], "a word of its own is not waved through");
+  assert.deepEqual(states([{ n: 0, state: "missing" }, { n: 1, state: "there" }, { n: 2, state: "there" }]), ["missing", "there", "there"], "counted from 0");
+  assert.deepEqual(states([{ n: "1.", state: "there" }, { n: "point 2", state: "not there" }, { n: 1, state: "missing" }, { n: 3, state: "there, I think" }]), ["missing", "missing", "cannot tell"]);
+  // A list that is longer than it should be holds all the same.
+  const many = Array.from({ length: 25 }, (_, i) => "point " + i), long = await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 0 })], plans: [listOf(many)], answers: [fenced(board())], looks: [found(...many.map((_, i) => (i === 24 ? "missing: none" : "there")))] });
+  assert.match(long.result.nodes.lamp.out.report, /^NOT AS ASKED: [^\n]*\(point 24\)/);
 });
 
 test("a repair that loses more of the request than it brings is undone", async (t) => {
@@ -278,6 +322,10 @@ test("the case has a list of its own, knows where things sit and what the thing 
   assert.deepEqual(lacks.result.warnings.map(({ nodeId }) => nodeId), ["lamp", "box"]);
   const unseen = await runWith(t, { ...graph, plans: [CANDLE, round], answers: [fenced(board()), fenced(CASE)], looks: ["no idea", found("there", "there")] });
   assert.match(unseen.result.nodes.box.out.report, /^NOT COMPARED: all 2 checks passed in simulation, but the board inside was not compared/);
+  // The text of a circuit that says nothing of a comparison, because it comes from somewhere else, had none.
+  const { compared: _, ...silent } = JSON.parse(result.nodes.lamp.out.circuit);
+  const saved = await runWith(t, { nodes: [{ id: "saved", type: "text", fields: { text: JSON.stringify(silent) } }, graph.nodes[1]], links: [wire("saved.text", "box.circuit")], plans: [round], answers: [fenced(CASE)], looks: [found("there", "there")] });
+  assert.match(saved.result.nodes.box.out.report, /^NOT COMPARED: [^\n]*the board inside was not compared/);
 });
 
 test("a list that was paid for goes along with the error when no design follows", async (t) => {

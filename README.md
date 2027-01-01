@@ -460,6 +460,7 @@ nanoodle run candle-light.json --input "Sketch=@sketch.jpg" --out ./candle --sav
 
 - Read the first line of each report. Only `finished` means that every check passed and that the
   model found everything you asked for. `NOT AS ASKED` names what is missing.
+  `NOT COMPARED` asks you to look yourself, for example because a repair took lights away.
 - Below it stands the list of what you asked for. Go through it yourself before you order.
 - With a failed check you still see the result, marked, but get no files to order or print from.
 - The checks are computed. Nobody has built the thing yet, so look it over before you order.
