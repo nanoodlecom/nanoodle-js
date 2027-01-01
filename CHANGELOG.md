@@ -3,14 +3,18 @@
 ## 0.39.0 (2027-01-01)
 
 ### Added
-- **Circuit** designs a small circuit board from a description and sketches: schematic, layout, 3D model, parts with stock and prices, and the files a factory asks for. A chat model lists what is asked for, looks for parts, and writes the board as code. The circuit kit checks it, and the model repairs what failed and then goes through its list. **Case** designs printed parts around that board and puts both together as a 3D model. Both steps need the [circuit kit](docs/SPEC-engine.md#a-circuit-board-and-its-case), a program of its own that `NANOODLE_CIRCUIT_KIT` points to. Without it a run ends before anything is paid for. Python, Rust and the browser do not have these steps yet.
+- **Circuit** designs a small circuit board from a description and sketches: schematic, layout, 3D model, parts with stock and prices, and the files a factory asks for. A chat model lists what is asked for, looks for parts, and writes the board as code. The circuit kit checks it, and the model repairs what failed and then goes through its list. **Case** designs printed parts around that board and puts both together as a 3D model. Both steps need the [circuit kit](docs/SPEC-engine.md#a-circuit-board-and-its-case), which is kept in the website’s repository under `vendor/circuit-kit`. `NANOODLE_CIRCUIT_KIT` points to a copy of that folder, and nothing else is looked for. Without it a run ends before anything is paid for.
+- **Program** writes the CircuitPython program for the module on such a board. Nobody runs it, and its report says so in the first line. It is [read against the wires](docs/SPEC-engine.md#the-program-of-a-board): every pin that it names is wired to what it uses it for, every wired pin is used, a button has its pull-up, every name is made somewhere, and nothing is imported that does not come with CircuitPython. What does not fit is repaired with a diff. It needs no circuit kit.
+- The model that writes a program for a board with a microphone is told how a breath differs from speech and claps. The advice comes from programs that were played in a simulated room: a breath is loud, low and comes in gusts, so one quiet moment must not start the count again.
+- A page, or another host that cannot start a program, gives the circuit kit as a function: the load option `circuitKit`, or `circuitKit` in the `ctx` of `RUNNERS`. [How](docs/DESIGN.md#the-circuit-kit).
 - A result with a failed check is shown and marked, and comes without files to order or print from. A check that could not be made is named and never counts as passed. Both are also the new warning `not-finished`.
 - A result whose checks hold but that lacks something from the list is `NOT AS ASKED` and names it. A repair that takes away what was asked for to make a check hold is undone. When the model takes lights, buttons or chips away and says that none is missing, the result is `NOT COMPARED` and the report names the numbers.
 - **Circuit** and **Case** plan how large the finished object is, and measure the result against it. A board lies flat in its case, so a board that is too large for a slim object is `NOT AS ASKED`, and so is a case of another size or shape.
 - [examples/candle-light.json](examples/candle-light.json) turns a sketch of a candle into a board, a case and its program.
+- Python and Rust do not have `circuit`, `case` and `program` yet.
 
 ### Changed
-- When `circuit` or `case` fails, runs out of time or is stopped after a paid answer, the error in the report has what the model wrote as `text`.
+- When `circuit`, `case` or `program` fails, runs out of time or is stopped after a paid answer, the error in the report has what the model wrote as `text`.
 
 ## 0.38.3 (2027-01-01)
 
