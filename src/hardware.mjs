@@ -205,7 +205,7 @@ export async function design({ kind, brief, circuit, pictures = [], mesh, sees =
 
 asked: up to ${POINTS} short points that the request and its pictures ask for, each of them something that a person can tick off on the finished ${k.what}, with the counts and values that are asked for or drawn. ${k.points} Add nothing that nobody asked for. In English.${kind === "circuit" ? `
 
-search: up to ${SEARCHES} phrases for the search of a parts shop, in English, each of at most ${SEARCH_LENGTH} characters, such as "pdm microphone". Only for parts that this thing needs and that are not at hand. An empty list when nothing is missing.` : ""}`,
+search: up to ${SEARCHES} phrases for the search of a parts shop, in English, each of at most ${SEARCH_LENGTH} characters, such as "pdm microphone". Only for parts that this thing needs, that the factory puts on the board, and that are not at hand. Ready-made modules that a person plugs in are not in this shop. An empty list when nothing is missing.` : ""}`,
   "REQUEST\n" + request + (hand.length ? "\n\nAT HAND, besides resistors and ceramic capacitors\n" + hand.map((what) => "- " + what).join("\n") : "") + shown(""), pictures));
   let asked = lines(plan?.asked, POINTS, POINT_LENGTH), found = "";
   if (!asked.length) remarks.push("The model gave no list of what is asked for before it began, so nothing held it to one while it worked.");
