@@ -479,6 +479,43 @@ test("an edit is applied once, whole and in its own file, or it is reported", as
     assert.deepEqual([html, missed.length], [gone, 1], "without a number");
     assert.equal((await run(HEADER + cut, gone)).html, gone, "with a number");
   });
+  const blocks = (...names) => names.map((name) => `${name} {\n  x: 1;\n}\n`).join(""), two = (line, to = line) => `@@ -${line},2 +${to},2 @@\n-  x: 1;\n+  x: 2;\n }`;
+  await t.test("a numbered part counts once, also below a second file header or in a second fence", async () => {
+    const edit = HEADER + two(2), git = "diff --git a/index.html b/index.html\n" + edit, envelope = `*** Begin Patch\n*** Update File: index.html\n${two(2)}\n*** Update File: index.html\n${two(2)}\n*** End Patch`;
+    for (const diff of [edit + "\n" + edit, git + "\n" + git, edit + "\n\n" + edit, envelope]) {
+      assert.deepEqual(await run(inFence(diff, "```"), blocks("a", "b")), { html: "a {\n  x: 2;\n}\n" + blocks("b"), missed: [], asked: [] }, diff);
+    }
+    const both = await run(edit + "\n" + HEADER + two(5), blocks("a", "b"));
+    assert.equal(both.html, blocks("a", "b").replaceAll("x: 1", "x: 2"), "another number is another part");
+  });
+  await t.test("the lines of a part that is there already count for the parts below it", async () => {
+    for (const added of [["one", "two", "three"], ["one", "two"]]) {
+      const first = `@@ -1,2 +1,${2 + added.length} @@\n top\n${added.map((line) => "+" + line).join("\n")}\n end`, page = `top\n${added.join("\n")}\nend\n${blocks("a", "b", "c", "d")}`, by = added.length;
+      const want = page.replace("c {\n  x: 1;", "c {\n  x: 2;");
+      assert.deepEqual(await run(HEADER + first + "\n" + two(10, 10 + by), page), { html: want, missed: [], asked: [] });
+      // A part between them that is not there yet moves the new number, but not the line in this page.
+      const grown = await run(HEADER + first + `\n@@ -3 +${3 + by},2 @@\n a {\n+  y: 1;\n` + two(10, 11 + by), page);
+      assert.deepEqual(grown, { html: want.replace("a {\n", "a {\n  y: 1;\n"), missed: [], asked: [] });
+    }
+  });
+  await t.test("SEARCH blocks with a path each, in one fence", async () => {
+    const block = (was, is) => `index.html\n<<<<<<< SEARCH\n${was}\n=======\n${is}\n>>>>>>> REPLACE\n`, diff = block("let b = 2;", "let b = 5;") + block("let c = 3;", "let c = 6;");
+    assert.deepEqual(await run(inFence(diff, "```diff\n" + diff + "```")), { html: src.replace("b = 2", "b = 5").replace("c = 3", "c = 6"), missed: [], asked: [] });
+  });
+  await t.test("a line count that is one too high, above an empty line or the end of the fence", async () => {
+    const on = (name, more = "") => `on("${name}", () => {\n  sound();\n  flash();\n${more}});\n\n`, page = `<script>\n${on("A")}${on("B")}start();\n</script>\n`;
+    const hunk = "@@ -8,5 +8,6 @@\n   sound();\n   flash();\n+  score();\n });\n ", want = page.replace(on("B"), on("B", "  score();\n"));
+    for (const end of ["", "\n", "\n\n"]) assert.deepEqual(await run(inFence(HEADER + hunk + end, "```"), page), { html: want, missed: [], asked: [] }, JSON.stringify(end));
+  });
+  await t.test("the small model cannot replace or empty the page, and its SEARCH blocks count", async () => {
+    const page = blocks("a", "b") + "c {\n  z: 1;\n}\n", lost = "@@\n-  x: 1;\n+  x: 2;\n }", kept = page.replace("z: 1", "z: 2");
+    const answer = (text) => applyParts(HEADER + "@@ -8 +8 @@\n-  z: 1;\n+  z: 2;\n" + lost, page, smartapply, async () => ({ choices: [{ message: { content: text } }] }));
+    const all = "--- a/index.html\n+++ /dev/null\n@@ -1,9 +0,0 @@\n" + kept.trimEnd().replace(/^/gm, "-");
+    for (const text of ["index.html\n```html\nb {\n  x: 2;\n}\n```", "`index.html`\n```css\nb {\n  x: 2;\n}\n```", "index.html\n```html\n" + page + "```", "```diff\n" + all + "\n```"]) {
+      assert.deepEqual(await answer(text), { html: kept, missed: [lost] }, text);
+    }
+    assert.deepEqual(await answer("index.html\n<<<<<<< SEARCH\nb {\n  x: 1;\n=======\nb {\n  x: 2;\n>>>>>>> REPLACE"), { html: kept.replace("b {\n  x: 1", "b {\n  x: 2"), missed: [] });
+  });
   await t.test("lines without anything that tells their place", async () => {
     const lost = "@@\n+let n;", { html, missed, asked } = await run(HEADER + good + "\n" + lost);
     assert.deepEqual([html, missed, asked.length], [nine, [lost], 1]);
