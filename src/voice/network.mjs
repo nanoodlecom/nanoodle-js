@@ -103,22 +103,62 @@ export function voiceLayers(counts) {
   return layers => decodeLayers(counts ? layers.map(unpack) : layers);
 }
 
-/** A supervised vocal-tract filter. Predict stable durations, voicing and
+/** Address the learned table by spelling or line. A new take advances
+ * the line selection while an unfamiliar word keeps its pronunciation. */
+export function voiceKey(text, take = 0) {
+  let key = 0;
+  for (let i = 0; i < text.length; i++) key = Math.imul(key, 31) + text.charCodeAt(i);
+  return (key + take) >>> 0;
+}
+
+/** One projected ParticleGAN vector for every frame. The projection is
+ * constant over time, so add it to the first bias once per selected row.
+ * Never mutate a shared decoder, even when voices speak concurrently. */
+export function sequenceLayers(data, layers) {
+  if (!data.latent) return () => layers; // earlier checkpoints used by the training tools
+  const { z, prior, gain, lift, scale } = data.latent;
+  const bytes = value => {
+    const raw = base64ToBytes(value);
+    return new Int8Array(raw.buffer, raw.byteOffset, raw.length);
+  };
+  const codes = bytes(prior), projection = bytes(lift);
+  const first = layers[0], size = first.bias.length, rows = codes.length / z;
+  if (!Number.isInteger(z) || z < 1 || !Number.isInteger(rows) || rows < 2 || projection.length !== size * z ||
+      !(gain > 0 && scale > 0 && Number.isFinite(gain * scale))) throw new Error("Invalid voice particles.");
+  const cache = new Map();
+  return (key = 0) => {
+    const row = key % rows;
+    if (!cache.has(row)) {
+      const bias = new Float64Array(size);
+      for (let i = 0; i < size; i++) {
+        let dot = 0;
+        for (let j = 0; j < z; j++) dot += codes[row * z + j] * projection[i * z + j];
+        bias[i] = first.bias[i] + dot * gain * scale;
+      }
+      cache.set(row, [{ ...first, bias }, ...layers.slice(1)]);
+    }
+    return cache.get(row);
+  };
+}
+
+/** The acoustic ParticleGAN predicts durations, voicing and
  * resonances for a sequence of phones, conditioned on ParticleGAN delivery.
  * The two excitation generators supply all waveform energy. */
 export function articulator(data) {
   const read = voiceLayers(data.counts);
   const hidden = layers => read(layers).map(layer => ({ ...layer, slope: 0 }));
   const encoder = hidden(data.encoder), head = read([data.head]);
+  const select = sequenceLayers(data, encoder);
   const channels = encoder.at(-1).bias.length;
   const duration = read([data.time]);
   const [expand, ...decoder] = hidden([data.expand, ...data.decoder]);
   const fine = data.fine && read(data.fine);
   if (fine) for (const layer of fine.slice(0, -1)) layer.slope = 0;
   const { mean, scale } = data, width = mean.length - 1;
-  return (features, size, emphasis) => {
-    const local = data.shortcut && convolve(features, size, [encoder[0]]);
-    const input = local ? convolve(local, channels, encoder.slice(1)) : convolve(features, size, encoder);
+  return (features, size, emphasis, key) => {
+    const layers = select(key);
+    const local = data.shortcut && convolve(features, size, [layers[0]]);
+    const input = local ? convolve(local, channels, layers.slice(1)) : convolve(features, size, layers);
     const count = features.length / size;
     const stride = 1 + width * 9;
     // Each phone expands to three anchors, each predicting three consecutive frames.

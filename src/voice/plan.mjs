@@ -1,12 +1,15 @@
 import { makeSpeller } from "../face/align.mjs";
 import { convolve, decodeLayers } from "../face/temporal.mjs";
 import { englishWords } from "./english.mjs";
-import { articulator, particles, pulseBank } from "./network.mjs";
+import { articulator, particles, pulseBank, sequenceLayers, voiceKey, voiceLayers } from "./network.mjs";
 
 /** One clock for a line, the captions, oscillator periods and mouth contacts.
  * Use the same context windows and sub-phone centres as the training script. */
 export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture) {
-  const spell = makeSpeller(phones, phones.phones.length, decodeLayers, convolve);
+  const spell = makeSpeller(phones, phones.phones.length, layers => {
+    const select = sequenceLayers(phones, voiceLayers(phones.counts)(layers));
+    return word => select(voiceKey(word));
+  }, convolve);
   const parse = englishWords(spell, phones, data.common);
   const predict = articulator(data.filter), delivery = particles(data.delivery);
   const accent = data.accents && particles(data.accents);
@@ -191,7 +194,7 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
   // consonant ("walked twice"). Estimate its clear release with one extra
   // acoustic pass. The vowel is a context cue for that estimate only.
   // Do not emit it, change the speaker, or choose another gesture.
-  function finalStops(labels, y, timbre, curve, emphasis) {
+  function finalStops(labels, y, timbre, curve, emphasis, key) {
     const ends = [];
     for (let j = 2; j + 2 < labels.length; j++) {
       if (labels[j].index === 0 || !/^[td]$/.test(names[labels[j].id])) continue;
@@ -202,7 +205,7 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
     if (!ends.length) return;
     const context = labels.slice();
     for (const j of ends) context[j + 1] = { ...labels[j + 1], id: names.indexOf("ax") };
-    const clearer = predict(features(context, timbre, curve), size, emphasis);
+    const clearer = predict(features(context, timbre, curve), size, emphasis, key);
     for (const j of ends) {
       const start = j * stride;
       // Limit the extension to about 110 ms for the whole phone at normal
@@ -371,10 +374,11 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
   // ParticleGAN row. The score can change the path through that table.
   // It cannot generate values or interpolate between alternative rows.
   const rule = data.accents?.affinity;
-  const contextNet = rule && decodeLayers(rule.layers);
+  const contextNet = rule && voiceLayers(rule.counts)(rule.layers);
   const shapeCache = new Map();
   if (contextNet) for (const layer of contextNet.slice(0, -1)) layer.slope = 0.1;
-  function preferencesByContext(input, speaker) {
+  const selectContext = contextNet && sequenceLayers(rule, contextNet);
+  function preferencesByContext(input, speaker, key) {
     const x = input.slice();
     for (let i = 0; i < x.length; i += size) {
       const at = i + names.length;
@@ -382,7 +386,7 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
       x[at + speaker] = 1;
       if (rule.plain) x.fill(0, i + size - 3, i + size);
     }
-    return convolve(x, size, contextNet);
+    return convolve(x, size, selectContext(key));
   }
 
   function shapeCodes(label, takes) {
@@ -407,14 +411,14 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
   // One path through the ParticleGAN rows for this line. Each row predicts
   // from the previous vowel to the next, so two adjacent choices overlap.
   // Score the shared part, then backtrack to avoid a jump between syllables.
-  function connectedAccents(labels, vowels, speaker, mode, cadence, y, input) {
+  function connectedAccents(labels, vowels, speaker, mode, cadence, y, input, key) {
     const n = vowels.length, rows = data.accents.syllables, size = data.accents.mean.length;
     if (!n) return;
     const states = [], amount = movement;
     const { accentPitch = 0, accentWeight = 0, accentBend = 0 } = data.performance || {};
     const desired = beats && (accentPitch || accentWeight || accentBend) && beatCues(input, vowels, speaker, y);
     const affinity = data.performance?.affinity ?? 0;
-    const contextScores = contextNet && affinity && preferencesByContext(input, speaker);
+    const contextScores = contextNet && affinity && preferencesByContext(input, speaker, key);
     const consistency = size === 27 ? data.performance?.consistency ?? 1 : 0;
     const drive = amount * [1, 1.17, 0.74][mode];
     const strongest = vowels.map(i => labels[i].stress === 1 && !weak.has(labels[i].word.word));
@@ -551,12 +555,12 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
   // Add one short ParticleGAN gesture around each vowel. The generator
   // sees speaker, word stress and position in the phrase. The text selects
   // the movement, so a repeated line always has the same rhythm and voice.
-  function accents(labels, speaker, mode, cadence, y, input) {
+  function accents(labels, speaker, mode, cadence, y, input, key) {
     const vowels = [];
     for (let i = 1; i < labels.length - 1; i++) {
       if (/^[aeiou]/.test(names[labels[i].id])) vowels.push(i);
     }
-    if (data.accents.syllables) return connectedAccents(labels, vowels, speaker, mode, cadence, y, input);
+    if (data.accents.syllables) return connectedAccents(labels, vowels, speaker, mode, cadence, y, input, key);
     const count = labels.length * data.steps;
     const pitch = new Float32Array(count), mass = new Float32Array(count);
     const drive = (data.accents.movement ?? 1) * [1, 1.22, 0.67][mode];
@@ -815,6 +819,7 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
     const speed = settings.pace * rate / 100;
     const mouthCues = [], segments = [];
     const first = Number.isInteger(take) && take >= 1 && take <= 4 ? take - 1 : 0;
+    const key = voiceKey(spoken.toLowerCase(), first);
     // Repeated words advance within this utterance only. Separate calls
     // remain deterministic, including a prepared line played much later.
     const repeats = data.alternates?.repeat && new Map();
@@ -870,10 +875,10 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
         + effort * clamp(0.19 * span, 0.48, 1.4);
       const x = features(labels, timbre, curve);
       const emphasis = data.filter.guided && accent && new Float32Array(labels.length * stride);
-      if (emphasis) accents(labels, speaker, mode, cadence, emphasis, x);
-      const y = predict(x, size, emphasis);
-      if (stopRelease) finalStops(labels, y, timbre, curve, emphasis);
-      if (accent && !emphasis) accents(labels, speaker, mode, cadence, y, x);
+      if (emphasis) accents(labels, speaker, mode, cadence, emphasis, x, key);
+      const y = predict(x, size, emphasis, key);
+      if (stopRelease) finalStops(labels, y, timbre, curve, emphasis, key);
+      if (accent && !emphasis) accents(labels, speaker, mode, cadence, y, x, key);
       // Faster speech shortens vowels more easily than it shortens the
       // burst of a K or the breath in an F. Reserve a little more of the
       // same phrase for those sounds. The requested duration stays exact.
@@ -986,6 +991,6 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
       if (sValley) boundariesOfSounds(labels, times, frames);
       segments.push({ times, frames, row });
     }
-    return { duration: time, speaker, hz, timbre, mouthCues, expressions: [], spoken, words, segments };
+    return { duration: time, speaker, hz, timbre, key, mouthCues, expressions: [], spoken, words, segments };
   };
 }
