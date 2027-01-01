@@ -1,5 +1,5 @@
 import { convolve, decodeLayers } from "../face/temporal.mjs";
-import { particles, voiceLayers } from "./network.mjs";
+import { particles, sequenceLayers, voiceLayers } from "./network.mjs";
 import { transforms, voiceSources } from "./source.mjs";
 
 /** Overlap-add two time-varying minimum phase filters. One shapes voiced
@@ -31,7 +31,8 @@ export function vocalFilter(data, pulses) {
   const taper = phaseBands && hz.map(v => Math.min(1, v / 180) * Math.min(1, (8000 - v) / 480));
   const response = post && grid(Array.from({ length: size }, (_, i) =>
     950 * Math.expm1(Math.log1p(8000 / 950) * i / (size - 1))));
-  function correction(x, freq, timbre, refinement) {
+  const selectPost = post && sequenceLayers(data.render, post);
+  function correction(x, freq, timbre, refinement, key) {
     const { center, scale, detail, limit = 1.6 } = data.render;
     const channels = detail ? width + data.frequencies + timbre.length : width;
     const input = new Float32Array(freq.length * channels);
@@ -48,7 +49,7 @@ export function vocalFilter(data, pulses) {
         for (let j = 0; j < timbre.length; j++) input[b + width + data.frequencies + j] = 3 * (timbre[j] - 0.25);
       }
     }
-    const delta = convolve(input, channels, post);
+    const delta = convolve(input, channels, selectPost(key));
     for (let k = 0; k < delta.length; k++) delta[k] = limit * refinement * Math.tanh(delta[k] / limit);
     return delta;
   }
@@ -188,9 +189,10 @@ export function vocalFilter(data, pulses) {
   // A steady vowel and a consonant boundary call for different amounts
   // of pulse variation. This tiny regression only sets the gain of the
   // ParticleGAN signals. See scripts/voice/stability.py for its targets.
-  const regulator = data.stability?.layers && decodeLayers(data.stability.layers);
+  const regulator = data.stability?.layers && voiceLayers(data.stability.counts)(data.stability.layers);
   if (regulator) for (const layer of regulator.slice(0, -1)) layer.slope = 0.1;
-  function dynamics(x, count, controls, freq) {
+  const selectRegulator = regulator && sequenceLayers(data.stability, regulator);
+  function dynamics(x, count, controls, freq, key) {
     const { weights, bias, center, scale, contourScale } = data.stability;
     const { edges = 0.8, airEdges = 0.4, microPitch = 0.58, edgeLift = 0 } = controls;
     const columns = data.stability.detail ? 40 : 22;
@@ -253,7 +255,7 @@ export function vocalFilter(data, pulses) {
     if (regulator) {
       // Couple the predicted periodicity and the expected pitch residual.
       // Both modulate the same linked row, including during a vowel onset.
-      const values = convolve(input, columns, regulator);
+      const values = convolve(input, columns, selectRegulator(key));
       const widthOut = contourScale ? 5 : 3;
       const { localPitch = 0, pitchTurn = 0 } = controls;
       for (let t = 0; t < count; t++) {
@@ -359,9 +361,10 @@ export function vocalFilter(data, pulses) {
   // Synthesize the difference so zero gain changes preserve every sample.
   // Analysis and normalized overlap-add match scripts/voice/subband.py.
   const eq = data.subband;
-  const eqLayers = eq && decodeLayers(eq.layers);
+  const eqLayers = eq && voiceLayers(eq.counts)(eq.layers);
   if (eqLayers) for (const layer of eqLayers.slice(0, -1)) layer.slope = 0.1;
-  function shapeBands(samples, timbre, strength) {
+  const selectBands = eqLayers && sequenceLayers(eq, eqLayers);
+  function shapeBands(samples, timbre, strength, key) {
     const points = 128, step = 40, pad = 44, half = points / 2;
     const rows = samples.length / step, fft = transforms(points);
     let power = 0;
@@ -413,7 +416,7 @@ export function vocalFilter(data, pulses) {
       input[off + 2] = clamp(0.5 * (values[b + bands] - values[a + bands]), -4, 4);
       for (let k = 0; k < timbre.length; k++) input[off + 3 + k] = clamp(3 * (timbre[k] - 0.25), -4, 4);
     }
-    const delta = convolve(input, channels, eqLayers);
+    const delta = convolve(input, channels, selectBands(key));
     for (let j = 0; j < delta.length; j++) delta[j] = strength * limit * Math.tanh(delta[j] / limit);
     const sum = new Float32Array(samples.length), weight = new Float32Array(samples.length);
     for (let t = 0; t < rows; t++) {
@@ -458,9 +461,9 @@ export function vocalFilter(data, pulses) {
       voiced[j] = clamp(smooth(voicing, x, j, width, 2, count), 0, 1);
     }
     const detail = phonation && fluctuations(x, voiced, freq, plan.speaker);
-    const responseShape = data.stability && dynamics(x, count, controls, freq);
+    const responseShape = data.stability && dynamics(x, count, controls, freq, plan.key);
     const { source, noise } = bank.excite(freq, hop, responseShape?.drive, voiced);
-    const delta = post && correction(x, freq, plan.timbre, controls.mix ?? data.render.mix);
+    const delta = post && correction(x, freq, plan.timbre, controls.mix ?? data.render.mix, plan.key);
     const output = new Float32Array(count * hop + n);
     const block = () => new Float64Array(n);
     const re = block(), im = block(), p = block(), a = block();
@@ -591,7 +594,7 @@ export function vocalFilter(data, pulses) {
     const samples = output.subarray(hop + delay, hop + delay + count * hop);
     if (cycles) texture(samples, x, freq, plan.timbre, source, noise);
     if (controls.lowAttack || controls.highAttack) attack(samples, controls.lowAttack, controls.highAttack);
-    if (eq && controls.equalization !== 0) shapeBands(samples, plan.timbre, controls.equalization ?? 1);
+    if (eq && controls.equalization !== 0) shapeBands(samples, plan.timbre, controls.equalization ?? 1, plan.key);
     let energy = 0;
     for (let j = 0; j < samples.length; j++) energy += samples[j] * samples[j];
     const gain = 0.109 / Math.max(0.0001, Math.sqrt(energy / samples.length));

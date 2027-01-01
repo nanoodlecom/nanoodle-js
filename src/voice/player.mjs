@@ -7,7 +7,7 @@ import { faceTrack } from "../face/track.mjs";
 import { PHONES } from "../page-assets/face/phones.mjs";
 import { VOICE } from "../page-assets/face/voice.mjs";
 import { englishWords } from "./english.mjs";
-import { articulator, particles, pulseBank, pulseProfile, voiceLayers } from "./network.mjs";
+import { articulator, particles, pulseBank, pulseProfile, sequenceLayers, voiceKey, voiceLayers } from "./network.mjs";
 import { voicePlanner } from "./plan.mjs";
 import { voiceSettings } from "./settings.mjs";
 import { transforms, voiceSources } from "./source.mjs";
@@ -44,7 +44,7 @@ function voiceWorker() {
 }
 
 function processorSource() {
-  return [base64ToBytes, decodeLayers, convolve, makeSpeller, englishWords, voiceLayers, particles, pulseProfile, pulseBank, articulator,
+  return [base64ToBytes, decodeLayers, convolve, makeSpeller, englishWords, voiceLayers, voiceKey, sequenceLayers, particles, pulseProfile, pulseBank, articulator,
     voicePlanner, transforms, voiceSources, vocalFilter, voiceEngine, voiceWorker].join("\n");
 }
 

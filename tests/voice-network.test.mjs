@@ -5,7 +5,7 @@ import { voicePlayer, voicePreview } from "../src/voice/player.mjs";
 import { networkScript, NETWORK_TAG } from "../src/game-networks.mjs";
 import { readNetworks } from "../src/game-network-settings.mjs";
 import { voiceSettings } from "../src/voice/settings.mjs";
-import { particles, pulseBank, pulseProfile, voiceLayers } from "../src/voice/network.mjs";
+import { particles, pulseBank, pulseProfile, sequenceLayers, voiceLayers } from "../src/voice/network.mjs";
 import { voicePlanner } from "../src/voice/plan.mjs";
 import { voiceSources, transforms } from "../src/voice/source.mjs";
 import { vocalFilter } from "../src/voice/wave.mjs";
@@ -149,6 +149,57 @@ test("each learned ParticleGAN prior affects the sound of the line", () => {
       assert.ok(difference(pcm, vocalFilter(edited)(reference)) > 1e-4, name);
     }
   }
+});
+
+function nextParticle(model) {
+  const { z, prior } = model.latent;
+  const table = Buffer.from(prior, "base64");
+  assert.equal(table.length, 64 * z);
+  const moved = Buffer.concat([table.subarray(z), table.subarray(0, z)]).toString("base64");
+  return { ...model, latent: { ...model.latent, prior: moved } };
+}
+
+test("each temporal ParticleGAN changes the played result when only its particle changes", () => {
+  const score = plan(line, config);
+  const pcm = vocalFilter(VOICE)(score);
+  for (const group of ["render", "subband", "stability"]) {
+    const changed = { ...VOICE, [group]: nextParticle(VOICE[group]) };
+    assert.ok(difference(pcm, vocalFilter(changed)(score)) > 1e-5, group);
+  }
+  const forecast = voicePlanner({ ...VOICE, filter: nextParticle(VOICE.filter) }, PHONES);
+  assert.ok(difference(score.segments[0].frames, forecast(line, config).segments[0].frames) > 1e-5);
+  // Preference is a discrete path choice. It need not move on every line.
+  const accents = { ...VOICE.accents, affinity: nextParticle(VOICE.accents.affinity) };
+  const choose = voicePlanner({ ...VOICE, accents }, PHONES);
+  const prompts = ["Did you get the key?", "If I throw you the rope, can you catch it?",
+    "The morning train arrived in silence.", "What happened to the engine?", "You have three lives left.",
+    "We can land at the next station.", "Careful! The next platform is moving."];
+  assert.ok(VOICE.profiles.some(speaker => prompts.some(text => {
+    const settings = voiceSettings({ speaker });
+    return choose(text, settings).duration !== plan(text, settings).duration;
+  })));
+  assert.deepEqual(vocalFilter(VOICE)(plan(line, config)), pcm);
+});
+
+test("spelling uses a learned table by word and stays stable across actors and takes", () => {
+  const onlyNetwork = { ...PHONES, common: {} };
+  // Bypass both dictionaries. Compare full phonemes before phrase reductions.
+  const voice = { ...VOICE, common: "" };
+  const standard = voicePlanner(voice, onlyNetwork);
+  const shifted = voicePlanner(voice, nextParticle(onlyNetwork));
+  const words = ["abaco", "abbeville", "abelard", "aberdeen", "aberration", "absorb"];
+  const read = (engine, word, settings, take) => engine(word, settings, 1, take).words[0].sounds;
+  const expected = read(standard, words[0], config, 1);
+  assert.deepEqual(read(standard, words[0], voiceSettings({ speaker: "deep" }), 4), expected);
+  const layers = voiceLayers(PHONES.counts)(PHONES.layers);
+  const select = sequenceLayers(PHONES, layers);
+  assert.notDeepEqual(select(0)[0].bias, select(1)[0].bias);
+  assert.equal(select(0), select(64));
+  assert.notEqual(select(0)[0], layers[0]);
+  assert.equal(select(0)[1], layers[1]);
+  assert.throws(() => sequenceLayers({ latent: { ...PHONES.latent, lift: "" } }, layers), /particles/);
+  assert.ok(words.some(word =>
+    JSON.stringify(read(standard, word, config, 1)) !== JSON.stringify(read(shifted, word, config, 1))));
 });
 
 function browser(initial = "running") {
