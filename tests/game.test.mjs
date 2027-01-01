@@ -265,6 +265,23 @@ test("a hunk with any @@ line goes in beside one that does not fit, and the othe
   });
 });
 
+test("a complete diff must identify which copy of the same lines it changes", async () => {
+  const row = (name) => TWINS.split("\n").indexOf(`class ${name} {`) + 5;
+  const hit = "\n   hit() {\n-    this.hp -= 1;\n+    this.hp -= 2;\n     if (this.hp <= 0) this.dead = true;";
+  const at = (n) => `@@ -${n},3 +${n},3 @@` + hit;
+  for (const hunk of ["@@" + hit, at(row("Hero") + 4), at(90)]) {
+    const { html, missed, asked } = await apply([hunk], TWINS);
+    assert.deepEqual([html, missed, asked.length], [TWINS, [hunk], 1]);
+    assert.ok(asked[0].endsWith("PARTS THAT DO NOT FIT\n" + hunk));
+  }
+  for (const name of ["Hero", "Goblin"]) for (const off of [0, 1]) {
+    assert.deepEqual(await apply([at(row(name) + off)], TWINS), { html: weaker(name), missed: [], asked: [] });
+  }
+  const speed = "@@ -2,1 +2,1 @@\n-let speed = 1;\n+let speed = 9;";
+  const mixed = await apply([speed, "@@" + hit], TWINS);
+  assert.deepEqual([mixed.html, mixed.missed], [TWINS.replace("speed = 1", "speed = 9"), ["@@" + hit]]);
+});
+
 test("a hunk goes where its number says after the lines before it have moved, and never to a twin of its place", async (t) => {
   const row = (name) => TWINS.slice(0, TWINS.indexOf("  hit() {", TWINS.indexOf("class " + name))).split("\n").length;
   const hit = (head) => head + "\n   hit() {\n-    this.hp -= 1;\n+    this.hp -= 2;\n     if (this.hp <= 0) this.dead = true;";

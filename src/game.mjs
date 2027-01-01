@@ -251,10 +251,18 @@ function partsLeft(open, done) {
 export async function applyParts(diff, html, smartapply, ask, file = "index.html") {
   const refuse = async () => { throw new Error("does not fit"); };
   const apply = async (patch, page) => (await smartapply(patch, { [file]: page }, { model: GAME_REPAIR_MODEL, apiKey: "host", callLlmForApply: refuse }))[file] || page;
+  const parts = partsOf(diff);
   let fits = true;
   try {
     const whole = await apply(diff, html);
-    if (whole !== html) return { html: whole, missed: [] };
+    // A successful whole patch can still pick the first of several copies.
+    // Send repeated blocks through the same line-number checks as a partial repair.
+    const page = "\n" + html.replace(/\r\n?/g, "\n") + "\n";
+    const repeated = (part) => {
+      const old = side(part, "+"), block = "\n" + old.join("\n") + "\n";
+      return old.length && page.indexOf(block) !== page.lastIndexOf(block);
+    };
+    if (whole !== html && !parts.some(repeated)) return { html: whole, missed: [] };
   } catch { fits = false; /* part by part */ }
   // A diff counts the lines of the page it was written for. What went in since has moved those from row `from` on by `by`.
   let moved = [];
@@ -302,7 +310,6 @@ export async function applyParts(diff, html, smartapply, ask, file = "index.html
     }
     return missed;
   };
-  const parts = partsOf(diff);
   let missed = parts.length || fits ? await each(parts) : [diff.trim()];
   if (!missed.length) return { html, missed };
   const content = `The parts of a diff below do not fit the file, because their context lines or removed lines are not quoted exactly, or stand in several places. Write them again as a unified diff of ${file}. Copy every context line and removed line from the file character by character, with enough of them around a change to fit one place only, and keep each change as it was meant. Leave out a part whose change is already in the file, or whose place you cannot tell. Reply with the diff only.
