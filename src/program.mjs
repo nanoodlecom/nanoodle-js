@@ -78,7 +78,7 @@ export function programReport({ checks, uses }, { lacks = [], stopped = "" } = {
   const all = Object.entries(checks), part = (title, list) => (list.length ? `${title}\n${list.join("\n")}\n\n` : ""), said = (list) => list.map(([name, { why }]) => `${name}: ${why}`);
   return `${programVerdict({ checks })}\n\n${part("FAILED", said(failedOf(all)))}${part("NOT CHECKED", said(openOf(all)))}${part("PASSED, by reading the program and the wires of the board", said(all.filter(([, { ok }]) => ok === true)))}`
     + part("WHAT EACH PIN IS USED FOR", uses.map((use) => "- " + use)) + part("MISSING ON THE BOARD, so no program can do it", lacks.map((what) => "- " + what))
-    + `NOT TRIED BY ANYBODY\nWhether it does what was asked for. No light, button, sensor or motor was there, and no number in it was measured. Save it as ${FILE} on the CIRCUITPY drive of the module, try everything once, and change the numbers at its top where needed.`
+    + `NOT TRIED BY ANYBODY\nWhether it does what was asked for. No light, button, sensor or motor was there, and no number in it was measured. The module first needs CircuitPython 9, from circuitpython.org. Then save this as ${FILE} on its CIRCUITPY drive, try everything once, and change the numbers at its top where needed.`
     + (stopped ? "\nstopped early: " + stopped : "");
 }
 

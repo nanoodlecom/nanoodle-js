@@ -5,8 +5,8 @@
  * The checks say that a board can be made, not that it is the one that was asked for. So the model first lists what
  * the request asks for, and when the checks hold it goes through that list with the result in front of it.
  *
- * The kit is a program of its own (circuit-kit.mjs). Nothing that a model wrote runs in this process, and the kit's
- * answers are only data. The host supplies `chat` and `kit(job)`. What the kit does is in its README.
+ * The kit is a program of its own, or a function of the page (circuit-host.mjs). Nothing that a model wrote runs in this
+ * process, and its answers are only data. The host supplies `chat` and `kit(job)`. What the kit does is in its README.
  */
 import { attachments, patchPictures } from "./asset-references.mjs";
 import { readCircuit } from "./circuit-text.mjs";

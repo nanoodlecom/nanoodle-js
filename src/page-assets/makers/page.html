@@ -217,7 +217,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 -->
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-McK240JngI7aIaAeayYMyv10CB1E1U3fE9MFbFnOuuY='; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-3cjOHtn4VrokWJwJXBWoCICMTs4h1GN4c6NjjS38Fjg='; require-trusted-types-for 'script'; trusted-types 'none'">
 <script>
 "use strict";
 const modules = {};
@@ -13814,8 +13814,8 @@ modules["hardware.mjs"] = (() => {
  * The checks say that a board can be made, not that it is the one that was asked for. So the model first lists what
  * the request asks for, and when the checks hold it goes through that list with the result in front of it.
  *
- * The kit is a program of its own (circuit-kit.mjs). Nothing that a model wrote runs in this process, and the kit's
- * answers are only data. The host supplies `chat` and `kit(job)`. What the kit does is in its README.
+ * The kit is a program of its own, or a function of the page (circuit-host.mjs). Nothing that a model wrote runs in this
+ * process, and its answers are only data. The host supplies `chat` and `kit(job)`. What the kit does is in its README.
  */
 const { attachments, patchPictures } = modules["asset-references.mjs"];
 const { readCircuit } = modules["circuit-text.mjs"];
@@ -17554,7 +17554,7 @@ function programReport({ checks, uses }, { lacks = [], stopped = "" } = {}) {
   const all = Object.entries(checks), part = (title, list) => (list.length ? `${title}\n${list.join("\n")}\n\n` : ""), said = (list) => list.map(([name, { why }]) => `${name}: ${why}`);
   return `${programVerdict({ checks })}\n\n${part("FAILED", said(failedOf(all)))}${part("NOT CHECKED", said(openOf(all)))}${part("PASSED, by reading the program and the wires of the board", said(all.filter(([, { ok }]) => ok === true)))}`
     + part("WHAT EACH PIN IS USED FOR", uses.map((use) => "- " + use)) + part("MISSING ON THE BOARD, so no program can do it", lacks.map((what) => "- " + what))
-    + `NOT TRIED BY ANYBODY\nWhether it does what was asked for. No light, button, sensor or motor was there, and no number in it was measured. Save it as ${FILE} on the CIRCUITPY drive of the module, try everything once, and change the numbers at its top where needed.`
+    + `NOT TRIED BY ANYBODY\nWhether it does what was asked for. No light, button, sensor or motor was there, and no number in it was measured. The module first needs CircuitPython 9, from circuitpython.org. Then save this as ${FILE} on its CIRCUITPY drive, try everything once, and change the numbers at its top where needed.`
     + (stopped ? "\nstopped early: " + stopped : "");
 }
 
