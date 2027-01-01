@@ -7,7 +7,7 @@ import { faceTrack } from "../face/track.mjs";
 import { PHONES } from "../page-assets/face/phones.mjs";
 import { VOICE } from "../page-assets/face/voice.mjs";
 import { englishWords } from "./english.mjs";
-import { articulator, particles, pulseBank, pulseProfile } from "./network.mjs";
+import { articulator, particles, pulseBank, pulseProfile, voiceLayers } from "./network.mjs";
 import { voicePlanner } from "./plan.mjs";
 import { voiceSettings } from "./settings.mjs";
 import { transforms, voiceSources } from "./source.mjs";
@@ -17,8 +17,8 @@ function voiceEngine(data, phones, warm) {
   const bank = pulseBank(data);
   const plan = voicePlanner(data, phones, bank);
   let filter = warm && vocalFilter(data, bank);
-  return ({ text, settings, rate, audio }) => {
-    const line = plan(text, settings, rate);
+  return ({ text, settings, rate, audio, take }) => {
+    const line = plan(text, settings, rate, take);
     const words = line.words.map(({ index: offset, word, start, end }, index) =>
       ({ text: line.spoken.slice(offset, offset + word.length), index, start, end }));
     const { duration, expressions, mouthCues } = line;
@@ -44,7 +44,7 @@ function voiceWorker() {
 }
 
 function processorSource() {
-  return [base64ToBytes, decodeLayers, convolve, makeSpeller, englishWords, particles, pulseProfile, pulseBank, articulator,
+  return [base64ToBytes, decodeLayers, convolve, makeSpeller, englishWords, voiceLayers, particles, pulseProfile, pulseBank, articulator,
     voicePlanner, transforms, voiceSources, vocalFilter, voiceEngine, voiceWorker].join("\n");
 }
 
@@ -224,23 +224,24 @@ export function voicePlayer(view, data, phones, playtest = false, warm = true, o
       }
       return null;
     }
-    function lineJob(value, rate, delivery) {
+    function lineJob(value, rate, delivery, take) {
       const text = String(value ?? "").trim().slice(0, 320);
       if (!/[a-z0-9]/i.test(text.normalize("NFKD"))) return;
       rate = Number.isFinite(rate) ? Math.max(0.5, Math.min(2, rate)) : 1;
       const style = ["natural", "upbeat", "gentle"].includes(delivery) ? delivery : settings.delivery;
-      return { text, rate, settings: { ...settings, delivery: style }, audio: true };
+      const alternate = Number.isInteger(take) && take >= 2 && take <= 4;
+      return { text, rate, settings: { ...settings, delivery: style }, audio: true, ...(alternate && { take }) };
     }
-    function prepare(value, { rate = 1, delivery } = {}) {
+    function prepare(value, { rate = 1, delivery, take } = {}) {
       if (playtest || !view.Worker) return;
-      const job = lineJob(value, rate, delivery);
+      const job = lineJob(value, rate, delivery, take);
       if (!job) return;
       render ??= voiceProcessor(view, data, phones, false);
       render(job);
     }
-    function say(value, { muted = false, rate = 1, delivery } = {}) {
+    function say(value, { muted = false, rate = 1, delivery, take } = {}) {
       stop();
-      const job = lineJob(value, rate, delivery);
+      const job = lineJob(value, rate, delivery, take);
       if (!job) return;
       // Resume in the user gesture, before waiting for the worker.
       const gesture = view.navigator?.userActivation?.isActive;
