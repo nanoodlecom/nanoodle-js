@@ -3,14 +3,13 @@
  * and this driver answering its questions (src/page-assets/makers/README.md). It is the model for the drivers there.
  * The answers come from the same functions that nanoodle-js uses without the page, so what differs is the page.
  */
-import { spawn } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { abortReason } from "../../src/deadline.mjs";
 import { NanoodleError } from "../../src/errors.mjs";
 import { HARDWARE_STEPS } from "../../src/hardware.mjs";
 import { chatLimit, pickedEffort } from "../../src/makers.mjs";
 import { makerJob } from "../../src/nodes.mjs";
-import { Cdp, chromiumClosed, chromiumProfile, ENDS_WITH_US, findChromium, REMOVE_PROFILE, waitForDevTools } from "../../src/chromium.mjs";
+import { Cdp, chromiumProfile, findChromium, launchChromium, REMOVE_PROFILE, waitForDevTools } from "../../src/chromium.mjs";
 
 export const LOOP_PAGE = readFileSync(new URL("../../src/page-assets/makers/page.html", import.meta.url), "utf8");
 const ADDRESS = "http://makers.invalid/";
@@ -42,16 +41,15 @@ export async function openLoop(html, signal) {
   const profile = await chromiumProfile("nanoodle-loop-");
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/key|token|secret|passw|credential/i.test(name)));
   env.TMPDIR = profile;
-  const child = spawn(await findChromium(), ["--headless=new", ...ENDS_WITH_US.flags, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`,
+  const browser = launchChromium(await findChromium(), [
     ...(process.env.NANOODLE_CHROME_NO_SANDBOX === "1" ? ["--no-sandbox"] : []), "--no-first-run", "--disable-background-networking", "--disable-gpu",
-    "--host-resolver-rules=MAP * ~NOTFOUND", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "about:blank"], { env, stdio: ["ignore", "ignore", "pipe", ...ENDS_WITH_US.pipes] });
-  const exited = chromiumClosed(child, signal);
+    "--host-resolver-rules=MAP * ~NOTFOUND", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "about:blank"], env, signal);
+  const { child } = browser;
   let ws, closing, said = "";
   child.stderr.on("data", (chunk) => { said = (said + chunk).slice(-4000); });
   const close = () => closing ??= (async () => {
     ws?.close();
-    child.kill("SIGKILL");
-    await exited;
+    await browser.stop();
     rmSync(profile, REMOVE_PROFILE);
   })();
   try {

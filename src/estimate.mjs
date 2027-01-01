@@ -1127,18 +1127,13 @@ export function avatarClampSecs(model, secs, pricing) {
   if (!(lo > 0) || !(hi >= lo)) { if (!/^longcat-avatar-1\.5(?!\/)/i.test(String(model || ""))) return secs; lo = 3; hi = 30; }
   return Math.min(hi, Math.max(lo, secs));
 }
-// Seconds the wired audio of a lipsync node will run, from the static graph
-// (Node has no media element, so no measured length; a run's actual audio is not inferred).
-function lipsyncAudioSeconds(node, graph, port = "audio") {
-  if (!graph || !Array.isArray(graph.links) || !Array.isArray(graph.nodes)) return null;
-  const byId = (id) => graph.nodes.find((x) => x.id === id);
-  const al = graph.links.find((l) => l.to && l.to.node === node.id && l.to.port === port);
-  const src = al && al.from && byId(al.from.node);
-  if (!src) return null;
-  const tl = graph.links.find((l) => l.to && l.to.node === src.id && l.to.port === "prompt");
-  const ts = tl && tl.from && byId(tl.from.node);
+// Keep the length that made the price certain: a file's own bytes or a cut
+// can say more than the saved duration. A guess from words stays a guess.
+function lipsyncAudio(node, graph, port = "audio") {
+  const src = stepBefore(node, graph, port), { seconds, known } = lengthOf(src, graph);
+  const ts = src && stepBefore(src, graph, "prompt");
   const txt = ts ? ((ts.out && typeof ts.out.text === "string" && ts.out.text) || (ts.type === "text" && ts.fields && ts.fields.text) || "") : "";
-  return avatarAudioEstSeconds(src, txt, null);
+  return { seconds: avatarAudioEstSeconds(src, txt, seconds), known };
 }
 // The length of the sound or clip that the step before hands on: { seconds, known }, `seconds` being null when
 // that step has none. Of several ports the first one with a wire counts, as in the run.
@@ -1503,14 +1498,14 @@ function nodeUnitUsd(node, catItem, graph) {
     const dubs = node.type === "vedit" && isSoundJob(jobOpts, entry), clip = dubs && sourceSeconds(node, graph, "video");
     const bySource = lp.unit === "input_video_second", voiced = node.type === "lipsync" || dubs || /input_audio/.test(lp.unit || "");
     const follows = voiced ? "audio" : !sourceJob && node.type === "vedit" && (bySource || isUnset(quoteFields.duration)) ? "video" : null;
-    let input = follows && sourceSeconds(node, graph, follows), ownLength = null;
+    let input = voiced ? lipsyncAudio(node, graph) : follows && sourceSeconds(node, graph, follows), ownLength = null;
     if (follows === "video" && hears && !bySource) {
       // A clip and a sound for its lips: nothing says which of the two the new video follows.
-      const voice = lipsyncAudioSeconds(node, graph);
-      input = { seconds: Math.max(input.seconds, voice) || null, known: input.known && Math.ceil(input.seconds) === voice && sourceSeconds(node, graph, "audio").known };
+      const voice = lipsyncAudio(node, graph);
+      input = { seconds: Math.max(input.seconds, voice.seconds) || null, known: input.known && Math.ceil(input.seconds) === voice.seconds && voice.known };
     }
     if (voiced) {
-      let secs = lipsyncAudioSeconds(node, graph);
+      let secs = input.seconds;
       if (dubs) {
         if (clip.seconds > 0 && !(secs <= clip.seconds)) secs = Math.ceil(clip.seconds);
         input = { seconds: secs, known: input.known && clip.known };
@@ -1519,7 +1514,7 @@ function nodeUnitUsd(node, catItem, graph) {
       if (mediaGone.has("right_audio")) {
         // Two people: the longer voice when they speak together, both when they take turns. The catalog says so in words only.
         guess("the catalog bills two voices by the order they speak in, which it does not give as a price");
-        const other = lipsyncAudioSeconds(node, graph, "audio2"), inTurn = /^(?:left|right)_/.test(String(jobOpts?.order ?? ""));
+        const other = lipsyncAudio(node, graph, "audio2").seconds, inTurn = /^(?:left|right)_/.test(String(jobOpts?.order ?? ""));
         if (secs != null && other != null) secs = inTurn ? secs + other : Math.max(secs, other);
       }
       if (secs != null) {

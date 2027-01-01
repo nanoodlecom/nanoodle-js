@@ -6,7 +6,7 @@ import { catalogFormat, trackModes, wordList } from "./audio-params.mjs";
 import { catItem, MODEL_KINDS, modelId, modelOpts } from "./catalog.mjs";
 import { rowOptions } from "./image-options.mjs";
 import { SOUND_EFFECT_RE, TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
-import { choicesOf, imageLists, imageSettings, rangeOf, rangeValues, sampleRule, videoSettings } from "./model-settings.mjs";
+import { choicesOf, imageLists, imageSettings, rangeOf, rangeValues, sampleRule, temperatureRange, videoSettings } from "./model-settings.mjs";
 import { videoLoraOn } from "./price-tables.mjs";
 import { sourceShape } from "./source-shape.mjs";
 import { paramsOf, showWhenOK, videoJobRow } from "./video-jobs.mjs";
@@ -105,7 +105,8 @@ function soundSettings(node, row, catalog) {
 
 /** A chat model has these with or without a list that knows it. */
 function chatControls(model, row) {
-  const out = TEMPERATURE_LOCKED_RE.test(model) ? [] : [{ port: "temperature", label: "temperature", min: 0, max: 2 }];
+  const range = temperatureRange(row) ?? { min: 0, max: 2 };
+  const out = TEMPERATURE_LOCKED_RE.test(model) ? [] : [{ port: "temperature", label: "temperature", ...range }];
   if (!row?.capabilities || row.capabilities.reasoning) out.push({ port: "showThinking", label: "show thinking", onoff: true });
   return out;
 }

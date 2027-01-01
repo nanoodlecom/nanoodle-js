@@ -18,6 +18,13 @@
 ### Changed
 - When `circuit`, `case` or `program` fails, runs out of time or is stopped after a paid answer, the error in the report has what the model wrote as `text`.
 
+## 0.39.1 (2027-01-01)
+
+### Fixed
+- On Linux, cancelling a browser step also stops its Chromium helpers, including those that have already closed their pipes.
+- Avatar and lip-sync estimates use the measured length of an uploaded recording even when a saved duration is missing or stale. An 8.15-second voice now counts as nine seconds before the model’s billing limits apply.
+- LLM steps keep the temperature within the selected model’s declared limits, even when a wire chooses the model. If a saved number or an override falls outside the range, a warning shows the value used. The saved workflow stays unchanged.
+
 ## 0.39.0 (2027-01-01)
 
 ### Added

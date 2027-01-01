@@ -57,9 +57,9 @@ const settingWires = (type, wires) => wires.filter(({ to }) => isSettingPort(typ
 
 /**
  * Does this step wait for the list with its model? Without it nothing says how to read a text for a setting, or whether
- * the model takes a voice sample, a picture or a video. The settings of a chat model are always the same. `counts`: something else of the list
- * matters: how many pictures the model makes (picture-sets.mjs), how long the parts of a text or a recording may be, or how to
- * ask for a job.
+ * the model takes a voice sample, a picture or a video. Chat uses a supplied list without requesting one.
+ * `counts` also covers how many pictures the model makes (picture-sets.mjs), how long the parts of a text or a
+ * recording may be, or how to ask for a job.
  */
 export function lacksList(type, model, wires, catalog, counts) {
   const kind = MODEL_KINDS[type], hasSample = type === "tts" && wires.some(({ to }) => to.port === "audio");
