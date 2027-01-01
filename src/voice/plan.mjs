@@ -1,20 +1,20 @@
 import { makeSpeller } from "../face/align.mjs";
 import { convolve, decodeLayers } from "../face/temporal.mjs";
 import { englishWords } from "./english.mjs";
-import { articulator, particles } from "./network.mjs";
+import { articulator, particles, pulseBank } from "./network.mjs";
 
 /** One clock for a line, the captions, oscillator periods and mouth contacts.
  * Use the same context windows and sub-phone centres as the training script. */
-export function voicePlanner(data, phones) {
+export function voicePlanner(data, phones, bank = pulseBank(data)) {
   const spell = makeSpeller(phones, phones.phones.length, decodeLayers, convolve);
   const parse = englishWords(spell, phones, data.common);
   const predict = articulator(data.filter), delivery = particles(data.delivery);
   const weak = new Set(data.weak.split(" "));
-  const names = phones.phones, size = names.length + data.speakers.length + 16;
+  const names = phones.phones, size = names.length + data.profiles.length + 16;
   const width = data.frequencies + 10, stride = 1 + data.steps * width;
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
-  // A stop's release is reserve than one analysis window. Averaging the
+  // A stop's release is shorter than one analysis window. Averaging the
   // different release times in training can erase it altogether. Restore a
   // short attack in the predicted spectrum, leaving the closure in place.
   function release(labels, frames) {
@@ -41,11 +41,8 @@ export function voicePlanner(data, phones) {
     }
   }
 
-  function features(phones, speaker, curve) {
+  function features(phones, timbre, curve) {
     const input = new Float32Array(phones.length * size);
-    // Each preset blends the filter's two corresponding reader channels.
-    // Bright uses SLT and CLB. Warm uses BDL and RMS.
-    const blend = speaker === 0 ? 0.18 : 0.26;
     let first = 0;
     for (const [j, phone] of phones.entries()) {
       const { id, stress, word, index = 0 } = phone;
@@ -60,8 +57,7 @@ export function voicePlanner(data, phones) {
       const offset = j * size;
       const last = word ? word.sounds.length - 1 : 0;
       input[offset + id] = 2;
-      input[offset + names.length + speaker] = 1 - blend;
-      input[offset + names.length + speaker + 2] = blend;
+      input.set(timbre, offset + names.length);
       input.set([
         +(index === 0), +(index === last), +(!!word && !word.key && weak.has(word.word)),
         +(stress === 1), +(stress === 2), index / Math.max(1, last), Math.min(1, last / 6),
@@ -75,7 +71,9 @@ export function voicePlanner(data, phones) {
 
   return (text, settings, rate = 1) => {
     const { words, spoken } = parse(text, settings.pronunciations);
-    const speaker = settings.speaker === "warm" ? 1 : 0;
+    const speaker = data.profiles.indexOf(settings.speaker);
+    if (speaker < 0) throw new Error("Unknown Voice Network speaker.");
+    const { hz, timbre } = bank(speaker);
     const mode = ["natural", "upbeat", "gentle"].indexOf(settings.delivery);
     const speed = settings.pace * rate / 100;
     const mouthCues = [], segments = [];
@@ -102,9 +100,9 @@ export function voicePlanner(data, phones) {
       labels.push({ id: 0 });
       const end = !mark && pos < words.length ? "," : mark;
       const cadence = end === "!" ? 1 : end === "?" ? 2 : end && end !== "." ? 3 : 0;
-      const row = (mode * 4 + cadence) * 3 + (labels.length <= 14 ? 0 : labels.length <= 30 ? 1 : 2);
-      const curve = delivery(row, 1);
-      const x = features(labels, speaker, curve);
+      const row = speaker * 36 + (mode * 4 + cadence) * 3 + (labels.length <= 14 ? 0 : labels.length <= 30 ? 1 : 2);
+      const curve = delivery(row, 1, speaker);
+      const x = features(labels, timbre, curve);
       const y = predict(x, size);
       // Faster speech shortens vowels more easily than it shortens the
       // burst of a K or the breath in an F. Reserve a little more of the
@@ -160,6 +158,6 @@ export function voicePlanner(data, phones) {
       release(labels, frames);
       segments.push({ times, frames, row });
     }
-    return { duration: time, hz: data.speakers[speaker], mouthCues, expressions: [], spoken, words, segments };
+    return { duration: time, speaker, hz, mouthCues, expressions: [], spoken, words, segments };
   };
 }
