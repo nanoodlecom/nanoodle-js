@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.38.4 (2027-01-01)
+
+### Changed
+- Patchling 0.4.0 now applies the edits of Game, Draw 2D, Build 3D, Motion director and the other steps that edit a file. More edits with slightly wrong lines or old names fit at once, so fewer repairs need a second request.
+- A host that passes its own Patchling needs 0.4.0 or later. With an older one, the code steps load the copy in this package.
+- Motion director accepts more diffs: mixed line endings, a blank line between two hunks, a hunk that starts with `@@ @@`. It now refuses an edit with a wrong end-of-file mark, a last hunk that looks cut off, and a few edits whose place is in doubt. The rules are in [SPEC-motion-diff](docs/SPEC-motion-diff.md).
+
+### Fixed
+- In Game, Draw 2D and Build 3D, an edit that is already in the page a few lines from its number no longer goes to a second copy of the same code. This includes an edit that only removes lines.
+- A part that the end of the answer cuts off is no longer applied. The next repair request names it, without a request to the small model. This also goes for a part that belongs to another file, which was dropped without a word before.
+
 ## 0.38.3 (2027-01-01)
 
 ### Fixed
