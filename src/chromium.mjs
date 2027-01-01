@@ -6,12 +6,12 @@
 import { NanoodleError } from "./errors.mjs";
 import { abortReason, throwIfAborted } from "./deadline.mjs";
 
-let cp, fsp, os, path, http, loading;
+let cp, fs, fsp, os, path, http, loading;
 function builtins() {
   return loading ??= Promise.all([
-    import("node:child_process"), import("node:fs/promises"),
+    import("node:child_process"), import("node:fs"), import("node:fs/promises"),
     import("node:os"), import("node:path"), import("node:http"),
-  ]).then(modules => { [cp, fsp, os, path, http] = modules; });
+  ]).then(modules => { [cp, fs, fsp, os, path, http] = modules; });
 }
 
 const TIME_LIMIT_MS = 120_000;
@@ -22,7 +22,7 @@ const FILE_TYPES = {
 
 export async function findChromium() {
   await builtins();
-  const { accessSync, constants, readdirSync, statSync } = await import("node:fs");
+  const { accessSync, constants, readdirSync, statSync } = fs;
   const isProgram = (file) => { try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; } };
   const named = process.env.NANOODLE_CHROME;
   if (named) return isProgram(named) ? named : null;
@@ -146,11 +146,46 @@ export async function chromiumProfile(prefix) {
   return fsp.mkdtemp(process.platform !== "win32" && bytes > limit ? path.join("/tmp", prefix) : base);
 }
 
-/**
- * How a Chromium is started that stops by itself when this process is killed, because then nobody is left to stop it: it
- * quits when the two pipes of its second way to be driven, file descriptors 3 and 4, are closed. Nothing is sent there.
- */
-export const ENDS_WITH_US = { flags: ["--remote-debugging-pipe"], pipes: ["pipe", "pipe"] };
+const ABORT_DRAIN_MS = 1000;
+
+// A Linux helper can keep using the profile after it has closed all of our pipes.
+// Only signal the group we started, while our child is still its session leader.
+function stopChromium(child, withHelpers) {
+  if (child.killed || child.exitCode != null || child.signalCode != null) return;
+  const pid = child.pid;
+  if (withHelpers && pid > 1) {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+      const [, parent, group, session] = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
+      if (+parent !== process.pid) return;
+      if (+group === pid && +session === pid) {
+        process.kill(-pid, "SIGKILL");
+        return pid;
+      }
+    } catch { /* no process group available */ }
+  }
+  try { child.kill("SIGKILL"); } catch { /* gone */ }
+}
+
+/** The debugging pipes on fds 3 and 4 tell Chrome to quit if this process dies. */
+export function launchChromium(exe, args, env, signal) {
+  const detached = process.platform === "linux";
+  const child = cp.spawn(exe, ["--headless=new", "--remote-debugging-pipe", "--remote-debugging-port=0",
+    "--remote-debugging-address=127.0.0.1", `--user-data-dir=${env.TMPDIR}`, ...args],
+    { env, detached, stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
+  const exited = chromiumClosed(child, signal);
+  const stop = async () => {
+    const until = performance.now() + ABORT_DRAIN_MS;
+    const group = stopChromium(child, detached && signal?.aborted);
+    await exited;
+    // Group members can exit after the browser. Share the pipe drain budget.
+    while (group && performance.now() < until) {
+      try { process.kill(-group, 0); } catch { break; }
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
+  return { child, stop };
+}
 
 // A helper can still write a file between reading the directory and removing
 // it. Retry transient errors after 50, 100 and 150 ms. Success adds no delay.
@@ -162,7 +197,7 @@ export const REMOVE_PROFILE = { recursive: true, force: true, maxRetries: 3, ret
  * the browser exits, give its final diagnostics time to drain, then close our
  * ends of any pipes still open. A failed spawn emits "close" without "exit".
  */
-export function chromiumClosed(child, signal) {
+function chromiumClosed(child, signal) {
   return new Promise(resolve => {
     let drain;
     child.once("exit", () => {
@@ -170,7 +205,7 @@ export function chromiumClosed(child, signal) {
       // profile. Let it finish before removing the folder it would recreate.
       drain = setTimeout(() => {
         for (const pipe of child.stdio) pipe?.destroy();
-      }, signal?.aborted ? 1000 : 100);
+      }, signal?.aborted ? ABORT_DRAIN_MS : 100);
     });
     child.once("close", () => { clearTimeout(drain); resolve(); });
   });
@@ -182,12 +217,12 @@ async function openPage(step, site, signal) {
   throwIfAborted(signal);
   const profile = await chromiumProfile("nanoodle-page-");
   const env = { ...process.env, TMPDIR: profile };
-  let server, child, exited, ws;
+  let server, browser, ws;
   let cleaning;
   const close = () => cleaning ??= (async () => {
     signal.removeEventListener("abort", close);
     try { ws?.close(); } catch { /* gone */ }
-    try { child?.kill("SIGKILL"); } catch { /* gone */ }
+    const exited = browser?.stop();
     server?.close();
     server?.closeAllConnections();
     await exited;
@@ -197,15 +232,13 @@ async function openPage(step, site, signal) {
     server = await serve(site);
     throwIfAborted(signal);
     const url = `http://127.0.0.1:${server.address().port}/${site.page}`;
-    child = cp.spawn(exe, [
-      "--headless=new", ...ENDS_WITH_US.flags, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
-      `--user-data-dir=${profile}`,
+    browser = launchChromium(exe, [
       "--no-sandbox", "--incognito", "--no-first-run", "--no-proxy-server", "--disable-background-networking",
       "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", // full Chrome still calls its maker otherwise
       "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
       ...(site.cpuCanvas ? ["--disable-accelerated-2d-canvas"] : []), "about:blank",
-    ], { env, stdio: ["ignore", "ignore", "pipe", ...ENDS_WITH_US.pipes] });
-    exited = chromiumClosed(child, signal);
+    ], env, signal);
+    const { child } = browser;
     signal.addEventListener("abort", close, { once: true });
     const wsUrl = await waitForDevTools(child, signal, step);
     throwIfAborted(signal);

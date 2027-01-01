@@ -4,11 +4,10 @@
  */
 import { availableParallelism } from "node:os";
 import { rm } from "node:fs/promises";
-import { spawn } from "node:child_process";
 import { abortReason } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { GAME_FILES_MAX } from "./game-kit.mjs";
-import { Cdp, chromiumClosed, chromiumProfile, ENDS_WITH_US, findChromium, missingChromium, REMOVE_PROFILE, waitForDevTools } from "./chromium.mjs";
+import { Cdp, chromiumProfile, findChromium, launchChromium, missingChromium, REMOVE_PROFILE, waitForDevTools } from "./chromium.mjs";
 
 const ADDRESS = "http://game.invalid/", PLAY_TIMEOUT_MS = 120_000;
 /** Nothing else stops WebRTC, which does not ask for its packets. Full Chrome knows the first name, the headless shell the second. */
@@ -28,21 +27,20 @@ export async function openGameHost({ signal = new AbortController().signal, step
   const profile = await chromiumProfile("nanoodle-game-");
   const env = { ...withoutKeys(process.env), TMPDIR: profile };
   const unsandboxed = process.env.NANOODLE_CHROME_NO_SANDBOX === "1";
-  let child, exited, ws, closing, said = "";
+  let browser, ws, closing, said = "";
   const close = () => closing ??= (async () => {
     signal.removeEventListener("abort", close);
     try { ws?.close(); } catch { /* gone */ }
-    try { child?.kill("SIGKILL"); } catch { /* gone */ }
-    await exited;
+    await browser?.stop();
     await rm(profile, REMOVE_PROFILE).catch(() => {});
   })();
   const pages = new Map(); // session → its page
   let cdp;
   try {
-    child = spawn(await findChromium(), ["--headless=new", ...ENDS_WITH_US.flags, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`,
+    browser = launchChromium(await findChromium(), [
       ...(unsandboxed ? ["--no-sandbox"] : []), "--no-first-run", "--disable-background-networking", ...(three ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : ["--disable-gpu"]), "--mute-audio",
-      "--host-resolver-rules=MAP * ~NOTFOUND", ...WEBRTC_OFF, "about:blank"], { env, stdio: ["ignore", "ignore", "pipe", ...ENDS_WITH_US.pipes] });
-    exited = chromiumClosed(child, signal);
+      "--host-resolver-rules=MAP * ~NOTFOUND", ...WEBRTC_OFF, "about:blank"], env, signal);
+    const { child } = browser;
     child.stderr.on("data", (chunk) => { said = (said + chunk).slice(-4000); });
     signal.addEventListener("abort", close, { once: true });
     ws = new WebSocket(await waitForDevTools(child, signal, step));

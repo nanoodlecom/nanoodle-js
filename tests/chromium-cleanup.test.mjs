@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter, once } from "node:events";
-import { existsSync } from "node:fs";
+import fs, { existsSync } from "node:fs";
 import files from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
@@ -56,7 +56,7 @@ function browser(t) {
     if (chrome === undefined) delete process.env.NANOODLE_CHROME;
     else process.env.NANOODLE_CHROME = chrome;
   });
-  return { child, pipes, remove, started: started.promise, killed: killed.promise };
+  return { child, pipes, remove, spawn, started: started.promise, killed: killed.promise };
 }
 
 for (const step of ["game", "lettering"]) {
@@ -91,6 +91,45 @@ for (const step of ["game", "lettering"]) {
       assert.ok(!existsSync(profile));
     });
   }
+}
+
+for (const [name, owner, group, atLimit] of [
+  ["drains its own process group", process.pid, 12345],
+  ["bounds the wait for helpers", process.pid, 12345, true],
+  ["spares an inherited group", process.pid, 42],
+  ["spares a reused PID", process.pid + 1, 12345],
+]) {
+  test("stopping Chromium " + name, { skip: process.platform !== "linux" }, async t => {
+    const { child, pipes, started, spawn } = browser(t);
+    Object.assign(child, { pid: 12345, exitCode: null, signalCode: null });
+    const caller = new AbortController(), reason = new Error("stopped");
+    const stopped = assert.rejects(openGameHost({ signal: caller.signal }), error => error === reason);
+    const profile = await started;
+    // One helper has no inherited pipes and outlives the browser for one check.
+    let checks = 0, now = 0;
+    t.mock.method(performance, "now", () => now);
+    const kill = t.mock.method(process, "kill", (_, signal) => {
+      if (signal === 0 && checks++) throw Object.assign(new Error("gone"), { code: "ESRCH" });
+      if (signal === 0 && atLimit) now = 1000;
+      return true;
+    });
+    const direct = t.mock.method(child, "kill"), read = fs.readFileSync;
+    const stat = t.mock.method(fs, "readFileSync", (path, ...args) => path === "/proc/12345/stat"
+      ? `12345 (test) S ${owner} ${group} ${group}` : read(path, ...args));
+    syncBuiltinESMExports();
+    try { caller.abort(reason); }
+    finally { stat.mock.restore(); syncBuiltinESMExports(); }
+    child.emit("exit");
+    for (const pipe of pipes) pipe.destroy();
+    await stopped;
+    assert.equal(spawn.mock.calls[0].arguments[2].detached, true);
+    const own = owner === process.pid && group === child.pid;
+    assert.equal(direct.mock.callCount(), owner === process.pid && !own ? 1 : 0);
+    const expected = [[-group, "SIGKILL"], [-group, 0]];
+    if (!atLimit) expected.push([-group, 0]);
+    assert.deepEqual(kill.mock.calls.map(call => call.arguments), own ? expected : []);
+    assert.ok(!existsSync(profile));
+  });
 }
 
 test("a helper can finish opening the profile after a timeout stops Chromium during startup", async t => {
