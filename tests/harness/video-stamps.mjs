@@ -48,8 +48,10 @@ export function assertNoVideoStamps(file) {
     if (file[offset] >> 5 !== 6) continue;
     const count = (file[offset] >> 1) & 15;
     const name = offset + (count === 15 ? 3 : 2); // extended fill length
-    if (count >= 5 && name + 4 <= offset + size) {
-      assert.notEqual(file.toString("latin1", name, name + 4), "Lavc", "no AAC encoder tag");
+    // The fill starts one bit before a byte boundary. Five bytes of
+    // fill stop just short of a four-letter tag after the first byte.
+    if (count >= 6 && name + 4 <= offset + size) {
+      assert.notEqual(file.toString("latin1", name, name + 4).toLowerCase(), "lavc", "no AAC encoder tag");
     }
   }
 }

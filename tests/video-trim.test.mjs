@@ -44,7 +44,14 @@ test("the stamp check distinguishes metadata from bytes in a compressed frame", 
   video.stsdRaw.fill(0, 66, 98);
   assert.throws(() => assertNoVideoStamps(movie(0)), /SEI/);
   assert.throws(() => assertNoVideoStamps(movie(1, 0)), /AAC encoder tag/);
-  const plain = movie(), { offset } = MP4CAT.parseMp4(plain).tracks[0].samples[0];
+  const plain = movie(), { tracks } = MP4CAT.parseMp4(plain);
+  const { offset } = tracks[0].samples[0];
+  const fill = tracks[1].samples[0].offset;
+  plain.write("\xca\x00Lavc", fill, "latin1"); // only five fill bytes
+  assertNoVideoStamps(plain);
+  plain[fill] = 0xcc; // six fill bytes contain the complete name
+  assert.throws(() => assertNoVideoStamps(plain), /AAC encoder tag/);
+  plain[fill] = 0xca;
   plain.write("lAVcmvhd", offset + 5); // leave the length and NAL header alone
   assertNoVideoStamps(plain);
   for (const box of ["mvhd", "tkhd", "mdhd"]) for (const field of [8, 12]) {
