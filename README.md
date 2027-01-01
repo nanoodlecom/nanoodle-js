@@ -282,7 +282,7 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, compare, comment |
 | local 3D rendering and game assets | slice-3d, sprite-stack-render, render3d, lipsync3d, spellforge, livingworlds, collisionnet, effectsnet, steeringnet, voicenet |
 | local media† | localskeleton, moveset, resize, vframes, combine, soundtrack, trim, trimvideo, overlayvideo, extractaudio, mixaudio |
-| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, animated¶, skeleton, facerig¶, artdirector (one design edit), motiondirector (edits the plan for an animation or transition) |
+| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, circuit¤, case¤, animated¶, skeleton, facerig¶, artdirector (one design edit), motiondirector (edits the plan for an animation or transition) |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
@@ -317,6 +317,8 @@ for that answer.
   Connect the resulting GLB to Game. All three steps use Chromium. See the [catalog](docs/SPEC-engine.md#skeleton-and-moveset).
 - ¶ **game, draw2d, build3d:** a chat model writes a browser game, a drawing or a 3D model as code.
   The step runs it in Chromium and lets the model improve it. See below.
+- ¤ **circuit** and **case** design a small circuit board and the printed case around it. They need
+  the circuit kit, a program of its own. See [below](#design-a-circuit-board-and-its-case).
 - ¶ **animated** adds a motion clip to a GLB. A chat model edits keyframes with Patchling.
   Chromium previews and checks the result locally.
 
@@ -440,6 +442,27 @@ nanoodle run knight.json --input "3D model=A stout knight. Clips: idle, walk, at
   other GLB file, also one with a skeleton, and adds parts and animations to it.
 
 With `google/gemini-4-helium`, one drawing or model cost 0.05 to 0.12 USD in our tests.
+
+### Design a circuit board and its case
+
+`circuit` turns a description, with sketches if you have any, into a board: schematic, layout,
+parts with prices, and the files a factory asks for. `case` designs printed parts around it.
+A chat model writes both as code, and the circuit kit checks them: parts exist and are in stock,
+every wire is routed, voltages fit, nothing in the case collides.
+
+Take [candle-light.json](https://github.com/nanoodlecom/nanoodle-js/blob/main/examples/candle-light.json)
+and your own sketch and words:
+
+```sh
+export NANOODLE_CIRCUIT_KIT=/path/to/circuit-kit   # the kit is not published yet
+nanoodle run candle-light.json --input "Sketch=@sketch.jpg" --out ./candle --save-step circuit --save-step program
+```
+
+- Read the first line of each report. Only `finished` means that every check passed.
+- With a failed check you still see the result, marked, but get no files to order or print from.
+- The checks are computed. Nobody has built the thing yet, so look it over before you order.
+- Nothing is ordered for you. The files are `gerbers.zip`, `bom.csv` and `cpl.csv`, and an STL
+  file for each printed part.
 
 ### Make a game asset locally
 

@@ -229,3 +229,9 @@ test("the estimate counts a design, a repair and a comparison, and says that it 
   assert.equal(cost({ rounds: 1 }, "circuit", [wire("saved.text", "lamp.circuit")]).usd.toFixed(4), "0.0190");
   assert.ok(cost({ reasoningEffort: "high" }).usd > 2 * usual.usd);
 });
+
+test("the example for a candle light is a workflow that only lacks its kit and a key", () => {
+  const graph = JSON.parse(readFileSync(new URL("../examples/candle-light.json", import.meta.url), "utf8")), wf = Workflow.fromJSON(graph);
+  assert.deepEqual(wf.warnings ?? [], []);
+  assert.deepEqual(graph.nodes.map((node) => node.type).sort(), ["case", "circuit", "join", "llm", "text", "upload"]);
+});

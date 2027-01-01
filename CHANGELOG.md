@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Circuit** designs a small circuit board from a description and sketches: schematic, layout, 3D model, parts with stock and prices, and the files a factory asks for. A chat model writes the board as code, the circuit kit checks it, and the model repairs what failed. **Case** designs printed parts around that board and puts both together as a 3D model. Both steps need the [circuit kit](docs/SPEC-engine.md#a-circuit-board-and-its-case), a program of its own that `NANOODLE_CIRCUIT_KIT` points to. Without it a run ends before anything is paid for. Python, Rust and the browser do not have these steps yet.
+- A result with a failed check is shown and marked, and comes without files to order or print from. A check that could not be made is named and never counts as passed. Both are also the new warning `not-finished`.
+- [examples/candle-light.json](examples/candle-light.json) turns a sketch of a candle into a board, a case and its program.
+
+### Changed
+- When `circuit` or `case` fails after a paid answer, the error in the report has what the model wrote as `text`.
+
 ## 0.38.2 (2027-01-01)
 
 ### Fixed
