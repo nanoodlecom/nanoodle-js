@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.1 (2027-01-01)
+
+### Fixed
+- Chat estimates now honor `max_billable_prompt_tokens` from the catalog. The Universal Summarizer estimate counts at most 10,000 input tokens.
+
 ## 0.38.0 (2027-01-01)
 
 ### Added
