@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.39.0 (2027-01-01)
+## 0.40.0 (2027-01-01)
 
 ### Added
 - **Circuit** designs a small circuit board from a description and sketches: schematic, layout, 3D model, parts with stock and prices, and the files a factory asks for. A chat model lists what is asked for, looks for parts, and writes the board as code. The circuit kit checks it, and the model repairs what failed and then goes through its list. **Case** designs printed parts around that board and puts both together as a 3D model. Both steps need the [circuit kit](docs/SPEC-engine.md#a-circuit-board-and-its-case), which is kept in the website’s repository under `vendor/circuit-kit`. `NANOODLE_CIRCUIT_KIT` points to a copy of that folder, and nothing else is looked for. Without it a run ends before anything is paid for.
@@ -15,6 +15,14 @@
 
 ### Changed
 - When `circuit`, `case` or `program` fails, runs out of time or is stopped after a paid answer, the error in the report has what the model wrote as `text`.
+
+## 0.39.0 (2027-01-01)
+
+### Added
+- A game can give a character four readings of a line. Pass `{ take: 2 }` to `prepare` and `say` to use the second reading. Each take has its own timing for captions and mouth movements.
+
+### Changed
+- Voice Network games use a new offline English model. The same four speakers can change rhythm and emphasis across repeated phrases. Existing cast assignments and voice wires still work.
 
 ## 0.38.3 (2027-01-01)
 

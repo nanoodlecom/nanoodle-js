@@ -7,7 +7,7 @@ export function particles(data) {
   const { prior, z, gain, layers, mean, scale } = data;
   const codes = base64ToBytes(prior);
   const q = new Int8Array(codes.buffer, codes.byteOffset, codes.length);
-  const nets = decodeLayers(layers);
+  const nets = voiceLayers(data.counts)(layers);
   for (const layer of nets.slice(0, -1)) layer.slope = 0.2;
   // A speaker is a one-hot label after z, never part of the particle table.
   const columns = nets[0].w.length / nets[0].bias.length;
@@ -64,29 +64,125 @@ export function pulseBank(data) {
   };
 }
 
+export function voiceLayers(counts) {
+  // Optional lossless byte rANS. Only the storage format changes. Build
+  // the table once, then unpack one int8 layer at a time on first use.
+  const starts = new Uint16Array(256);
+  const lookup = counts && new Uint8Array(4096);
+  if (counts) {
+    if (counts.length !== 256) throw new Error("Invalid voice filter table.");
+    let total = 0;
+    for (let i = 0; i < 256; i++) {
+      if (!Number.isInteger(counts[i]) || counts[i] < 0) throw new Error("Invalid voice filter frequency.");
+      starts[i] = total;
+      lookup.fill(i, total, total + counts[i]);
+      total += counts[i];
+    }
+    if (total !== 4096) throw new Error("Invalid voice filter frequencies.");
+  }
+  function unpack([width, dilation, scale, bias, [length, encoded]]) {
+    const src = base64ToBytes(encoded);
+    if (!Number.isInteger(length) || length < 1 || length > 4194304 || src.length < 4) {
+      throw new Error("Invalid voice filter length.");
+    }
+    const bytes = new Uint8Array(length);
+    let state = new DataView(src.buffer, src.byteOffset, src.byteLength).getUint32(0);
+    let pos = 4;
+    for (let i = 0; i < length; i++) {
+      const slot = state & 4095, symbol = lookup[slot];
+      bytes[i] = symbol;
+      state = (state >>> 12) * counts[symbol] + slot - starts[symbol];
+      while (state < 8388608) {
+        if (pos === src.length) throw new Error("Truncated voice filter.");
+        state = (state << 8) | src[pos++];
+      }
+    }
+    if (pos !== src.length || state !== 8388608) throw new Error("Invalid voice filter.");
+    return [width, dilation, scale, bias, bytes];
+  }
+  return layers => decodeLayers(counts ? layers.map(unpack) : layers);
+}
+
 /** A supervised vocal-tract filter. Predict stable durations, voicing and
  * resonances for a sequence of phones, conditioned on ParticleGAN delivery.
  * The two excitation generators supply all waveform energy. */
 export function articulator(data) {
-  const hidden = (layers) => decodeLayers(layers).map(layer => ({ ...layer, slope: 0 }));
-  const encoder = hidden(data.encoder), head = decodeLayers([data.head]);
+  const read = voiceLayers(data.counts);
+  const hidden = layers => read(layers).map(layer => ({ ...layer, slope: 0 }));
+  const encoder = hidden(data.encoder), head = read([data.head]);
   const channels = encoder.at(-1).bias.length;
-  const duration = decodeLayers([data.time]);
+  const duration = read([data.time]);
   const [expand, ...decoder] = hidden([data.expand, ...data.decoder]);
+  const fine = data.fine && read(data.fine);
+  if (fine) for (const layer of fine.slice(0, -1)) layer.slope = 0;
   const { mean, scale } = data, width = mean.length - 1;
-  return (features, size) => {
-    const input = convolve(features, size, encoder);
+  return (features, size, emphasis) => {
+    const local = data.shortcut && convolve(features, size, [encoder[0]]);
+    const input = local ? convolve(local, channels, encoder.slice(1)) : convolve(features, size, encoder);
     const count = features.length / size;
     const stride = 1 + width * 9;
     // Each phone expands to three anchors, each predicting three consecutive frames.
     const times = convolve(input, channels, duration);
-    const anchors = convolve(input, channels, [expand]);
+    let expanded = input, columns = channels;
+    if (data.guided) {
+      // Carry the phone label into the spectral decoder. Supply the length,
+      // pitch and level anchors after the actor has chosen how to say it.
+      columns = expand.w.length / expand.bias.length;
+      const phones = columns - channels - 7;
+      expanded = new Float32Array(count * columns);
+      for (let t = 0; t < count; t++) {
+        const begin = t * columns, j = t * 7;
+        expanded.set(input.subarray(t * channels, (t + 1) * channels), begin);
+        for (let k = 0; k < phones; k++) expanded[begin + channels + k] = features[t * size + k] * 1.5;
+        if (emphasis) {
+          times[j] += emphasis[t * stride] / scale[0];
+          for (let k = 0; k < 9; k++) {
+            const i = t * stride + 1 + k * width;
+            const q = j + 1 + Math.floor(k / 3) * 2;
+            times[q] += emphasis[i] / (scale[1] * 3);
+            times[q + 1] += emphasis[i + 1] / (scale[2] * 3);
+          }
+        }
+        for (let k = 0; k < 7; k++) expanded[begin + columns - 7 + k] = times[j + k] * 3;
+      }
+    }
+    if (local) {
+      // Supply the same short-range phone features as during training.
+      columns += data.shortcut;
+      expanded = new Float32Array(count * columns);
+      for (let t = 0; t < count; t++) {
+        expanded.set(input.subarray(t * channels, (t + 1) * channels), t * columns);
+        expanded.set(local.subarray(t * channels, t * channels + data.shortcut), t * columns + channels);
+      }
+    }
+    const anchors = convolve(expanded, columns, [expand]);
     const states = convolve(anchors, expand.bias.length / 3, decoder);
     const frames = convolve(states, decoder.at(-1).bias.length, head);
+    if (fine) {
+      // Expand each anchor into three states. The temporal residual crosses
+      // both anchor and phone boundaries, before acoustic de-normalization.
+      const slots = convolve(states, decoder.at(-1).bias.length, [fine[0]]);
+      const correction = convolve(slots, fine[0].bias.length / 3, fine.slice(1));
+      for (let i = 0; i < frames.length; i++) frames[i] += correction[i];
+    }
+    if (data.guided) {
+      const at = k => Math.floor(k / 3) * 7 + 1 + 2 * (k % 3);
+      for (let k = 0; k < 9 * count; k++) {
+        const position = Math.max(0, Math.min(3 * count - 1, (k - 1) / 3));
+        const lo = Math.floor(position), t = position - lo;
+        const a = at(lo), b = at(Math.min(lo + 1, 3 * count - 1));
+        const pitch = times[a] + (times[b] - times[a]) * t;
+        const level = times[a + 1] + (times[b + 1] - times[a + 1]) * t;
+        frames[k * width] += pitch;
+        frames[k * width + 1] += level;
+        const d = level * (scale[2] / scale[11]);
+        for (let j = 10; j < width; j++) frames[k * width + j] += d;
+      }
+    }
     const y = new Float32Array(count * stride);
     for (let j = 0; j < count; j++) {
       const start = j * stride;
-      y[start] = mean[0] + times[j] * scale[0];
+      y[start] = mean[0] + times[data.guided ? j * 7 : j] * scale[0];
       for (let k = 1; k < stride; k++) {
         const i = 1 + (k - 1) % width;
         y[start + k] = mean[i] + frames[j * (stride - 1) + k - 1] * scale[i];
