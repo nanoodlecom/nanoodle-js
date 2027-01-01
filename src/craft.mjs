@@ -181,7 +181,7 @@ export async function craft({ kind, brief, start, about = "", art = {}, referenc
     const next = source.restore(edited);
     if (next === null) { trouble = "\nYour last diff changed an inline media token. Keep each one exactly once."; continue; }
     signal?.throwIfAborted();
-    const left = missed.length ? "\nThese parts of your last diff match no lines of the file and are not in it. Copy the lines from the file exactly:\n" + withoutMedia(missed.join("\n")).slice(0, 6000) : "";
+    const left = missed.length ? "\nThese parts of your last diff match no lines of the file, or several places in it, and are not in it. Copy the lines from the file exactly, with enough of them around each change to fit one place only:\n" + withoutMedia(missed.join("\n")).slice(0, 6000) : "";
     if (!next || next === best.code) { trouble = left || "\nYour last diff changed nothing."; continue; }
     progress("looking at it again…"); live.stage(wish && round === 1 ? "look" : "again", { round, rounds });
     const result = await test(next);

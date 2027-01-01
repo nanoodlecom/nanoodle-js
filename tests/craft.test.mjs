@@ -10,7 +10,7 @@ import { Workflow } from "../src/index.mjs";
 import { openGameHost } from "../src/game-host.mjs";
 import { craft, craftCodeOf, craftFinished, craftReport, inspectCraft } from "../src/craft.mjs";
 import { craftPage } from "../src/craft-kit.mjs";
-import { buildGame } from "../src/game.mjs";
+import { GAME_REPAIR_MODEL, buildGame } from "../src/game.mjs";
 import { describeModel } from "../src/asset-references.mjs";
 import { gamePage, unpackGame } from "../src/game-kit.mjs";
 import { NanoodleError } from "../src/errors.mjs";
@@ -247,6 +247,23 @@ test("a change edits the wired code, and says so when it cannot", async () => {
   const { code } = await craft({ kind: "draw2d", brief: "make it larger", start: SMALL, rounds: 1, chat: async () => diffOf("const size = 1;", "const size = 9;"), play, patchling });
   assert.match(code, /size = 9;/);
   await assert.rejects(craft({ kind: "draw2d", brief: "make it larger", start: SMALL, rounds: 1, chat: async () => "I like it as it is. DONE", play, patchling }), /could not be made/);
+});
+
+test("a diff goes in without the parts that do not fit, and the next request names what is still open", async () => {
+  const start = "const size = 1;\nconst tone = 1;\nconst edge = 1;\nwindow.drawing = { size, tone, edge };", asked = [];
+  const part = (from, to) => `@@\n-${from}\n+${to}`, answer = (...parts) => "```diff\n--- a/art.js\n+++ b/art.js\n" + parts.join("\n") + "\n```";
+  const replies = [
+    answer(part("const size = 1;", "const size = 9;"), part("const tones = 1;", "const tone = 9;"), part("const edges = 1;", "const edge = 9;")),
+    answer(part("const tone = 1;", "const tone = 9;")),
+    answer(part("const edge = 1;", "const edge = 9;")),
+  ];
+  const chat = async (messages, model) => { asked.push({ model, text: JSON.stringify(messages) }); return replies[asked.length - 1] ?? "DONE"; };
+  const { code } = await craft({ kind: "draw2d", brief: "bolder", start, rounds: 2, chat, play: fake((page) => (/edge = 1;/.test(page) ? "thin edge" : "")), patchling });
+  assert.equal(code, start.replaceAll("= 1", "= 9"));
+  assert.deepEqual(asked.map(({ model }) => model), [undefined, GAME_REPAIR_MODEL, undefined]);
+  const open = asked[2].text.split("parts of your last diff")[1];
+  assert.match(open, /const edges = 1/);
+  assert.doesNotMatch(open, /const tones = 1|const size = 1/);
 });
 
 test("a failed improvement keeps the drawing that is paid for", async () => {

@@ -218,6 +218,185 @@ test("the parts of a diff that fit go in, and the helper quotes the others again
   assert.equal(lost.missed.length, 1);
 });
 
+/** Applies hunks to a page that no model ever repairs, or with the given reply. → the result and what was asked. */
+const HEADER = "--- a/index.html\n+++ b/index.html\n";
+const apply = async (hunks, src, answer) => {
+  const asked = [], ask = async ({ messages }) => { asked.push(messages[0].content); if (answer === undefined) throw new Error("no credits"); return { choices: [{ message: { content: answer } }] }; };
+  return { ...await applyParts(HEADER + hunks.join("\n") + "\n", src, smartapply, ask), asked };
+};
+const being = (name) => `class ${name} {\n  constructor() {\n    this.hp = 3;\n  }\n  hit() {\n    this.hp -= 1;\n    if (this.hp <= 0) this.dead = true;\n  }\n}`;
+const TWINS = `<script>\nlet speed = 1;\nlet lives = 3;\n${being("Hero")}\n\n${being("Goblin")}\n</script>`;
+const STALE = "@@ -1,1 +1,1 @@\n-<script type=\"old\">\n+<script type=\"module\">";
+const weaker = (name) => TWINS.replace(being(name), being(name).replace("-= 1", "-= 2"));
+
+test("a hunk with any @@ line goes in beside one that does not fit, and the other is reported", async (t) => {
+  const src = "<script>\nlet speed = 1;\nlet lives = 3;\nfunction jump(hero) {\n  // up is less\n  hero.y -= 2;\n\n  hero.air = true;\n}\n</script>\n";
+  const faster = "-let speed = 1;\n+let speed = 9;\n let lives = 3;", higher = "-  hero.y -= 2;\n+  hero.y -= 3;";
+  const cases = [
+    ["a bare @@", "@@\n" + faster, "speed = 9"],
+    ["@@ @@", "@@ @@\n" + faster, "speed = 9"],
+    ["@@ ... @@", "@@ ... @@\n" + faster, "speed = 9"],
+    ["the name of a function", "@@ function jump(hero) {\n" + higher, "hero.y -= 3"],
+    ["a number that is wrong", "@@ -7,2 +7,2 @@\n" + faster, "speed = 9"],
+    ["a comment left out", "@@ -4,3 +4,3 @@\n function jump(hero) {\n" + higher, "hero.y -= 3"],
+    ["a blank line left out", "@@\n" + higher + "\n   hero.air = true;", "hero.y -= 3"],
+    ["a blank line without its space", "@@\n" + higher + "\n\n   hero.air = true;", "hero.y -= 3"],
+  ];
+  const stale = ["@@ -40,3 +40,3 @@", "@@", "@@ ... @@"].map((head) => head + "\n const gone = 1;\n-const missing = 2;\n+const missing = 3;");
+  for (const [name, hunk, has] of cases) await t.test(name, async () => {
+    for (const other of stale) for (const hunks of [[hunk, other], [other, hunk]]) {
+      const { html, missed, asked } = await apply(hunks, src);
+      assert.ok(html.includes(has), hunks.join("\n"));
+      assert.deepEqual(missed, [other]);
+      assert.equal(asked.length, 1);
+      assert.ok(asked[0].endsWith("PARTS THAT DO NOT FIT\n" + other));
+    }
+  });
+  await t.test("the first hunk of a patch envelope", async () => {
+    const ask = async () => { throw new Error("no credits"); };
+    const { html, missed } = await applyParts(`*** Begin Patch\n*** Update File: index.html\n${faster}\n${stale[1]}\n*** End Patch`, src, smartapply, ask);
+    assert.equal(html, src.replace("speed = 1", "speed = 9"));
+    assert.deepEqual(missed, [stale[1]]);
+  });
+  await t.test("edits that are no hunks are reported too", async () => {
+    const blocks = "index.html\n<<<<<<< SEARCH\nlet lifes = 3;\n=======\nlet lives = 5;\n>>>>>>> REPLACE";
+    const { html, missed } = await applyParts(blocks, src, smartapply, async () => { throw new Error("no credits"); });
+    assert.deepEqual([html, missed], [src, [blocks]]);
+  });
+});
+
+test("a hunk goes where its number says after the lines before it have moved, and never to a twin of its place", async (t) => {
+  const row = (name) => TWINS.slice(0, TWINS.indexOf("  hit() {", TWINS.indexOf("class " + name))).split("\n").length;
+  const hit = (head) => head + "\n   hit() {\n-    this.hp -= 1;\n+    this.hp -= 2;\n     if (this.hp <= 0) this.dead = true;";
+  const more = Array.from({ length: 12 }, (_, i) => `let added${i} = ${i};`), added = `@@ -3,1 +3,13 @@\n let lives = 3;\n${more.map((line) => "+" + line).join("\n")}`;
+  const longer = (html) => html.replace("let lives = 3;", ["let lives = 3;", ...more].join("\n"));
+  const fewer = "@@ -2,2 +2,1 @@\n-let speed = 1;\n let lives = 3;", shorter = (html) => html.replace("let speed = 1;\n", "");
+  for (const name of ["Hero", "Goblin"]) await t.test("the right number of " + name, async () => {
+    const head = (shift) => `@@ -${row(name)},3 +${row(name) + shift},3 @@`;
+    const { html, missed } = await apply([STALE, added, hit(head(12))], TWINS);
+    assert.deepEqual([html, missed], [longer(weaker(name)), [STALE]]);
+    assert.equal((await apply([STALE, fewer, hit(head(-1))], TWINS)).html, shorter(weaker(name)));
+    // A hunk further down moves nothing above it.
+    assert.equal((await apply([STALE, hit(head(0)), added], TWINS)).html, longer(weaker(name)));
+  });
+  await t.test("both of them", async () => {
+    const both = TWINS.replaceAll("-= 1", "-= 2");
+    assert.equal((await apply([STALE, added, ...["Hero", "Goblin"].map((name) => hit(`@@ -${row(name)},3 +${row(name) + 12},3 @@`))], TWINS)).html, longer(both));
+  });
+  for (const head of ["@@", "@@ @@", `@@ -${row("Hero") + 4},3 +${row("Hero") + 4},3 @@`, "@@ -90,3 +90,3 @@"]) await t.test(`"${head}" could be either`, async () => {
+    const lost = await apply([STALE, added, hit(head)], TWINS);
+    assert.equal(lost.html, longer(TWINS));
+    assert.deepEqual(lost.missed, [STALE, hit(head)]);
+    assert.equal(lost.asked.length, 1);
+  });
+  await t.test("the helper shows which one is meant", async () => {
+    const shown = HEADER + "@@ -1,1 +1,1 @@\n-<script>\n+<script type=\"module\">\n@@\n class Goblin {\n   constructor() {\n     this.hp = 3;\n   }\n" + hit("").slice(1);
+    const { html, missed } = await apply([STALE, hit("@@")], TWINS, "```diff\n" + shown + "\n```");
+    assert.deepEqual([html, missed], [weaker("Goblin").replace("<script>", "<script type=\"module\">"), []]);
+  });
+  await t.test("the same result elsewhere is no second place", async () => {
+    const src = weaker("Hero"), { html, missed } = await apply([STALE, hit("@@")], src);
+    assert.deepEqual([html, missed], [TWINS.replaceAll("-= 1", "-= 2"), [STALE]]);
+  });
+});
+
+test("a number that is a little off means the nearest twin, unless the next one is hardly further away", async (t) => {
+  const filler = (name) => Array.from({ length: 60 }, (_, i) => `const ${name}${i} = ${i};`).join("\n"), names = ["Hero", "Goblin", "Boss"];
+  const src = `<script>\nlet speed = 1;\n${being("Hero")}\n${filler("a")}\n${being("Goblin")}\n${filler("b")}\n${being("Boss")}\n</script>\n`;
+  const row = (name) => src.split("\n").indexOf(`class ${name} {`) + 5;
+  const hit = (at) => `@@ -${at},3 +${at},3 @@\n   hit() {\n-    this.hp -= 1;\n+    this.hp -= 2;\n     if (this.hp <= 0) this.dead = true;`;
+  const weak = (...list) => list.reduce((page, name) => page.replace(being(name), being(name).replace("-= 1", "-= 2")), src);
+  for (const off of [0, 1, -1, 2, 5, -7, 12, 22]) await t.test(`off by ${off}`, async () => {
+    for (const hunks of [[STALE, hit(row("Goblin") + off)], [hit(row("Goblin") + off), STALE]]) {
+      const { html, missed } = await apply(hunks, src);
+      assert.deepEqual([html, missed], [weak("Goblin"), [STALE]]);
+    }
+  });
+  await t.test("between two of them", async () => {
+    for (const off of [24, 34, 45]) { const lost = await apply([STALE, hit(row("Goblin") + off)], src); assert.deepEqual([lost.html, lost.missed], [src, [STALE, hit(row("Goblin") + off)]]); }
+  });
+  await t.test("all three are one off", async () => {
+    const { html, missed } = await apply([STALE, ...names.map((name) => hit(row(name) + 1))], src);
+    assert.deepEqual([html, missed], [weak(...names), [STALE]]);
+  });
+  await t.test("nothing is asked when only the order of the hunks is wrong", async () => {
+    const { html, missed, asked } = await apply([hit(row("Boss") + 1), "@@ -2,1 +2,1 @@\n-let speed = 1;\n+let speed = 9;"], src);
+    assert.deepEqual([html, missed, asked], [weak("Boss").replace("speed = 1", "speed = 9"), [], []]);
+  });
+  await t.test("the number in the answer of the helper is one off", async () => {
+    const wrong = hit(row("Goblin")).replace("-    this.hp -= 1;", "-    this.hp -= one;");
+    const { html, missed, asked } = await apply([wrong], src, "```diff\n" + HEADER + hit(row("Goblin") + 1) + "\n```");
+    assert.deepEqual([html, missed, asked.length], [weak("Goblin"), [], 1]);
+  });
+  await t.test("the lines around the change have another name in the page", async () => {
+    const wave = (name) => `function ${name}(wave) {\n  for (const enemy of wave) {\n    enemy.x -= 1;\n    enemy.age += 1;\n  }\n}`;
+    const two = `<script>\n${wave("left")}\n${filler("a")}\n${wave("right")}\n</script>\n`, at = two.split("\n").lastIndexOf("    enemy.x -= 1;") + 1;
+    const flash = (line) => `@@ -${line},2 +${line},3 @@\n     foe.x -= 1;\n+    flash(foe);\n     enemy.age += 1;`;
+    const want = two.replace(wave("right"), wave("right").replace("-= 1;\n", "-= 1;\n    flash(enemy);\n"));
+    for (const off of [0, 1, -1]) { const { html, missed } = await apply([STALE, flash(at + off)], two); assert.deepEqual([html, missed], [want, [STALE]]); }
+    const lost = await apply([STALE, flash(at - 30)], two);
+    assert.deepEqual([lost.html, lost.missed], [two, [STALE, flash(at - 30)]]);
+  });
+});
+
+test("an empty line at the end of a hunk tells twins apart", async (t) => {
+  const src = "<script>\nfunction f() {\n  return b;\n}\nfunction g() {\n  return b;\n}\n\nfunction h() {\n  return b;\n}\nlet end;\n</script>\n", lines = "\n   return b;\n }\n+let added;";
+  const want = src.replace("}\n\n", "}\nlet added;\n\n");
+  for (const [hunk, left = hunk] of [["@@ -6,3 +6,4 @@" + lines + "\n "], ["@@ -5,3 +5,4 @@" + lines + "\n"], ["@@ -9,3 +9,4 @@" + lines + "\n "], ["@@" + lines + "\n "]]) await t.test(JSON.stringify(left), async () => {
+    for (const hunks of [[STALE, hunk], [hunk, STALE]]) { const { html, missed } = await apply(hunks, src); assert.deepEqual([html, missed], [want, [STALE]]); }
+  });
+  await t.test("an empty line between two hunks does not", async () => {
+    const first = "@@ -3,2 +3,3 @@" + lines;
+    assert.equal((await apply([first + "\n", STALE], src)).html, src.replace("}\nfunction g", "}\nlet added;\nfunction g"));
+    assert.deepEqual((await apply(["@@" + lines + "\n", STALE], src)).missed, ["@@" + lines, STALE]);
+  });
+  await t.test("nor one that the page does not have", async () => {
+    assert.equal((await apply(["@@ -10,3 +10,4 @@" + lines + "\n ", STALE], src.replace("}\n\n", "}\n"))).html, src.replace("}\n\n", "}\n").replace("}\nlet end", "}\nlet added;\nlet end"));
+  });
+});
+
+test("every line keeps its ending, whichever way the page and the diff end theirs", async () => {
+  const src = "<script>\nlet a = 1;\nlet b = 2;\n</script>\n", hunks = [STALE, "@@ -2,1 +2,2 @@\n-let a = 1;\n+let a = 3;\n+let c = 4;"], want = src.replace("let a = 1;", "let a = 3;\nlet c = 4;");
+  const crlf = (text) => text.replaceAll("\n", "\r\n"), none = async () => { throw new Error("no credits"); };
+  for (const page of [String, crlf]) for (const diff of [String, crlf]) {
+    const { html, missed } = await applyParts(diff(HEADER + hunks.join("\n") + "\n"), page(src), smartapply, none);
+    assert.deepEqual([html, missed.length], [page(want), 1]);
+  }
+});
+
+test("a part that the helper leaves out or quotes wrong again is still reported", async (t) => {
+  const src = "<script>\nlet speed = 1;\nlet lives = 3;\nlet score = 0;\nlet title = \"x\";\n</script>\n";
+  const wrong = { speed: "@@ -2,1 +2,1 @@\n-let sped = 1;\n+let speed = 9;", score: "@@ -4,1 +4,1 @@\n-let scor = 0;\n+let score = 7;", title: "@@ -5,1 +5,0 @@\n-let titel = \"x\";" };
+  const right = { speed: "@@ -2,1 +2,1 @@\n-let speed = 1;\n+let  speed = 9;", score: "@@ -4,1 +4,1 @@\n-let score = 0;\n+let score = 7;", title: "@@ -5,1 +5,0 @@\n-let title = \"x\";" };
+  const reply = (...hunks) => "```diff\n" + HEADER + hunks.join("\n") + "\n```";
+  const all = Object.values(wrong);
+  const cases = [
+    ["one of three", [right.score], [wrong.speed, wrong.title], "score = 7"],
+    ["a line that is only removed", [right.title], [wrong.speed, wrong.score], "score = 0;\n</script>"],
+    ["all of them", Object.values(right), [], "speed = 9"],
+    ["in one hunk", ["@@ -2,3 +2,3 @@\n-let speed = 1;\n+let speed = 9;\n let lives = 3;\n-let score = 0;\n+let score = 7;"], [wrong.title], "score = 7"],
+    ["one right, one wrong again", [right.speed, wrong.score], [wrong.score, wrong.title], "speed = 9"],
+    ["something else", ["@@ -3,1 +3,1 @@\n-let lives = 3;\n+let lives = 5;"], all, "lives = 5"],
+    ["nothing", [], all, "speed = 1"],
+    ["a hunk that changes nothing", ["@@ -3,1 +3,1 @@\n-let lives = 3;\n+let lives = 3;"], all, "title = \"x\""],
+    ["a hunk without a change", ["@@ -2,2 +2,2 @@\n let speed = 1;\n let lives = 3;"], all, "title = \"x\""],
+  ];
+  for (const [name, hunks, left, has] of cases) await t.test(name, async () => {
+    const { html, missed, asked } = await apply(all, src, reply(...hunks));
+    assert.deepEqual(missed, left);
+    assert.ok(html.includes(has));
+    assert.equal(asked.length, 1, "asked once only");
+  });
+  await t.test("two parts that add the same line need two", async () => {
+    const wound = (near) => `@@\n ${near}\n-    this.hp -= one;\n+    this.hp -= 2;`, open = [wound("class Hero { // 1"), wound("class Goblin { // 2")];
+    const mended = (name) => `@@\n class ${name} {\n   constructor() {\n     this.hp = 3;\n   }\n   hit() {\n-    this.hp -= 1;\n+    this.hp -= 2;`;
+    const one = await apply(open, TWINS, reply(mended("Goblin")));
+    assert.deepEqual([one.html, one.missed], [weaker("Goblin"), open]);
+    const both = await apply(open, TWINS, reply(mended("Hero"), mended("Goblin")));
+    assert.deepEqual([both.html, both.missed], [TWINS.replaceAll("-= 1", "-= 2"), []]);
+  });
+});
+
 test("rounds 0 only builds and plays", { timeout: 60000 }, async (t) => {
   const { asked, out } = await run(t, graph({ rounds: "0" }), [page(STUCK)]);
   assert.equal(asked.length, 1);
