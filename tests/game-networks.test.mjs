@@ -314,6 +314,28 @@ test("disconnecting speech leaves every combination of Game behaviors and sound 
   }
 });
 
+test("a connected cast guides generation and repair but never carries a voice grant into an edit", async () => {
+  const voice = gameNetwork("voicenet", { cast: "Sky-1 = clear\nBee = deep", pronunciations: "Bee = be" }).network;
+  const html = "<!doctype html><canvas id=game></canvas>";
+  const networks = { voice };
+  const saved = unpackGame(gamePage(html, { networks }));
+  assert.deepEqual(saved, { html, art: {} });
+  const files = { art: {}, videos: {}, networks };
+  const refs = await gameReferences(files);
+  const actor = await gameReferences({ ...files, kit3d: "", three: { face: true, info: {}, words: "" } });
+  for (const phase of ["build", "repair", "change"]) {
+    const prompt = refs.forCall(phase).text;
+    assert.match(prompt, /sky-1 = clear\nbee = deep/);
+    assert.match(prompt, /pilot = kitNetwork\.voice\("sky-1"\)/);
+    assert.match(actor.forCall(phase).text, /pilot = kitNetwork\.voice\("sky-1", hero\)/);
+    assert.doesNotMatch(prompt, /bee = be|pronunciations|pilot = kitNetwork\.voice\(\)/i);
+  }
+  const edit = (await gameReferences({ ...files, networks: saved.networks })).forCall("change").text;
+  assert.doesNotMatch(edit, /sky-1|kitNetwork\.voice/);
+  assert.match(edit, /Use captions/);
+  assert.doesNotMatch(gamePage(html, saved), /sky-1|function voicePlayer/);
+});
+
 test("one exported Network kit runs all four methods and never restores speech from saved settings", () => {
   const html = "<!doctype html><canvas></canvas>";
   const voice = gameNetwork("voicenet", { speaker: "warm", pace: 90 }).network;

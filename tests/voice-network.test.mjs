@@ -5,7 +5,7 @@ import { voicePlayer, voicePreview } from "../src/voice/player.mjs";
 import { networkScript, NETWORK_TAG } from "../src/game-networks.mjs";
 import { readNetworks } from "../src/game-network-settings.mjs";
 import { voiceSettings } from "../src/voice/settings.mjs";
-import { particles } from "../src/voice/network.mjs";
+import { particles, pulseBank, pulseProfile } from "../src/voice/network.mjs";
 import { voicePlanner } from "../src/voice/plan.mjs";
 import { vocalFilter } from "../src/voice/wave.mjs";
 import { VOICE } from "../src/page-assets/face/voice.mjs";
@@ -77,7 +77,7 @@ test("pronunciations follow the voice wire, leaving names in captions and other 
 });
 
 test("delivery particles change pace and a question can rise before a final consonant", () => {
-  for (const speaker of ["bright", "warm"]) {
+  for (const speaker of VOICE.profiles) {
     const phrase = (text, delivery) => plan(text, voiceSettings({ speaker, delivery }));
     const length = delivery => ["Ready.", "Go to the next room.", "Find another key in the tower near the bridge."]
       .reduce((sum, text) => sum + phrase(text, delivery).duration, 0);
@@ -451,4 +451,201 @@ test("editing a voiced game removes the runtime until the new graph supplies a v
   assert.deepEqual(art, {});
   assert.doesNotMatch(gamePage(html, { art }), /kitVoice|nanoodle-voice|worker-src blob:|particlegan/i);
   assert.match(gamePage(html, { networks }), /nanoodle-files-networks/);
+});
+
+const roster = "Pip = Bright\r\n Sol = warm\nLux = clear\nMoss = deep";
+const members = ["pip", "sol", "lux", "moss"];
+function castPage(b, cast = roster, playtest = false) {
+  const script = networkScript({ voice: JSON.stringify(voiceSettings({ cast })) }, playtest);
+  runInNewContext(script.slice(NETWORK_TAG.length, -9), { window: b.view, atob });
+  return b.view.kitNetwork.voice;
+}
+
+test("cast is optional, canonical, finite and safe to put in a saved game", () => {
+  const settings = voiceSettings({ cast: roster });
+  assert.equal(settings.cast, "pip = bright\nsol = warm\nlux = clear\nmoss = deep");
+  assert.deepEqual(readVoice(JSON.stringify(settings)), settings);
+  assert.deepEqual(voiceSettings({ cast: "\t\n " }), config);
+  assert.deepEqual(voiceSettings({ cast: [] }, key => key !== "cast"), config);
+  for (const cast of ["5 = deep", "a = deep = deep", "A = clear\na = deep", "A = /a.wav", "A = http://bad",
+    "X".repeat(25) + " = bright", "<x> = warm", roster + "\nX = clear", ["a = bright"], false, {}])
+    assert.throws(() => voiceSettings({ cast }), { code: "invalid-setting" });
+  const maxName = "a".repeat(24);
+  const max = voiceSettings({
+    cast: members.map((_, j) => maxName.slice(0, 23) + j + " = bright").join("\n"),
+    pronunciations: Array.from("abcdefgh", x => x + " = " + Array(4).fill(maxName).join(" ")).join("\n"),
+  });
+  assert.deepEqual(readVoice(JSON.stringify(max)), max);
+  const unnamed = castPage(browser(), "");
+  assert.throws(() => unnamed("pip"), /Cast/);
+});
+
+test("the same prior rows sound different under the four speaker conditions", () => {
+  assert.deepEqual(VOICE.profiles, ["bright", "warm", "clear", "deep"]);
+  for (const group of ["pulses", "fricatives", "delivery"]) {
+    const generate = particles(VOICE[group]);
+    const values = VOICE.profiles.map((_, index) => generate(0, 32, index));
+    for (let i = 0; i < values.length; i++) {
+      assert.deepEqual(values[i], generate(0, 32, i));
+      for (let j = 0; j < i; j++) assert.ok(difference(values[i], values[j]) > 0.00001, group + " " + i + "/" + j);
+    }
+  }
+});
+
+test("the generated pulses drive the character's pitch and filter even with the other conditions fixed", () => {
+  const bank = pulseBank(VOICE);
+  const fixed = voicePlanner(VOICE, PHONES, () => bank(0));
+  const outputs = [];
+  for (const [i, speaker] of VOICE.profiles.entries()) {
+    const { hz, timbre, waves } = bank(i);
+    assert.equal(bank(i), bank(i), "reuse the character's generated bank");
+    assert.deepEqual(pulseProfile(VOICE.readout, waves), { hz, timbre });
+    assert.equal(timbre.indexOf(Math.max(...timbre)), i);
+    assert.equal(fixed(line, voiceSettings({ speaker })).hz, bank(0).hz);
+    // Keep the text, delivery, air and the settings' speaker at Bright.
+    const select = () => bank(i);
+    const result = voicePlanner(VOICE, PHONES, select)(line, config);
+    assert.equal(result.hz, hz);
+    const frames = result.segments[0].frames;
+    for (const previous of outputs) assert.ok(difference(previous, frames) > 1e-4);
+    outputs.push(frames);
+  }
+});
+
+test("one connected model keeps independent captions, sound and interruptions for each name", () => {
+  const b = browser();
+  const changes = [];
+  b.view.AudioContext.prototype.createGain = () => ({
+    connect() {}, gain: { setTargetAtTime(level) { changes.push(level); } },
+  });
+  const voice = castPage(b);
+  assert.deepEqual(Array.from(voice.names), members);
+  assert.ok(Object.isFrozen(voice.names));
+  const pip = voice("Pip"), moss = voice("moss");
+  assert.equal(voice(" PIP "), pip);
+  assert.equal(pip.id, "pip");
+  assert.equal(moss.speaker, "deep");
+  assert.throws(() => voice("constructor"), /Cast/);
+  assert.throws(() => voice("pip", {}), /already bound/);
+  assert.throws(() => voice("sol", {}), /Face Rig/);
+  const actor = { face: true, json: { asset: { extras: { nanoodleFace: { poses: {} } } } } };
+  assert.equal(voice("sol", actor), voice("sol"));
+  pip.say(line);
+  moss.say("Hello there.");
+  assert.equal(b.sources.length, 2);
+  assert.equal(pip.text, line);
+  assert.equal(moss.text, "Hello there.");
+  assert.ok(pip.active && moss.active);
+  assert.equal(changes.at(-1), .5);
+  b.ctx.currentTime = .16;
+  assert.equal(pip.word.text, "Catch");
+  assert.equal(moss.word.text, "Hello");
+  pip.say("Next!", { delivery: "upbeat" });
+  assert.ok(b.sources[0].stopped);
+  assert.ok(!b.sources[1].stopped);
+  assert.equal(moss.text, "Hello there.");
+  b.sources[1].onended();
+  assert.equal(changes.at(-1), 1);
+  assert.equal(moss.active, false);
+  assert.equal(moss.viseme, "rest");
+  assert.equal(pip.text, "Next!");
+  pip.stop();
+  assert.equal(pip.active, false);
+  assert.ok(b.sources[2].stopped);
+});
+
+test("two named 3D speakers keep their own model, mouth weights and audio clock", () => {
+  const b = browser(), voice = castPage(b);
+  function rig(key) {
+    const poses = Object.fromEntries(["aa", "ee", "ou", "mbp", "fv", "ch", "etc", "th", "oh", "ih"]
+      .map(pose => [pose, { [key]: 0.8 }]));
+    return { face: true, json: { asset: { extras: { nanoodleFace: { poses } } } } };
+  }
+  const cat = rig("catJaw"), frog = rig("frogJaw");
+  const pip = voice("Pip", cat), moss = voice("Moss", frog);
+  assert.equal(voice("Pip", cat), pip);
+  assert.equal(pip.model, cat);
+  assert.equal(moss.model, frog);
+  pip.say("Map, map, map.");
+  b.ctx.currentTime = 0.12;
+  moss.say("My name is Moss.");
+  let found = false;
+  for (let i = 0; i < 70; i++) {
+    b.ctx.currentTime += 0.01;
+    assert.ok(!("frogJaw" in pip.weights));
+    assert.ok(!("catJaw" in moss.weights));
+    if (pip.weights.catJaw > 0.1 && moss.weights.frogJaw > 0.1) {
+      found = true;
+      break;
+    }
+  }
+  assert.ok(found, "both talking faces have animated jaws");
+  const shape = moss.weights.frogJaw;
+  pip.stop();
+  assert.equal(pip.weights, undefined);
+  assert.equal(moss.weights.frogJaw, shape);
+  assert.equal(moss.active, true);
+  b.ctx.currentTime += 10;
+  assert.equal(moss.active, false);
+  assert.equal(moss.weights, undefined);
+});
+
+test("identities survive new games, reversed call order, different delivery and cache reuse", () => {
+  const reload = (cast, order) => {
+    const b = browser(), voice = castPage(b, cast);
+    const audio = {};
+    for (const id of order) {
+      const actor = voice(id);
+      actor.say(line);
+      audio[id] = b.sources.at(-1).buffer.getChannelData(0);
+      actor.say("You won!", { delivery: "gentle", rate: 0.88 });
+      actor.say(line);
+      assert.deepEqual(b.sources.at(-1).buffer.getChannelData(0), audio[id]);
+      assert.equal(actor, voice(id));
+      actor.stop();
+    }
+    return audio;
+  };
+  const first = reload(roster, members);
+  assert.deepEqual(first, reload(roster.split("\n").reverse().join("\n"), [...members].reverse()));
+  for (const [i, id] of members.entries()) {
+    for (const other of members.slice(0, i)) assert.notDeepEqual(first[id], first[other]);
+    const selected = voiceSettings({ speaker: VOICE.profiles[i] });
+    const expected = vocalFilter(VOICE)(plan(line, selected));
+    assert.deepEqual(first[id], expected);
+  }
+});
+
+test("a cast never duplicates the worker and a stale result cannot silence another name", () => {
+  const b = browser(), sent = [];
+  let port, workers = 0;
+  b.view.Blob = Blob;
+  b.view.URL = { createObjectURL() { return "blob:voice"; }, revokeObjectURL() {} };
+  b.view.Worker = class {
+    constructor() { port = this; workers++; }
+    postMessage(job) { sent.push(job); }
+    terminate() {}
+  };
+  const voice = castPage(b), pip = voice("pip"), sol = voice("sol");
+  pip.prepare("Go!");
+  sol.say("Stop!");
+  pip.say("Go!");
+  pip.say("New!");
+  assert.equal(workers, 1);
+  assert.equal(sent.filter(job => job.model).length, 1);
+  const answer = () => port.onmessage({ data: { id: sent.at(-1).id, result: {
+    samples: Float32Array.of(0, .01, 0), words: [], mouthCues: [], duration: 1,
+  } } });
+  assert.equal(sent.at(-1).settings.speaker, "bright");
+  answer();
+  assert.equal(b.sources.length, 0);
+  assert.equal(sent.at(-1).settings.speaker, "warm");
+  answer();
+  assert.equal(b.sources.length, 1);
+  assert.equal(sent.at(-1).text, "New!");
+  answer();
+  pip.stop();
+  assert.ok(!b.sources[0].stopped);
+  assert.equal(sol.text, "Stop!");
+  assert.equal(b.sources[1].stopped, true);
 });

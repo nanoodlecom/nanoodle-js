@@ -1,5 +1,7 @@
 import { NanoodleError } from "../errors.mjs";
 
+const profiles = ["bright", "warm", "clear", "deep"];
+
 function invalid(message) {
   throw new NanoodleError(message, { code: "invalid-setting" });
 }
@@ -22,6 +24,21 @@ function readings(value) {
   return Array.from(entries, ([key, words]) => key + " = " + words).join("\n");
 }
 
+function castList(value) {
+  const people = new Map();
+  for (const line of value.split(/[\r\n]/)) {
+    if (!line.trim()) continue;
+    const [left, right = "", extra] = line.split("=");
+    const name = left.trim(), speaker = right.trim().toLowerCase();
+    if (extra !== undefined || !/^[A-Za-z][A-Za-z0-9_-]{0,23}$/.test(name) || !profiles.includes(speaker))
+      invalid("Write one character per line, like Pip = bright. Choose Bright, Warm, Clear or Deep.");
+    const id = name.toLowerCase();
+    if (people.has(id) || people.size === 4) invalid("Use up to four different names in Cast.");
+    people.set(id, speaker);
+  }
+  return Array.from(people, ([id, speaker]) => id + " = " + speaker).join("\n");
+}
+
 /** A tiny, closed description of a built-in model. No file, URL or game code on the wire. */
 export function voiceSettings(fields = {}, known = () => true) {
   const read = (key, fallback) => {
@@ -32,9 +49,10 @@ export function voiceSettings(fields = {}, known = () => true) {
   };
   const speaker = read("speaker", "bright"), delivery = read("delivery", "natural");
   const pace = Number(read("pace", "100"));
-  if (!["bright", "warm"].includes(speaker)) invalid("Choose Bright or Warm in Voice Network.");
+  if (!profiles.includes(speaker)) invalid("Choose Bright, Warm, Clear or Deep in Voice Network.");
   if (!["natural", "upbeat", "gentle"].includes(delivery)) invalid("Choose Natural, Upbeat or Gentle in Voice Network.");
   if (!Number.isInteger(pace) || pace < 75 || pace > 125) invalid("Set Voice Network pace to a whole number from 75 to 125.");
   const pronunciations = readings(read("pronunciations", ""));
-  return { version: 1, kind: "voice", speaker, delivery, pace, ...(pronunciations && { pronunciations }) };
+  const cast = castList(read("cast", ""));
+  return { version: 1, kind: "voice", speaker, delivery, pace, ...(pronunciations && { pronunciations }), ...(cast && { cast }) };
 }

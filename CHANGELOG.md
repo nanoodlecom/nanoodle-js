@@ -1,9 +1,15 @@
 # Changelog
 
-## 0.37.2 (2027-01-01)
+## 0.38.1 (2027-01-01)
 
 ### Fixed
 - Chat estimates now honor `max_billable_prompt_tokens` from the catalog. The Universal Summarizer estimate counts at most 10,000 input tokens.
+
+## 0.38.0 (2027-01-01)
+
+### Added
+- One Voice Network can give a Game up to four persistent characters. Set Cast to one assignment per line, such as `Pip = bright` and `Sol = deep`. Use `kitNetwork.voice("Pip")` for Pip’s speech, captions and mouth. Each character can speak or stop independently.
+- Clear and Deep join Bright and Warm. A shared conditional ParticleGAN model speaks English locally. Existing games can keep using `kitNetwork.voice()`.
 
 ## 0.37.1 (2026-12-31)
 

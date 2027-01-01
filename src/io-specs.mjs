@@ -159,10 +159,11 @@ export const SETTING_SPECS = {
   ],
   facerig: [CRAFT_SETTINGS[0], CRAFT_SETTINGS[2]],
   voicenet: [
-    { f: "speaker", label: "Voice", kind: "select", options: ["bright", "warm"], def: "bright" },
+    { f: "speaker", label: "Voice", kind: "select", options: ["bright", "warm", "clear", "deep"], def: "bright" },
     { f: "delivery", label: "Delivery", kind: "select", options: ["natural", "upbeat", "gentle"], def: "natural" },
     { f: "pace", label: "Pace (%)", kind: "number", min: 75, max: 125, def: "100" },
     { f: "pronunciations", label: "Pronunciations", kind: "textarea" },
+    { f: "cast", label: "Cast", kind: "textarea" },
   ],
   lipsync3d: [
     { f: "mode", label: "Speech source", kind: "select", options: ["recording", "game"], def: "recording" },
