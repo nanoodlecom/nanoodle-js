@@ -51,6 +51,7 @@ Hello — reader!
 | `baseUrl` | `https://nano-gpt.com` | Provider address. The library does not read `NANOGPT_BASE_URL`; the command line does. |
 | `catalog` | none | `{ chat, image, video, audio, model3d, decision }`, lists of [models](SPEC-engine.md#catalogs). A run downloads a list only when a step [needs the entry](SPEC-engine.md#when-a-run-asks-for-a-list) of a model that is not in it. |
 | `hostMedia` | none | Function that supplies a public HTTPS link when a model can only open a wired file by link. |
+| `circuitKit` | the program in the folder that `NANOODLE_CIRCUIT_KIT` names | The circuit kit for `circuit` and `case` as a function, for a page or another host that cannot start a program: `async (job, { signal, step }) => answer`. [More](#the-circuit-kit). |
 | `payment` | none | Function that gets an invoice, for [paying per run](../README.md#no-account-at-all-pay-per-run-in-nano-x402). |
 | `fetch` | the built-in one | Your own `fetch`, for tests or proxies. |
 | `timeouts` | `submit` 1800000, `video` none, `audio` 300000, `model3d` 1500000, `transcribe` 1800000 | Milliseconds. `submit` is for one request that can bill, the others for a whole job. |
@@ -163,7 +164,7 @@ Source, by task:
 | `motion-director` | [Motion director](SPEC-motion-diff.md): what it refuses before the run, and its one request |
 | `motion-wires` | Checks picture and text wires, matches a director's target to the receiving step and converts saved plan objects to text for editable fields |
 | `browser-host`, `browser-local`, `browser-media`, `browser-mp4`, `browser-webm` | Pick the browser renderer, check the tools it needs, run media steps and return data URLs |
-| `hardware`, `circuit-kit`, `circuit-text` | [A circuit board and its case](SPEC-engine.md#a-circuit-board-and-its-case) |
+| `hardware`, `circuit-host`, `circuit-kit`, `circuit-text` | [A circuit board and its case](SPEC-engine.md#a-circuit-board-and-its-case). `circuit-host` asks [the kit](#the-circuit-kit), `circuit-kit` starts it as a program |
 | `makers`, `game*`, `craft*`, `stage-kit`, `video-kit`, `live`, `png-note`, `patchling/` | [Game, Draw 2D and Build 3D](#game-draw-2d-and-build-3d) |
 | `data-url` | Files as text, for Node and for pages |
 
@@ -286,10 +287,20 @@ A page that calls `RUNNERS` itself passes a `ctx` with the requests (`image`, `v
 | `resume` | none | Of a 3D step: the `runId` of its job, to pick it up. See [below](#picking-up-a-3d-job). |
 | `inParts(job)` | in memory, for this step alone | Sends the parts of a long text, see `inParts` in [`paid-parts.mjs`](../src/paid-parts.mjs). A page that gives it a store of its own keeps paid parts for the next run. |
 | `findRow()`, `promptCaps`, `openFile(link)` | the `catalog`, the measured limits, `fetchMedia` | The catalog entry of the step's model, the limits that rejections taught, and the bytes of a result. A long text needs the first to know where to cut. |
-| `patchling()` | loads [`src/patchling`](../src/patchling/VENDORED.md) | A promise of Patchling, which applies the diffs of `artdirector`, `motiondirector`, `game`, `draw2d`, `build3d` and `animated`. A build in one file has to give it. |
+| `patchling()` | loads [`src/patchling`](../src/patchling/VENDORED.md) | A promise of Patchling, which applies the diffs of `artdirector`, `motiondirector`, `game`, `draw2d`, `build3d`, `animated`, `circuit` and `case`. A build in one file has to give it. |
+| `circuitKit(job, { signal, step })` | the program in the folder that `NANOODLE_CIRCUIT_KIT` names, which a page cannot start | [The circuit kit](#the-circuit-kit), for `circuit` and `case`. It is asked `hello` first, so a kit that cannot work in this browser ends the step before anything is paid for. |
 | `audioFiles(model, input, extra)` | none, `splitsong` needs it | As `audio`, but returns `{ url, files: [{ stem, url }] }`. |
 | `cuts` | none | The inputs that a `trim` or `extractaudio` step made, as a `Set` of ports. A request gets a [smaller copy](SPEC-engine.md#sounds-that-share-a-request) of them. |
 | `trimAudio(url, start, seconds, rate)` | PCM WAV only, for a voice sample whatever the page can decode | The piece as a mono WAV data URL. |
+
+### The circuit kit
+
+`circuit` and `case` ask a circuit kit to run and check what the model wrote. It is no part of this package: it is some tens of megabytes, and it runs code that a model wrote. It is kept in [the website's repository](https://github.com/nanoodlecom/nanoodle) under `vendor/circuit-kit`, with the jobs and answers in its README.
+
+- **As a program.** The command line, and a library without `circuitKit`, start `kit.mjs` in the folder that the variable `NANOODLE_CIRCUIT_KIT` names. Nothing else is looked for, and no installed package: whoever published one under that name could run code here.
+- **As a function.** A page gives `circuitKit`, as a load option or in the `ctx` of `RUNNERS`. It gets the same jobs, `{ do: "circuit", code }` for example, and returns the same answers. The kit has such a function for pages, see its README. It is asked even when the variable is set.
+
+Either way [`circuit-host.mjs`](../src/circuit-host.mjs) takes an answer as data: it refuses another version or shape, drops outputs that the step does not have and files of another kind, and gives up after 5 minutes, or 10 for a function, which may have to load its engine first. A function has to end its work when `signal` aborts, and to keep the code away from the key, the storage and the origin of the page, for example in an `iframe` with `sandbox="allow-scripts"`.
 
 ### Picking up a 3D job
 

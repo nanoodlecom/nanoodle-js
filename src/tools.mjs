@@ -2,6 +2,7 @@
 import { modelId } from "./catalog.mjs";
 import { findProgram, h264Args, headless, missingProgram } from "./ffmpeg.mjs";
 import { browserLocal, inBrowserPage } from "./browser-host.mjs";
+import { missingKit } from "./circuit-host.mjs";
 import { canPlayInFrame } from "./game-frame.mjs";
 import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE } from "./graph.mjs";
 import { isSvgUrl } from "./media.mjs";
@@ -84,12 +85,12 @@ export function neededTools(type, fields, { ports, pending = new Set(), svg = ne
 }
 
 /** The error that a step with the name `step` would end in without this tool, or null when it is there. */
-export async function missingTool(tool, { signal, step } = {}) {
+export async function missingTool(tool, { signal, step, circuitKit } = {}) {
   if (tool.startsWith("browser:")) {
     const { missingBrowserTool } = await import("./browser-local.mjs");
     return missingBrowserTool(tool.slice("browser:".length));
   }
-  if (tool === KIT || tool === KIT_3D) return (await headless(() => import("./circuit-kit.mjs"))).missingKit(tool === KIT ? "circuit" : "case", { signal, step });
+  if (tool === KIT || tool === KIT_3D) return missingKit(tool === KIT ? "circuit" : "case", { kit: circuitKit, signal, step });
   if (![H264, CHROMIUM, SANDBOX].includes(tool)) return (await findProgram(tool)) ? null : missingProgram(tool);
   try {
     if (tool === CHROMIUM) return (await headless(() => import("./chromium.mjs"))).missingChromium();

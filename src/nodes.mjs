@@ -57,6 +57,7 @@ import { gameNetwork } from "./game-network-settings.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
 import { GAME_NETWORKS, GAME_NETWORK_STEPS, SETTING_SPECS } from "./io-specs.mjs";
 import { DESIGN_STEPS } from "./atelier/settings.mjs";
+import { askKit, missingKit } from "./circuit-host.mjs";
 import { readCircuit } from "./circuit-text.mjs";
 import { HARDWARE_STEPS } from "./hardware.mjs";
 import { make } from "./makers.mjs";
@@ -297,6 +298,7 @@ export function makerJob(type, n, inp, ctx) {
     .filter((port) => inp[port] != null && inp[port] !== "").map((port) => [port, inp[port]]));
   const each = (port, read) => Promise.all([files[port]].flat().filter(Boolean).map(read));
   let hasCode = false; // Circuit and Case: until there is code, a list is all that was paid for
+  let isReady = !ctx.circuitKit; // the program of this computer was asked before the run. A page that runs its steps itself may not have asked its own kit
   return {
     job: {
       type, model, prompt: promptOf(n, inp), rounds: jsNumber(n.fields.rounds), effort: n.fields.reasoningEffort, sees: chatModelCan(ctx.catalog, model, "vision"),
@@ -323,7 +325,10 @@ export function makerJob(type, n, inp, ctx) {
       open: async (three, size) => (ctx.playGame ? { play: ctx.playGame, close() {} } : openHost(ctx, type === "game" ? "game" : NODE_TYPES[type].title, three, size)),
       kit: async (job) => {
         if (job.code && job.code !== readCircuit(inp.circuit)?.code) { hasCode = true; ctx.wrote?.(job.code); }
-        return (await headless(() => import("./circuit-kit.mjs"))).askKit(job, { signal: ctx.signal, step: NODE_TYPES[type].title });
+        const how = { kit: ctx.circuitKit, signal: ctx.signal, step: NODE_TYPES[type].title }, missing = isReady ? null : await missingKit(type, how);
+        if (missing) throw missing;
+        isReady = true;
+        return askKit(job, how);
       },
       chat: async (messages, { repair, effort }, onText) => {
         if (repair) return ctx.chat(messages, GAME_REPAIR_MODEL, { temperature: 0, reasoning_effort: "none" }, onText);
@@ -339,7 +344,7 @@ export function makerJob(type, n, inp, ctx) {
   };
 }
 
-/** The code and animation steps share a host. It brings ctx.playGame and ctx.patchling when it cannot start Chromium or import modules, as in a downloaded app. */
+/** The code and animation steps share a host. It brings ctx.playGame, ctx.patchling and ctx.circuitKit when it cannot start Chromium, import modules or start a program, as in a page or a downloaded app. */
 function runMaker(type, n, inp, ctx) {
   const { job, host } = makerJob(type, n, inp, ctx);
   return make(job, host);

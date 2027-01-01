@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { estimateGraphCost, Workflow } from "../src/index.mjs";
 import { readCircuit } from "../src/circuit-text.mjs";
-import { askKit } from "../src/circuit-kit.mjs";
+import { askKit } from "../src/circuit-host.mjs";
 import { NODE_TYPES } from "../src/graph.mjs";
 import { hardwareCodeOf, hardwareVerdict, measured, pointsOf, sizeOf } from "../src/hardware.mjs";
 import { liveLine } from "../src/live-panel.mjs";
@@ -422,7 +422,7 @@ test("without the kit, or with one that cannot work here, nothing is paid for", 
   await refused({ KIT_MODE: "old" }, /speaks version 0/);
   await refused({ KIT_MODE: "flat" }, /cannot draw in 3D[\s\S]*\(node box\)/, [step("box", "case")], [wire("lamp.circuit", "box.circuit")]);
   delete process.env.NANOODLE_CIRCUIT_KIT;
-  await refused({}, /not found\)/);
+  await refused({}, /needs the circuit kit \(NANOODLE_CIRCUIT_KIT is not set\)[\s\S]*vendor\/circuit-kit of https:\/\/github\.com\/nanoodlecom\/nanoodle/);
 });
 
 test("a kit that ends in the middle is asked again, and then the design goes along with the error", async (t) => {

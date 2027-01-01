@@ -206,12 +206,12 @@ function rootCode(errors, nodes) {
 }
 
 /** Refuse the run when a step that is sure to run lacks a program. A run that is stopped meanwhile is left to the engine. */
-async function checkTools(tools, signal) {
+async function checkTools(tools, signal, circuitKit) {
   const answers = new Map();
   for (const { node, tool, byLook } of tools) {
     if (signal.aborted) return;
     if (!answers.has(tool)) {
-      try { answers.set(tool, await missingTool(tool, { signal, step: displayName(node) })); }
+      try { answers.set(tool, await missingTool(tool, { signal, step: displayName(node), circuitKit })); }
       catch (e) {
         if (signal.aborted) return;
         throw e;
@@ -253,8 +253,9 @@ function assertConcurrency(value) {
 export class Workflow {
   /**
    * @param {object} graphData parsed noodle-graph.json
-   * @param {{ apiKey?, payment?, baseUrl?, fetch?, pollIntervals?, timeouts?, maxPollFailures?, quiet?, catalog?, parts?, hostMedia? }} [opts]
+   * @param {{ apiKey?, payment?, baseUrl?, fetch?, pollIntervals?, timeouts?, maxPollFailures?, quiet?, catalog?, parts?, hostMedia?, circuitKit? }} [opts]
    *   hostMedia: optional function that gives a wired file a public HTTPS link for a model that requires one
+   *   circuitKit: optional function that is the circuit kit for Circuit and Case, instead of the program that NANOODLE_CIRCUIT_KIT names
    *   parts: a PaidParts of the caller's own, to be shared by workflows, or a PartsFolder, which outlives the process
    *   quiet: do not print warnings; read them from loadWarnings and the run's result
    *   catalog: opt-in raw model-catalog arrays ({ chat, image, video, audio, model3d, decision }) enabling
@@ -266,6 +267,7 @@ export class Workflow {
     this.graph = { nodes, links };
     this.catalog = opts.catalog || null;
     this._hostMedia = typeof opts.hostMedia === "function" ? opts.hostMedia : null;
+    this._circuitKit = typeof opts.circuitKit === "function" ? opts.circuitKit : null;
     /**
      * Prompt character caps learned from live 400s ("kind:id" → cap), on top of the probed table in
      * prompt-caps.mjs. Per-instance and in-memory: a run that hits an unknown model's limit teaches
@@ -373,7 +375,7 @@ export class Workflow {
     let ran;
     try {
       // Looking for programs is the one check that has to wait, so only wait when needed.
-      if (plan.tools.length) await checkTools(plan.tools, controller.signal);
+      if (plan.tools.length) await checkTools(plan.tools, controller.signal, this._circuitKit);
       if (plan.films.length && !controller.signal.aborted) await checkFilms(plan.films, controller.signal);
       // API key (or an x402 payment callback) required only when the graph actually calls NanoGPT
       if (!this.client.apiKey && !this.client.payment && plan.hasNetwork) {
@@ -387,12 +389,12 @@ export class Workflow {
         catalog = await withModelLists(this.client, catalog, plan.missingLists, controller.signal);
         if (!controller.signal.aborted) {
           plan = this._plan(inputs, settings, defaults, { catalog, isLast: true });
-          if (plan.tools.length) await checkTools(plan.tools, controller.signal);
+          if (plan.tools.length) await checkTools(plan.tools, controller.signal, this._circuitKit);
         }
       }
       if (plan.sounds.length && !controller.signal.aborted) await checkSounds(plan.sounds, controller.signal);
       ran = await executeGraph({
-        client: this.client, catalog, hostMedia: this._hostMedia, promptCaps: this._promptCaps, parts: this._parts, warn: (message) => this._say(message),
+        client: this.client, catalog, hostMedia: this._hostMedia, circuitKit: this._circuitKit, promptCaps: this._promptCaps, parts: this._parts, warn: (message) => this._say(message),
         plan, controller, maxConcurrency, onProgress,
       });
     } finally {
