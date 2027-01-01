@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { Workflow } from "../src/index.mjs";
 import { gameNetwork } from "../src/game-networks.mjs";
 import { gamePage, unpackGame } from "../src/game-kit.mjs";
-import { GAME_REPAIR_MODEL, applyParts, gameFinished, gamePageOf, playtestGame } from "../src/game.mjs";
+import { GAME_REPAIR_MODEL, applyParts, gameFinished, gamePageOf, inFence, playtestGame } from "../src/game.mjs";
 import { smartapply } from "../src/patchling/index.js";
 import { openGameHost } from "../src/game-host.mjs";
 import { liveFraction } from "../src/live.mjs";
@@ -440,6 +440,85 @@ test("a part that the helper leaves out or quotes wrong again is still reported"
     assert.deepEqual([one.html, one.missed], [weaker("Goblin"), open]);
     const both = await apply(open, TWINS, reply(mended("Hero"), mended("Goblin")));
     assert.deepEqual([both.html, both.missed], [TWINS.replaceAll("-= 1", "-= 2"), []]);
+  });
+});
+
+test("an edit is applied once, whole and in its own file, or it is reported", async (t) => {
+  const src = "<script>\nlet a = 1;\nlet b = 2;\nlet c = 3;\nlet d = 4;\n</script>\n", good = "@@ -2 +2 @@\n-let a = 1;\n+let a = 9;", nine = src.replace("a = 1", "a = 9");
+  const run = async (diff, page = src) => {
+    const asked = [], ask = async ({ messages }) => { asked.push(messages[0].content.split("PARTS THAT DO NOT FIT\n")[1]); throw new Error("no credits"); };
+    return { ...await applyParts(diff, page, smartapply, ask), asked };
+  };
+  await t.test("the reply ends within its last part", async () => {
+    const cut = "@@ -4,2 +4,3 @@\n-let c = 3;\n+let c = 7;", reply = (end) => "```diff\n" + HEADER + good + "\n" + cut + end;
+    const broken = await run(inFence(HEADER + good + "\n" + cut, reply("")));
+    assert.deepEqual(broken, { html: nine, missed: [cut], asked: [] }, "no small model can know the rest");
+    const miscounted = await run(inFence(HEADER + good + "\n" + cut, reply("\n```\n")));
+    assert.deepEqual(miscounted, { html: nine.replace("c = 3", "c = 7"), missed: [], asked: [] });
+  });
+  await t.test("a part for a file that is not there", async () => {
+    const css = "--- /dev/null\n+++ b/style.css\n@@ -0,0 +1,2 @@\n+p {}\n+q {}";
+    const { html, missed, asked } = await run(HEADER + good + "\n" + css);
+    assert.deepEqual([html, missed.length, asked], [nine, 1, []]);
+    assert.match(missed[0], /\+p \{\}/);
+  });
+  await t.test("SEARCH blocks go in one by one", async () => {
+    const block = (was, is) => `index.html\n<<<<<<< SEARCH\n${was}\n=======\n${is}\n>>>>>>> REPLACE\n`;
+    const { html, missed, asked } = await run(block("let b = 2;", "let b = 5;") + block("let q = 2;", "let q = 5;"));
+    assert.deepEqual([html, missed.length, asked.length], [src.replace("b = 2", "b = 5"), 1, 1]);
+    assert.match(asked[0], /let q = 2;/);
+    assert.doesNotMatch(asked[0], /let b = 2;/);
+  });
+  await t.test("a change that stands a line away from its number never goes to a twin", async () => {
+    const hit = "@@ -7,3 +7,3 @@\n   hit() {\n-    this.hp -= 1;\n+    this.hp -= 2;\n     if (this.hp <= 0) this.dead = true;";
+    assert.deepEqual(await run(HEADER + hit, weaker("Hero")), { html: weaker("Hero"), missed: [], asked: [] });
+  });
+  await t.test("lines that are gone already are not taken out of a twin", async () => {
+    const gone = TWINS.replace(being("Hero"), being("Hero").replace("    this.hp = 3;\n", "")), cut = "@@ -6,5 +6,4 @@\n   constructor() {\n-    this.hp = 3;\n   }\n   hit() {\n     this.hp -= 1;";
+    const { html, missed } = await run(HEADER + cut.replace(/^@@.*/, "@@"), gone);
+    assert.deepEqual([html, missed.length], [gone, 1], "without a number");
+    assert.equal((await run(HEADER + cut, gone)).html, gone, "with a number");
+  });
+  const blocks = (...names) => names.map((name) => `${name} {\n  x: 1;\n}\n`).join(""), two = (line, to = line) => `@@ -${line},2 +${to},2 @@\n-  x: 1;\n+  x: 2;\n }`;
+  await t.test("a numbered part counts once, also below a second file header or in a second fence", async () => {
+    const edit = HEADER + two(2), git = "diff --git a/index.html b/index.html\n" + edit, envelope = `*** Begin Patch\n*** Update File: index.html\n${two(2)}\n*** Update File: index.html\n${two(2)}\n*** End Patch`;
+    for (const diff of [edit + "\n" + edit, git + "\n" + git, edit + "\n\n" + edit, envelope]) {
+      assert.deepEqual(await run(inFence(diff, "```"), blocks("a", "b")), { html: "a {\n  x: 2;\n}\n" + blocks("b"), missed: [], asked: [] }, diff);
+    }
+    const both = await run(edit + "\n" + HEADER + two(5), blocks("a", "b"));
+    assert.equal(both.html, blocks("a", "b").replaceAll("x: 1", "x: 2"), "another number is another part");
+  });
+  await t.test("the lines of a part that is there already count for the parts below it", async () => {
+    for (const added of [["one", "two", "three"], ["one", "two"]]) {
+      const first = `@@ -1,2 +1,${2 + added.length} @@\n top\n${added.map((line) => "+" + line).join("\n")}\n end`, page = `top\n${added.join("\n")}\nend\n${blocks("a", "b", "c", "d")}`, by = added.length;
+      const want = page.replace("c {\n  x: 1;", "c {\n  x: 2;");
+      assert.deepEqual(await run(HEADER + first + "\n" + two(10, 10 + by), page), { html: want, missed: [], asked: [] });
+      // A part between them that is not there yet moves the new number, but not the line in this page.
+      const grown = await run(HEADER + first + `\n@@ -3 +${3 + by},2 @@\n a {\n+  y: 1;\n` + two(10, 11 + by), page);
+      assert.deepEqual(grown, { html: want.replace("a {\n", "a {\n  y: 1;\n"), missed: [], asked: [] });
+    }
+  });
+  await t.test("SEARCH blocks with a path each, in one fence", async () => {
+    const block = (was, is) => `index.html\n<<<<<<< SEARCH\n${was}\n=======\n${is}\n>>>>>>> REPLACE\n`, diff = block("let b = 2;", "let b = 5;") + block("let c = 3;", "let c = 6;");
+    assert.deepEqual(await run(inFence(diff, "```diff\n" + diff + "```")), { html: src.replace("b = 2", "b = 5").replace("c = 3", "c = 6"), missed: [], asked: [] });
+  });
+  await t.test("a line count that is one too high, above an empty line or the end of the fence", async () => {
+    const on = (name, more = "") => `on("${name}", () => {\n  sound();\n  flash();\n${more}});\n\n`, page = `<script>\n${on("A")}${on("B")}start();\n</script>\n`;
+    const hunk = "@@ -8,5 +8,6 @@\n   sound();\n   flash();\n+  score();\n });\n ", want = page.replace(on("B"), on("B", "  score();\n"));
+    for (const end of ["", "\n", "\n\n"]) assert.deepEqual(await run(inFence(HEADER + hunk + end, "```"), page), { html: want, missed: [], asked: [] }, JSON.stringify(end));
+  });
+  await t.test("the small model cannot replace or empty the page, and its SEARCH blocks count", async () => {
+    const page = blocks("a", "b") + "c {\n  z: 1;\n}\n", lost = "@@\n-  x: 1;\n+  x: 2;\n }", kept = page.replace("z: 1", "z: 2");
+    const answer = (text) => applyParts(HEADER + "@@ -8 +8 @@\n-  z: 1;\n+  z: 2;\n" + lost, page, smartapply, async () => ({ choices: [{ message: { content: text } }] }));
+    const all = "--- a/index.html\n+++ /dev/null\n@@ -1,9 +0,0 @@\n" + kept.trimEnd().replace(/^/gm, "-");
+    for (const text of ["index.html\n```html\nb {\n  x: 2;\n}\n```", "`index.html`\n```css\nb {\n  x: 2;\n}\n```", "index.html\n```html\n" + page + "```", "```diff\n" + all + "\n```"]) {
+      assert.deepEqual(await answer(text), { html: kept, missed: [lost] }, text);
+    }
+    assert.deepEqual(await answer("index.html\n<<<<<<< SEARCH\nb {\n  x: 1;\n=======\nb {\n  x: 2;\n>>>>>>> REPLACE"), { html: kept.replace("b {\n  x: 1", "b {\n  x: 2"), missed: [] });
+  });
+  await t.test("lines without anything that tells their place", async () => {
+    const lost = "@@\n+let n;", { html, missed, asked } = await run(HEADER + good + "\n" + lost);
+    assert.deepEqual([html, missed, asked.length], [nine, [lost], 1]);
   });
 });
 
