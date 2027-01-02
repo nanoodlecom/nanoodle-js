@@ -5,7 +5,7 @@
 import { cleanVoiceMediaSeconds } from "./cleanvoice.mjs";
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { ffmpeg, ffprobe, fileSize, isFinal, openOutput, readOutput, seekTo, withTemp, writeInput } from "./ffmpeg.mjs";
+import { ffmpeg, ffprobe, fileSize, isFinal, isMissingAudioStream, openOutput, readOutput, seekTo, withTemp, writeInput } from "./ffmpeg.mjs";
 import { isNode } from "./http.mjs";
 import { INLINE_IMAGE_BUDGET } from "./image-fit.mjs";
 import { bytesToDataUrl, dataUrlBytes, mediaBytes, sniffMime } from "./media.mjs";
@@ -171,7 +171,7 @@ async function cutWithFfmpeg(bytes, url, start, length, sound, fallback, { signa
       }
     } catch (e) {
       if (isFinal(e)) throw e;
-      if (/does not contain any stream|no audio|matches no streams/i.test(e.message)) {
+      if (isMissingAudioStream(e) || /does not contain any stream|no audio/i.test(e.message)) {
         throw failed("this clip has no sound in it — pick one that has, or turn on audio in the step that makes the video", e);
       }
       if (/Invalid data|could not find codec/i.test(e.message)) {

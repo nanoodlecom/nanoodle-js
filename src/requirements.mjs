@@ -6,7 +6,7 @@ import { checkGameWires, faceSettings, lipSettings } from "./face/settings.mjs";
 import { animationSettings } from "./animation-settings.mjs";
 import { airParams } from "./air.mjs";
 import { LONGEST_MIX, MIX_TOO_LONG, NO_SOUND, startOf } from "./audio-mix.mjs";
-import { extraParams, remixTrack } from "./audio-params.mjs";
+import { checkSpeechInstructions, extraParams, remixTrack } from "./audio-params.mjs";
 import { catItem, chatModelCan, model3dInputMods, modelId, modelOpts, MODEL3D_IMAGE_DEFAULT, takesNoPrompt } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { checkCompareValue, compareText } from "./compare.mjs";
@@ -43,10 +43,10 @@ import { GAME_NETWORK_STEPS, MOTION_FILMS, MOTION_STEPS, SETTING_SPECS } from ".
 import { checkHeldLength } from "./sound-limit.mjs";
 import { render3dPlan, RENDER3D_CHECKED } from "./render3d-plan.mjs";
 import { leastSound } from "./sound-files.mjs";
-import { checkSpeechTexts, textsToSpeak } from "./speech-parts.mjs";
+import { BAD_SPEECH_INPUT, checkSpeechTexts, plannedSpeech, speechOverride } from "./speech-parts.mjs";
 import { checkNames, splitText } from "./split-text.mjs";
 import { flag, slicePlan, startYaw, turntablePlan, viewSettings } from "./sprite-projection.mjs";
-import { transcriptFields, transcriptSource } from "./transcript.mjs";
+import { transcriptFields, transcriptLanguage, transcriptSource } from "./transcript.mjs";
 import { savedDrawing } from "./saved-drawing.mjs";
 import { choiceOptions, jsNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
@@ -199,7 +199,7 @@ export function deliveredLists(inp) {
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, hostPort?: (port: string) => void, meshes?: (port: string) => string[], picture?: () => object, surePicture?: (port: string) => boolean, spoken?: string, pending?: Set<string>, catalog?: object, textWired?: boolean, taken?: Set<string>, sources?: (port: string) => object[] }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, hostPort?: (port: string) => void, meshes?: (port: string) => string[], picture?: () => object, surePicture?: (port: string) => boolean, spoken?: string, promptCaps?: Map<string, number>, pending?: Set<string>, catalog?: object, textWired?: boolean, taken?: Set<string>, sources?: (port: string) => object[] }} given
  *   media: what a port will carry, where the graph already holds it.
  *   link: whether a port brings a "file", a "drawn" picture, an "http" or an "https" link or "words", where that is known (link-only.mjs).
  *   hostPort: note which wires the caller must give a public link before this step sends its request.
@@ -213,7 +213,7 @@ export function deliveredLists(inp) {
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, hostPort, meshes = () => [], picture = () => ({}), surePicture, spoken, pending = new Set(), catalog = null, textWired = false, taken, sources = () => [] }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, hostPort, meshes = () => [], picture = () => ({}), surePicture, spoken, promptCaps, pending = new Set(), catalog = null, textWired = false, taken, sources = () => [] }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -291,9 +291,15 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (type === "music" && known("model")) checkMusicFiles(node, { has, known, link: (port) => requiredLink(port) ?? textKind(media.get(port)), catalog });
   if (type !== "model3d" || known("model")) checkMeshes({ type, name: node.name }, modelId({ type, fields: f }), { ports: ports.keys(), meshes, link: requiredLink, catalog });
   if (type === "tts" && known("model")) {
-    const text = spoken ?? (known("prompt") ? f.prompt : null);
-    checkSpeechTexts(textsToSpeak({ ...node, type }, String(text ?? ""), { catalog }));
-    const model = modelId(node), hosted = hostPort && has("audio") && sampleKey(model, catItem(catalog, "audio", model))?.link;
+    const model = modelId(node), row = catItem(catalog, "audio", model);
+    if (known("extraJson")) {
+      const text = spoken ?? (known("prompt") ? f.prompt : null), override = speechOverride({ ...node, type });
+      if (override === null) throw new NanoodleError(BAD_SPEECH_INPUT, { code: "invalid-setting" });
+      const texts = plannedSpeech({ ...node, type }, String(text ?? ""), catalog, promptCaps, override);
+      checkSpeechTexts(texts, row);
+      checkSpeechInstructions(known("instructions") ? f : { extraJson: f.extraJson }, row);
+    }
+    const hosted = hostPort && has("audio") && sampleKey(model, row)?.link;
     checkVoiceSample(model, { wired: has("audio"), link: hosted ? requiredLink("audio") : link("audio"), fields: known("extraJson") ? f : undefined, catalog });
   }
   if (type === "composite" && countPictures(count(EDIT_IMG_RE), lists).likely < 2) throw missing("Connect at least two pictures.");
@@ -319,7 +325,8 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (type === "cleanvoice" && !has("audio") && !has("video") && known("url")) cleanVoiceSource({}, f);
   if (type === "transcribe") {
     if (!has("audio") && known("url")) transcriptSource(null, f.url);
-    if (known("model", "output")) transcriptFields(f.output, catItem(catalog, "audio", f.model));
+    if (known("model", "output")) transcriptFields(f.output, catItem(catalog, "audio", f.model), modelId(node));
+    if (known("model", "language")) transcriptLanguage(modelId(node), f.language);
   }
   checkHeldMedia(type, f, { media, ports, known, catalog });
   if (type === "mask" && known("from")) checkMaskSource(picture(), f.from);

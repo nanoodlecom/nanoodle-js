@@ -52,6 +52,7 @@ import { model3dViews, settingsInUse, SINGLE_PICTURE_KEYS } from "./model3d-requ
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { songSeconds, SONG_SPLITTER, videoSoundSeconds, VIDEO_SOUND_MODEL } from "./linked-sound.mjs";
 import { knownText, lengthOf, partsNote, recordingParts, spokenTexts, stepBefore } from "./parts-forecast.mjs";
+import { speechLength, utf8Speech } from "./speech-parts.mjs";
 import { imageModelOpts, optionCost, rowOptions } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CRAFT_EFFORT, LORA_PRICED_RE, QUALITY_PRICED_RE, SONG_COUNT_RE } from "./model-rules.mjs";
@@ -727,10 +728,11 @@ function chatUnitUsd(pricing, inTok, outTok) {
 }
 // byLength: a per_minute price bills the whole minutes of the length. Without a
 // known length it stays one minute or the minimum.
-function audioUnitUsd(pricing, chars, seconds, byLength = false) {
+function audioUnitUsd(pricing, chars, seconds, byLength = false, byByte = false) {
   const p = pricing || {}, c = chars ?? EST.ttsChars;
   const secs = (seconds != null && isFinite(seconds)) ? seconds : EST.audioSeconds;
-  if (p.per_thousand_chars != null) { let cost = _num(p.per_thousand_chars) * (c / 1000); if (p.per_generation != null) cost += _num(p.per_generation); return Math.max(cost, _num(p.minimum) || 0); }
+  const perThousand = byByte ? p.per_thousand_utf8_bytes : p.per_thousand_chars;
+  if (perThousand != null) { let cost = _num(perThousand) * (c / 1000); if (p.per_generation != null) cost += _num(p.per_generation); return Math.max(cost, _num(p.minimum) || 0); }
   if (p.per_prompt_char_block != null) { const bs = _num(p.prompt_char_block_size) || 1; return Math.max(Math.ceil(c / bs) * _num(p.per_prompt_char_block), _num(p.minimum) || 0); }
   if (p.per_generation != null) return _num(p.per_generation);
   if (p.per_second != null) return Math.max(_num(p.per_second) * perSecondQuantity(p, secs), _num(p.minimum) || 0);
@@ -1414,7 +1416,7 @@ function imageStepUsd(node, m, graph, size) {
 // One node's USD/run from its chosen model + settings. `catItem` is the raw
 // catalog entry for node.fields.model (null → unpriceable). `graph` is needed
 // only to detect wired reference-image ports (video ref tier).
-function nodeUnitUsd(node, catItem, graph) {
+function nodeUnitUsd(node, catItem, graph, speechPart) {
   const kind = MODEL_KINDS[node.type]; if (!kind) return null;
   const id = pricedModelId(node); if (!id) return null;
   const m = catItem; if (!m) return null;
@@ -1707,8 +1709,24 @@ function nodeUnitUsd(node, catItem, graph) {
     if (node.type === "transcribe" || node.type === "cleanvoice") {
       // The provider bills the recording, whose length only the step before may state.
       const { seconds, known, count = 1 } = node.type === "transcribe" ? recordingParts(node, m, graph) : sourceSeconds(node, graph, "audio", "video");
-      const u = audioUnitUsd(pricing, undefined, seconds == null ? null : seconds / count, seconds != null); // of one part
-      if (!known && quietly(() => audioUnitUsd(pricing, undefined, FAR_SECONDS, true)) !== u) guess("the price follows the length of the recording, which is not known");
+      if (!count) return null;
+      // Only explicit transcription rules turn a per-minute rate into a
+      // per-second quote. The final charge still comes from the response.
+      const stt = node.type === "transcribe" && pricing;
+      const whole = stt && (pricing.reservation === "ceil(verified_input_audio_seconds)" ||
+        (pricing.rounding === "ceil" && pricing.billing_increment_seconds === 1));
+      const timed = whole || (stt && pricing.rounding === "proportional");
+      const rate = timed ? _num(pricing.per_second) ?? (_num(pricing.per_minute) ?? NaN) / 60 : null;
+      const price = (duration) => {
+        if (!Number.isFinite(rate)) return audioUnitUsd(pricing, undefined, duration, duration != null);
+        const length = duration ?? EST.audioSeconds;
+        const billed = Math.min(_num(pricing.maximum_billable_seconds) ?? Infinity,
+          Math.max(_num(pricing.minimum_billable_seconds) ?? 0, whole ? Math.ceil(length) : length));
+        return Math.max(rate * billed, _num(pricing.minimum) ?? 0);
+      };
+      const u = price(seconds == null ? null : seconds / count);
+      if (whole && count > 1) guess("each part is billed separately and the cuts can move");
+      if (!known && quietly(() => price(FAR_SECONDS)) !== u) guess("the price follows the length of the recording, which is not known");
       return (u != null && isFinite(u)) ? count * u * sampleCount(pricing, m, null) : null;
     }
     if (node.type === "splitsong" || node.type === "videosound") {
@@ -1717,13 +1735,22 @@ function nodeUnitUsd(node, catItem, graph) {
       if (!known) guess("the price follows the length of what is wired, which is not known");
       return audioUnitUsd(pricing, undefined, billed, true);
     }
-    const texts = spokenTexts(node, m, graph);
-    if (texts.length > 1) {
-      const alone = { ...graph, links: graph.links.filter((l) => l.to?.node !== node.id || l.to.port !== "prompt") };
-      const each = texts.map((prompt) => nodeUnitUsd({ ...node, fields: { ...f, prompt } }, m, alone));
-      return each.includes(null) ? null : each.reduce((sum, usd) => sum + usd, 0);
+    let chars = (f.prompt || "").length || EST.ttsChars, pricedInput = false, unknownSpeech = false, extraJson = f.extraJson;
+    const byByte = node.type === "tts" && utf8Speech(m);
+    if (node.type === "tts") {
+      // Price each request once. Re-reading the original input here would
+      // split a long override all over again for each of its parts.
+      const speech = speechPart ?? spokenTexts(node, m, graph);
+      if (speech.note) return null;
+      if (speech.texts.length > 1) {
+        const each = speech.texts.map((part) => nodeUnitUsd(node, m, graph, { ...speech, texts: [part] }));
+        return each.includes(null) ? null : each.reduce((sum, usd) => sum + usd, 0);
+      }
+      pricedInput = !!speech.override;
+      unknownSpeech = speech.unknown;
+      extraJson = speech.extraJson;
+      chars = speech.measured ?? (speechLength(speech.texts[0] || "", m) || EST.ttsChars);
     }
-    const chars = (f.prompt || "").length || EST.ttsChars;
     // extraJson goes out last, over the step's own settings (audioParams), and the
     // runner then drops every song-count key from a Music or Remix request.
     let own = {}, sent = null;
@@ -1732,7 +1759,7 @@ function nodeUnitUsd(node, catItem, graph) {
       // The plain pricing: asking whether the model bills per second does not price that
       // rate, so a per_second rate the pricing does not use stays a guess (pricedNode).
       own = audioSettings({ type: node.type, fields: f }, { ...m, pricing: raw }).send;
-      try { sent = extraParams(f); } catch { sent = null; }   // the run refuses it
+      try { sent = extraParams({ extraJson }); } catch { sent = null; }   // the run refuses it
       if (node.type !== "tts") {
         const kept = (params) => params && Object.fromEntries(Object.entries(params).filter(([k]) => !SONG_COUNT_RE.test(k)));
         own = kept(own);
@@ -1754,11 +1781,17 @@ function nodeUnitUsd(node, catItem, graph) {
     const clip = scoredClip(node, m, graph), videoKey = node.type === "music" && musicFileKey(m, "video");
     // Nobody measures a video that only extraJson names.
     const film = clip ? lengthOf(clip, graph) : videoKey && filledText(sent?.[videoKey]) ? { seconds: null, known: false } : null;
-    const stated = _num((film && (sp.default_video_duration ?? sp.default_text_duration)) ?? raw.default_duration) ?? _num((sp || {}).default_duration);
-    const dflt = stated > 0 ? stated : null;
     // A sent length is billed within the catalog's min/max_duration.
     const ranged = !!sp && sp.min_duration != null && sp.max_duration != null;
     const lo = ranged ? _num(sp.min_duration) : null, hi = ranged ? _num(sp.max_duration) : null;
+    // A duration control can declare the default even when pricing omits it.
+    // An automatic duration is chosen from the prompt and has no such default.
+    const duration = sp?.duration, nested = _num(duration?.default);
+    const hasDefault = sp?.duration_seconds?.automatic_when_omitted !== true && nested > 0
+      && nested >= (_num(duration?.min) ?? lo ?? 0) && nested <= (_num(duration?.max) ?? hi ?? Infinity);
+    const stated = _num((film && (sp.default_video_duration ?? sp.default_text_duration)) ?? raw.default_duration)
+      ?? _num(sp?.default_duration) ?? (hasDefault ? nested : null);
+    const dflt = stated > 0 ? stated : null;
     const billed = (d) => {
       const s = typeof d === "number" && isFinite(d) ? Math.min(hi ?? d, Math.max(lo ?? d, d)) : NaN, asked = s > 0 ? s : dflt;
       return film && asked != null ? Math.max(leastForVideo(m), film.known ? Math.min(asked, film.seconds) : asked) : asked;
@@ -1772,7 +1805,7 @@ function nodeUnitUsd(node, catItem, graph) {
     const far = Math.max(FAR_SECONDS, longer * 10);
     const inPlay = [1, longer, null, dflt, ownLength, ...(out == null ? [] : lengthReadings(out, far)),
       ...(sent && typeof sent === "object" ? Object.entries(sent).filter(([k]) => isLengthKey(k)).flatMap(([, v]) => lengthReadings(v, far)) : [])];
-    lengthMatters = new Set([...inPlay, ...inPlay.map(billed)].map((s) => quietly(() => audioUnitUsd(raw, chars, s, true)))).size > 1;
+    lengthMatters = new Set([...inPlay, ...inPlay.map(billed)].map((s) => quietly(() => audioUnitUsd(raw, chars, s, true, byByte)))).size > 1;
     // Where the catalog cannot say which length is billed, every length the
     // provider may bill is priced, and the dearest is the guess.
     const lengths = [billed(out)];
@@ -1796,7 +1829,7 @@ function nodeUnitUsd(node, catItem, graph) {
       lengths.push(billed(ownLength));
     }
     for (const s of new Set(lengths)) {
-      const v = audioUnitUsd(pricing, chars, s, true);
+      const v = audioUnitUsd(pricing, chars, s, true, byByte);
       if (v != null && isFinite(v) && (u == null || v > u)) u = v;
     }
     if (dflt == null && lengths.includes(null) && u != null && lengthMatters) {
@@ -1804,14 +1837,16 @@ function nodeUnitUsd(node, catItem, graph) {
         ? `the run sends no length and the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`
         : `the catalog does not say how long the provider makes it by default, so ${EST.audioSeconds} s is priced`);
     }
-    if (film && !film.known && quietly(() => audioUnitUsd(raw, chars, leastForVideo(m), true)) !== u) guess("the sound ends with the video, and its length is not known");
+    if (film && !film.known && quietly(() => audioUnitUsd(raw, chars, leastForVideo(m), true, byByte)) !== u) guess("the sound ends with the video, and its length is not known");
+    const textMatters = quietly(() => audioUnitUsd(raw, chars, null, false, byByte)) !== quietly(() => audioUnitUsd(raw, (chars || 0) * 10 + 1000, null, false, byByte));
+    if (unknownSpeech && textMatters) guess(`the length of the spoken text is not known, so ${EST.ttsChars} units are priced`);
     // Music models that take the text as prompt, or as style, never get an
     // input (nor, taking style, a prompt): the client deletes those keys
     // before sending (client.audio), so they cannot change the price.
     const dropped = AUDIO_PROMPT_MODEL_RE.test(id) ? ["input"] : AUDIO_STYLE_MODEL_RE.test(id) ? ["input", "prompt"] : [];
     freeFormGuesses(sent, "extraJson", {
-      model: id, countParam: multiplierParam(raw), handled: new Set(["duration", ...dropped]), lengthMatters,
-      textMatters: quietly(() => audioUnitUsd(raw, chars, null)) !== quietly(() => audioUnitUsd(raw, (chars || 0) * 10 + 1000, null)),
+      model: id, countParam: multiplierParam(raw), handled: new Set(["duration", ...dropped, ...(pricedInput ? ["input"] : [])]), lengthMatters,
+      textMatters,
     });
     // One track — the sent song count is clamped to 1 at run — but per-sample models bill each sample.
     // With the count dropped, the provider bills its own default, which some catalogs do not name.

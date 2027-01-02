@@ -4,7 +4,7 @@ import { NanoodleError } from "./errors.mjs";
 import { safeJson } from "./json-depth.mjs";
 import { MEDIA_INLINE_MAX } from "./media.mjs";
 import { AUDIO_FORMAT_MODELS, AUDIO_LANGUAGE_RE, AUDIO_URL_MODELS, FILLED_IN_LANGUAGES, SONG_COUNT_RE, SOUND_EFFECT_RE } from "./model-rules.mjs";
-import { clamp, isSame, samplesOf } from "./model-settings.mjs";
+import { clamp, isSame, rangeOf, samplesOf } from "./model-settings.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber } from "./values.mjs";
 
@@ -30,7 +30,7 @@ export function extraParams(f) {
 export const wordList = (values) => (Array.isArray(values) && values.length && values.every((v) => typeof v === "string") ? values : null);
 
 /** The file types a catalog row lists, and the request key they go out under. */
-export function catalogFormat(sp) {
+export function catalogFormat(sp, type) {
   const upload = sp.upload_audio_format?.options;
   const values = Array.isArray(upload) ? upload.map((o) => o?.value ?? o).filter((v) => v && typeof v === "string") : [];
   if (values.length) {
@@ -39,7 +39,49 @@ export function catalogFormat(sp) {
   }
   // Yue2 lists the file type as output_format and ignores the usual response_format, so a wav or flac choice came back as mp3.
   const listed = wordList(sp.output_format?.values);
-  return listed && { key: "output_format", values: listed, def: sp.output_format.default ?? "mp3" };
+  if (listed) return { key: "output_format", values: listed, def: sp.output_format.default ?? "mp3" };
+  const formats = type === "tts" && wordList(sp.response_format?.values);
+  if (!formats || !formats.every(v => v.trim())) return null;
+  const def = sp.response_format.default;
+  return { key: "response_format", values: formats, def: formats.includes(def) ? def : undefined };
+}
+
+/** A complete speed range replaces the editor's fallback for a wire. */
+export function speechSpeed(sp) {
+  const range = rangeOf(sp?.speed);
+  return range?.min > 0 ? range : null;
+}
+
+/** A saved mp3, speed or instruction used to need no lookup. Only ask for
+ * an otherwise absent row on models known to constrain these fields. */
+const SPEECH_OPTIONS = new Set(["qwen-audio-4-tts", "qwen-audio-3.1-tts-flash", "qwen-audio-3.1-tts-plus", "heygen/heygen-voice", "heygen/heygen-voice/turbo"]);
+export function needsSpeechOptions(node) {
+  if (node.type !== "tts" || !SPEECH_OPTIONS.has(modelId(node))) return false;
+  const f = node.fields, extra = extraParams(f), speed = jsNumber(f.speed);
+  const supplied = (key) => typeof extra[key] === "string" && extra[key].length > 0;
+  return (f.response_format === "mp3" && !Object.hasOwn(extra, "response_format"))
+    || (speed != null && speed !== 1 && !Object.hasOwn(extra, "speed"))
+    || (Object.hasOwn(extra, "instructions") ? supplied("instructions") : filledText(f.instructions)) || supplied("instruction");
+}
+
+/** Check the instructions actually sent. A max_length counts code points, independently of the spoken text's units. */
+export function checkSpeechInstructions(fields, row) {
+  const rule = row?.supported_parameters?.instructions, cap = jsNumber(rule?.max_length);
+  if (!Number.isSafeInteger(cap) || cap <= 0) return;
+  const extra = extraParams(fields);
+  const check = (value) => {
+    if (typeof value !== "string" || value.length <= cap) return;
+    let count = 0;
+    for (const point of value) {
+      if (++count > cap) {
+        const message = `Voice instructions can be at most ${cap} character${cap === 1 ? "" : "s"}. Shorten them or choose another model.`;
+        throw new NanoodleError(message, { code: "invalid-setting" });
+      }
+    }
+  };
+  if (Object.hasOwn(extra, "instructions")) check(extra.instructions);
+  else if (filledText(fields.instructions)) check(fields.instructions);
+  if (rule.alias === "instruction") check(extra.instruction);
 }
 
 const isAuto = (language) => /^\s*auto\s*$/i.test(language);
@@ -58,7 +100,7 @@ export function audioSettings(n, row) {
   const hasRange = !sp || (sp.min_duration != null && sp.max_duration != null);       // cat:duration
   const pricedBySecond = !sp || +(row.pricing || {}).per_second > 0;                    // cat:secduration
   const hasVoices = !sp || (Array.isArray(sp.voices) && sp.voices.length > 0);         // cat:voices
-  const format = sp ? catalogFormat(sp) : AUDIO_FORMAT_MODELS.find(([re]) => re.test(model))?.[1];
+  const format = sp ? catalogFormat(sp, n.type) : AUDIO_FORMAT_MODELS.find(([re]) => re.test(model))?.[1];
 
   // One of a list. What the model does without the key is not sent, and a value that is not in the list is left out.
   const putListed = (field, { key = field, values, def }, isDefault) => {
@@ -129,8 +171,13 @@ export function audioSettings(n, row) {
   } else if (n.type === "tts") {
     if (hasVoices) putText("voice");
     putLanguage();
-    const speed = jsNumber(f.speed);
-    if (speed !== 1) put("speed", speed);
+    const asked = jsNumber(f.speed), range = speechSpeed(sp);
+    if (asked != null) {
+      const speed = range ? clamp(asked, range) : asked;
+      const def = range && jsNumber(sp.speed.default);
+      if (speed !== (def != null && clamp(def, range) === def ? def : 1)) put("speed", speed);
+      if (speed !== asked) notSent.push({ field: "speed", value: asked, used: speed });
+    }
     putText("instructions");
     putFormat();
   } else if (n.type === "remix") {

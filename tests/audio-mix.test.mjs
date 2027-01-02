@@ -70,6 +70,25 @@ test("files are closed and removed, also after a failure", { skip }, async () =>
     { volumes: { video: 1, audio: 1 }, signal: long }))), []);
 });
 
+test("a long path to a silent MP4 keeps the added sound, but a misleading filename cannot hide damage", { skip }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "mix-silent-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  // ffmpeg 6 and 7 repeat the output path after reporting the missing stream.
+  const silent = join(dir, "long-".repeat(36) + "silent.mp4"), damaged = join(dir, "matches no streams.mp4");
+  await copyFile(new URL("./fixtures/media/clipSilent.mp4", import.meta.url), silent);
+  await writeFile(damaged, "broken MP4");
+  const { bytes, samples } = emptyWav(2400, 1, 48000), sound = join(dir, "sound.wav");
+  samples.fill(1500);
+  await writeFile(sound, bytes);
+  const mix = video => mixSoundtrack(video, sound, { seconds: 0.05, loop: false, volumes: { video: 1, audio: 1 } }, dir);
+  const result = await readFile(await mix(silent));
+  assert.equal(result.length, 44 + samples.length * 4);
+  assert.ok(Math.abs(result.readInt16LE(44) - 1500) <= 1);
+  await assert.rejects(mix(damaged), { code: "media-failed", message: /read the video’s own sound/ });
+  await assert.rejects(mixSoundtrack(silent, silent, { seconds: 0.05, volumes: { video: 1, audio: 1 } }, dir),
+    { code: "media-failed", message: "the audio input has no sound in it" });
+});
+
 test("a large sound may go into a mix, because the mix is what is sent", async () => {
   const graph = {
     nodes: [

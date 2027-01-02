@@ -27,7 +27,7 @@ import { PaidParts } from "./paid-parts.mjs";
 import { SHORTEST_SPEECH } from "./prompt-caps.mjs";
 import { takesList } from "./picture-lists.mjs";
 import { checkPicturesPlanned, countsPictures, listAskedFor, pictureNumber, plannedList } from "./picture-sets.mjs";
-import { textsToSpeak } from "./speech-parts.mjs";
+import { plannedSpeech, speechOverride } from "./speech-parts.mjs";
 import { checkRequirements, meshSource, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
 import { broughtTo, lacksList, plannedModel, plannedSettings, refuseAnswers, refuseUnread, sureText } from "./planned-settings.mjs";
 import { orPlain, ownSides } from "./qr-code.mjs";
@@ -507,9 +507,15 @@ export class Workflow {
     });
     // A long text or recording goes out in parts, and the list says how long they are.
     const spokenBy = (n) => (n.type === "tts" ? broughtTo("prompt", fieldWires(n), textOf) : undefined);
-    const spokenText = (n) => { const brought = spokenBy(n); return String((brought === null ? fields.get(n.id).prompt : brought) ?? ""); };
+    const speechAt = (n) => {
+      const extra = broughtTo("extraJson", fieldWires(n), textOf);
+      if (extra === undefined) return; // a wire may replace the text
+      const step = { type: n.type, fields: { model: modelOf(n), extraJson: extra ?? fields.get(n.id).extraJson } };
+      const brought = spokenBy(n), override = speechOverride(step);
+      return { step, override, text: override ?? String((brought === null ? fields.get(n.id).prompt : brought) ?? "") };
+    };
     const isLong = (n) => {
-      if (n.type === "tts") return spokenText(n).length > SHORTEST_SPEECH;
+      if (n.type === "tts") return speechAt(n)?.text.length > SHORTEST_SPEECH;
       const heard = n.type === "transcribe" && inbound.get(n.id).filter((l) => l.to.port === "audio").map((l) => heldMedia(l, byId, fields, pending)).find(isDataUrl);
       return !!heard && limitsMatter(modelOf(n) ?? "", heard.length * 3 / 4);
     };
@@ -523,14 +529,19 @@ export class Workflow {
     // what they cannot do is certain. So is a blank text for every step.
     const bringsEarly = (n) => {
       const wires = fieldWires(n), looksAhead = ["vlettering", "transitionvideo", ...MOTION_STEPS, ...DESIGN_STEPS, ...GAME_NETWORK_STEPS, "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
-      const early = wires.filter(({ to: { port } }) => looksAhead || mayMisread(n.type, port) || broughtTo(port, wires, textOf)?.trim() === "");
+      const early = wires.filter(({ to: { port } }) => looksAhead || mayMisread(n.type, port)
+        || (n.type === "tts" && port === "instructions") || (n.type === "transcribe" && port === "output")
+        || broughtTo(port, wires, textOf)?.trim() === "");
       const brought = forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
       return Object.hasOwn(brought, "frames") ? withWiredFrames(n, brought, outbound.get(n.id)) : brought; // a "0" beside a wire from frame5 is 5
     };
     const plannedFields = (n) => { try { return { ...fields.get(n.id), ...bringsEarly(n) }; } catch { return fields.get(n.id); } }; // settle says what is wrong
     const isUnlisted = (n) => lacksList(n.type, modelOf(n), inbound.get(n.id).filter(brings), catalog, countsPictures({ ...n, fields: fields.get(n.id) }, outbound.get(n.id)) || isLong(n) || isListedJob(n)
       || needsEntry({ type: n.type, fields: plannedFields(n) }, modelOf(n), fieldWires(n), textOf));
-    const isJoined = (n) => n.type === "tts" && textsToSpeak({ type: n.type, fields: { model: modelOf(n) } }, spokenText(n), { catalog }).length > 1;
+    const isJoined = (n) => {
+      const source = n.type === "tts" && speechAt(n);
+      return !!source && plannedSpeech(source.step, source.text, catalog, this._promptCaps, source.override)?.length > 1;
+    };
     // A game can lack each of its pictures.
     const isSure = ({ from: { node, port } }) => { const source = byId.get(node); return isCertain(source) && source.type !== "game" && !canOmitOutput(source, port); };
     // A wire to a picture port can be present without a picture. An optional
@@ -595,7 +606,7 @@ export class Workflow {
       const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, link: (port) => linkAt(n.id, port),
         hostPort: this._hostMedia ? () => {} : null, // check only, never host a file before its step runs
         meshes: (port) => wiredMeshes(wires.filter((l) => l.to.port === port && brings(l)), (id) => byId.get(id), (id) => (inbound.get(id).length ? null : fields.get(id))), picture: () => knownPicture(n.id, pictures), pending: later, catalog,
-        spoken: spokenBy(n), taken: new Set(outbound.get(n.id).map((l) => l.from.port)), textWired: outbound.get(n.id).some((l) => l.from.port === "text"),
+        spoken: spokenBy(n), promptCaps: this._promptCaps, taken: new Set(outbound.get(n.id).map((l) => l.from.port)), textWired: outbound.get(n.id).some((l) => l.from.port === "text"),
         surePicture: (port) => wires.some((link) => link.to.port === port && surePicture(link)),
         sources: (port) => sourcesOf(inbound.get(n.id), port, (id) => byId.get(id), (id) => settled.get(id).node.fields, isCertain) };
       try {

@@ -456,7 +456,8 @@ export class NanoClient {
   transcribe(model: string, audioUrl: string, language?: string, hooks?: CallHooks & { link?: boolean }): Promise<string>;
   /**
    * The whole answer to a transcription, with its segments or words. An https source goes out as a link,
-   * unless `link` is false. `fields`: language, response_format, timestamp_granularities, diarize.
+   * unless `link` is false or the model is qwen-audio-4-asr. That model accepts only automatic
+   * language detection and JSON output. Other models can request timestamps and diarization.
    * A file that the model does not take whole goes in parts. The result is then a list of `{ start, reply }`.
    */
   transcription(model: string, source: string, fields?: Record<string, any>, hooks?: CallHooks & {

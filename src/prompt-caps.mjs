@@ -22,7 +22,7 @@
  * under N characters" directive on their behalf would silently change what their workflow produces.
  *
  * The image/video catalogs advertise no prompt limit at all (checked live 2026-07-26), hence the
- * probed table below. Audio's caps ARE catalog metadata (supported_parameters.max_chars) and are
+ * probed table below. Audio's caps ARE catalog metadata (max_chars or an explicit UTF-8 byte limit) and are
  * read from the opt-in catalog instead — never listed here. Absent id = no cap found, or never
  * probed: unknown stays unconstrained, matching this library's permissive-gate rule everywhere else.
  *
@@ -31,6 +31,7 @@
  */
 import { catItem, modelId } from "./catalog.mjs";
 import { ruleFor } from "./model-rules.mjs";
+import { jsNumber } from "./values.mjs";
 
 export const PROMPT_CAPS = {
   generated: "2026-07-26",
@@ -97,8 +98,18 @@ const CAP_KIND = {
   music: "audio", remix: "audio", tts: "audio",
 };
 
+export const hanWeighted = (row) => row?.supported_parameters?.character_weighting === "Han characters count twice. Other Unicode code points count once.";
+
+/** max_input_bytes can be an upload limit. Use it for text only when the
+ * model explicitly prices UTF-8 bytes and has no character rule of its own. */
+export function utf8Speech(row) {
+  const sp = row?.supported_parameters, cap = jsNumber(sp?.max_input_bytes);
+  if (!Number.isSafeInteger(cap) || cap <= 0 || jsNumber(sp.max_chars) > 0 || hanWeighted(row) || /voice-design/i.test(row.id)) return false;
+  return jsNumber(row.pricing?.per_thousand_utf8_bytes) > 0;
+}
+
 /**
- * The prompt character cap for a node, or null when the model has none / we don't know one.
+ * The prompt cap for a node, or null when the model has none / we don't know one.
  * `learned` (a Map of "kind:id" → cap) wins over the table: it came from this account hitting this
  * model today, and the table is a snapshot.
  */
@@ -110,6 +121,7 @@ export function promptCap(node, { catalog, learned } = {}) {
   if (hit) return hit;
   if (kind === "audio") {
     const m = catItem(catalog, "audio", id);
+    if (speaksInParts(node) && utf8Speech(m)) return jsNumber(m.supported_parameters.max_input_bytes);
     return (m && m.supported_parameters && m.supported_parameters.max_chars) || null;
   }
   return ruleFor(PROMPT_CAPS[kind], id) || null;

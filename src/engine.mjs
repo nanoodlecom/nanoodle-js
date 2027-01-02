@@ -646,7 +646,8 @@ class GraphRun {
       audio: (model, input, extra, part) => client.audio(model, input, extra, withPart(io, part)),
       audioFiles: (model, input, extra) => client.audio(model, input, extra, { ...io, wantAssets: true }),
       transcribe: (model, source, language, { fields, link } = {}) =>
-        client.transcription(model, source, { language, ...fields }, { ...io, link, run: sendParts, row: () => this.findRow(step), onProgress: progress }),
+        client.transcription(model, source, { language, ...fields }, { ...io, link, run: sendParts, onProgress: progress,
+          row: ({ cached } = {}) => cached ? catItem(this.catalog, "audio", model) : this.findRow(step) }),
       inParts: sendParts,
       findRow: () => this.findRow(step),
       promptCaps: this.promptCaps,
