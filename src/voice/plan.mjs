@@ -115,7 +115,7 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
     return picked[ordinal];
   }
 
-  function chooseTake(labels, timbre, speaker, mode, cadence, slot, length, ordinal) {
+  function chooseTake(labels, timbre, speaker, cadence, slot, length, ordinal) {
     const n = data.delivery.gain.length / data.profiles.length;
     const { context = 1, accentRange = 1, inflection = 0.64, elasticity = 0.36 } = data.performance || {};
     const ranked = context && data.delivery.cues;
@@ -183,7 +183,7 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
         if (k > 0 && k < 9) turn += (err - (takes[base + k - 1] - desired[k - 1])) ** 2;
         loss += (k < 8 ? 1 / 9 : k === 8 ? 0.42 : k < 14 ? 2.6 : 0.36) * err * err;
       }
-      loss += 0.026 * turn + (mode ? 101 : 56) * rate ** 2;
+      loss += 0.026 * turn + 56 * rate ** 2;
       if (costs) costs[s] = loss;
       if (loss < best) { best = loss; row = s; }
     }
@@ -411,16 +411,16 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
   // One path through the ParticleGAN rows for this line. Each row predicts
   // from the previous vowel to the next, so two adjacent choices overlap.
   // Score the shared part, then backtrack to avoid a jump between syllables.
-  function connectedAccents(labels, vowels, speaker, mode, cadence, y, input, key) {
+  function connectedAccents(labels, vowels, speaker, cadence, y, input, key) {
     const n = vowels.length, rows = data.accents.syllables, size = data.accents.mean.length;
     if (!n) return;
-    const states = [], amount = movement;
+    const states = [];
     const { accentPitch = 0, accentWeight = 0, accentBend = 0 } = data.performance || {};
     const desired = beats && (accentPitch || accentWeight || accentBend) && beatCues(input, vowels, speaker, y);
     const affinity = data.performance?.affinity ?? 0;
     const contextScores = contextNet && affinity && preferencesByContext(input, speaker, key);
     const consistency = size === 27 ? data.performance?.consistency ?? 1 : 0;
-    const drive = amount * [1, 1.17, 0.74][mode];
+    const drive = movement;
     const strongest = vowels.map(i => labels[i].stress === 1 && !weak.has(labels[i].word.word));
     const start = strongest.indexOf(true), focus = strongest.lastIndexOf(true);
     const wh = /^(what|where|which|who|whose|why|how|when)$/.test(labels[1].word?.word);
@@ -555,15 +555,15 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
   // Add one short ParticleGAN gesture around each vowel. The generator
   // sees speaker, word stress and position in the phrase. The text selects
   // the movement, so a repeated line always has the same rhythm and voice.
-  function accents(labels, speaker, mode, cadence, y, input, key) {
+  function accents(labels, speaker, cadence, y, input, key) {
     const vowels = [];
     for (let i = 1; i < labels.length - 1; i++) {
       if (/^[aeiou]/.test(names[labels[i].id])) vowels.push(i);
     }
-    if (data.accents.syllables) return connectedAccents(labels, vowels, speaker, mode, cadence, y, input, key);
+    if (data.accents.syllables) return connectedAccents(labels, vowels, speaker, cadence, y, input, key);
     const count = labels.length * data.steps;
     const pitch = new Float32Array(count), mass = new Float32Array(count);
-    const drive = (data.accents.movement ?? 1) * [1, 1.22, 0.67][mode];
+    const drive = data.accents.movement ?? 1;
     let prominent = 0;
     for (const [position, i] of vowels.entries()) {
       const { word, stress } = labels[i];
@@ -573,7 +573,7 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
       // Neutral, peak, fall, rise and dip, all real rows of the learned prior.
       let move = 0;
       if (final) move = cadence === 2 ? 3 : cadence === 3 ? 0 : 2;
-      else if (stressed) move = (prominent++ % 3) === 1 && mode !== 1 ? 0 : 1;
+      else if (stressed) move = (prominent++ % 3) === 1 ? 0 : 1;
       else if (position > 0 && prominent && !stress) move = 4;
       const row = label * 5 + move;
       if (!gestures.has(row)) gestures.set(row, accent(row, 1, label));
@@ -815,7 +815,7 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
     const speaker = data.profiles.indexOf(settings.speaker);
     if (speaker < 0) throw new Error("Unknown Voice Network speaker.");
     const { hz, timbre } = bank(speaker);
-    const mode = ["natural", "upbeat", "gentle"].indexOf(settings.delivery);
+    const mode = data.delivery.direction?.labels.indexOf(settings.delivery) ?? 0;
     const speed = settings.pace * rate / 100;
     const mouthCues = [], segments = [];
     const first = Number.isInteger(take) && take >= 1 && take <= 4 ? take - 1 : 0;
@@ -861,24 +861,25 @@ export function voicePlanner(data, phones, bank = pulseBank(data), reportGesture
         ordinal = repeats.get(key) ?? first;
         repeats.set(key, (ordinal + 1) % 4);
       }
-      const row = chooseTake(labels, timbre, speaker, mode, cadence, (mode * 4 + cadence) * 3,
+      const row = chooseTake(labels, timbre, speaker, cadence, cadence * 3,
         labels.length <= 14 ? 0 : labels.length <= 30 ? 1 : 2, ordinal);
-      const curve = delivery(row, 1, speaker);
+      // Keep the particle, text, speaker and take fixed. Only the delivery
+      // generator sees the cue. The entire acoustic path below is shared.
+      const curve = delivery(row, 1, speaker, mode);
       // Optional register is one coordinate of the delivery particle. It
       // describes the line's typical note relative to this reader's median.
-      // Scale the selected performance in response to delivery and "!". Use
-      // the range of the actual take. Keep character, words and clock intact.
-      const effort = projection * (cadence === 1 ? [1, 1.28, 0.35] : [0, 0.86, -0.67])[mode];
+      // Punctuation has the same effect for every reading.
+      const effort = cadence === 1 ? projection : 0;
       const notes = effort && curve.subarray(0, 9);
       const span = effort && Math.max(...notes) - Math.min(...notes);
       const height = (takeSize === 20 ? register * clamp(curve[19], -2.4, 2.4) : 0)
         + effort * clamp(0.19 * span, 0.48, 1.4);
       const x = features(labels, timbre, curve);
       const emphasis = data.filter.guided && accent && new Float32Array(labels.length * stride);
-      if (emphasis) accents(labels, speaker, mode, cadence, emphasis, x, key);
+      if (emphasis) accents(labels, speaker, cadence, emphasis, x, key);
       const y = predict(x, size, emphasis, key);
       if (stopRelease) finalStops(labels, y, timbre, curve, emphasis, key);
-      if (accent && !emphasis) accents(labels, speaker, mode, cadence, y, x, key);
+      if (accent && !emphasis) accents(labels, speaker, cadence, y, x, key);
       // Faster speech shortens vowels more easily than it shortens the
       // burst of a K or the breath in an F. Reserve a little more of the
       // same phrase for those sounds. The requested duration stays exact.
