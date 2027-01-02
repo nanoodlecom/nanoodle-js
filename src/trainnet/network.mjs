@@ -7,7 +7,9 @@ import { NanoodleError } from "../errors.mjs";
 
 /** Characters. The largest plan stays well below. */
 const LONGEST = 1_200_000, SOURCE_MAX = 60_000;
-export const SIZES = [32], FRAMES = [1, 8], CHANNELS_MAX = 32;
+export const SIZES = [32];
+export const FRAMES = [1, 8];
+export const CHANNELS_MAX = 32;
 
 /** The sizes of both networks for what they have to show. */
 export function planOf({ size, frames, values, wrap, smooth }) {
@@ -22,7 +24,8 @@ const whole = (v, lo, hi) => ok(Number.isInteger(v) && v >= lo && v <= hi) && v;
 export const plain = (v, most) => String(v ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\ufeff\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/[<>`]/g, "").replace(/\s+/g, " ").trim().slice(0, most);
 const words = (v, most) => ok(typeof v === "string" && v === plain(v, most)) && v;
 const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i, NAME = /^[a-z][a-z0-9_]{0,19}$/;
-export const isColor = (v) => typeof v === "string" && HEX.test(v), isName = (v) => typeof v === "string" && NAME.test(v) && !["seed", "constructor", "prototype", "valueOf", "toString"].includes(v);
+export const isColor = (v) => typeof v === "string" && HEX.test(v);
+export const isName = (v) => typeof v === "string" && NAME.test(v) && !["seed", "constructor", "prototype", "valueOf", "toString"].includes(v);
 
 const rowsOf = ({ widths, code, size }, channels) => { const first = size / 2 ** (widths.length - 1); return [[widths[0] * first * first, code], ...widths.slice(1).map((to, i) => [to, widths[i] * 9]), [channels, widths.at(-1) * 9]]; };
 const floats = (list) => bytesToBase64(new Uint8Array(Float32Array.from(list).buffer));

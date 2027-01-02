@@ -7,7 +7,7 @@ import { animationSettings } from "./animation-settings.mjs";
 import { airParams } from "./air.mjs";
 import { LONGEST_MIX, MIX_TOO_LONG, NO_SOUND, startOf } from "./audio-mix.mjs";
 import { checkSpeechInstructions, extraParams, remixTrack } from "./audio-params.mjs";
-import { readCircuit } from "./circuit-text.mjs";
+import { readCircuit, refuseFailedBoard } from "./circuit-text.mjs";
 import { catItem, chatModelCan, model3dInputMods, modelId, modelOpts, MODEL3D_IMAGE_DEFAULT, takesNoPrompt } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { checkCompareValue, compareText } from "./compare.mjs";
@@ -15,6 +15,7 @@ import { decideImageLimits, decideQuestionFor, decideMode } from "./decide.mjs";
 import { checkDocument, checkKnownRequest } from "./documents.mjs";
 import { endpointResolveTarget, endpointUrlOk } from "./endpoint.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { fabricProblem, fabricVersion } from "./fabric.mjs";
 import { EDIT_IMG_RE, CLIP_PORT_RE, IMG_PORT_RE, NODE_TYPES, SOUND_PORT_RE, VID_PORT_RE, optionalNode, portIdx } from "./graph.mjs";
 import { checkFilmWords, checkFinish, checkWords } from "./lettering.mjs";
 import { NO_CLIP, NO_SONG, NO_WISH } from "./linked-sound.mjs";
@@ -26,6 +27,7 @@ import { checkInlineClip, isDataUrl, MEDIA_INLINE_MAX } from "./media.mjs";
 import { checkJsonSettings, checkMeshes, checkPaintModel, placePictures, planPictures, settingsInUse } from "./model3d-request.mjs";
 import { noEntry } from "./model-lists.mjs";
 import { checkNeeds, checkPortCap } from "./model-needs.mjs";
+import { videoSettings } from "./model-settings.mjs";
 import { AUDIO_LYRICS_MODEL_RE, IMG_INPUT_ROLES, MESH_MODE_MODELS, PROMPT_OPTIONAL_RE, ruleFor } from "./model-rules.mjs";
 import { checkMotion } from "./motion.mjs";
 import { DESIGN_STEPS, checkDesignSources, designSettings } from "./atelier/settings.mjs";
@@ -52,10 +54,10 @@ import { transcriptFields, transcriptLanguage, transcriptSource } from "./transc
 import { savedDrawing } from "./saved-drawing.mjs";
 import { choiceOptions, jsNumber } from "./values.mjs";
 import { depthShiftPlan, frameRequest } from "./video-ops.mjs";
-import { needsVideoList } from "./video-jobs.mjs";
+import { needsVideoList, voicePairRow } from "./video-jobs.mjs";
 import { videoTransitionEffect, videoOverlap } from "./video-transition-options.mjs";
 import { checkOverlayStart, NO_LOWER, NO_UPPER } from "./video-overlay.mjs";
-import { JSON_PORTS, checkQuote, checkVideoPorts, checkVideoWires, shotsForPrompt, videoEntry } from "./video-reference.mjs";
+import { JSON_PORTS, checkFixedVideoInputs, checkQuote, checkVideoPorts, checkVideoWires, shotsForPrompt, videoEntry } from "./video-reference.mjs";
 import { checkVoiceSample, sampleKey } from "./voice-sample.mjs";
 
 const IMAGE = "no image input", VIDEO = "no video input", AUDIO = "no audio input";
@@ -203,11 +205,23 @@ export function deliveredLists(inp) {
   return new Map(Object.entries(inp || {}).filter(([, value]) => Array.isArray(value) && value.length > 1).map(([port, value]) => [port, value.length]));
 }
 
+/** Check a known circuit before any step can spend money. A Circuit can still repair a failed board. */
+export function checkCircuitInput(type, text) {
+  if (typeof text !== "string" || !filled(text)) return;
+  if (type === "program") {
+    refuseFailedBoard(boardOf(text).circuit, "Its wires can change with the repair");
+  } else if (type === "circuit" || type === "case") {
+    const circuit = readCircuit(text);
+    if (!circuit) throw new NanoodleError("the text on the circuit port is not a circuit. Wire the circuit output of a Circuit step there", { code: "invalid-input" });
+    if (type === "case") refuseFailedBoard(circuit, "A case around it would not fit the next one");
+  }
+}
+
 /**
  * Throw when a step cannot work with what it has.
  * @param {string} type node type
  * @param {object} node its `fields` as they will run
- * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, hostPort?: (port: string) => void, meshes?: (port: string) => string[], picture?: () => object, surePicture?: (port: string) => boolean, spoken?: string, promptCaps?: Map<string, number>, pending?: Set<string>, catalog?: object, textWired?: boolean, taken?: Set<string>, sources?: (port: string) => object[] }} given
+ * @param {{ ports: Map<string, boolean>, lists?: Map<string, number>, media?: Map<string, string>, link?: (port: string) => string|undefined, hostPort?: (port: string) => void, meshes?: (port: string) => string[], picture?: () => object, surePicture?: (port: string) => boolean, spoken?: string, promptCaps?: Map<string, number>, pending?: Set<string>, wiredOptions?: object, catalog?: object, textWired?: boolean, taken?: Set<string>, sources?: (port: string) => object[] }} given
  *   media: what a port will carry, where the graph already holds it.
  *   link: whether a port brings a "file", a "drawn" picture, an "http" or an "https" link or "words", where that is known (link-only.mjs).
  *   hostPort: note which wires the caller must give a public link before this step sends its request.
@@ -221,7 +235,7 @@ export function deliveredLists(inp) {
  *   ports: which data ports carry a value. pending: fields a wire will decide later, so nothing
  *   about them is known yet.
  */
-export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, hostPort, meshes = () => [], picture = () => ({}), surePicture, spoken, promptCaps, pending = new Set(), catalog = null, textWired = false, taken, sources = () => [] }) {
+export function checkRequirements(type, node, { ports, lists = new Map(), media = new Map(), link = () => undefined, hostPort, meshes = () => [], picture = () => ({}), surePicture, spoken, promptCaps, pending = new Set(), wiredOptions, catalog = null, textWired = false, taken, sources = () => [] }) {
   const f = node.fields || {};
   const known = (...fields) => fields.every((field) => !pending.has(field));
   const has = (port) => ports.get(port) === true;
@@ -274,10 +288,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (type === "game" && known("game") && !has("game") && filled(f.game) && !/^\s*(?:<|data:|https?:)/i.test(f.game)) {
     throw new NanoodleError("the saved game is neither a page nor a link to one — choose the .html file again", { code: "invalid-input" });
   }
-  if (["circuit", "case"].includes(type) && typeof media.get("circuit") === "string" && filled(media.get("circuit")) && !readCircuit(media.get("circuit"))) {
-    throw new NanoodleError("the text on the circuit port is not a circuit. Wire the circuit output of a Circuit step there", { code: "invalid-input" });
-  }
-  if (type === "program" && typeof media.get("circuit") === "string" && filled(media.get("circuit"))) boardOf(media.get("circuit"));
+  checkCircuitInput(type, media.get("circuit"));
   if (type === "draw2d" && isDataUrl(media.get("drawing"))) savedDrawing(media.get("drawing"));
 
   if (type === "lipsync" && known("model") && avatarNeedsPortrait(catalog, f.model) && !has("image")) throw missing(IMAGE);
@@ -287,7 +298,25 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   for (const [port, message] of Object.entries(REQUIRED_PORTS[type] || {})) if (!has(port)) throw missing(message);
   let shots = type === "tvideo" && has("multi_prompt"); // some models take them in place of the prompt
   const entry = VIDEO_STEPS.has(type) && known("model") ? videoEntry(catalog, modelId(node)) : null, wired = entry ? [...ports.keys()].filter(has) : [];
-  if (entry && !known("modelOpts")) checkEachJob(entry, (opts) => checkVideoPorts(type, entry, opts, wired));
+  if (entry) checkFixedVideoInputs(type, entry, wired, {
+    hasPrompt: hasPortOrField("prompt"), prompt: known("prompt") ? f.prompt : undefined,
+    opts: known("modelOpts", "modelOpts.provider") ? modelOpts(node) : wiredOptions ?? {},
+  });
+  if (row && type === "lipsync") {
+    const opts = known("modelOpts", "modelOpts.version") ? modelOpts(node) : wiredOptions;
+    const version = opts ? fabricVersion(type, row, opts) : undefined;
+    if (version !== undefined) {
+      const resolution = known("resolution") ? videoSettings({ type, fields: f }, row, opts).send.resolution ?? opts.resolution : undefined;
+      const issue = fabricProblem(version, resolution);
+      if (issue) throw new NanoodleError(issue, { code: "invalid-setting" });
+    }
+  }
+  if (entry && !known("modelOpts")) {
+    // A fixed speaker wire still wins when a writer supplies the rest of the options.
+    const fixed = type === "lipsync" && wiredOptions && voicePairRow(row);
+    checkEachJob(entry, (opts) => checkVideoPorts(type, entry, fixed ? { ...opts, ...wiredOptions } : opts, wired));
+    if (row) checkNeeds(type, row); // no setting can supply a port that the step lacks
+  }
   if (entry && known("modelOpts")) {
     shots &&= shotsForPrompt(type, entry, modelOpts(node), wired);
     checkEachOption(node, pending, catalog, (opts) => {
@@ -295,8 +324,8 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
       checkVideoPorts(type, entry, opts, wired);
       if (row) checkNeeds(type, row);
       checkQuote(entry, opts);
-      checkVideoWires(type, entry, opts, wired, { values: media, fields: f, hasPrompt: hasPortOrField("prompt") });
-      checkVideoLinks(type, entry, opts, wired, requiredLink);
+      checkVideoWires(type, entry, opts, wired, { values: media, lists, fields: f, hasPrompt: hasPortOrField("prompt") });
+      checkVideoLinks(type, entry, opts, wired, requiredLink, link);
     });
   }
   checkLinks(type, node, { has, known, link: requiredLink, catalog });
@@ -340,7 +369,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
     if (known("model", "output")) transcriptFields(f.output, catItem(catalog, "audio", f.model), modelId(node));
     if (known("model", "language")) transcriptLanguage(modelId(node), f.language);
   }
-  checkHeldMedia(type, f, { media, ports, known, catalog });
+  checkHeldMedia(type, f, { media, ports, known, catalog, wiredOptions });
   if (type === "mask" && known("from")) checkMaskSource(picture(), f.from);
   if (type === "decide") checkDecide(f, { known, has, images: countPictures(count(IMG_PORT_RE), lists), limits: decideLimits(catalog, modelId({ type, fields: f })) });
   if (type === "model3d" && known("model")) checkModel3d(f, { known, has, ports, lists, count, hasPortOrField, catalog });
@@ -389,7 +418,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
  * The clips and pictures the graph itself holds that no request can carry. The steps refuse them too,
  * but by then an earlier step may have been paid for.
  */
-function checkHeldMedia(type, f, { media, ports, known, catalog }) {
+function checkHeldMedia(type, f, { media, ports, known, catalog, wiredOptions }) {
   const held = (port) => { const v = media.get(port); return typeof v === "string" && /^data:/i.test(v) ? v : ""; };
   const tooLarge = (message) => new NanoodleError(message, { code: "body-too-large" });
   // A sound can go out in a smaller copy.
@@ -405,7 +434,7 @@ function checkHeldMedia(type, f, { media, ports, known, catalog }) {
     if (known("duration")) videoOverlap(f.duration);
   }
   if (type === "overlayvideo" && known("start")) checkOverlayStart(f.start, held("video"));
-  if (known("model")) checkHeldLength({ type, fields: f }, media, catalog);
+  if (known("model")) checkHeldLength({ type, fields: f }, media, catalog, known("modelOpts", "modelOpts.version") || wiredOptions?.version !== undefined);
   if (type === "transcribe" && known("model")) checkHeldRecording(held("audio"), { model: modelId({ fields: f }), row: catItem(catalog, "audio", f.model) });
   // Other steps make a picture smaller. This one's has to keep the size of its mask.
   const source = ports.has("image") ? held("image") : known("image") && /^data:/i.test(f.image) ? f.image : "";

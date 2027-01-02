@@ -5,6 +5,9 @@
  *
  * Twin of the website's scripts/lib/video-reference.js, as video-reference.mjs is: the functions keep its names.
  */
+import { MAGIXX, magixxMode } from "./magixx.mjs";
+import { fabricVersions } from "./fabric.mjs";
+
 export const isSet = (value) => value != null && value !== "";
 /** Is `name` another name for this parameter? */
 export const isAlias = (it, key, name) => key === name || !!(it.params[key]?.aliases || []).includes(name);
@@ -58,12 +61,28 @@ export const isLayoutJob = (opts) => opts?.mode === LAYOUT;
 /** Models that make plain clips and can make a portrait talk. A step saved without the mode is known by these while there is no list. */
 const TALK_MODELS = /^(bytedance\/seedance-2\.6(-flash)?|alibaba\/happy-wan(\/prime)?|pruna-ai\/p-video-2-pro(\/text-to-video)?)$/;
 
+// Models whose Avatar length checks and quotes can use a recording held by Text or Choice.
+const INLINE_VOICE = new Set([
+  "pixverse/music-video/vibemv", "lightricks/ltx-2.5/fast", "lightricks/ltx-2.5/pro", "davinci-magihuman",
+  "heygen/avatar-6", "heygen/avatar-6/turbo", "pruna-ai/p-video-2-pro/text-to-video",
+]);
+export const readsInlineVoice = (type, row) => type === "lipsync" && (INLINE_VOICE.has(row?.id) || !!fabricVersions(type, row));
+
+/** Avatar rows whose two speakers are separate inputs. Older price-only rows do not describe the ports. */
+const PAIR_MODELS = new Set(["longcat-avatar-1.5/multi", "longcat-avatar-1.6", "infinitetalk"]);
+export function voicePairRow(row) {
+  const p = paramsOf(row);
+  return PAIR_MODELS.has(row?.id) && !!p.left_audio && !!p.right_audio;
+}
+export const speakerKey = p => ["people", "generation_mode"].find(k => optionValues(p[k]).includes("single"));
+export const savedVoices = opts => isSet(opts?.left_audio) && isSet(opts?.right_audio);
+
 /** These make a clip from a picture unless another job is named, and their entry says how. */
 export const NAMED_JOB_MODELS = /^(?:kling-4\.0|vidu-q4)$/;
 
 /** Can only the entry of the model tell how to ask for what this step wants? `model`: undefined as long as a wire still has to name it. */
 export const needsVideoList = (type, model, opts) => /^(?:tvideo|ivideo|vedit|lipsync)$/.test(type)
-  && (isSoundJob(opts) || isLayoutJob(opts) || (type === "lipsync" && (model === undefined || TALK_MODELS.test(model))));
+  && (model === MAGIXX || isSoundJob(opts) || isLayoutJob(opts) || (type === "lipsync" && (model === undefined || TALK_MODELS.test(model))));
 
 /* ---- the entry for one job ---- */
 
@@ -101,6 +120,11 @@ function modePricing(it, all, opts) {
  */
 export function videoJobRow(type, row, opts) {
   const all = row?.pricing || {}, it = { params: paramsOf(row), defaults: row?.supported_parameters?.defaults || {} };
+  if (type === "vedit" && row?.id === MAGIXX) {
+    const { aspect_ratio, ...params } = it.params;
+    if (magixxMode(type, opts) !== "video-extend") delete params.duration;
+    return { ...row, supported_parameters: { ...row.supported_parameters, parameters: params } };
+  }
   const talks = type === "lipsync" ? talkKey(it) : undefined, dubs = type === "vedit" && isSoundJob(opts, it);
   if (!talks && type !== "vedit") return row;
   const pricing = talks ? talkPricing(all) : (dubs ? all.lipsync : modePricing(it, all, opts)) || all;

@@ -12,11 +12,13 @@ import { catItem, inputMods, pricingAdvertisesRefs } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { KEYFRAME_PORT_RE, MIDDLE_PORT_RE, REF_AUDIO_PORT_RE, REF_PORT_RE, REF_VIDEO_PORT_RE, NODE_TYPES, isInputPort, portIdx } from "./graph.mjs";
 import { keyframeSetting } from "./io-specs.mjs";
+import { MAGIXX, MAGIXX_BAD_JOB, magixxMode, magixxOptions, magixxProblem } from "./magixx.mjs";
 import { isDataUrl, MEDIA_INLINE_MAX, requestTooLarge } from "./media.mjs";
 import { checkPortCap } from "./model-needs.mjs";
+import { falOptions, falProblem, pixverseFal } from "./pixverse.mjs";
 import { checkShots, insteadOfPrompt, jsonList, makesClip, shotsSecs } from "./shot-list.mjs";
 import { leastSound } from "./sound-files.mjs";
-import { isAlias, isLayoutJob, isOtherTalk, isSet, isSoundJob, modeOf, optionValues, paramsOf, showWhenOK, soundJobOpts, talkKey, withNamedSwitch } from "./video-jobs.mjs";
+import { isAlias, isLayoutJob, isOtherTalk, isSet, isSoundJob, modeOf, optionValues, paramsOf, savedVoices, showWhenOK, soundJobOpts, speakerKey, talkKey, withNamedSwitch } from "./video-jobs.mjs";
 
 /** The names under which entries list their references, by the word a port starts with. */
 export const REF_KEYS = {
@@ -88,6 +90,7 @@ const listKey = (it, word) => REF_KEYS[word].find((key) => key in it.params) || 
 /** Can this step feed this value of a setting that picks the job (mode, generation_mode, task) or the number of people? */
 export function videoModeOK(type, it, key, value) {
   const v = String(value), edit = type === "vedit";
+  if (it.id === MAGIXX && key === "task") return edit ? /^(edit|extend)$/.test(v) : v === "generate";
   if (type === "lipsync" && key === talkKey(it)) return v === "talking-avatar";
   if (key === "task") return edit || !/^(edit|extend)$/.test(v);
   if (!/^(mode|generation_mode|people)$/.test(key)) return true;
@@ -131,6 +134,7 @@ export function videoLostMode(type, it, opts) {
  */
 export function videoMode(type, it, opts, refs) {
   if (!it?.params) return null;
+  if (it.id === MAGIXX) return { key: "mode", value: magixxMode(type, opts, refs), def: "auto" };
   const key = type === "lipsync" ? talkKey(it) : ["generation_mode", "mode"].find((k) => optionValues(it.params[k]).some((v) => /-to-video$|^(reference|edit|extend)$/.test(v)));
   if (!key) return null;
   const kept = optionValues(it.params[key]).filter((v) => videoModeOK(type, it, key, v));
@@ -151,6 +155,7 @@ export function videoMode(type, it, opts, refs) {
  * picture then, or where no other step lists the model.
  */
 export function videoTakesRefs(type, it) {
+  if (it.id === MAGIXX) return type === "ivideo" || type === "tvideo" || type === "vedit";
   const keys = Object.keys(REF_KEYS).map((word) => listKey(it, word)).filter(Boolean);
   // A mode called "reference" hints at pictures too, but an entry that names its media would list them.
   const hinted = hasReferenceMode(it) && !Object.keys(it.params).some((k) => /^(image|video|audio)_?(data)?_?url$/i.test(k));
@@ -207,6 +212,7 @@ export function videoPorts(type, it, opts) {
   if (ends && (!last || (shown(last) && fits(last)))) out.endframe = { key: lastKey || "last_image" };
 
   if (videoTakesRefs(type, it)) for (const word of Object.keys(REF_KEYS)) {
+    if (it.id === MAGIXX && edit && (word === "refvideo" || (word === "refaudio" && job.value !== "video-extend"))) continue;
     const key = listKey(it, word) || (word === "ref" && (pricingAdvertisesRefs(it.pricing) || hasReferenceMode(it)) ? "reference_images" : null);
     if (!key || !shown(key) || !fits(key)) continue;
     // Video edit sends its clip as videoUrl. Where that is another name for the list, a second clip would replace the first.
@@ -215,7 +221,7 @@ export function videoPorts(type, it, opts) {
     if (word === "ref" && type === "ivideo") { // the start picture can be one of them, and so can the end frame
       const text = Object.keys(p).filter((k) => isAlias(it, k, key)).map((k) => says(it, k)).join(" ");
       if (/images and [^.]*(start|end)[^.]*\bshare\b/i.test(text)) cap -= out.endframe ? 2 : 1;
-      else if (/\binclud[^.]*\b(first|start)|\bstart[^.]*\bcount/i.test(says(it, key))) cap--;
+      else if (it.id === MAGIXX || /\binclud[^.]*\b(first|start)|\bstart[^.]*\bcount/i.test(says(it, key))) cap--;
     }
     if (word === "refvideo" && edit && /alongside source/i.test(says(it, key))) cap--;
     out[word] = { key, cap: Math.max(0, cap), ...(p[key]?.required ? { required: true } : {}) };
@@ -241,7 +247,7 @@ export function videoPorts(type, it, opts) {
     if (own ? shown(own) : lips) out.audio = { key: own && !isAlias(it, own, "audioUrl") ? own : null, required: own ? !!p[own].required || isSoundJob(opts, it) : !mods.includes("text") };
   }
   if (type === "lipsync" && p.left_audio && p.right_audio && shown("right_audio")) {
-    const people = ["people", "generation_mode"].find((k) => optionValues(p[k]).includes("single"));
+    const people = speakerKey(p);
     if (!people || !showWhenOK({ [people]: "single" }, opts, it)) out.audio2 = { key: "right_audio", required: true };
   }
   return out;
@@ -285,6 +291,8 @@ function videoPortCap(type, it, opts, port) {
  */
 export function videoJobOpts(type, it, opts, wired) {
   opts = withNamedSwitch(it, opts);
+  if (pixverseFal(it.id, opts)) return falOptions(type, opts);
+  if (it.id === MAGIXX && it.params) return magixxOptions(type, it, opts, wired);
   if (it.params && opts?.task && !videoModeOK(type, it, "task", opts.task)) {
     const { task, ...rest } = opts;
     opts = rest;
@@ -325,7 +333,7 @@ export function videoRefCounts(type, it, opts, wired) {
 
 /** Does a saved setting bring what this port is for? Without its wire it goes out as it is. */
 function isSaved(port, { key }, opts) {
-  if (port === "audio2") return isSet(opts?.left_audio) && isSet(opts?.right_audio);
+  if (port === "audio2") return savedVoices(opts);
   return (port === "audio" ? ["audio", "audioUrl", "audio_url", "audioDataUrl"] : [key]).some((name) => isSet(opts?.[name]));
 }
 
@@ -387,16 +395,36 @@ const PROBLEMS = {
   both: () => ["This model takes an end frame or references, not both. Remove one of them.", "unsupported-model-input"],
 };
 
+/** Check known job and provider restrictions even while unrelated options are still pending. */
+export function checkFixedVideoInputs(type, it, wired, { hasPrompt, prompt, opts }) {
+  if (it.id === MAGIXX && it.params) {
+    if (type === "lipsync") throw new NanoodleError(MAGIXX_BAD_JOB, { code: "invalid-setting" });
+  } else if (pixverseFal(it.id, opts)) {
+    const issue = falProblem(type, opts, wired, prompt);
+    if (issue) throw new NanoodleError(issue, { code: "unsupported-model-input" });
+  } else return;
+  if (!hasPrompt) {
+    const [message, code] = PROBLEMS.prompt();
+    throw new NanoodleError(message, { code });
+  }
+}
+
 /**
  * Throw when the step cannot run with these wires: the saved mode is not for this step, an input the model cannot do
  * without is missing, two rule each other out, or a value that is known already cannot be sent. Asked before anything
  * is paid for.
  * @param {object} opts the saved options
  * @param {string[]} wired the ports that bring something
- * @param {{ values: Map<string, string>, fields: object, hasPrompt: boolean }} own values: what the wires bring, where that
- *   is known. fields and hasPrompt as in videoWireProblem
+ * @param {{ values: Map<string, string>, lists?: Map<string, number>, fields: object, hasPrompt: boolean }} own
+ *   values: known files. lists: how many pictures arrive on a list wire. fields and hasPrompt as in videoWireProblem.
  */
-export function checkVideoWires(type, it, opts, wired, { values, ...own }) {
+export function checkVideoWires(type, it, opts, wired, { values, lists, ...own }) {
+  const jobOpts = videoJobOpts(type, it, opts, wired);
+  if (it.id === MAGIXX && it.params) {
+    const files = wired.flatMap((port) => Array(lists?.get(port) || 1).fill(port));
+    const issue = magixxProblem(type, it, jobOpts, files);
+    if (issue) throw new NanoodleError(issue[0], { code: issue[1] });
+  }
   const problem = videoWireProblem(type, it, opts, wired, own);
   if (problem) {
     const [message, code] = PROBLEMS[problem.why](problem);
@@ -404,7 +432,6 @@ export function checkVideoWires(type, it, opts, wired, { values, ...own }) {
   }
   // A file that is not known yet takes its place in a list, as a link. A text that is not known yet is read later.
   const inp = Object.fromEntries(wired.map((port) => [port, isSet(values.get(port)) ? values.get(port) : videoPortType(port) === "text" ? "" : "https:"]));
-  const jobOpts = videoJobOpts(type, it, opts, wired);
   checkVideoPorts(type, it, jobOpts, wired); // references can ask for a job that lacks another input
   const files = videoWires(type, it, jobOpts, inp).filter(({ kind }) => kind !== "image");
   if (type === "vedit") files.push({ kind: "video", value: inp.video });
@@ -424,6 +451,8 @@ const LEFT_VOICE = { key: "left_audio" };
 
 /** The provider opens some sounds, clips and 3D files itself. Their entry asks for a public link, and mentions no data in the request. */
 export function isLinkOnly(it, key) {
+  if (it.id === MAGIXX && key === "reference_audios") return true;
+  if (it.id === MAGIXX && (key === "reference_videos" || key === "reference_images")) return false;
   const { label, description } = it.params?.[key] || {}, text = `${label || ""} ${description || ""}`;
   return /\b(https|public)\b/i.test(text) && !/data[ -]ur[il]/i.test(text);
 }

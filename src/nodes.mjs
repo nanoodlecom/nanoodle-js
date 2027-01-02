@@ -9,6 +9,8 @@ import { loraParams } from "./lora.mjs";
 import { checkJsonSettings, glbSetting, meshFor, placePictures, planPictures, settingsInUse, unopenedMesh } from "./model3d-request.mjs";
 import { withKinds } from "./model3d-result.mjs";
 import { chatSettings, imageSettings, notSentMessage, videoSettings } from "./model-settings.mjs";
+import { MAGIXX, magixxLink } from "./magixx.mjs";
+import { PIXVERSE_V7 } from "./pixverse.mjs";
 import { NODE_TYPES, IMG_PORT_RE, EDIT_IMG_RE, portIdx, soundPorts } from "./graph.mjs";
 import { linkKind } from "./link-only.mjs";
 import { checkedLink } from "./public-link.mjs";
@@ -985,7 +987,12 @@ export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]
   // A job that is only picked up was checked when it was sent, and a page that was opened again has no more than its id.
   if (type === "model3d" && ctx?.resume) return run(n, inp, ctx);
   const hosted = ctx?.hostMedia ? new Set() : null;
-  checkRequirements(type, n, { ports: deliveredPorts(inp), hostPort: hosted && ((port) => hosted.add(port)), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, promptCaps: ctx?.promptCaps, textWired: ctx?.textWired, taken: ctx?.taken, sources: ctx?.sources });
+  // Direct callers can give a prompt separately from the fields. Validate the text that promptOf sends.
+  if (inp.prompt != null && (type === "tvideo" || type === "ivideo") && mdl(n) === PIXVERSE_V7) {
+    n = { ...n, fields: { ...n.fields, prompt: inp.prompt } };
+  }
+  const link = (port) => n.fields?.model === MAGIXX ? magixxLink(inp[port]) : linkKind(inp[port]);
+  checkRequirements(type, n, { ports: deliveredPorts(inp), hostPort: hosted && ((port) => hosted.add(port)), lists: deliveredLists(inp), link, meshes: ctx?.heldMeshes, catalog: ctx?.catalog, promptCaps: ctx?.promptCaps, textWired: ctx?.textWired, taken: ctx?.taken, sources: ctx?.sources });
   if (hosted?.size) {
     // Other consumers and the result keep the original media. A link may be valid for this one call only.
     inp = { ...inp };

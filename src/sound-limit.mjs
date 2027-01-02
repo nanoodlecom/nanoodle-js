@@ -3,6 +3,7 @@ import { soundSeconds } from "./audio-ops.mjs";
 import { catItem, modelId, modelOpts } from "./catalog.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { fabricLimit } from "./fabric.mjs";
 import { soundPorts } from "./fitted-sound.mjs";
 import { linkedSeconds } from "./linked-sound.mjs";
 import { dataUrlBytes, isDataUrl } from "./media.mjs";
@@ -28,18 +29,26 @@ function longestSound(row) {
     if (/^max(?:imum)?_.*audio.*(?:seconds|duration)$/i.test(key) && +value > 0) return +value;
   }
   const { description } = params.audio || params.audio_url || params.audioUrl || {};
+  const inputLimit = lengthsIn(description)[0];
+  if (inputLimit != null) return inputLimit;
   const about = String(row.description || "").replace(/\.\s+/g, ".\n").split("\n").filter((line) => /audio|voice/i.test(line));
+  const billed = row.pricing?.maximum_billable_duration;
+  // LongCat clips the output at the billable length. That sentence does not limit uploads.
+  const trimmed = row.id === "longcat-avatar-1.6" && Number.isFinite(billed) && billed > 0
+    && /longer audio is trimmed/i.test(`${row.description} ${row.pricing?.billing}`);
   // One sentence can name a length for a clip and a greater one for the sound.
-  return lengthsIn(description)[0] ?? about.flatMap(lengthsIn).reduce((most, one) => Math.max(most, one), null);
+  return about.flatMap(lengthsIn).filter(seconds => !trimmed || seconds !== billed).reduce((most, one) => Math.max(most, one), null);
 }
 
 /**
  * The limit for this step, and the sounds that it holds for: the voices of an avatar and the sound of a video, but no
  * references. New lips for a clip end with the shorter of the two, so their sound can be longer.
  */
-function limited(n, inp, catalog) {
+function limited(n, inp, catalog, versionKnown = true) {
   const row = /^(?:tvideo|ivideo|vedit|lipsync)$/.test(n.type) ? catItem(catalog, "video", modelId(n)) : null;
-  const max = row && !(n.type === "vedit" && isSoundJob(modelOpts(n), { params: paramsOf(row) })) ? longestSound(row) : null;
+  if (!row || (n.type === "vedit" && isSoundJob(modelOpts(n), { params: paramsOf(row) }))) return { sounds: [] };
+  const versionMax = fabricLimit(n.type, row, modelOpts(n), versionKnown);
+  const max = versionMax === undefined ? longestSound(row) : versionMax;
   if (!max) return { sounds: [] };
   const ports = new Set([...(n.type === "lipsync" ? ["audio"] : []), ...soundPorts(n, inp, catalog)]);
   return { max, sounds: [...ports].filter((port) => /^audio2?$/.test(port) && inp[port]).map((port) => inp[port]) };
@@ -52,8 +61,8 @@ function check(seconds, max) {
 }
 
 /** Before the run: the files that the graph holds, as long as their bytes say. */
-export function checkHeldLength(n, media, catalog) {
-  const held = Object.fromEntries([...media].filter(([, url]) => isDataUrl(url))), { max, sounds } = limited(n, held, catalog);
+export function checkHeldLength(n, media, catalog, versionKnown = true) {
+  const held = Object.fromEntries([...media].filter(([, url]) => isDataUrl(url))), { max, sounds } = limited(n, held, catalog, versionKnown);
   for (const url of sounds) check(statedSeconds(dataUrlBytes(url).bytes), max);
 }
 

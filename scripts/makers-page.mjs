@@ -17,25 +17,59 @@ const REEXPORT = /^export\s+\{([^}]*)\}\s+from\s+["'](\.[^"']+)["'];$/gm;
 const DECLARED = /^export (?=(?:async )?(?:function\*?|const|let|class) ([\w$]+|\{[^}]*\}))/gm;
 
 const done = new Map(); // address → the module as a function's body, each after those it needs
+const provided = new Map(), imports = [];
 const names = (list) => list.replace(/\/\/.*$/gm, "").split(",").map((name) => name.trim()).filter(Boolean).map((name) => name.split(/\s+as\s+/));
 const idOf = (url) => JSON.stringify(relative(fileURLToPath(SRC), fileURLToPath(url)));
 
 function add(url) {
   if (done.has(url.href)) return;
   done.set(url.href, null);
-  const exported = [], need = (path) => { const other = new URL(path, url); add(other); return `modules[${idOf(other)}]`; };
+  const exported = [], bindings = new Set();
+  provided.set(url.href, bindings);
+  function expose(name, value = name) {
+    bindings.add(name);
+    exported.push(`get ${name}() { return ${value}; }`);
+  }
+  function need(path, requested) {
+    const other = new URL(path, url);
+    add(other);
+    for (const [name] of requested) imports.push({ url, other, name });
+    return `modules[${idOf(other)}]`;
+  }
   let code = readFileSync(url, "utf8")
-    .replace(IMPORT, (_, whole, all, some, path) => `const ${whole ? `{ default: ${whole} }` : all ?? `{ ${names(some).map((n) => n.join(": ")).join(", ")} }`} = ${need(path)};`)
-    .replace(REEXPORT, (_, some, path) => { const from = need(path); exported.push(...names(some).map((n) => `get ${n.at(-1)}() { return ${from}.${n[0]}; }`)); return ""; })
-    .replace(/^export\s+\{([^}]*)\};$/gm, (_, some) => { exported.push(...names(some).map((n) => `get ${n.at(-1)}() { return ${n[0]}; }`)); return ""; })
-    .replace(DECLARED, (_, name) => { exported.push(...(name.startsWith("{") ? names(name.slice(1, -1)).map((n) => n.at(-1)) : [name]).map((n) => `get ${n}() { return ${n}; }`)); return ""; })
-    .replace(/^export default /m, () => { exported.push("get default() { return theDefault; }"); return "const theDefault = "; });
+    .replace(IMPORT, (_, whole, all, some, path) => {
+      const requested = whole ? [["default", whole]] : all ? [] : names(some);
+      const bind = all ?? `{ ${requested.map((n) => n.join(": ")).join(", ")} }`;
+      return `const ${bind} = ${need(path, requested)};`;
+    })
+    .replace(REEXPORT, (_, some, path) => {
+      const requested = names(some), from = need(path, requested);
+      for (const [name, as = name] of requested) expose(as, `${from}.${name}`);
+      return "";
+    })
+    .replace(/^export\s+\{([^}]*)\};$/gm, (_, some) => {
+      for (const [name, as = name] of names(some)) expose(as, name);
+      return "";
+    })
+    .replace(DECLARED, (_, name) => {
+      if (name.startsWith("{")) for (const item of names(name.slice(1, -1))) expose(item.at(-1));
+      else expose(name);
+      return "";
+    })
+    .replace(/^export default /m, () => { expose("default", "theDefault"); return "const theDefault = "; });
   const left = /^(?:import|export)\b.*/m.exec(code);
   if (left) throw new Error(`${idOf(url)}: this script cannot translate the line: ${left[0]}`);
   done.delete(url.href); // to the end of the list
   done.set(url.href, `// ---------- ${relative(fileURLToPath(SRC), fileURLToPath(url))}\nmodules[${idOf(url)}] = (() => {\n${code.trimEnd()}\nreturn { ${exported.join(", ")} };\n})();\n`);
 }
 add(new URL("makers-page.mjs", SRC));
+// Destructuring a missing export yields undefined. Catch it here before a
+// missing value can silently disable a limit in the Python and Rust page.
+for (const { url, other, name } of imports) {
+  if (!provided.get(other.href).has(name)) {
+    throw new Error(`${idOf(url)} imports ${name} from ${idOf(other)}, but the page does not export it. Use a separate export declaration.`);
+  }
+}
 
 // Train Network calculates in WebAssembly of its own, which 'wasm-unsafe-eval' allows. It opens no way to run a text as a script.
 // Inside a page these two would end the script or hide its end. In the texts and patterns they come from, the backslash changes nothing.

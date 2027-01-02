@@ -92,6 +92,10 @@ export function gameKit<R extends Partial<Record<GameNetworkKind, string>>>(reci
 export function designSettings(type: string, fields?: Record<string, unknown>, known?: (field: string) => boolean): Record<string, string | number>;
 /** Check a design plan connection against the effective node settings. */
 export function checkDesignLink(source: Pick<GraphNode, "type" | "fields">, from: string, target: Pick<GraphNode, "type" | "fields">, to: string): string | undefined;
+/** Validate known circuit text before a board, enclosure or program can start paid work. */
+export function checkCircuitInput(type: string, text: unknown): void;
+/** Check nonempty network inputs. Use null for a guaranteed Train Network result and omit undecided wires. */
+export function checkTrainedInputs(type: "game" | "trainnet", start: string | null | undefined, networks: ReadonlyMap<string, string | null>): void;
 /** The normalized recipe carried by a Voice Network wire. */
 export type VoiceSettings = {
   version: 1;

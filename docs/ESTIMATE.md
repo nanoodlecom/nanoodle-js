@@ -40,10 +40,10 @@ Get the lists from the provider's public model pages, such as `https://nano-gpt.
 
 ## What is priced
 
-The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#empty-lengths-and-sizes). Empty means not set, `0` included.
-Give the run the same lists, with `catalog` or `--catalog`. Without them it [leaves out settings](SPEC-engine.md#settings-that-only-some-models-take) that only the list knows and sends a length as it was saved, so the bill can differ.
+The estimate prices what the run sends, with the [same defaults](SPEC-engine.md#empty-lengths-and-sizes). A length or size of `0` counts as unset. A repair limit of `0` is a choice.
+Give the run the same lists with `catalog` or `--catalog`. Without them it can omit [model-specific settings](SPEC-engine.md#settings-that-only-some-models-take), send a saved length unchanged or stop if [the job requires its catalog entry](SPEC-engine.md#models-without-an-entry).
 
-An upload step that is still empty counts as filled, also when it is optional: the run can fill it. References over the limit of a video model are not sent and cost nothing.
+An empty upload counts as filled, even when optional, because the run can fill it. A video step that [cannot supply an input its model needs](SPEC-engine.md#what-a-model-needs) has no price. Ordinary reference lists count only the entries sent. [MAGIXX](SPEC-engine.md#magixx) refuses a list above its limit.
 
 | Topic | What is priced | A guess when |
 | --- | --- | --- |
@@ -63,14 +63,14 @@ An upload step that is still empty counts as filled, also when it is optional: t
 | A size that follows the picture (Ideogram 4.6) | on `inpaint`, and on `edit` at size `auto`: the price of `4096x4096` for a picture of more than 2048 × 2048 pixels, else that of `auto` | the size of the picture is not known |
 | Number of pictures | [as many as the run asks for](SPEC-engine.md#picture-sets) | — |
 | Reference pictures | the extra charge in the list. A wire from `images` counts [every picture that its step makes](SPEC-engine.md#picture-sets) | the model bills actual use, or large references by tokens. Or only the run can tell how many pictures `images` brings, and the price depends on it |
-| Video with references, an edit, a longer clip, motion from a clip | the rate that the list has for that job, and fees for pictures or for the request | it bills the length of a clip that goes in. Each clip then counts as long as the new video, up to the limit in the list. [All rules](SPEC-engine.md#what-the-inputs-of-a-video-step-cost) |
+| Video with references, an edit, a longer clip, motion from a clip | the job selected by the inputs and options, including fees for pictures or the request | the [job's rules](SPEC-engine.md#what-the-inputs-of-a-video-step-cost) have to assume a clip length or choose between possible charges |
 | Video length | the length on the step, or the sum of the [shots](SPEC-engine.md#a-list-of-shots) that go out in place of the prompt, else the default in the list, at least the minimum the model bills. Models that bill whole seconds are rounded up. | see below |
 | Video resolution | the one on the step, also inside its `size`, else the default in the list | the list has no price for it, or `auto` follows the size of a source |
 | Frame rate | the one on the step, else the default in the list. The dearer rate counts above the limit in the list, or above 30, and when no frame rate is known | — |
 | Sound in a video | the default in the list, or the model's own switch in `modelOpts` | another switch is set that may change the price |
 | End frame | the start-to-end price, when the list has one | — |
-| Avatar | the length of the voice: `duration` of the step before, or its words at about 2.8 a second. Of two voices, the longer one, or both together when `order` in `modelOpts` lets them take turns. Not below the length that is sent beside the voice. New lips for a clip: the shorter of the clip and the voice. [All rules](SPEC-engine.md#what-the-inputs-of-a-video-step-cost) | there are two voices, the length is [not certain](#the-length-of-the-step-before), or the length that is sent costs more |
-| Jobs with a [source length rule](SPEC-engine.md#what-the-inputs-of-a-video-step-cost) | The measured clip length, plus new seconds where required. Seedance 2.5 Flash takes only whole-second clips. MAGI extensions bill only the added seconds | a source length that is [uncertain](#the-length-of-the-step-before). A missing required length or rate, or a clip outside the accepted range, leaves the price unknown |
+| [Avatar](SPEC-engine.md#pricing-a-voice-or-a-selected-length) | Follow the job's length rule. For a voice, use its recording, the step's duration or about 2.8 words per second for speech. Two voices use the longer one or their sum when they take turns. New lips for a clip use the shorter of clip and sound | two voices, an uncertain recording length, a higher charge at the requested length or billing by the final generated length |
+| Jobs with a [source length rule](SPEC-engine.md#measured-sources-on-video-edit) | the measured clip and any new seconds billed by that job | an [uncertain length](#the-length-of-the-step-before) can be used. A required length that cannot be established leaves the job unpriced |
 | Other video as source | the length that is sent, else `duration` of the step before, or the longer one of the clip and the sound for its lips. The rate is the one for an edit, else the one for a reference video | the length is not sent and [not certain](#the-length-of-the-step-before), it is none that the model lists, the clip and the sound differ in length, the list has a price by the frame, or a price of its own for a clip and does not say that only the new seconds are billed, or it lists no clip among the inputs of the model. Models that bill by the second of source video are `unpriced` when the step before has no `duration`. A price that follows the size of the clip is the one for 1080p, as a guess |
 | Music, Remix | the length on the step, held to the range in the list as the run does, else the default in the list, else 30 seconds | the price depends on a length that nobody states |
 | Music for a video | the same with the default for a video, but not longer than the video and not below the least length for one. [The rule](SPEC-engine.md#a-picture-or-a-video-for-music) | the length of the video is [not certain](#the-length-of-the-step-before) and matters |
@@ -112,6 +112,16 @@ It is a guess when a wire sets the `duration`, `model`, `modelOpts`, one of its 
 
 ### Lengths of video
 
+For jobs that use an existing clip, start with [what the model charges for](SPEC-engine.md#what-the-inputs-of-a-video-step-cost). A direct upload can supply the length from the file itself, even if a saved duration disagrees. No URL is fetched. A compatible model can still be unpriced when an essential measurement is missing.
+
+- **An edit.** Aleph 2 charges by the fraction of a second. A known 8.25-second source at $0.37 per second costs $3.0525. An unknown length or a clip outside 2–30 seconds gives no price.
+- **An extension.** [MAGIXX](SPEC-engine.md#magixx-prices) charges for new seconds and three seconds to read the source. Adding six seconds at $0.08 with one $0.015 picture gives $0.735 regardless of the source length. MAGI 2.5 charges only the added seconds after checking the source minimum.
+- **Multiple references.** Count the [active inputs](SPEC-engine.md#combining-input-and-output-lengths). A wired list replaces the saved one. MAGIXX counts at least two seconds per clip and rounds their sum up once. Clips of 1.1, 2.3 and 2.4 seconds add seven seconds.
+- **Provider selection.** A [PixVerse V7](SPEC-engine.md#pixverse-v7-provider) job at 720p for five seconds costs $0.40 on `auto` without references or $0.3552 on `fal`. Keep the provider rate at its full precision.
+- **Unknown output size.** FLUX 3 Video Upscale uses the highest rate for the chosen creativity mode as a guess. In strict mode that guess is left out.
+
+When the job charges for a requested output length, the estimate follows the setting sent to the provider.
+
 | Case | Priced as |
 | --- | --- |
 | A length that the model lists | that length |
@@ -123,9 +133,20 @@ It is a guess when a wire sets the `duration`, `model`, `modelOpts`, one of its 
 | Text that is no number, such as `"auto"` | a guess, unless the model lists that text |
 | A model without a length setting | Text→Video and Image→Video still send one, so it is a guess where the length changes the price |
 
+### Voice and video measurements
+
+A step can have both a voice and a requested length. When the provider could charge either, compare the two prices with the same source and reference clips. If the requested length costs more, use it as a guess. A job that [specifies the length to bill](SPEC-engine.md#pricing-a-voice-or-a-selected-length) takes precedence.
+
+- **Fabric** uses the selected version's resolution, rate and time limit. Version 2.0 defaults to 720p. A 3.01-second voice costs four seconds at $0.12, or $0.48. Past 300 seconds there is no quote for this version.
+- **VibeMV** needs a known track from 10 to 360 seconds before rounding. At 720p, 10.01 seconds costs $0.66. An unknown length leaves the job unpriced.
+- **LTX 2.5** with audio uses the voice at 1080p. For Fast, 6.1 seconds gives a guess of $0.98. For a [video edit](SPEC-engine.md#ltx-25-video-sizes), the job chooses between output resolution, short side and pixel count. Unknown dimensions use the highest applicable rate as a guess.
+- **MagiHuman** bills the selected output even with a longer voice. **HeyGen Avatar 6** and **Turbo** bill the generated length, so every quote is a guess. **Pruna P-Video 2 Pro** in talking-avatar mode estimates started voice seconds and marks a fractional length as a guess.
+
 ### Free settings
 
 `modelOpts` and `extraJson` go out with the request and can change the price.
+
+For PixVerse V7 and versioned Fabric, [combine the options](SPEC-engine.md#text-wires-into-settings) before choosing the rate. A known JSON wire into `modelOpts` replaces the saved object. Individual option wires win over that object. On PixVerse V7 a known prompt over the `fal` byte limit leaves the step unpriced. A prompt still to be written is checked when it arrives.
 
 - Known keys are priced: length, resolution, sound, frame rate, tier, number of samples.
 - Keys that look like they change the price make it a guess: another model, a number of outputs, media, a LoRA, a length or size under another name.
@@ -137,9 +158,11 @@ It is a guess when a wire sets the `duration`, `model`, `modelOpts`, one of its 
 **Face Rig** forecasts one placement edit using the token counts for inspecting a Build 3D result.
 The provider's recorded usage determines the final cost. **Lip Sync 3D** runs locally and costs zero.
 
-**Circuit** and **Case** each forecast the list of what is asked for, one design, one repair and two comparisons with the list. With `rounds` 0 there is no repair and one comparison. A change to a circuit forecasts the list, the change and one comparison, and with more than one round also a repair and another comparison. The sizes of a design and a repair come from three trial runs of one model in January 2027, those of the list and the comparison from a recorded example and a guess at the thinking. They have one picture. Each further wired picture adds 1,100 tokens to the list, the design and each comparison. With an effort other than `low` the answers count six times, as for a 3D model. A run can need up to `rounds` repairs and 4 comparisons. The note of the guess names what it costs then, about twice as much with 4 repairs. The circuit kit and its parts search are free.
+**Circuit, Case and Program** read `rounds` and `reasoningEffort` from known text wires, including a selected Choice. An empty optional input leaves the saved value in place. A blank or unreadable saved repair limit means 4. The [steps](SPEC-engine.md#a-circuit-board-and-its-case) allow up to 8.
 
-**Program** forecasts one request of 3,400 tokens with an answer of 5,000, the size of two trial runs of one model at medium effort in January 2027, with one picture. Each further wired picture adds 1,100 tokens. With an effort of `high` or more, or `default`, the answer counts three times, which is a guess. No repair is in it: one is counted as 8,400 tokens with an answer of 3,000, and the note of the guess names the price with all of them. Reading the program is free.
+**Circuit** and **Case** each forecast a list of what is asked for, one design, one repair and two comparisons. With `rounds` 0 there is no repair and one comparison. A blank circuit wire still means a new design. Changing an existing circuit forecasts the list, the change and one comparison, and with more than one round also a repair and another comparison. The sizes of a design and a repair come from three trial runs of one model in January 2027. Those of the list and comparison come from a recorded example and a guess at the thinking. Each includes one picture. Each further wired picture adds 1,100 tokens to the list, the design or requested change, and each comparison. With an effort other than `low` the answers count six times, as for a 3D model. A run can need up to `rounds` repairs and 4 comparisons. The note gives the estimated cost with every repair. The circuit kit and its parts search are free.
+
+**Program** forecasts one request of 3,400 tokens with an answer of 5,000, the size of two trial runs of one model at medium effort in January 2027, with one picture. With an effort of `high` or more, or `default`, the answer counts three times. The estimate assumes no repair. Its note prices all allowed repairs at 8,400 input and 3,000 answer tokens each. Each further wired picture adds 1,100 input tokens to the first request and every repair. Reading the program is free.
 
 **Animated** forecasts one edit at the same rates as a change to an existing Build 3D model.
 It can spend more on a rejected edit, up to `rounds` further calls to the same chat model.

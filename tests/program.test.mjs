@@ -190,13 +190,25 @@ test("what does not fit in the end is said at once, in the program too, and as a
   assert.equal(result.warnings[0].code, "not-finished");
 });
 
+test("a saved board marked passed still discloses open checks and stops on a named failure", async (t) => {
+  const text = (failed) => JSON.stringify({ ...circuit, status: "passed", failed, notChecked: ["high_current"] });
+  const open = await runWith(t, { text: text([]), answers: [fenced(CODE)] });
+  assert.match(open.out.report, /the board itself is not fully checked: high current/);
+  const { error, asked } = await runWith(t, { text: text(["design_rules"]) });
+  assert.equal(error.code, "invalid-input");
+  assert.match(error.message, /checks failed \(design rules\)/);
+  assert.equal(asked.length, 0);
+});
+
 test("the state of the board goes along: what it lacks, and what nobody could check", async (t) => {
   const open = await runWith(t, { text: JSON.stringify({ ...circuit, status: "not fully checked", notChecked: ["high_current"], missing: ["a second button"] }), answers: [fenced(CODE)] });
   assert.match(open.out.report, /^NOT AS ASKED: the board lacks 1 point that was asked for \(a second button\), [^\n]*Besides, 1 of 8 checks could not be made \(circuit\), and nobody has run it\n/); assert.match(open.out.report, /the board itself is not fully checked: high current/);
   assert.match(open.out.report, /MISSING ON THE BOARD, so no program can do it\n- a second button/);
-  const failed = await runWith(t, { text: JSON.stringify({ ...circuit, status: "failed", failed: ["design_rules"] }), answers: [fenced(CODE)] });
-  const error = failed.result.errors.find(({ code }) => code === "invalid-input");
-  assert.match(error.message, /the board is not finished: its checks failed \(design rules\)[^\n]*nothing was paid for this step/); assert.equal(failed.asked.length, 0, "a program for a board that will change is not paid for");
+  const writer = { id: "writer", type: "llm", fields: { model: "test/engineer", prompt: "a candle" } };
+  const { error, asked } = await runWith(t, { text: JSON.stringify({ ...circuit, status: "failed", failed: ["design_rules"] }), nodes: [writer] });
+  assert.equal(error.code, "invalid-input");
+  assert.match(error.message, /the board is not finished: its checks failed \(design rules\)[^\n]*nothing was paid for this step/);
+  assert.equal(asked.length, 0, "even an unrelated request waits until the board is checked");
 });
 
 test("a board that lacks what was asked for, or that nobody compared, has no finished program", async (t) => {

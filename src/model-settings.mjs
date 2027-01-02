@@ -14,6 +14,7 @@
  */
 import { isAirModel } from "./air.mjs";
 import { modelId, modelOpts } from "./catalog.mjs";
+import { fabricVersion } from "./fabric.mjs";
 import { ASPECT_RATIO_MODELS, EXTRA_IMAGE_SIZES, SAMPLE_COUNT_MODELS, TEMPERATURE_LOCKED_RE, ruleFor } from "./model-rules.mjs";
 import { lostToMask, ownMask } from "./own-mask.mjs";
 import { shapeOf, sidesOf, sourceShape } from "./source-shape.mjs";
@@ -251,6 +252,7 @@ function sizeInShape(value, sizes, def) {
 export function videoSettings(node, row, copies = modelOpts(node)) {
   const f = node.fields, sp = row?.supported_parameters, send = {}, notSent = [];
   const params = sp?.parameters ?? {};
+  const resolution = fabricVersion(node.type, row, copies)?.default_resolution;
   // Text→Video and Image→Video always have a length, and an aspect when no row says anything. Those go out unlisted too.
   const makesClip = node.type === "tvideo" || node.type === "ivideo";
   // One list of sizes can hold the shape, and the resolution too: "720*1280", "720p_9:16". It takes the place of an aspect.
@@ -265,7 +267,9 @@ export function videoSettings(node, row, copies = modelOpts(node)) {
   } else if (!sp && !isUnset(f.size) && !("size" in copies)) notSent.push({ field: "size", value: f.size });
   for (const [field, keys] of VIDEO_KEYS) {
     const value = f[field], key = keys.find((k) => params[k]), always = field === "aspect" || field === "duration";
-    const choice = key && choiceOf(params[key], send.size ?? copies.size);
+    // Keep every listed tier so that a mismatched selection can be reported.
+    const param = key === "resolution" && resolution ? { ...params[key], default: resolution } : params[key];
+    const choice = key && choiceOf(param, send.size ?? copies.size);
     if (isUnset(value)) {
       const def = choice?.def;
       if (!isUnset(def) && (always || isUnset(copies[key]))) send[key] = def;

@@ -20,8 +20,7 @@ function edit(model, fields, { strict = true, wired } = {}) {
 
 test("a frame rate that doubles the rate doubles the price", () => {
   const model = "pruna-ai/p-video/upscale";
-  // This catalog bills the length of the source, which only the provider measures: always a guess.
-  const usd = (fields) => edit(model, { resolution: "1080p", ...fields }, { strict: false }).usd;
+  const usd = (fields) => edit(model, { resolution: "1080p", ...fields }, { strict: !fields.modelOpts }).usd;
   near(usd({ fps: "60" }), 0.20, "60 fps");
   near(usd({ fps: 60 }), 0.20, "60 fps as a number");
   near(usd({ fps: "30" }), 0.10, "30 fps");

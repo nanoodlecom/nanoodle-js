@@ -39,12 +39,17 @@ export function splitTrained(settings) {
   return { trained, own: Object.fromEntries(Object.entries(settings).filter(([port]) => !Object.hasOwn(trained, port))) };
 }
 
+/** Count occupied ports, even when the same network feeds several of them. */
+export function checkTrainedCount(count) {
+  if (count > TRAINED_MAX) invalid(`A game takes at most ${TRAINED_MAX} trained networks.`);
+}
+
 /** The same whitelist applies to the editor, the maker bridge and an untrusted saved page. */
 export function readNetworks(recipes = {}) {
   const fail = () => invalid("Connect a valid Game network recipe to its matching input.");
   if (!recipes || typeof recipes !== "object" || Array.isArray(recipes)) fail();
   const settings = {};
-  if (Object.keys(recipes).filter((port) => TRAINED_PORT_RE.test(port)).length > TRAINED_MAX) invalid(`A game takes at most ${TRAINED_MAX} trained networks.`);
+  checkTrainedCount(Object.keys(recipes).filter((port) => TRAINED_PORT_RE.test(port)).length);
   for (const [port, text] of Object.entries(recipes)) {
     if (TRAINED_PORT_RE.test(port)) { settings[port] = readTrained(text); continue; } // the one kind that brings its own weights. They are only ever numbers
     if (!Object.hasOwn(GAME_NETWORKS, port) || typeof text !== "string" || text.length > (port === "voice" ? 2048 : 512)) fail();
