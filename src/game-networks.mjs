@@ -38,6 +38,7 @@ function addTrained(kit, trained, trainedKit) {
 export const NETWORK_TAG = '<script id="nanoodle-files-networks">';
 const PREFIX = NETWORK_TAG + "window.kitNetwork=(()=>{const settings=";
 const SUFFIX = ";})();", TRAINED = ";const trained=";
+export const hasTrainedBlock = page => page.includes(NETWORK_TAG) && page.includes(TRAINED);
 
 export function networkScript(recipes, playtest = false) {
   // Only behavior settings can carry forward into edits. Each Game needs its own Voice wire.

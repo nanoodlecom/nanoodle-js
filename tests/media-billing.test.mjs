@@ -11,11 +11,21 @@ const quote = (kind, model, duration, modelOpts = {}, resolution = "1080p") => e
 }, catalog);
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-12, `${actual} != ${expected}`);
 
+// A Video edit duration left behind by a different model is not a source.
+function editClip(model, seconds, fields, rows = catalog.video) {
+  return estimateGraphCost({
+    nodes: [{ id: "src", type: "vupload", fields: { duration: seconds } },
+      { id: "n", type: "vedit", fields: { model, ...fields } }],
+    links: [{ from: { node: "src", port: "video" }, to: { node: "n", port: "video" } }],
+  }, { video: rows });
+}
+
 test("Mirelo SFX 2.0 preserves fractional seconds in both audio and video catalogs", () => {
   for (const kind of ["video", "audio"]) {
     // One sample, asked for the way each step sends it: a video step sends its
     // modelOpts, a Music step its extraJson (it never sends modelOpts).
-    const result = kind === "video" ? quote(kind, "mirelo-ai/sfx2.0", 1.2, { num_samples: 1 }) : estimateGraphCost({
+    if (kind === "video") assert.equal(quote(kind, "mirelo-ai/sfx2.0", 1.2, { num_samples: 1 }).unpriced, 1);
+    const result = kind === "video" ? editClip("mirelo-ai/sfx2.0", 5, { duration: 1.2, modelOpts: { num_samples: 1 } }) : estimateGraphCost({
       nodes: [{ id: "n", type: "music", fields: { model: "mirelo-ai/sfx2.0", duration: 1.2, extraJson: '{"num_samples":1}' } }], links: [],
     }, catalog);
     near(result.usd, 0.011 * 1.2); // one sample; quantity multiplier is outside this rounding regression
@@ -39,7 +49,9 @@ test("audio isolation bills proportional source duration, retaining its minimum 
 
 test("SeedVR2 rounds then applies its documented billable-duration bounds", () => {
   for (const [duration, billed] of [[0.6, 3], [3, 3], [5.04, 6], [599.1, 600], [601.2, 600]]) {
-    near(quote("video", "seedvr2-video-upscaler", duration).usd, 0.04 * billed);
+    const model = "seedvr2-video-upscaler";
+    assert.equal(quote("video", model, duration).unpriced, 1);
+    near(editClip(model, duration, { duration: 5, resolution: "1080p" }).usd, 0.04 * billed);
   }
 });
 
@@ -51,7 +63,8 @@ test("P-video applies the documented FPS-dependent frame cap and rate; Turbo add
         const seconds = Math.ceil(Math.min(duration, (pricing.frame_limits_by_resolution[resolution] - 2) / fps));
         const usd = pricing.per_second_by_resolution[resolution] * seconds * (fps === 60 ? 2 : 1);
         for (const turbo of [false, true]) {
-          const result = quote("video", "pruna-ai/p-video/upscale", duration, { fps, turbo }, resolution);
+          assert.equal(quote("video", "pruna-ai/p-video/upscale", duration, { fps, turbo }, resolution).unpriced, 1);
+          const result = editClip("pruna-ai/p-video/upscale", duration, { duration: 3, modelOpts: { fps, turbo }, resolution });
           near(result.usd, usd);
           assert.equal(result.exact, false); // source duration remains a forecast until the server verifies media bytes
         }
@@ -59,7 +72,8 @@ test("P-video applies the documented FPS-dependent frame cap and rate; Turbo add
     }
   }
   // The model's documented output-FPS default is 24; do not infer source FPS.
-  near(quote("video", "pruna-ai/p-video/upscale", 100.1).usd, 0.02 * 50);
+  assert.equal(quote("video", "pruna-ai/p-video/upscale", 100.1).unpriced, 1);
+  near(editClip("pruna-ai/p-video/upscale", 100.1, {}).usd, 0.02 * 50);
 });
 
 test("FlashVSR has no whole-second contract: preserve fractional forecast and mark inexact", () => {
@@ -95,8 +109,9 @@ test("missing or invalid output FPS does not invent frame-cap quantities", () =>
     const result = estimateGraphCost({ nodes: [{ id: "n", type: "vedit", fields: {
       model: model.id, duration: 5.04, resolution: "1080p", modelOpts: { fps },
     } }], links: [] }, { video: [model] });
-    near(result.usd, 0.02 * 5.04);
-    assert.equal(result.exact, false);
+    assert.equal(result.unpriced, 1);
+    assert.equal(editClip(model.id, 5.04, { resolution: "1080p", modelOpts: { fps } }, [model]).unpriced, 1);
+    assert.equal(result.items[0].exact, false);
   }
 });
 

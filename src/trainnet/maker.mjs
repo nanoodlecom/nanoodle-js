@@ -17,7 +17,8 @@ import { previewPage } from "./preview.mjs";
 import { trainKit } from "./trainer.mjs";
 import { guideOf, trainingReport } from "./words.mjs";
 
-export const EXAMPLES = 512, HELD = 192;
+export const EXAMPLES = 512;
+export const HELD = 192;
 /** Steps, and the seconds after which a slow computer stops. */
 export const TRAININGS = { quick: { steps: 700, seconds: 75 }, normal: { steps: 1500, seconds: 180 }, long: { steps: 4000, seconds: 480 } };
 

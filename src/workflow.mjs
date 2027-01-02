@@ -4,17 +4,19 @@ import { NODE_TYPES, assertNodeRecord, displayName, isFieldWire, lockedNode, mat
 import { absoluteLink } from "./content-url.mjs";
 import { canOmitOutput, COMPETING_INPUT_WIRES, conditionalNodes, linksBy } from "./input-wires.mjs";
 import { deriveInputs, deriveOutputs, deriveSettings, inputLookup, mainPort, resolveInputKey, resolveSettingKey, settingLookup } from "./io.mjs";
-import { MODEL_KINDS, modelOpts } from "./catalog.mjs";
+import { catItem, MODEL_KINDS, modelOpts } from "./catalog.mjs";
 import { NanoClient } from "./client.mjs";
 import { DEFAULT_MAX_CONCURRENCY, executeGraph, isMediaValue, noFile, TEXT_PORT, withWiredFrames } from "./engine.mjs";
 import { inBrowserPage } from "./browser-host.mjs";
 import { missingTool, neededTools } from "./tools.mjs";
 import { headless } from "./ffmpeg.mjs";
-import { GAME_NETWORK_STEPS, MOTION_STEPS } from "./io-specs.mjs";
+import { GAME_NETWORK_STEPS, MOTION_STEPS, TRAINED_PORT_RE } from "./io-specs.mjs";
+import { checkTrainedInputs } from "./game-kit.mjs";
 import { DESIGN_STEPS } from "./atelier/settings.mjs";
 import { hasTimes } from "./lettering.mjs";
 import { isLocalLink } from "./local-link.mjs";
 import { sureLinks } from "./link-only.mjs";
+import { MAGIXX, magixxLink } from "./magixx.mjs";
 import { isDataUrl, isSvgUrl, MediaRef, MEDIA_INLINE_MAX } from "./media.mjs";
 import { checkHeld, heldTooLarge } from "./fitted-sound.mjs";
 import { limitsMatter } from "./long-recording.mjs";
@@ -24,12 +26,13 @@ import { SVG_MODELS } from "./model-rules.mjs";
 import { isMeshLink, moveViews, needsModel3dEntry, wiredMeshes } from "./model3d-request.mjs";
 import { checkWrittenLink, LINKED_SOUND_STEPS } from "./own-links.mjs";
 import { PaidParts } from "./paid-parts.mjs";
+import { PIXVERSE_V7 } from "./pixverse.mjs";
 import { SHORTEST_SPEECH } from "./prompt-caps.mjs";
 import { takesList } from "./picture-lists.mjs";
 import { checkPicturesPlanned, countsPictures, listAskedFor, pictureNumber, plannedList } from "./picture-sets.mjs";
 import { plannedSpeech, speechOverride } from "./speech-parts.mjs";
 import { checkRequirements, meshSource, REQUIRED_MEDIA_FIELD, soundTooLong } from "./requirements.mjs";
-import { broughtTo, lacksList, plannedModel, plannedSettings, refuseAnswers, refuseUnread, sureText } from "./planned-settings.mjs";
+import { broughtTo, lacksList, plannedModel, plannedSettings, refuseAnswers, refuseUnread, sureText, videoSelector } from "./planned-settings.mjs";
 import { orPlain, ownSides } from "./qr-code.mjs";
 import { knownPicture } from "./known-picture.mjs";
 import { opensRunIf } from "./run-only-if.mjs";
@@ -41,7 +44,7 @@ import { staticCompetingInputIssues } from "./shared-inputs.mjs";
 import { isAnswer, isRunIf, planBranches } from "./branches.mjs";
 import { savedFields } from "./texture-recipe.mjs";
 import { coerceInput, coerceSetting, mayMisread, normalizeFields, settingValueProblem, storedFieldValue, wiredFieldValue } from "./values.mjs";
-import { needsVideoList } from "./video-jobs.mjs";
+import { needsVideoList, readsInlineVoice } from "./video-jobs.mjs";
 import { JSON_PORTS } from "./video-reference.mjs";
 
 export { RunResult };
@@ -159,6 +162,28 @@ function heldMedia({ from, to }, byId, fields, pending) {
   const { type } = byId.get(from.node);
   const [field] = type === "text" && JSON_PORTS.includes(to.port) ? ["text"] : from.port === "text" ? [] : REQUIRED_MEDIA_FIELD[type] ?? [];
   return field && !pending.get(from.node).has(field) ? fields.get(from.node)[field] : undefined;
+}
+
+/** Train Network always makes a network on success. A Text input can still change or bring nothing. */
+function checkPlannedNetworks(step, wires, settled, isSure, textOf) {
+  const { type } = step;
+  const networks = new Map();
+  for (const wire of wires) {
+    const port = wire.to.port;
+    const matches = type === "game" ? TRAINED_PORT_RE.test(port) : port === "network";
+    if (!matches || !isSure(wire)) continue;
+    const { node, pending } = settled.get(wire.from.node);
+    if (node.type === "trainnet") networks.set(port, null);
+    else if (node.type === "text" && !pending.has("text") && node.fields.text) networks.set(port, node.fields.text);
+  }
+  let start;
+  if (type === "game" && networks.size) {
+    // A blank Game wire leaves the saved page in place. A future result may replace it.
+    const source = wires.find(w => w.to.port === "game");
+    const input = !source ? null : isSure(source) ? textOf(source) : undefined;
+    if (input !== undefined) start = input?.trim() || step.fields.game;
+  }
+  checkTrainedInputs(type, start, networks);
 }
 
 /** Is this wire sure to bring an SVG? "file" when an upload step holds it, "result" when a model makes nothing else, which can come as a link. */
@@ -532,6 +557,7 @@ export class Workflow {
     const bringsEarly = (n) => {
       const wires = fieldWires(n), looksAhead = ["vlettering", "transitionvideo", ...MOTION_STEPS, ...DESIGN_STEPS, ...GAME_NETWORK_STEPS, "upload", "aupload", "vupload", "dupload", "split", "compare"].includes(n.type);
       const early = wires.filter(({ to: { port } }) => looksAhead || mayMisread(n.type, port)
+        || (port === "prompt" && MODEL_KINDS[n.type] === "video" && modelOf(n) === PIXVERSE_V7)
         || (n.type === "tts" && port === "instructions") || (n.type === "transcribe" && port === "output")
         || broughtTo(port, wires, textOf)?.trim() === "");
       const brought = forNode(n.id, () => broughtFields(n, early, textOf, fields.get(n.id), defaults));
@@ -579,7 +605,14 @@ export class Workflow {
       if (model !== undefined && !isWaiting) set = forNode(n.id, () => plannedSettings(n, stored, model, fieldWires(n), settingText, catalog));
       const later = new Set([...pending.get(n.id)].filter((port) => !Object.hasOwn(brought, port) && !set.known.has(port) && broughtTo(port, fieldWires(n), textOf) !== null));
       if (isWaiting) later.add("model"); // its list is asked for next, and then all this is checked again
-      settled.set(n.id, { node: { ...n, fields: { ...set.fields, ...brought } }, pending: later });
+      // A selector wire wins over JSON model options, even before a writer supplies the JSON.
+      let wiredOptions;
+      const key = videoSelector(n.type, model, catalog), port = `modelOpts.${key}`;
+      if (key && set.known.has(port) && broughtTo(port, fieldWires(n), settingText) != null) {
+        wiredOptions = { [key]: set.fields.modelOpts?.[key] };
+        brought.modelOpts = set.fields.modelOpts;
+      }
+      settled.set(n.id, { node: { ...n, fields: { ...set.fields, ...brought } }, pending: later, wiredOptions });
     };
     // The settings of all steps first: what one step needs can depend on what another one makes. What is wrong with a
     // step that may never run is said at its turn.
@@ -591,12 +624,17 @@ export class Workflow {
     const tools = [], films = [], sounds = [];
     const stillOf = (id) => (isStillRender(id, planned) ? byId.get(id).type : undefined);
     for (const n of certain) {
-      const { node, pending: later } = settled.get(n.id), own = node.fields;
+      const { node, pending: later, wiredOptions } = settled.get(n.id), own = node.fields;
       const wires = inbound.get(n.id).filter((l) => !isField(n, l));
       const asFile = (l) => (TEXT_PORT.test(l.to.port) ? undefined : textOf(l)?.trim()); // a text where a file belongs
       const ports = new Map(wires.map((l) => [l.to.port, brings(l) && asFile(l) !== ""]));
       const heldBy = { split: textOf, compare: textOf, music: (l) => broughtTo(l.to.port, wires, textOf) }[n.type] ?? ((l) => heldMedia(l, byId, fields, pending));
       const media = new Map(wires.map((l) => [l.to.port, l.to.port === "circuit" ? textOf(l) : heldBy(l)]));
+      // An inline recording can arrive as text as well as from an upload.
+      if (n.type === "lipsync" && !media.get("audio") && readsInlineVoice(n.type, catItem(catalog, "video", own.model))) {
+        const audio = writtenTo("audio", wires)?.trim();
+        if (isDataUrl(audio)) media.set("audio", audio);
+      }
       const svg = new Map(wires.map((l) => [l.to.port, svgFrom(l, byId, fields, pending)]).filter(([, from]) => from));
       const lists = new Map();
       for (const { from, to } of wires) {
@@ -605,7 +643,8 @@ export class Workflow {
       }
       // The ports of a 3D step show the sides of the saved model.
       const sides = n.type === "model3d" && forNode(n.id, () => moveViews(Object.fromEntries(ports), fields.get(n.id).model, own.model, catalog));
-      const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, link: (port) => linkAt(n.id, port),
+      const knownLink = (port) => (own.model === MAGIXX ? magixxLink(media.get(port) ?? writtenTo(port, wires)) : undefined) ?? linkAt(n.id, port);
+      const given = { ports: sides ? new Map(Object.entries(sides)) : ports, lists, media, svg, link: knownLink, wiredOptions,
         hostPort: this._hostMedia ? () => {} : null, // check only, never host a file before its step runs
         meshes: (port) => wiredMeshes(wires.filter((l) => l.to.port === port && brings(l)), (id) => byId.get(id), (id) => (inbound.get(id).length ? null : fields.get(id))), picture: () => knownPicture(n.id, pictures), pending: later, catalog,
         spoken: spokenBy(n), promptCaps: this._promptCaps, taken: new Set(outbound.get(n.id).map((l) => l.from.port)), textWired: outbound.get(n.id).some((l) => l.from.port === "text"),
@@ -621,6 +660,7 @@ export class Workflow {
         // A link without a host belongs to the provider.
         const words = n.type === "endpoint" ? undefined : wires.find((l) => asFile(l) && !isMediaValue(absoluteLink(asFile(l), this.client.baseUrl)));
         if (words) throw noFile(words.to.port, displayName(byId.get(words.from.node)));
+        if (n.type === "game" || n.type === "trainnet") checkPlannedNetworks(node, wires, settled, isSure, textOf);
         checkStillRender(inbound.get(n.id), stillOf, () => true);
       } catch (e) {
         throw atNode(e, n);

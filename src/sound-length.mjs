@@ -166,7 +166,17 @@ function trackSeconds(dv, trak, movie, video) {
   return (Math.min(all, end) - start) / scale;
 }
 
-function mp4Seconds(u8, onlySound) {
+// The last two 16.16 fields of a complete track header are the display size.
+function trackSize(dv, trak) {
+  const head = boxIn(dv, trak, "tkhd");
+  if (!head || head.body >= head.end) return null;
+  const version = dv.getUint8(head.body);
+  if (version > 1 || head.end - head.body !== (version ? 96 : 84)) return null;
+  const width = dv.getUint32(head.end - 8) / 65536, height = dv.getUint32(head.end - 4) / 65536;
+  return width && height && Number.isInteger(width) && Number.isInteger(height) ? { width, height } : null;
+}
+
+function mp4Seconds(u8, onlySound, videoInfo) {
   const dv = viewOf(u8);
   let movie = null, longest = 0;
   for (const box of boxes(dv, { body: 0, end: u8.length })) {
@@ -174,13 +184,19 @@ function mp4Seconds(u8, onlySound) {
     if (box.type === name("moov")) movie ??= box;
   }
   const clock = boxIn(dv, movie, "mvhd");
+  let picture, pictures = 0;
   for (const trak of boxes(dv, movie)) {
     if (trak.type !== name("trak")) continue;
     const handler = boxIn(dv, trak, "mdia", "hdlr"), kind = handler && dv.getUint32(handler.body + 8);
     if (!handler || (onlySound && kind !== name("soun"))) continue;
+    if (videoInfo && kind === name("vide")) {
+      pictures++;
+      picture = trak;
+    }
     longest = Math.max(longest, trackSeconds(dv, trak, clock, kind === name("vide")));
     if (onlySound) break;
   }
+  if (pictures === 1 && longest > 0) videoInfo.size = trackSize(dv, picture);
   return longest || null;
 }
 
@@ -205,15 +221,15 @@ function flacSeconds(u8) {
  * How long a WAV, an MP3, an MP4, a FLAC, an OGG or a bare AAC plays, as its own bytes say. null when they do not, and for
  * any other file. An MP4 plays as long as its longest track; `onlySound`: its first sound, however long the picture is.
  */
-export function statedSeconds(u8, { onlySound = false } = {}) {
-  const seconds = countedSeconds(u8, onlySound);
+export function statedSeconds(u8, { onlySound = false, videoInfo } = {}) {
+  const seconds = countedSeconds(u8, onlySound, videoInfo);
   return Number.isFinite(seconds) ? seconds : null; // a broken file can name a rate of 0
 }
 
-function countedSeconds(u8, onlySound) {
+function countedSeconds(u8, onlySound, videoInfo) {
   const kind = sniffMime(u8);
   try {
-    if (MP4CAT.isMp4(u8)) return mp4Seconds(u8, onlySound);
+    if (MP4CAT.isMp4(u8)) return mp4Seconds(u8, onlySound, videoInfo);
     if (kind === "audio/flac") return flacSeconds(u8);
     if (kind === "audio/ogg") return oggSeconds(u8);
     if (kind === "audio/mpeg" || kind === "application/octet-stream") return mp3Seconds(u8) ?? aacSeconds(u8); // a few other bytes can come first

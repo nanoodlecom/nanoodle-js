@@ -33,10 +33,11 @@ export { RUNNERS, IMG_INPUT_ROLES } from "./nodes.mjs"; // per-node executors â€
 export { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS } from "./model-rules.mjs"; // the model picker marks these
 export { liveLine, livePanel } from "./live-panel.mjs"; // how one of these steps is coming along
 export { gameNetwork, gameKit } from "./game-networks.mjs";
-export { gamePage } from "./game-kit.mjs";
+export { gamePage, checkTrainedInputs } from "./game-kit.mjs";
 export { networkPreview } from "./trainnet/preview.mjs"; // the small live page of a trained network
 export { trainerSource } from "./trainnet/crew.mjs"; // the worker file of the training, for a page that may not compile WebAssembly itself
 export { designSettings, checkDesignLink } from "./atelier/settings.mjs";
+export { checkCircuitInput } from "./requirements.mjs";
 export { voiceControls, voicePreview } from "./voice/player.mjs";
 export { voiceSettings } from "./voice/settings.mjs";
 export { lipSettings } from "./face/settings.mjs";

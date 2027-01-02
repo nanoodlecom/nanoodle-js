@@ -11,6 +11,7 @@ import { askKit } from "../src/circuit-host.mjs";
 import { NODE_TYPES } from "../src/graph.mjs";
 import { hardwareCodeOf, hardwareVerdict, measured, pointsOf, sizeOf } from "../src/hardware.mjs";
 import { liveLine } from "../src/live-panel.mjs";
+import { checkCircuitInput } from "../src/browser.mjs";
 import { cliFolder, runCli } from "./harness/cli.mjs";
 import { mockOpts, PNG_DATA_URL, startMockServer } from "./harness/mock-server.mjs";
 
@@ -425,15 +426,31 @@ test("a list that was paid for goes along with the error when no design follows"
 
 test("with an earlier circuit the prompt is a change, and no design is paid for", async (t) => {
   const made = await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 0 })], answers: [fenced(board("one light"))] });
-  const { result, order, compared, texts } = await runWith(t, {
-    nodes: [{ id: "saved", type: "text", fields: { text: made.result.nodes.lamp.out.circuit } }, step("more", "circuit", { prompt: "add a button", rounds: 0 })],
-    links: [wire("saved.text", "more.circuit")], answers: [fix("one light", "one light and a button")],
-  });
+  const saved = { id: "saved", type: "text", fields: { text: made.result.nodes.lamp.out.circuit } };
+  const red = "data:image/png;base64," + readFileSync(new URL("fixtures/media/nn-red.png", import.meta.url), "base64");
+  const sketches = [PNG_DATA_URL, red].map((image, i) => ({ id: "sketch" + i, type: "upload", fields: { image } }));
+  const nodes = [saved, ...sketches, step("more", "circuit", { prompt: "add a button", rounds: 0 })];
+  const links = [wire("saved.text", "more.circuit"), wire("sketch0.image", "more.image"), wire("sketch1.image", "more.image2")];
+  const { result, order, planned, asked, compared, texts } = await runWith(t, { nodes, links, answers: [fix("one light", "one light and a button")] });
+  for (const body of [...planned, ...asked, ...compared]) assert.ok(picturesIn(body).includes(red), "the extra sketch goes with the list, the change and the comparison");
+  const cost = (links) => estimateGraphCost({ nodes, links }, MODELS).usd;
+  assert.equal((cost(links) - cost(links.slice(0, -1))).toFixed(4), "0.0033", "an extra sketch in all three requests");
   assert.match(readCircuit(result.nodes.more.out.circuit).code, /one light and a button/);
   assert.deepEqual(order, ["plan", "code", "compare"], "no new design, and the change is compared like one");
   assert.match(texts[0], /REQUESTED CHANGE\\nadd a button/);
   assert.match(all(compared), /made for this request:\\na lamp\\n\\nKeep it as it is, except for this change:\\nadd a button/, "what the circuit was made for goes along with it");
   assert.equal(JSON.parse(result.nodes.more.out.circuit).request, "a lamp Then changed: add a button");
+});
+
+test("a saved board that failed its checks stops a Case before even an unrelated request", async (t) => {
+  const text = JSON.stringify({ format: "nanoodle-circuit/1", code: board(), board: {}, status: "failed", failed: ["design_rules"] });
+  assert.doesNotThrow(() => checkCircuitInput("circuit", text), "a Circuit can repair this board");
+  assert.throws(() => checkCircuitInput("case", JSON.stringify({ ...JSON.parse(text), status: "passed" })), /checks failed \(design rules\)/);
+  const nodes = [step("writer", "llm"), { id: "saved", type: "text", fields: { text } }, step("box", "case")];
+  const { error, order } = await runWith(t, { nodes, links: [wire("saved.text", "box.circuit")] });
+  assert.equal(error.code, "invalid-input");
+  assert.match(error.message, /checks failed \(design rules\).*A case around it would not fit/);
+  assert.deepEqual(order, []);
 });
 
 test("the case goes around the board of the circuit, and is not paid for when that board failed its checks", async (t) => {
@@ -574,6 +591,26 @@ test("the kit itself is found as a folder too, and refuses what is no job", asyn
   process.env.NANOODLE_CIRCUIT_KIT = dir;
   try { assert.equal((await askKit({ do: "contract", step: "circuit" })).text, "CONTRACT OF A CIRCUIT"); await assert.rejects(askKit({ do: "nothing" }), { code: "media-failed" }); }
   finally { process.env.NANOODLE_CIRCUIT_KIT = KIT; }
+});
+
+test("the price uses the same repair limit and effort as the requests, including literal wires", async (t) => {
+  const effort = { id: "effort", type: "choice", fields: { options: "low\nhigh", selected: "high" } }, limit = { id: "limit", type: "text", fields: { text: "1" } };
+  const initial = { reasoningEffort: "low", rounds: 0 }, nodes = [effort, limit, step("lamp", "circuit", initial)];
+  const links = [wire("effort.text", "lamp.reasoningEffort"), wire("limit.text", "lamp.rounds")];
+  const { asked } = await runWith(t, { nodes, links, answers: [fenced(board("leds: false D1 burns")), fix("leds: false D1 burns", "safe")] });
+  assert.deepEqual(asked.map((body) => body.reasoning_effort), ["high", "high"]);
+  for (const type of ["circuit", "case", "program"]) {
+    const price = (fields, inputs = [], wires = []) => {
+      const { usd, items } = estimateGraphCost({ nodes: [step("lamp", type, fields), ...inputs], links: wires }, MODELS);
+      return [usd, items[0].guesses];
+    };
+    assert.deepEqual(price(initial, [effort, limit], links), price({ reasoningEffort: "high", rounds: 1 }), type);
+    const empty = [effort, limit].map(({ id }) => ({ id, type: "text", fields: { text: " ", optional: true } }));
+    const saved = { reasoningEffort: "high", rounds: 0 };
+    assert.deepEqual(price(saved, empty, links), price(saved), "an empty optional input leaves the setting alone");
+    for (const rounds of ["bad", "1e999", true, [0]]) assert.deepEqual(price({ rounds }), price({}), "a limit the step ignores means four repairs");
+    if (type === "circuit") assert.deepEqual(price(saved, empty, [wire("limit.text", "lamp.circuit")]), price(saved), "a blank circuit means a new design");
+  }
 });
 
 test("the estimate counts the list, a design, a repair and two comparisons, and says that it is a guess", () => {

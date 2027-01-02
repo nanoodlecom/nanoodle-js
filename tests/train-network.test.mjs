@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
-import { networkPreview, NODE_TYPES, RUNNERS, trainerSource } from "../src/browser.mjs";
+import { checkTrainedInputs, networkPreview, NODE_TYPES, RUNNERS, trainerSource } from "../src/browser.mjs";
 import { Workflow } from "../src/index.mjs";
 import { craftPage } from "../src/craft-kit.mjs";
 import { craftFinished, inspectCraft } from "../src/craft.mjs";
@@ -129,6 +129,23 @@ test("only a whole, plain network is taken", () => {
   assert.throws(() => sourceOf(change({ source: "" })), { code: "invalid-input" });
   assert.throws(() => readNetworks(Object.fromEntries(["trained", "trained2", "trained3", "trained4", "trained5"].map((k) => [k, NETWORK]))), /at most 4/);
   for (const port of ["trainedx", "Trained", "trained 2", "trained-1"]) assert.throws(() => readNetworks({ [port]: NETWORK }), { code: "invalid-input" });
+});
+
+test("browser preflight counts known inputs, replacements and pending training results without playing a game", () => {
+  const networks = { trained: NETWORK, trained2: NETWORK, trained3: NETWORK, trained5: NETWORK };
+  const page = gamePage("<!doctype html><body>play</body>", { networks });
+  const check = (port, value) => checkTrainedInputs("game", page, new Map([[port, value]]));
+  for (const value of [NETWORK, null]) {
+    assert.doesNotThrow(() => check("trained5", value));
+    assert.throws(() => check("trained4", value), { code: "invalid-input", message: /at most 4 trained networks/ });
+  }
+  assert.throws(() => check("trained2", "hello"), { code: "invalid-input" });
+  const editing = value => checkTrainedInputs("trainnet", undefined, new Map([["network", value]]));
+  const saved = JSON.stringify({ ...JSON.parse(NETWORK), source: undefined });
+  assert.doesNotThrow(() => check("trained", saved));
+  assert.throws(() => editing(saved), { code: "invalid-input" });
+  assert.doesNotThrow(() => editing(NETWORK));
+  assert.doesNotThrow(() => editing(null));
 });
 
 test("a game carries its trained networks, runs them and can be changed later", () => {

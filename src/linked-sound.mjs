@@ -15,7 +15,9 @@ export const SONG_SPLITTER = "demucs";
 /** The others that take a video refuse a link from elsewhere. */
 export const VIDEO_SOUND_MODEL = "mmaudio-v2";
 const SONG_PARTS = ["vocals", "drums", "bass", "guitar", "piano", "other"];
-export const NO_SONG = "Connect a song to split.", NO_CLIP = "Connect a video first.", NO_WISH = "Type what you want to hear.";
+export const NO_SONG = "Connect a song to split.";
+export const NO_CLIP = "Connect a video first.";
+export const NO_WISH = "Type what you want to hear.";
 export const SONG_FILE = "Split song needs a public link to the song. A file from your device has none, and neither has a sound that was cut or mixed here. Paste a link into the Audio input, or connect a Music step.";
 export const CLIP_FILE = "Sound for video needs a public link to the video. A file from your device has none, and neither has a video that was cut or joined here. Paste a link into the Video input, or connect a step that makes a video.";
 const SONG_SECONDS = 60 * 60, CLIP_SECONDS = 30;

@@ -3,7 +3,7 @@
  * this goes by the tags, the input types and the words of the row. A run that lacks such an input would be refused by the
  * provider, or paid for a result that nobody asked for. Twin of imageNeeds and videoNeeds of the website.
  */
-import { inputMods } from "./catalog.mjs";
+import { inputMods, pricingAdvertisesRefs } from "./catalog.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { NODE_TYPES, portIdx } from "./graph.mjs";
 
@@ -42,7 +42,33 @@ function videoNeeds({ id, tags, about, mods, can, params }) {
 }
 
 /** What each step has no port for. Video edit has one for the sound of a lip-sync to a clip. */
-const NO_PORT = { tvideo: ["audio", "video", "picture"], ivideo: ["audio", "video"], vedit: ["audio"] };
+const NO_PORT = { tvideo: ["audio", "video", "picture"], ivideo: ["audio", "video"], vedit: ["audio"], lipsync: ["video"] };
+
+/** These steps always send a first frame, a voice or a clip. Require an explicit exclusion.
+ * A listed input or alternate job takes precedence over a contradictory text-only declaration. */
+function textOnly(type, row, { can, mods, params, tags }) {
+  const avatar = type === "lipsync", edit = type === "vedit";
+  if (type !== "ivideo" && !avatar && !edit) return false;
+  if ((avatar && can.audio_input !== false) || (edit && can.video_to_video !== false)) return false;
+  if (can.text_to_video !== true || can.image_to_video !== false || row.i2v === true || mods.length !== 1 || mods[0] !== "text") return false;
+  const listed = row.architecture?.input_modalities;
+  if (Array.isArray(listed) && listed.some((kind) => kind !== "text")) return false;
+  const picture = (name) => typeof name === "string" && /image|photo|reference/i.test(name);
+  const job = (name) => picture(name) || (typeof name === "string" && ((avatar && /avatar|lip[-_]?sync/i.test(name)) || (edit && /edit|extend|motion-control/i.test(name))));
+  if (job(row.id) || tags.some(job) || pricingAdvertisesRefs(row.pricing)) return false;
+  if (edit && Array.isArray(row.supported_tasks) && row.supported_tasks.some(job)) return false;
+  const input = (key) => picture(key) || (typeof key === "string" && (
+    (avatar && /^(?:(?:input|source|left|right)_?)?(audio|voice)(?:_?data)?(?:_?url)?$/i.test(key))
+    || (edit && /^(?:(?:input|source)_?)?video(?:_?data)?(?:_?url)?$/i.test(key))));
+  return !Object.entries(params).some(([key, d]) => input(key) || (Array.isArray(d?.aliases) && d.aliases.some(input))
+    || (/^(mode|generation_mode|task)$/.test(key) && Array.isArray(d?.options) && d.options.some((o) => job(o?.value ?? o))));
+}
+
+/** A missing wire may get a value later. A step without a port for the model's required input cannot run. */
+export function incompatibleVideoInput(type, row) {
+  const video = videoRow(row);
+  return !!videoLack(type, videoNeeds(video)) || textOnly(type, row, video);
+}
 
 function videoLack(type, needs) {
   if (needs.has("photo")) return "photo";
@@ -85,6 +111,7 @@ export function checkNeeds(type, row) {
   } else {
     const video = videoRow(row), needs = videoNeeds(video);
     need = videoLack(type, needs);
+    if (!need && textOnly(type, row, video)) throw refusal(`This model takes text only. Use it on the ${NODE_TYPES.tvideo.title} step.`);
     if (need && need !== "photo") step = stepFor(video, needs, row.category);
   }
   if (!need) return;
