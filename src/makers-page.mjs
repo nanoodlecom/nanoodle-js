@@ -14,8 +14,15 @@ const PIECE = 4 * 1024 * 1024;
 
 const news = [], asked = new Map(), texts = new Map(), pages = [];
 let wake = null, ids = 0, numbers = 0;
+let lastRead;
 
 const tell = (message) => { news.push(message); wake?.(); };
+async function readBatch(wait) {
+  if (!news.length && wait) await new Promise((resolve) => { wake = resolve; });
+  wake = null;
+  return JSON.stringify(news.splice(0));
+}
+
 const ask = (question, onText) => new Promise((resolve, reject) => {
   const id = ++ids;
   asked.set(id, { resolve, reject, onText, parts: [] });
@@ -80,10 +87,11 @@ window.__makers = {
       });
   },
   /** What is new since the last call, as the text of a JSON list. Waits for the first, unless told not to. */
-  async next(wait = true) {
-    if (!news.length && wait) await new Promise((resolve) => { wake = resolve; });
-    wake = null;
-    return JSON.stringify(news.splice(0));
+  next(wait = true) {
+    // DevTools can lose a settled promise before delivering its value. Keep just
+    // that promise until the driver asks for another batch, with no async wrapper.
+    lastRead = readBatch(wait);
+    return lastRead;
   },
   /** A piece of a long text, "" after its end. */
   take: (number, from) => texts.get(number).slice(from, from + PIECE),

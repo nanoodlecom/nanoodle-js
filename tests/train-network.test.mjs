@@ -22,7 +22,7 @@ import { GEMM } from "../src/trainnet/gemm-wasm.mjs";
 import { packNetwork, planOf, readTrained, sourceOf } from "../src/trainnet/network.mjs";
 import { trainedKit } from "../src/trainnet/player.mjs";
 import { trainKit } from "../src/trainnet/trainer.mjs";
-import { LOOP_PAGE, runInLoop } from "./harness/loop-page.mjs";
+import { LOOP_PAGE, openLoop, runInLoop } from "./harness/loop-page.mjs";
 
 // These pages are ours, not a model's, so they may run where Chromium cannot start its sandbox.
 process.env.NANOODLE_CHROME_NO_SANDBOX ??= "1";
@@ -229,6 +229,25 @@ test("the step writes, repairs, trains and packs, and a later step changes the r
   const change = bench(["```diff\n--- a/art.js\n+++ b/art.js\n@@ @@\n-  title: \"Ocean swell\",\n+  title: \"Lava swell\",\n```"]), next = await RUNNERS.trainnet({ type: "trainnet", fields: { model: "m", prompt: "make it lava" } }, { network: out.network }, change.ctx);
   assert.equal(readTrained(next.network).title, "Lava swell");
   assert.match(textOf(change.asked[0]), /REQUESTED CHANGE\\nmake it lava/);
+});
+
+test("the loop page keeps a completed read alive until Chromium delivers it", { timeout: 60_000 }, async (t) => {
+  const { evaluate, close } = await openLoop(LOOP_PAGE, t.signal, { exposeGc: true });
+  t.after(close);
+  assert.equal(await evaluate("typeof gc"), "function");
+  // Train Network asks for its file immediately. Its request wakes next(), then collection
+  // runs between the completed read and the DevTools callback that returns it to the driver.
+  const batch = await evaluate(`setTimeout(() => {
+    __makers.start({ type: "trainnet", ports: ["network"] });
+    queueMicrotask(gc);
+  }); __makers.next()`);
+  assert.deepEqual(JSON.parse(batch), [{ type: "file", port: "network", id: 1 }]);
+  await evaluate(`__makers.answer(1, '{"value":"{}"}', true)`);
+  const end = JSON.parse(await evaluate("__makers.next()"));
+  assert.equal(end.length, 1);
+  assert.equal(end[0].type, "end");
+  assert.equal(end[0].error.code, "invalid-input");
+  assert.equal(await evaluate("__makers.next(false)"), "[]");
 });
 
 test("the step also runs in the loop page of the other executors, which may compile WebAssembly and nothing else", async () => {
