@@ -101,6 +101,7 @@ const NO_PROMPT = {
   game: "no game idea — describe the game to build, or the change to make",
   draw2d: "nothing to draw — describe the drawing, or the change to make",
   build3d: "nothing to build — describe the 3D model, or the change to make",
+  trainnet: "nothing to learn — describe what the network should make, or the change to it",
   animated: "Describe how the 3D model should move.",
   tvideo: "no prompt — describe the video to generate",
   inpaint: "no prompt — say what to paint into the masked area",
@@ -337,7 +338,7 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
 
   const step = { ...node, type, fields: f };
   // A chat model that cannot see or hear would be paid for an answer about nothing.
-  if (known("model") && (type === "vision" || (type === "llm" && count(IMG_PORT_RE)) || (["game", "draw2d", "build3d", "animated"].includes(type) && count(EDIT_IMG_RE))) && !chatModelCan(catalog, f.model, "vision")) {
+  if (known("model") && (type === "vision" || (type === "llm" && count(IMG_PORT_RE)) || (["game", "draw2d", "build3d", "animated", "trainnet"].includes(type) && count(EDIT_IMG_RE))) && !chatModelCan(catalog, f.model, "vision")) {
     throw unsupported(`${modelId(step)} cannot see images — pick a model that can, or remove the image wire`);
   }
   if (known("model") && type === "llm" && has("audio") && !chatModelCan(catalog, f.model, "audio_input")) {

@@ -158,12 +158,12 @@ test("no local step opens it either", async () => {
 test("every port that takes a file checks who wrote the link", async () => {
   const model = "data:model/gltf-binary;base64," + readFileSync(new URL("../conformance/cases/media/fixtures/jaw.glb", import.meta.url)).toString("base64");
   const kind = (port) => /audio/.test(port) ? "audio" : /vid|clip/.test(port) ? "video" : "image";
-  const file = { audio: SOUND, video: "data:video/mp4;base64,AAAAGGZ0eXBtcDQy", image: PNG_URL }, TEXT = ["a", "b", "text", "document", "multi_prompt", "keyframes", "element_list", ...Object.keys(GAME_NETWORKS)];
+  const file = { audio: SOUND, video: "data:video/mp4;base64,AAAAGGZ0eXBtcDQy", image: PNG_URL }, TEXT = ["a", "b", "text", "document", "multi_prompt", "keyframes", "element_list", "network", "trained", ...Object.keys(GAME_NETWORKS)];
   const fields = { model: "m", prompt: "p", text: "a.b", width: "10", q: "?", question: "?" };
   const catalog = { model3d: [{ id: "m", supported_parameters: { parameters: { texture_image_url: {} } } }], audio: [{ id: "m", supported_parameters: { image_url: {}, video_url: {} } }] };
   for (const [type, { inputPorts, inputPortFamilies }] of Object.entries(NODES)) {
     if (type === "endpoint") continue;    // it opens no file
-    const fixed = inputPorts.filter((port) => !TEXT.includes(port)), many = inputPortFamilies.map((family) => /[a-z]+/.exec(family)[0]);
+    const fixed = inputPorts.filter((port) => !TEXT.includes(port)), many = inputPortFamilies.map((family) => /[a-z]+/.exec(family)[0]).filter((name) => !TEXT.includes(name));
     for (const port of [...fixed, ...many.flatMap((name) => [name + 2, name + 3, name + 12])]) {
       // Once alone, and once beside a file on each other port.
       const beside = [...fixed, ...many.map((name) => name + 4)].filter((name) => name !== port), codes = [];

@@ -37,6 +37,7 @@ function add(url) {
 }
 add(new URL("makers-page.mjs", SRC));
 
+// Train Network calculates in WebAssembly of its own, which 'wasm-unsafe-eval' allows. It opens no way to run a text as a script.
 // Inside a page these two would end the script or hide its end. In the texts and patterns they come from, the backslash changes nothing.
 const script = `\n"use strict";\nconst modules = {};\n${[...done.values()].join("\n")}`.replace(/<(?=\/script|!--)/gi, "<\\");
 const hash = createHash("sha256").update(script).digest("base64");
@@ -49,7 +50,7 @@ ${readFileSync(new URL("patchling/LICENSE", SRC), "utf8").trim()}
 ${readFileSync(new URL("page-assets/face/NOTICE.md", SRC), "utf8").trim()}
 -->
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}' 'wasm-unsafe-eval'; require-trusted-types-for 'script'; trusted-types 'none'">
 <script>${script}</script>
 `;
 

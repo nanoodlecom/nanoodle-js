@@ -1,7 +1,8 @@
 /** Recipes cross the graph as small strings. Never interpret them as files or source. */
 import { voiceSettings } from "./voice/settings.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { GAME_NETWORKS, SETTING_SPECS } from "./io-specs.mjs";
+import { GAME_NETWORKS, SETTING_SPECS, TRAINED_MAX, TRAINED_PORT_RE } from "./io-specs.mjs";
+import { readTrained } from "./trainnet/network.mjs";
 
 const invalid = (message) => { throw new NanoodleError(message, { code: "invalid-input" }); };
 
@@ -32,12 +33,20 @@ export function gameNetwork(type, fields) {
   return { network: JSON.stringify(networkSettings(type, fields)) };
 }
 
+/** What readNetworks gives, in two parts: the networks that ship with this package, and those that a Train Network step made. */
+export function splitTrained(settings) {
+  const trained = Object.fromEntries(Object.entries(settings).filter(([port]) => TRAINED_PORT_RE.test(port)));
+  return { trained, own: Object.fromEntries(Object.entries(settings).filter(([port]) => !Object.hasOwn(trained, port))) };
+}
+
 /** The same whitelist applies to the editor, the maker bridge and an untrusted saved page. */
 export function readNetworks(recipes = {}) {
   const fail = () => invalid("Connect a valid Game network recipe to its matching input.");
   if (!recipes || typeof recipes !== "object" || Array.isArray(recipes)) fail();
   const settings = {};
+  if (Object.keys(recipes).filter((port) => TRAINED_PORT_RE.test(port)).length > TRAINED_MAX) invalid(`A game takes at most ${TRAINED_MAX} trained networks.`);
   for (const [port, text] of Object.entries(recipes)) {
+    if (TRAINED_PORT_RE.test(port)) { settings[port] = readTrained(text); continue; } // the one kind that brings its own weights. They are only ever numbers
     if (!Object.hasOwn(GAME_NETWORKS, port) || typeof text !== "string" || text.length > (port === "voice" ? 2048 : 512)) fail();
     let data;
     try { data = JSON.parse(text); } catch { fail(); }

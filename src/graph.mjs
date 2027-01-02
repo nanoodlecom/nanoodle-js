@@ -1,5 +1,5 @@
 import { NanoodleError } from "./errors.mjs";
-import { ASSET_STEPS, GAME_NETWORKS, INPUT_SPECS, SETTING_SPECS } from "./io-specs.mjs";
+import { ASSET_STEPS, GAME_NETWORKS, INPUT_SPECS, SETTING_SPECS, TRAINED_PORT_RE } from "./io-specs.mjs";
 import { RUN_IF, planBranches, takesRunIf } from "./branches.mjs";
 import { modelId } from "./catalog.mjs";
 import { COMPETING_INPUT_WIRES, competingInputIssues } from "./input-wires.mjs";
@@ -43,9 +43,10 @@ const DYNAMIC_INPUTS = new Map([
   ["decide", [IMG_PORT_RE]],
   ["edit", [EDIT_IMG_RE]],
   ["composite", [EDIT_IMG_RE]],
-  ["game", [EDIT_IMG_RE, MESH_PORT_RE, VID_PORT_RE]],
+  ["game", [EDIT_IMG_RE, MESH_PORT_RE, VID_PORT_RE, TRAINED_PORT_RE]],
   ["draw2d", [EDIT_IMG_RE]],
   ["build3d", [EDIT_IMG_RE]],
+  ["trainnet", [EDIT_IMG_RE]],
   ["animated", [EDIT_IMG_RE]],
   ["model3d", [/^image(?:[2-9]|[1-9][0-9]+)$/]],
   ["tvideo", REFERENCES],
@@ -133,6 +134,7 @@ export const NODE_TYPES = {
   localskeleton: { title: "Local Skeleton", inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], local: true },
   moveset: { title: "Moveset",         inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], local: true },
   build3d: { title: "Build 3D",        inputs: ["mesh"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "report", type: "text" }], network: true }, // image, image2, … what it should look like (EDIT_IMG_RE)
+  trainnet: { title: "Train Network", inputs: ["network"], outputs: [{ name: "network", type: "text" }, { name: "preview", type: "game" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "guide", type: "text" }, { name: "report", type: "text" }], network: true }, // image, image2, … what it should look like (EDIT_IMG_RE)
   artdirector: { title: "Art Director", inputs: [], outputs: [{ name: "plan", type: "text" }], network: true },
   spellforge: { title: "Spell Forge", inputs: ["image"], outputs: [{ name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "layout", type: "text" }, { name: "plan", type: "text" }, { name: "report", type: "text" }], local: true },
   livingworlds: { title: "Living Worlds", inputs: ["image"], outputs: [{ name: "model", type: "model3d" }, { name: "image", type: "image" }, { name: "sheet", type: "image" }, { name: "map", type: "text" }, { name: "plan", type: "text" }, { name: "report", type: "text" }], local: true },
@@ -291,6 +293,11 @@ export function wireIssue({ from, to }, byId) {
   if (target.type === "game" && from.port === "network" && Object.values(GAME_NETWORKS).includes(source.type) &&
       (to.port === "audio" || to.port === "game" || /^(?:image|mesh|vid)\d*$/.test(to.port)))
     return { code: "invalid-target-port", message: wire + ": connect this network to Network on Game." };
+  const trained = source.type === "trainnet" && from.port === "network", learns = target.type === "trainnet" && to.port === "network", plays = target.type === "game" && TRAINED_PORT_RE.test(to.port);
+  if (!source.unknown && !target.unknown) {
+    if ((learns || plays) && !trained && source.type !== "text") return { code: "invalid-target-port", message: `${wire}: ${to.port} takes only the network output of ${NODE_TYPES.trainnet.title}` };
+    if (target.type === "game" && source.type === "trainnet" && !(trained && plays) && (trained || from.port === "preview")) return { code: "invalid-target-port", message: `${wire}: connect the network output of ${NODE_TYPES.trainnet.title} to trained on Game.` };
+  }
   const wrong = !source.unknown && !target.unknown && wrongMotionWire({ from, to }, source, target, outputPorts(source));
   if (wrong) return { code: "invalid-target-port", message: `${wire}: ${wrong}` };
   // Anywhere else the file would go out as megabytes of base64 in a paid prompt.

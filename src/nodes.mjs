@@ -55,9 +55,10 @@ import { browserLocal } from "./browser-host.mjs";
 import { canPlayInFrame, framePlayer } from "./game-frame.mjs";
 import { gameNetwork } from "./game-network-settings.mjs";
 import { GAME_REPAIR_MODEL } from "./game.mjs";
-import { GAME_NETWORKS, GAME_NETWORK_STEPS, SETTING_SPECS } from "./io-specs.mjs";
+import { GAME_NETWORKS, GAME_NETWORK_STEPS, SETTING_SPECS, TRAINED_PORT_RE } from "./io-specs.mjs";
 import { DESIGN_STEPS } from "./atelier/settings.mjs";
 import { make } from "./makers.mjs";
+import { trainInWorkers } from "./trainnet/crew.mjs";
 import { runDirector } from "./motion-director.mjs";
 import { browserStills } from "./browser-media.mjs";
 
@@ -283,7 +284,7 @@ function ownSettings(n, ctx, { send, notSent }) {
 const loadPatchling = (ctx) => ctx.patchling || (() => import("./patchling/index.js"));
 
 /** The ports of these steps that bring a file. */
-const MAKER_PORTS = /^(?:image|mesh|vid)\d*$|^(?:audio|game|drawing)$/;
+const MAKER_PORTS = /^(?:image|mesh|vid)\d*$|^(?:audio|game|drawing|network)$/;
 
 /** One step of makers.mjs: what it has to make, and the host that answers its questions. */
 export function makerJob(type, n, inp, ctx) {
@@ -291,7 +292,7 @@ export function makerJob(type, n, inp, ctx) {
   const inline = async (url, page = false) => (isDataUrl(url) ? url : ctx.fetchMedia(url, { page }));
   // The game to change is wired in, or kept in the step: as a data URL, or as the text of a saved page.
   if (type === "game" && !files.game && filledText(n.fields.game)) files.game = String(n.fields.game);
-  const networks = type === "game" && Object.fromEntries(Object.keys(GAME_NETWORKS)
+  const networks = type === "game" && Object.fromEntries([...Object.keys(GAME_NETWORKS), ...Object.keys(inp).filter((port) => TRAINED_PORT_RE.test(port))]
     .filter((port) => inp[port] != null && inp[port] !== "").map((port) => [port, inp[port]]));
   const each = (port, read) => Promise.all([files[port]].flat().filter(Boolean).map(read));
   return {
@@ -301,11 +302,12 @@ export function makerJob(type, n, inp, ctx) {
       ...(DESIGN_STEPS.includes(type) && Object.fromEntries(SETTING_SPECS[type].filter(({ f }) => f !== "model").map(({ f }) => [f, n.fields[f]]))),
       ...(type === "lipsync3d" && { mode: n.fields.mode, take: n.fields.take, strength: n.fields.strength, expression: n.fields.expression, blink: n.fields.blink, dialogue: n.fields.dialogue, cues: n.fields.cues }),
       ...(type === "animated" && { clip: n.fields.clip, duration: n.fields.duration, loop: n.fields.loop }),
+      ...(type === "trainnet" && { training: n.fields.training }),
       ...(type === "moveset" && { moves: n.fields.moves, take: n.fields.take, speed: n.fields.speed }),
       ports: Object.keys(files).filter((port) => files[port] && MAKER_PORTS.test(port)),
     },
     host: {
-      file: (port) => each(port, (url) => (port === "game" && /^\s*</.test(url) ? url : inline(url, port === "game"))),
+      file: (port) => each(port, (url) => (port === "network" ? url : port === "game" && /^\s*</.test(url) ? url : inline(url, port === "game"))),
       picture: async (port) => {
         const what = type === "game" ? "game picture" : "reference picture";
         const files = await each(port, (url) => inline(url));
@@ -322,6 +324,7 @@ export function makerJob(type, n, inp, ctx) {
       progress: (message) => ctx.progress?.(message),
       live: (info) => ctx.live?.(info),
       patchling: loadPatchling(ctx),
+      train: ctx.train ?? trainInWorkers,
       signal: ctx.signal,
     },
   };
@@ -677,6 +680,7 @@ const STEPS = {
   moveset: (n, inp, ctx) => runMaker("moveset", n, inp, ctx),
   /** A model builds an animated 3D model as code, or adds to a wired one, sees it, and improves it. */
   build3d: (n, inp, ctx) => runMaker("build3d", n, inp, ctx),
+  trainnet: (n, inp, ctx) => runMaker("trainnet", n, inp, ctx),
   /** A model edits keyframes for a GLB. Chromium checks the exported clip. */
   artdirector: (n, inp, ctx) => runMaker("artdirector", n, inp, ctx),
   spellforge: (n, inp, ctx) => runMaker("spellforge", n, inp, ctx),

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.42.0 (2027-01-02)
+
+### Added
+- **Train Network** (`trainnet`) trains a small neural network for a game: waves, flames, floors, creatures, heights. A chat model writes a program that makes examples, the step checks and improves it, and the network learns from 512 of them on your own computer in one to three minutes. The training costs nothing. Live progress shows real examples next to what the network draws.
+- Its `network` output goes into the new `trained`, `trained2`… inputs of Game. The Game model is told what the network shows, what can be chosen and how to call it, and a playtest that never uses it is a fault. The finished game runs the network offline.
+- It also gives a small live `preview` page, pictures of new samples, a `guide` and a `report` that says how close the network came to examples it never saw. Wire `network` into another Train Network step to change it.
+- `nanoodle/browser` has `networkPreview` for the preview in a card, and `trainerSource` for pages whose security policy allows no WebAssembly.
+
+### Changed
+- The loop page for other executors may compile WebAssembly (`'wasm-unsafe-eval'`), which Train Network needs. It still has no way to the network and runs no text as a script.
+
 ## 0.41.1 (2027-01-02)
 
 ### Fixed

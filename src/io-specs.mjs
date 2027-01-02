@@ -17,6 +17,7 @@ export const INPUT_SPECS = {
   skeleton: [{ f: "prompt", label: "Fitting notes", kind: "textarea", optional: true }],
   localskeleton: [{ f: "prompt", label: "Fitting notes", kind: "textarea", optional: true }],
   build3d: [{ f: "prompt", label: "3D model", kind: "textarea" }],
+  trainnet: [{ f: "prompt", label: "What should it learn?", kind: "textarea" }],
   artdirector: [{ f: "prompt", label: "Design brief", kind: "textarea" }],
   facerig: [{ f: "prompt", label: "Face notes", kind: "textarea", optional: true }],
   animated: [{ f: "prompt", label: "How should it move?", kind: "textarea" }],
@@ -82,6 +83,8 @@ const SCENE_SETTINGS = [
 
 // The Game input name and the one step that produces its recipe.
 export const GAME_NETWORKS = { collision: "collisionnet", effects: "effectsnet", steering: "steeringnet", voice: "voicenet" };
+/** A game's own networks from Train Network: trained, trained2, … */
+export const TRAINED_PORT_RE = /^trained\d*$/, TRAINED_MAX = 4;
 export const GAME_NETWORK_STEPS = Object.values(GAME_NETWORKS);
 export const ASSET_STEPS = ["spellforge", "livingworlds"];
 const SEED = { f: "seed", label: "Seed", kind: "number", min: 0, max: 9999, def: "1" };
@@ -133,6 +136,7 @@ export const SETTING_SPECS = {
     { f: "speed", label: "Playback speed", kind: "number", min: 0.25, max: 3, def: "1" },
   ],
   build3d: CRAFT_SETTINGS,
+  trainnet: [...CRAFT_SETTINGS, { f: "training", label: "Training", kind: "select", options: ["quick", "normal", "long"], def: "normal" }],
   artdirector: [
     CRAFT_SETTINGS[0],
     { f: "target", label: "Design for", kind: "select", options: ASSET_STEPS, def: "spellforge" },

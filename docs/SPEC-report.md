@@ -106,7 +106,7 @@ These keys appear only when there is something in them:
 
 Other keys may be added. Ignore the ones you do not know.
 
-Every Game Network (`collisionnet`, `effectsnet`, `steeringnet` or `voicenet`) has one `network` output of type `text`. Its value is a compact JSON string in `outputs`. `--save-step` saves the recipe as JSON.
+Every Game Network (`collisionnet`, `effectsnet`, `steeringnet` or `voicenet`) has one `network` output of type `text`. Its value is a compact JSON string in `outputs`. `--save-step` saves the recipe as JSON. The `network` of `trainnet` is text in JSON too, about 120,000 characters with the trained weights. Its `preview` is an HTML page.
 
 ### A step in `nodes`
 
@@ -141,6 +141,7 @@ A step can return more than its main output, and all of it was paid for. So ever
 | `livingworlds` | `image`, `sheet`, `map`, `plan`, `report` |
 | `facerig` | `image`, `sheet`, `controls`, `report` |
 | `lipsync3d` | `image`, `sheet`, `controls`, `report`, plus `audio` and `cues` in recording mode |
+| `trainnet` | `preview`, `image`, `sheet`, `guide`, `report` |
 | `build3d`, `animated`, `skeleton`, `localskeleton`, `moveset` | `image`, `sheet`, `report` |
 | `dupload` | `text`. A PDF has none. |
 | `split` | its other [names](SPEC-format.md#split-text), also those with an empty text |
@@ -150,7 +151,7 @@ A step can return more than its main output, and all of it was paid for. So ever
 - A port that only repeats something is left out: `images`, whose pictures are listed one by one, the `yes` and `no` of `decide`, and the `image` of `decide` in the other modes, which is a picture it was asked about.
 - The `network` output of a [Game network](SPEC-engine.md#game-networks) is JSON text. `--save-step` writes a `.json` file.
 - `plan` and the `map` of Living Worlds are JSON text. `--save-step` saves them as `.json` files, including the main plan of Art Director. The `map` of Game remains a picture.
-- `layout`, `layers`, `assets` and `decision` are text in JSON. In `extraOutputs` they are the text itself. From `--save-step` they are `.json` files. The `text` of `model3d` and `dupload`, the `report` of `game`, `draw2d` and `build3d`, and all results of `split`, whatever they are called, are `.txt` files.
+- `layout`, `layers`, `assets` and `decision` are text in JSON. In `extraOutputs` they are the text itself. From `--save-step` they are `.json` files. The `text` of `model3d` and `dupload`, the `report` of `game`, `draw2d`, `build3d` and `trainnet`, the `guide` of `trainnet`, and all results of `split`, whatever they are called, are `.txt` files.
 - `assets` lists all companion files with their links, also those without a port of their own. The links can be signed, so keep the report private.
 - An empty port is not listed, except for `split`. The main output of an optional upload that was left out is empty text, and there is no file.
 - A result beside the main one counts like any other. When it cannot be saved it is `null`, its link is in `errors`, and the run ends with `output-save-failed`.
@@ -575,3 +576,4 @@ This is the only list. Anything else that differs is a bug.
 | Extra commands | `init` writes a starter workflow | none | `load` counts steps and lists problems |
 | Names in the library | `costUsd` | `cost_usd` | `cost_usd` |
 | Runs in a browser | yes, `nanoodle/browser` | no | no |
+| `trainnet`, and the `trained` inputs of `game` | yes | no. The step type is unknown | no. The step type is unknown |

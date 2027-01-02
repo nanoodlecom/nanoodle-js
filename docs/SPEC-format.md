@@ -274,10 +274,11 @@ These call NanoGPT and can cost money. Except for `model3d`, `cleanvoice`, `spli
 | Type | Title | Input ports | Output ports | Fields | Needs |
 | --- | --- | --- | --- | --- | --- |
 | `llm` | LLM | img1…, audio, video, document | text | model, prompt, system, temperature, maxTokens, format, reasoningEffort, showThinking | prompt |
-| `game` | Game | image, image2…, mesh, mesh2…, vid1, vid2…, audio, game, collision, effects, steering, voice | game, image, map, cast, report | model, prompt, rounds, reasoningEffort, game | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
+| `game` | Game | image, image2…, mesh, mesh2…, vid1, vid2…, trained, trained2…, audio, game, collision, effects, steering, voice | game, image, map, cast, report | model, prompt, rounds, reasoningEffort, game | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `draw2d` | Draw 2D | image, image2…, drawing | image, sheet, layout, report | model, prompt, rounds, reasoningEffort | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `skeleton` | Skeleton | mesh | model, image, sheet, report | model, prompt | mesh, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `build3d` | Build 3D | image, image2…, mesh | model, image, sheet, report | model, prompt, rounds, reasoningEffort | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
+| `trainnet` | Train Network | image, image2…, network | network, preview, image, sheet, guide, report | model, prompt, rounds, reasoningEffort, training | prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `facerig` | Face Rig | mesh | model, image, sheet, controls, report | model, prompt, reasoningEffort | mesh (GLB), [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `animated` | Animated | mesh, image, image2… | model, image, sheet, report | model, prompt, clip, duration, loop, rounds, reasoningEffort | mesh (GLB), prompt, [Chromium](SPEC-engine.md#programs-that-local-steps-need) |
 | `artdirector` | Art Director | — | plan | model, prompt, target, plan | prompt, Chromium in Python and Rust |
