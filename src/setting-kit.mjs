@@ -2,7 +2,7 @@
  * What a step can take on a wire into a setting: the choices and ranges of the controls that the editor shows for its
  * model, read from the catalog row. wired-settings.mjs fits the text of a wire to them.
  */
-import { catalogFormat, trackModes, wordList } from "./audio-params.mjs";
+import { catalogFormat, speechSpeed, trackModes, wordList } from "./audio-params.mjs";
 import { catItem, MODEL_KINDS, modelId, modelOpts } from "./catalog.mjs";
 import { rowOptions } from "./image-options.mjs";
 import { SOUND_EFFECT_RE, TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
@@ -75,7 +75,7 @@ function soundSettings(node, row, catalog) {
     return out;
   }
   const hasLength = sp.min_duration != null && sp.max_duration != null, length = { min: sp.min_duration, max: sp.max_duration, time: true };
-  const format = catalogFormat(sp), types = list(format?.values ?? SOUND_TYPES);
+  const format = catalogFormat(sp, node.type), types = list(format?.values ?? SOUND_TYPES);
   if (node.type === "music") {
     if (hasLength) add("duration", "Duration (sec)", length);
     const rule = sampleRule(node, row), most = Number.isFinite(rule?.max) ? rule.max : rule?.def;
@@ -90,7 +90,7 @@ function soundSettings(node, row, catalog) {
       const def = String(sp.language.default ?? languages.find((v) => /^auto$/i.test(v)) ?? "");
       add("language", "Language", { options: (languages.includes(def) ? languages : [def, ...languages]).map((v) => [v, v || "Auto"]) });
     }
-    add("speed", "Speed", { min: 0.25, max: 2 });
+    add("speed", "Speed", speechSpeed(sp) ?? { min: 0.25, max: 2 });
     add("response_format", "Format", types);
   } else {
     if (hasLength && row.pricing?.per_second > 0) add("duration", "Duration (sec)", length);

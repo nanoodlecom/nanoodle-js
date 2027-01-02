@@ -3,7 +3,7 @@ import { imageModelOpts } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { airParams } from "./air.mjs";
-import { audioParams, filledText, remixTrack } from "./audio-params.mjs";
+import { audioParams, checkSpeechInstructions, filledText, needsSpeechOptions, remixTrack } from "./audio-params.mjs";
 import { catItem, chatModelCan, modelId as mdl, modelOpts, model3dInputMods, model3dReturns, MODEL3D_IMAGE_DEFAULT, takesNoPrompt } from "./catalog.mjs";
 import { loraParams } from "./lora.mjs";
 import { checkJsonSettings, glbSetting, meshFor, placePictures, planPictures, settingsInUse, unopenedMesh } from "./model3d-request.mjs";
@@ -833,14 +833,17 @@ const STEPS = {
 
   async tts(n, inp, ctx) {
     const override = speechOverride(n), text = override ?? promptOf(n, inp);
-    const params = await withVoiceSample(n, inp.audio, soundParams(n, ctx), {
-      ...mediaOpts(ctx), catalog: ctx?.catalog, trim: ctx.trimAudio,
+    const held = catItem(ctx.catalog, "audio", mdl(n));
+    const row = !held && ctx.findRow && (text.length > SHORTEST_SPEECH || needsSpeechOptions(n)) ? await ctx.findRow() : held;
+    if (row && !held) checkSpeechInstructions(n.fields, row);
+    const catalog = { audio: row ? [row] : [] };
+    const params = await withVoiceSample(n, inp.audio, ownSettings(n, ctx, audioParams(n, row)), {
+      ...mediaOpts(ctx), catalog, trim: ctx.trimAudio,
       onCut: () => noteChanged(ctx, "audio-trimmed", "only the first 30 s of the voice sample were used: that is enough to copy a voice"),
     });
     if (override) delete params.input; // otherwise the full override replaces every part
     const speak = (part, hooks) => ctx.audio(mdl(n), part, params, hooks);
-    const row = ctx.findRow && text.length > SHORTEST_SPEECH ? await ctx.findRow() : catItem(ctx.catalog, "audio", mdl(n));
-    const texts = textsToSpeak(n, text, { catalog: { audio: row ? [row] : [] }, learned: ctx.promptCaps }, override);
+    const texts = textsToSpeak(n, text, { catalog, learned: ctx.promptCaps }, override);
     if (texts && texts.length < 2) return { audio: await speak(texts[0] ?? text) };
     return { audio: await speakInParts(texts, {
       name: [mdl(n), params], row, speak, run: ctx.inParts, signal: ctx.signal,

@@ -6,7 +6,7 @@ import { checkGameWires, faceSettings, lipSettings } from "./face/settings.mjs";
 import { animationSettings } from "./animation-settings.mjs";
 import { airParams } from "./air.mjs";
 import { LONGEST_MIX, MIX_TOO_LONG, NO_SOUND, startOf } from "./audio-mix.mjs";
-import { extraParams, remixTrack } from "./audio-params.mjs";
+import { checkSpeechInstructions, extraParams, remixTrack } from "./audio-params.mjs";
 import { catItem, chatModelCan, model3dInputMods, modelId, modelOpts, MODEL3D_IMAGE_DEFAULT, takesNoPrompt } from "./catalog.mjs";
 import { cleanVoiceSource } from "./cleanvoice.mjs";
 import { checkCompareValue, compareText } from "./compare.mjs";
@@ -291,13 +291,15 @@ export function checkRequirements(type, node, { ports, lists = new Map(), media 
   if (type === "music" && known("model")) checkMusicFiles(node, { has, known, link: (port) => requiredLink(port) ?? textKind(media.get(port)), catalog });
   if (type !== "model3d" || known("model")) checkMeshes({ type, name: node.name }, modelId({ type, fields: f }), { ports: ports.keys(), meshes, link: requiredLink, catalog });
   if (type === "tts" && known("model")) {
+    const model = modelId(node), row = catItem(catalog, "audio", model);
     if (known("extraJson")) {
       const text = spoken ?? (known("prompt") ? f.prompt : null), override = speechOverride({ ...node, type });
       if (override === null) throw new NanoodleError(BAD_SPEECH_INPUT, { code: "invalid-setting" });
       const texts = plannedSpeech({ ...node, type }, String(text ?? ""), catalog, promptCaps, override);
-      checkSpeechTexts(texts, catItem(catalog, "audio", modelId(node)));
+      checkSpeechTexts(texts, row);
+      checkSpeechInstructions(known("instructions") ? f : { extraJson: f.extraJson }, row);
     }
-    const model = modelId(node), hosted = hostPort && has("audio") && sampleKey(model, catItem(catalog, "audio", model))?.link;
+    const hosted = hostPort && has("audio") && sampleKey(model, row)?.link;
     checkVoiceSample(model, { wired: has("audio"), link: hosted ? requiredLink("audio") : link("audio"), fields: known("extraJson") ? f : undefined, catalog });
   }
   if (type === "composite" && countPictures(count(EDIT_IMG_RE), lists).likely < 2) throw missing("Connect at least two pictures.");

@@ -9,7 +9,7 @@ import { dataUrlBytes, isDataUrl, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { MOST_PARTS } from "./paid-parts.mjs";
 import { broughtTo, sureText } from "./planned-settings.mjs";
 import { statedSeconds } from "./sound-length.mjs";
-import { BAD_SPEECH_INPUT, checkSpeechTexts, HAN_TOO_WIDE, speechOverride, textsToSpeak } from "./speech-parts.mjs";
+import { BAD_SPEECH_INPUT, BYTE_TOO_WIDE, checkSpeechTexts, HAN_TOO_WIDE, speechOverride, takesSpeechInput, textsToSpeak, utf8Speech } from "./speech-parts.mjs";
 import { QWEN_ASR } from "./transcript.mjs";
 import { isUnset } from "./unset.mjs";
 
@@ -22,16 +22,28 @@ export const knownText = (node, graph, port) => broughtTo(port, wiresInto(graph,
   return sureText(source, from?.port, source?.fields ?? {}, wiresInto(graph, from?.node).length > 0);
 });
 
+// Internal single-request quotes can measure a large synthetic prompt once,
+// without allocating that many letters. A workflow's JSON cannot mint one.
+const measuredSpeech = new WeakSet();
+export function speechMeasure(length) {
+  if (!Number.isSafeInteger(length) || length < 0) throw new RangeError("Speech length must be a nonnegative safe integer.");
+  const marker = Object.freeze({ length });
+  measuredSpeech.add(marker);
+  return marker;
+}
+
 /** The texts that a Speech step sends, or a note when the step cannot run. */
 export function spokenTexts(node, row, graph) {
+  if (measuredSpeech.has(node.fields?.prompt)) return { texts: [], measured: node.fields.prompt.length, extraJson: node.fields.extraJson };
   const held = knownText(node, graph, "prompt"), text = held === null ? node.fields?.prompt : held; // null: the step's own text
   const wired = knownText(node, graph, "extraJson");
-  if (wired === undefined) return { texts: [], unknown: true };
+  if (wired === undefined && takesSpeechInput(node)) return { texts: [], unknown: true };
   const step = wired === null ? node : { ...node, fields: { ...node.fields, extraJson: wired } };
   const override = speechOverride(step);
   if (override === null) return { note: BAD_SPEECH_INPUT };
   const texts = textsToSpeak(step, String(text ?? ""), { catalog: { audio: [row] } }, override);
-  return texts ? { texts, override } : { note: HAN_TOO_WIDE };
+  if (!texts) return { note: utf8Speech(row) ? BYTE_TOO_WIDE : HAN_TOO_WIDE };
+  return { texts, override, extraJson: step.fields?.extraJson, unknown: !override && held === undefined };
 }
 
 /** The step behind the first of these ports that has a wire. */
