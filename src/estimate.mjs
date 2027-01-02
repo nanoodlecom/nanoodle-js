@@ -52,6 +52,7 @@ import { model3dViews, settingsInUse, SINGLE_PICTURE_KEYS } from "./model3d-requ
 import { CLEANVOICE_DEFAULT_MODEL } from "./cleanvoice.mjs";
 import { songSeconds, SONG_SPLITTER, videoSoundSeconds, VIDEO_SOUND_MODEL } from "./linked-sound.mjs";
 import { knownText, lengthOf, partsNote, recordingParts, spokenTexts, stepBefore } from "./parts-forecast.mjs";
+import { hanWeighted, speechLength } from "./speech-parts.mjs";
 import { imageModelOpts, optionCost, rowOptions } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
 import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CRAFT_EFFORT, LORA_PRICED_RE, QUALITY_PRICED_RE, SONG_COUNT_RE } from "./model-rules.mjs";
@@ -1414,7 +1415,7 @@ function imageStepUsd(node, m, graph, size) {
 // One node's USD/run from its chosen model + settings. `catItem` is the raw
 // catalog entry for node.fields.model (null → unpriceable). `graph` is needed
 // only to detect wired reference-image ports (video ref tier).
-function nodeUnitUsd(node, catItem, graph) {
+function nodeUnitUsd(node, catItem, graph, speechPart) {
   const kind = MODEL_KINDS[node.type]; if (!kind) return null;
   const id = pricedModelId(node); if (!id) return null;
   const m = catItem; if (!m) return null;
@@ -1707,8 +1708,24 @@ function nodeUnitUsd(node, catItem, graph) {
     if (node.type === "transcribe" || node.type === "cleanvoice") {
       // The provider bills the recording, whose length only the step before may state.
       const { seconds, known, count = 1 } = node.type === "transcribe" ? recordingParts(node, m, graph) : sourceSeconds(node, graph, "audio", "video");
-      const u = audioUnitUsd(pricing, undefined, seconds == null ? null : seconds / count, seconds != null); // of one part
-      if (!known && quietly(() => audioUnitUsd(pricing, undefined, FAR_SECONDS, true)) !== u) guess("the price follows the length of the recording, which is not known");
+      if (!count) return null;
+      // Only explicit transcription rules turn a per-minute rate into a
+      // per-second quote. The final charge still comes from the response.
+      const stt = node.type === "transcribe" && pricing;
+      const whole = stt && (pricing.reservation === "ceil(verified_input_audio_seconds)" ||
+        (pricing.rounding === "ceil" && pricing.billing_increment_seconds === 1));
+      const timed = whole || (stt && pricing.rounding === "proportional");
+      const rate = timed ? _num(pricing.per_second) ?? (_num(pricing.per_minute) ?? NaN) / 60 : null;
+      const price = (duration) => {
+        if (!Number.isFinite(rate)) return audioUnitUsd(pricing, undefined, duration, duration != null);
+        const length = duration ?? EST.audioSeconds;
+        const billed = Math.min(_num(pricing.maximum_billable_seconds) ?? Infinity,
+          Math.max(_num(pricing.minimum_billable_seconds) ?? 0, whole ? Math.ceil(length) : length));
+        return Math.max(rate * billed, _num(pricing.minimum) ?? 0);
+      };
+      const u = price(seconds == null ? null : seconds / count);
+      if (whole && count > 1) guess("each part is billed separately and the cuts can move");
+      if (!known && quietly(() => price(FAR_SECONDS)) !== u) guess("the price follows the length of the recording, which is not known");
       return (u != null && isFinite(u)) ? count * u * sampleCount(pricing, m, null) : null;
     }
     if (node.type === "splitsong" || node.type === "videosound") {
@@ -1717,13 +1734,19 @@ function nodeUnitUsd(node, catItem, graph) {
       if (!known) guess("the price follows the length of what is wired, which is not known");
       return audioUnitUsd(pricing, undefined, billed, true);
     }
-    const texts = spokenTexts(node, m, graph);
-    if (texts.length > 1) {
-      const alone = { ...graph, links: graph.links.filter((l) => l.to?.node !== node.id || l.to.port !== "prompt") };
-      const each = texts.map((prompt) => nodeUnitUsd({ ...node, fields: { ...f, prompt } }, m, alone));
-      return each.includes(null) ? null : each.reduce((sum, usd) => sum + usd, 0);
+    let chars = (f.prompt || "").length || EST.ttsChars, pricedInput = false;
+    if (node.type === "tts") {
+      // Price each request once. Re-reading the original input here would
+      // split a long override all over again for each of its parts.
+      const speech = speechPart ?? spokenTexts(node, m, graph);
+      if (speech.note) return null;
+      if (speech.texts.length > 1) {
+        const each = speech.texts.map((part) => nodeUnitUsd(node, m, graph, { texts: [part], override: speech.override }));
+        return each.includes(null) ? null : each.reduce((sum, usd) => sum + usd, 0);
+      }
+      pricedInput = !!speech.override;
+      if (speechPart || pricedInput || speech.unknown || hanWeighted(m)) chars = speechLength(speech.texts[0] || "", m) || EST.ttsChars;
     }
-    const chars = (f.prompt || "").length || EST.ttsChars;
     // extraJson goes out last, over the step's own settings (audioParams), and the
     // runner then drops every song-count key from a Music or Remix request.
     let own = {}, sent = null;
@@ -1810,7 +1833,7 @@ function nodeUnitUsd(node, catItem, graph) {
     // before sending (client.audio), so they cannot change the price.
     const dropped = AUDIO_PROMPT_MODEL_RE.test(id) ? ["input"] : AUDIO_STYLE_MODEL_RE.test(id) ? ["input", "prompt"] : [];
     freeFormGuesses(sent, "extraJson", {
-      model: id, countParam: multiplierParam(raw), handled: new Set(["duration", ...dropped]), lengthMatters,
+      model: id, countParam: multiplierParam(raw), handled: new Set(["duration", ...dropped, ...(pricedInput ? ["input"] : [])]), lengthMatters,
       textMatters: quietly(() => audioUnitUsd(raw, chars, null)) !== quietly(() => audioUnitUsd(raw, (chars || 0) * 10 + 1000, null)),
     });
     // One track — the sent song count is clamped to 1 at run — but per-sample models bill each sample.

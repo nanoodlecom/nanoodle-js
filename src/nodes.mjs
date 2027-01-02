@@ -34,7 +34,7 @@ import { SONG_SPLITTER, splitSong, videoSound, VIDEO_SOUND_MODEL } from "./linke
 import { withFittedSounds } from "./fitted-sound.mjs";
 import { checkSoundLength } from "./sound-limit.mjs";
 import { SHORTEST_SPEECH } from "./prompt-caps.mjs";
-import { speakInParts, textsToSpeak } from "./speech-parts.mjs";
+import { speakInParts, speechOverride, textsToSpeak } from "./speech-parts.mjs";
 import { runEndpoint } from "./endpoint.mjs";
 import { checkDocumentFits, documentText, documentTooMuch, withDocument } from "./documents.mjs";
 import { splitText } from "./split-text.mjs";
@@ -47,7 +47,7 @@ import { orPlain, ownSides, plainQr } from "./qr-code.mjs";
 import { takesList } from "./picture-lists.mjs";
 import { firstOfEach, picturesAsked } from "./picture-sets.mjs";
 import { textureRecipe } from "./texture-recipe.mjs";
-import { transcriptFields, transcriptSource, transcriptText } from "./transcript.mjs";
+import { QWEN_ASR, transcriptFields, transcriptLanguage, transcriptSource, transcriptText } from "./transcript.mjs";
 import { jobOptions, soundJobOpts, videoJobRow } from "./video-jobs.mjs";
 import { portName, shotsForPrompt, soundKey, videoEntry, videoFilled, videoJobOpts, videoWires, withShotSecs, withVideoWires } from "./video-reference.mjs";
 import { withVoiceSample } from "./voice-sample.mjs";
@@ -832,17 +832,18 @@ const STEPS = {
   },
 
   async tts(n, inp, ctx) {
-    const text = promptOf(n, inp);
+    const override = speechOverride(n), text = override ?? promptOf(n, inp);
     const params = await withVoiceSample(n, inp.audio, soundParams(n, ctx), {
       ...mediaOpts(ctx), catalog: ctx?.catalog, trim: ctx.trimAudio,
       onCut: () => noteChanged(ctx, "audio-trimmed", "only the first 30 s of the voice sample were used: that is enough to copy a voice"),
     });
+    if (override) delete params.input; // otherwise the full override replaces every part
     const speak = (part, hooks) => ctx.audio(mdl(n), part, params, hooks);
     const row = ctx.findRow && text.length > SHORTEST_SPEECH ? await ctx.findRow() : catItem(ctx.catalog, "audio", mdl(n));
-    const texts = textsToSpeak(n, text, { catalog: { audio: row ? [row] : [] }, learned: ctx.promptCaps });
-    if (texts.length < 2) return { audio: await speak(text) };
+    const texts = textsToSpeak(n, text, { catalog: { audio: row ? [row] : [] }, learned: ctx.promptCaps }, override);
+    if (texts && texts.length < 2) return { audio: await speak(texts[0] ?? text) };
     return { audio: await speakInParts(texts, {
-      name: [mdl(n), params], speak, run: ctx.inParts, signal: ctx.signal,
+      name: [mdl(n), params], row, speak, run: ctx.inParts, signal: ctx.signal,
       open: ctx.openFile ?? ((link) => ctx.fetchMedia(link).catch(() => null)),
       progress: (message) => ctx.progress?.(message), note: (message) => noteChanged(ctx, "text-cut", message),
     }) };
@@ -858,9 +859,9 @@ const STEPS = {
 
   async transcribe(n, inp, ctx) {
     const { url, language, output } = n.fields;
-    const model = catItem(ctx?.catalog, "audio", mdl(n));
-    const answer = await ctx.transcribe(mdl(n), transcriptSource(inp.audio, url), String(language ?? "").trim() || "auto",
-      { fields: transcriptFields(output, model), link: model?.supported_parameters?.supports_remote_url !== false });
+    const id = mdl(n), model = catItem(ctx?.catalog, "audio", id);
+    const answer = await ctx.transcribe(id, transcriptSource(inp.audio, url), transcriptLanguage(id, language),
+      { fields: transcriptFields(output, model, id), link: id !== QWEN_ASR && model?.supported_parameters?.supports_remote_url !== false });
     const { text, missing } = transcriptText(answer, output);
     if (missing) noteChanged(ctx, "output-missing", `the model sent no ${missing}, so this is the plain text`);
     return { text };
@@ -949,7 +950,7 @@ export const RUNNERS = Object.fromEntries(Object.entries(STEPS).map(([type, run]
   // A job that is only picked up was checked when it was sent, and a page that was opened again has no more than its id.
   if (type === "model3d" && ctx?.resume) return run(n, inp, ctx);
   const hosted = ctx?.hostMedia ? new Set() : null;
-  checkRequirements(type, n, { ports: deliveredPorts(inp), hostPort: hosted && ((port) => hosted.add(port)), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, textWired: ctx?.textWired, taken: ctx?.taken, sources: ctx?.sources });
+  checkRequirements(type, n, { ports: deliveredPorts(inp), hostPort: hosted && ((port) => hosted.add(port)), lists: deliveredLists(inp), link: (port) => linkKind(inp[port]), meshes: ctx?.heldMeshes, catalog: ctx?.catalog, promptCaps: ctx?.promptCaps, textWired: ctx?.textWired, taken: ctx?.taken, sources: ctx?.sources });
   if (hosted?.size) {
     // Other consumers and the result keep the original media. A link may be valid for this one call only.
     inp = { ...inp };

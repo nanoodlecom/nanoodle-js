@@ -10,12 +10,13 @@ import { isNode } from "./http.mjs";
 import { dataUrlBytes, isDataUrl, sniffMime, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { mark, MOST_PARTS } from "./paid-parts.mjs";
 import { parseWav, statedSeconds } from "./sound-length.mjs";
+import { QWEN_ASR } from "./transcript.mjs";
 
 /** Models that were tried with Opus in an OGG file and read it. */
 const READS_OGG = /^(?:nvidia\/parakeet-tdt|gemini-transcribe-1$|voxtral-mini-transcribe|qwen\/qwen3-asr-|elevenlabs\/scribe-v3$|Whisper-Large-V3$|whisper-1$|microsoft\/mai-transcribe-2\.5$)/;
 /** These refuse a kind of file that their catalog row does not list. */
 const ONLY_LISTED = /^(?:meta\/muse-voice-transcribe|qwen\/qwen3-asr-|voxtral-)/;
-/** A smaller file plays for less time than any model's limit. */
+/** The usual threshold for probing duration. Qwen Audio 4 ASR checks even short files. */
 const MEASURED_BYTES = 400000;
 const OGG_SECONDS = 15 * 60, WAV_SECONDS = 110;
 /** The most time that a cut may move to where it is quiet, half of it to either side. */
@@ -39,16 +40,48 @@ export function soundType(bytes, type = "") {
 
 const longest = (row) => +row?.supported_parameters?.max_duration_seconds || Infinity;
 
+// The ASR upload has a fixed model, language, file name and optional JSON format.
+// 1 KiB covers those fields and the multipart boundaries. The normal 3.5 MiB
+// file limit also leaves room below the provider's 4 MiB request limit.
+function qwenLimits(row) {
+  const sp = row?.supported_parameters ?? {};
+  const mib = (value) => value > 0 ? Math.floor(value * 1024 * 1024) : Infinity;
+  const bytes = Math.min(TRANSCRIBE_MAX_BYTES, mib(sp.max_file_size_mb), mib(sp.max_request_body_mb) - 1024);
+  const min = Math.max(1, +sp.min_duration_seconds || 0), max = Math.min(300, longest(row));
+  const part = Math.min(max, WAV_SECONDS, Math.floor((bytes - 44) / 2) / SPEECH_RATE);
+  return { min, max, bytes, part };
+}
+
+/** Check both a planned split and the actual WAV made by the decoder. */
+function checkQwenDuration(row, seconds, partSeconds) {
+  const { min, part } = qwenLimits(row);
+  if (seconds < min) throw new NanoodleError(`Qwen Audio 4 ASR needs at least ${min} second${min === 1 ? "" : "s"} of audio.`, { code: "unsupported-model-input" });
+  if (partSeconds != null && (partSeconds < min || partSeconds > part)) {
+    throw new NanoodleError("Qwen Audio 4 ASR cannot fit this recording into its upload limits. Trim the audio or choose another model.", { code: "unsupported-model-input" });
+  }
+}
+
 /** How a recording of so many seconds goes out: { count, length of each, give, ogg }. */
 export function partsOf(seconds, { model, row, ogg }) {
   ogg &&= READS_OGG.test(model);
-  const most = Math.min(ogg ? OGG_SECONDS : WAV_SECONDS, longest(row)), give = seconds > most ? Math.min(GIVE_SECONDS, most / 10) : 0;
-  const count = give ? Math.ceil(seconds / (most - give) - 1e-9) : 1;
-  return { count, length: seconds / count, give, ogg };
+  const limits = model === QWEN_ASR && qwenLimits(row);
+  const most = limits ? limits.part : Math.min(ogg ? OGG_SECONDS : WAV_SECONDS, longest(row));
+  let give = seconds > most && most > 0 ? Math.min(GIVE_SECONDS, most / 10) : 0;
+  let count = give ? Math.ceil(seconds / (most - give) - 1e-9) : 1;
+  // A short final part would be refused. Keep both sides of each cut in range.
+  if (limits) count = Math.max(1, Math.min(count, Math.floor(seconds / limits.min)));
+  const length = seconds / count;
+  if (limits) give = Math.max(0, Math.min(give, most - length, length - limits.min));
+  return { count, length, give, ogg };
 }
 
 /** Can this file not go out as it is? `seconds` is null when nobody knows it. */
-export function goesInParts({ model, row, type, bytes, seconds }) {
+export function goesInParts({ model, row, type, bytes, seconds, data }) {
+  if (model === QWEN_ASR) {
+    const limits = qwenLimits(row);
+    // Even a small file can be long. Trust the WAV codec in the bytes over a file name or MIME type.
+    return bytes > limits.bytes || seconds > limits.max || (!!data && !(sniffMime(data) === "audio/wav" && parseWav(data, { pcmOnly: true })));
+  }
   const kind = kindOf(type), listed = row?.supported_parameters?.supported_formats;
   const unread = kind && ONLY_LISTED.test(model) && listed?.length > 0 && !listed.includes(kind);
   return bytes > TRANSCRIBE_MAX_BYTES || seconds > longest(row) || !!unread;
@@ -64,12 +97,22 @@ export function checkCount({ count }, seconds) {
     { code: "unsupported-model-input" });
 }
 
-/** The same for a file that the graph holds. Without `seconds`, as far as its bytes tell how long it plays. */
+/** How the held sound goes out, also used to estimate the number of requests. */
+export function recordingPlan(file) {
+  const { seconds, model, row } = file;
+  const plan = goesInParts(file) ? partsOf(seconds, { model, row, ogg: true }) : null;
+  if (model === QWEN_ASR) checkQwenDuration(row, seconds, plan?.length);
+  return plan;
+}
+
+/** Refuse an impossible split before the first paid step. */
 export function checkHeldRecording(url, { model, row, seconds }) {
-  if (!isDataUrl(url) || url.length <= TRANSCRIBE_MAX_BYTES) return;
+  if (!isDataUrl(url) || (model !== QWEN_ASR && url.length <= TRANSCRIBE_MAX_BYTES)) return;
   const { bytes } = dataUrlBytes(url);
-  seconds ||= statedSeconds(bytes) ?? 0;
-  if (goesInParts({ model, row, bytes: bytes.length, seconds })) checkCount(partsOf(seconds, { model, row, ogg: true }), seconds);
+  seconds ||= statedSeconds(bytes);
+  if (seconds == null) return; // the decoder checks before the first request
+  const plan = recordingPlan({ model, row, bytes: bytes.length, seconds, data: bytes });
+  if (plan) checkCount(plan, seconds);
 }
 
 /** The middle of the quietest third of a second. Of several that are as quiet, the one nearest to the middle of the samples. */
@@ -165,22 +208,29 @@ const withFolder = (work) => (isNode() ? withTemp(work) : work(null));
  */
 export async function transcribeInParts({ bytes, type, url = "" }, { model, row, fields, ask, run, progress, signal }) {
   const measured = bytes.length > TRANSCRIBE_MAX_BYTES || (bytes.length > MEASURED_BYTES && longest(row) < Infinity);
-  const seconds = measured ? await soundSeconds(bytes, url, signal) : null;
-  if (!goesInParts({ model, row, type, bytes: bytes.length, seconds })) return null;
+  const seconds = model === QWEN_ASR ? statedSeconds(bytes) : measured ? await soundSeconds(bytes, url, signal) : null;
+  if (model === QWEN_ASR && seconds != null) checkQwenDuration(row, seconds);
+  if (!goesInParts({ model, row, type, bytes: bytes.length, seconds, data: bytes })) return null;
   return withFolder(async (dir) => {
     const sound = await openRecording(bytes, url, dir, signal);
     try {
       const plan = partsOf(sound.seconds, { model, row, ogg: READS_OGG.test(model) && await writesOgg(dir, signal) });
+      if (model === QWEN_ASR) checkQwenDuration(row, sound.seconds, plan.length);
       checkCount(plan, sound.seconds);
       const all = Math.round(sound.seconds * SPEECH_RATE);
       // Always the same place, so a part can be made again.
       const cut = async (i) => {
         if (i <= 0 || i >= plan.count) return i <= 0 ? 0 : all;
         const from = Math.round((i * plan.length - plan.give / 2) * SPEECH_RATE);
+        if (!plan.give) return from;
         return from + quietPlace(await sound.read(from, Math.round(plan.give * SPEECH_RATE)), SPEECH_RATE);
       };
       const make = async (i, start, end) => {
         const samples = await sound.read(start, end - start), wav = emptyWav(samples.length, 1, SPEECH_RATE);
+        if (model === QWEN_ASR) {
+          const length = samples.length / SPEECH_RATE;
+          checkQwenDuration(row, length, length);
+        }
         wav.samples.set(samples);
         if (!plan.ogg) return { bytes: wav.bytes, type: "audio/wav" };
         const part = await writeInput(dir, `part${i + 1}`, wav.bytes), out = `${part}.ogg`;

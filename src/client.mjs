@@ -20,7 +20,7 @@ import { stringifyInOrder } from "./ordered-json.mjs";
 import { nameMask, ownMask } from "./own-mask.mjs";
 import { inParts, withPart } from "./paid-parts.mjs";
 import { firstLink, replyText } from "./reply.mjs";
-import { transcriptJob, transcriptText } from "./transcript.mjs";
+import { QWEN_ASR, transcriptJob, transcriptLanguage, transcriptText } from "./transcript.mjs";
 import { isUnset } from "./unset.mjs";
 import { jsNumber } from "./values.mjs";
 import { VERSION } from "./version.mjs";
@@ -758,17 +758,27 @@ export class NanoClient {
    */
   async transcription(model, source, fields = {}, { link = true, row, run = inParts, onProgress, ...io } = {}) {
     if (io.resume) return this._pollTranscription(io.resume, io);
+    // Direct library calls have no node preflight. Keep this upload to the fixed fields
+    // that fit beside the WAV, even when a caller supplies raw transcription options.
+    if (model === QWEN_ASR) {
+      link = false;
+      if (Object.keys(fields).some((key) => key !== "language" && key !== "response_format")
+          || (fields.response_format != null && fields.response_format !== "json")) {
+        throw new NanoodleError("Qwen Audio 4 ASR returns JSON without timestamps or speakers.", { code: "invalid-setting" });
+      }
+      fields = { language: transcriptLanguage(model, fields.language), ...(fields.response_format ? { response_format: "json" } : {}) };
+    }
     const body = { model, ...fields };
     // An answer that names a job has the transcript later.
     const whole = async (sent, own) => { const { answer, job } = await sent; return job ? this._pollTranscription(job, own) : answer; };
     const ask = (bytes, type, own) => whole(this._sendSound((read) => this._submit(TRANSCRIPTIONS, { body: soundForm(body, bytes, type) }, own, read, { startsJob: true }), fields, own), own);
     const upload = async ({ bytes, type, url }) => {
-      const listed = limitsMatter(model, bytes.length) ? await row?.() : null;
+      const listed = limitsMatter(model, bytes.length) ? await row?.() : model === QWEN_ASR ? await row?.({ cached: true }) : null;
       const parts = await transcribeInParts({ bytes, type, url }, {
         model, fields, row: listed, run, signal: io.signal, progress: onProgress,
         ask: (part, hooks) => (hooks.resume ? this._pollTranscription(hooks.resume, withPart(io, hooks)) : ask(part.bytes, part.type, withPart(io, hooks))),
       });
-      return parts ?? ask(bytes, type, io);
+      return parts ?? ask(bytes, model === QWEN_ASR ? "audio/wav" : type, io);
     };
     if (!link || !/^https:/i.test(source)) return upload(await this._soundFile(source, io));
     let sent;

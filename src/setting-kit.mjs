@@ -9,6 +9,7 @@ import { SOUND_EFFECT_RE, TEMPERATURE_LOCKED_RE } from "./model-rules.mjs";
 import { choicesOf, imageLists, imageSettings, rangeOf, rangeValues, sampleRule, temperatureRange, videoSettings } from "./model-settings.mjs";
 import { videoLoraOn } from "./price-tables.mjs";
 import { sourceShape } from "./source-shape.mjs";
+import { QWEN_ASR } from "./transcript.mjs";
 import { paramsOf, showWhenOK, videoJobRow } from "./video-jobs.mjs";
 import { videoEntry, videoMode } from "./video-reference.mjs";
 
@@ -135,6 +136,7 @@ export function settingKit({ type, fields }, catalog) {
   if (!kind) return { settings: () => LOCAL[type] ?? PIECE, entry: null };
   const model = modelId({ fields }), row = catItem(catalog, kind, model);
   if (type === "llm") return { settings: () => chatControls(model, row), entry: null };
+  if (type === "transcribe" && model === QWEN_ASR) return { settings: () => [{ port: "language", label: "language", ...list(["auto"]) }], entry: null };
   if (!row) return null;
   if (kind === "audio") return { settings: (own) => soundSettings({ type, fields: own }, row, catalog), entry: null };
   const video = kind === "video", entry = video ? videoEntry(catalog, model) : { params: rowOptions(row), defaults: {}, pricing: row.pricing || {} };

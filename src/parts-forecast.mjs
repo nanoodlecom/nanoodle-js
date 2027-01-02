@@ -4,12 +4,13 @@
  */
 import { modelId } from "./catalog.mjs";
 import { cutLength } from "./audio-ops.mjs";
-import { checkCount, goesInParts, partsOf, soundType } from "./long-recording.mjs";
+import { checkCount, recordingPlan, soundType } from "./long-recording.mjs";
 import { dataUrlBytes, isDataUrl, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { MOST_PARTS } from "./paid-parts.mjs";
 import { broughtTo, sureText } from "./planned-settings.mjs";
 import { statedSeconds } from "./sound-length.mjs";
-import { checkSpeechTexts, textsToSpeak } from "./speech-parts.mjs";
+import { BAD_SPEECH_INPUT, checkSpeechTexts, HAN_TOO_WIDE, speechOverride, textsToSpeak } from "./speech-parts.mjs";
+import { QWEN_ASR } from "./transcript.mjs";
 import { isUnset } from "./unset.mjs";
 
 const isCut = (source) => /^(?:trim|extractaudio)$/.test(source?.type);
@@ -21,10 +22,16 @@ export const knownText = (node, graph, port) => broughtTo(port, wiresInto(graph,
   return sureText(source, from?.port, source?.fields ?? {}, wiresInto(graph, from?.node).length > 0);
 });
 
-/** The texts that a Speech step sends, each of them a request. [] when nobody knows the text yet. */
+/** The texts that a Speech step sends, or a note when the step cannot run. */
 export function spokenTexts(node, row, graph) {
   const held = knownText(node, graph, "prompt"), text = held === null ? node.fields?.prompt : held; // null: the step's own text
-  return textsToSpeak(node, String(text ?? ""), { catalog: { audio: [row] } });
+  const wired = knownText(node, graph, "extraJson");
+  if (wired === undefined) return { texts: [], unknown: true };
+  const step = wired === null ? node : { ...node, fields: { ...node.fields, extraJson: wired } };
+  const override = speechOverride(step);
+  if (override === null) return { note: BAD_SPEECH_INPUT };
+  const texts = textsToSpeak(step, String(text ?? ""), { catalog: { audio: [row] } }, override);
+  return texts ? { texts, override } : { note: HAN_TOO_WIDE };
 }
 
 /** The step behind the first of these ports that has a wire. */
@@ -57,12 +64,19 @@ export function recordingParts(node, row, graph) {
   const source = stepBefore(node, graph, "audio"), length = lengthOf(source, graph), { seconds } = length, model = modelId(node);
   const { audio, url } = { url: node.fields?.url, ...source?.fields }, link = source ? audio : url, isFile = isDataUrl(audio);
   if (seconds == null) return { ...length, count: 1 };
-  const count = (type, bytes) => (goesInParts({ model, row, type, bytes, seconds }) ? partsOf(seconds, { model, row, ogg: true }).count : 1);
-  if (isCut(source)) return { ...length, count: count("", seconds * 32000) };
+  const count = (type, bytes, data) => {
+    try { return recordingPlan({ model, row, type, bytes, seconds, data })?.count ?? 1; }
+    catch (e) {
+      if (e.code === "unsupported-model-input") return 0; // an impossible upload has no price
+      throw e;
+    }
+  };
+  if (isCut(source)) return { ...length, count: count("", seconds * 32000 + (model === QWEN_ASR ? 44 : 0)) };
   if (isFile) {
     const { bytes, mime } = dataUrlBytes(audio);
-    return { ...length, count: count(soundType(bytes, mime), bytes.length) };
+    return { ...length, count: count(soundType(bytes, mime), bytes.length, bytes) };
   }
+  if (model === QWEN_ASR) return { ...length, count: count("", 0) }; // the file will be uploaded, but its size is unknown
   const goesAsLink = /^https:/i.test(link ?? "") && row?.supported_parameters?.supports_remote_url !== false;
   return { ...length, count: 1, ...(goesAsLink ? { most: count("", Infinity) } : {}) };
 }
@@ -70,8 +84,9 @@ export function recordingParts(node, row, graph) {
 /** What to say about it: { requests?, requestsAtMost?, note }, or nothing for a step that sends one request. */
 export function partsNote(node, row, graph) {
   if (node.type === "tts") {
-    const texts = spokenTexts(node, row, graph);
-    return told(texts.length, `This text goes in ${texts.length} parts, one paid request each.`, () => checkSpeechTexts(texts));
+    const { texts, note } = spokenTexts(node, row, graph);
+    if (note) return { note };
+    return told(texts.length, `This text goes in ${texts.length} parts, one paid request each.`, () => checkSpeechTexts(texts, row));
   }
   if (node.type !== "transcribe") return {};
   const { seconds, count, most } = recordingParts(node, row, graph);

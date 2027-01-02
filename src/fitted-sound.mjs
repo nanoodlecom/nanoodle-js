@@ -12,6 +12,7 @@ import { checkHeldRecording } from "./long-recording.mjs";
 import { dataUrlBytes, isDataUrl, MEDIA_INLINE_MAX, requestTooLarge, sniffMime, TRANSCRIBE_MAX_BYTES } from "./media.mjs";
 import { fitsAlone, leastSound, LONGEST_SOUND } from "./sound-files.mjs";
 import { parseWav } from "./sound-length.mjs";
+import { QWEN_ASR } from "./transcript.mjs";
 import { videoEntry, videoFilled, videoJobOpts, videoWires } from "./video-reference.mjs";
 
 const HEARS_SPEECH = /^(?:transcribe|llm|lipsync)$/, SENDS_SOUND = /^(?:remix|tvideo|ivideo|vedit|endpoint)$/;
@@ -50,6 +51,11 @@ export function heldTooLarge(n, media, catalog) {
   const held = Object.fromEntries([...media ?? []].filter(([, url]) => isDataUrl(url))), hears = n.type === "transcribe";
   if (!hears && (n.type === "endpoint" || !SENDS_SOUND.test(n.type))) return null;
   const files = hears ? { sounds: ["audio"], others: 0 } : filesOf(n, held, { catalog }), sounds = files.sounds.map((port) => held[port]).filter(Boolean);
+  if (hears && modelId(n) === QWEN_ASR && sounds.length) {
+    // A compressed WAV needs a decoder too. Check for one before any earlier paid step.
+    const { bytes } = dataUrlBytes(sounds[0]);
+    return sniffMime(bytes) === "audio/wav" && parseWav(bytes) ? null : { sounds, others: 0 };
+  }
   if (sum(sounds.map(inline)) + files.others <= (hears ? TRANSCRIBE_MAX_BYTES * 4 / 3 : MEDIA_INLINE_MAX)) return null;
   const isWav = (url) => sniffMime(dataUrlBytes(url.slice(0, url.indexOf(",") + 89)).bytes) === "audio/wav";
   return sounds.every(isWav) ? null : { sounds, others: files.others };

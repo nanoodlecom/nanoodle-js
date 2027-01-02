@@ -78,7 +78,7 @@ An upload step that is still empty counts as filled, also when it is optional: t
 | Transcribe | the length of the recording, else 30 seconds. Each of its [parts](#steps-in-parts) on its own | the price depends on it and it is [not certain](#the-length-of-the-step-before) |
 | Split song, Sound for video | the seconds that [the run tells](SPEC-engine.md#split-song-and-sound-for-video) for a song or a clip of that length, else for 180 and for 5 seconds | the length is [not certain](#the-length-of-the-step-before) |
 | Clean voice | the length of the recording, else 30 seconds. With a sound and a clip wired, Clean voice sends the sound | the price depends on it and it is [not certain](#the-length-of-the-step-before) |
-| Price per minute | every started minute | — |
+| Price per minute | every started minute unless the transcription terms specify a different rule | — |
 | Per song or per sample | the number that is sent, else the default in the list, else the most it allows | the list has no default |
 | 3D model | the input that is sent (text, picture, several pictures or a mesh) and the chosen variant | what is wired differs from what the model takes |
 | Minimum charge | always applied | it is the only price in the list |
@@ -92,6 +92,10 @@ A long text for `tts` and a long recording for `transcribe` go out [in parts](SP
 - `requests` is their number when it is above 1, and `note` says it in words, or why the run refuses the step.
 - `requestsAtMost` stands there for a recording by link: the number when NanoGPT cannot open the link. `usd` is then for one request.
 - The number for `transcribe` takes for granted that ffmpeg can write Opus. A computer where it cannot needs more parts.
+
+For `transcribe`, a reservation of `ceil(verified_input_audio_seconds)` or a `rounding` of `ceil` with a one-second billing increment counts each started second. A 1.2-second recording reserves two seconds, including silence. Multiple uploads use their average length and carry a guess because the cuts can move. A `proportional` rate uses fractional seconds within the minimum and maximum billable limits. For instance, Scribe v3 has a ten-second minimum. These rules apply per request. The final charge comes from the provider's response.
+
+A Speech row can specify that each Han character counts twice and each other Unicode code point counts once. The same units determine the request limit and the price. For a step that can send several requests, `extraJson.input` replaces the prompt before splitting. A short override goes out verbatim, once.
 
 ### The length of the step before
 
