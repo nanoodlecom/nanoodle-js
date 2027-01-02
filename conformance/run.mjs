@@ -9,7 +9,7 @@ import { basename, delimiter, dirname, join, relative, resolve, sep } from "node
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { EXT, h264Encoder, makeMp4, makePng, makeWav, makeWithFfmpeg, sniff } from "./lib/media.mjs";
-import { assign, checkMatcher, inRange, match } from "./lib/match.mjs";
+import { assign, checkMatcher, inRange, match, nonnegative, validRange } from "./lib/match.mjs";
 import { violations } from "./lib/schema.mjs";
 import { startMock } from "./lib/mock.mjs";
 
@@ -142,13 +142,23 @@ export function checkCase(c) {
   }
   for (const [run, e] of Object.entries({ expect: c.expect ?? null, ...("then" in c ? { then: c.then } : {}) })) {
     if (!keys(e, EXPECT_KEYS, run)) return bad;
+    if ("costUsd" in e && !nonnegative(e.costUsd)) bad.push(`${run}.costUsd: expected a nonnegative number`);
+    if ("costTolerance" in e && (!("costUsd" in e) || !nonnegative(e.costTolerance))) {
+      bad.push(`${run}.costTolerance: expected a nonnegative tolerance for costUsd`);
+    }
+    for (const k of ["requestCount", "connections", "maxInFlight", "elapsedMs"]) {
+      if (k in e && !validRange(e[k])) bad.push(`${run}.${k}: expected a number or min/max range`);
+    }
     for (const list of ["requests", "forbidden"]) for (const [i, r] of (e[list] || []).entries()) {
       const at = `${run}.${list}[${i}]`;
       if (!keys(r, REQUEST_KEYS, at)) continue;
       for (const k of ["path", "headers", "body", "bodyExact", "bodyText", "form"]) if (k in r) bad.push(...checkMatcher(r[k], `${at}.${k}`));
-      if (e.ordered && typeof r.times === "object") bad.push(`${at}: a times range needs an unordered list`);
+      if ("times" in r && !validRange(r.times)) bad.push(`${at}.times: expected a number or min/max range`);
+      else if (e.ordered && typeof r.times === "object") bad.push(`${at}: a times range needs an unordered list`);
     }
-    for (const k of ["nodes", "outputs", "report", "stderr", "stdoutText", "runError", "errors", "files"]) if (k in e) bad.push(...checkMatcher(e[k], `${run}.${k}`));
+    for (const k of ["nodes", "statuses", "outputs", "report", "stderr", "stdoutText", "runError", "errors", "warnings", "gated", "promptTrims", "files"]) {
+      if (k in e) bad.push(...checkMatcher(e[k], `${run}.${k}`));
+    }
   }
   for (const m of JSON.stringify(c).matchAll(/\{\{(data|b64|file|text):([^}]*)\}\}/g)) if (!c.assets?.[m[2]]) bad.push(`no asset "${m[2]}" for ${m[0]}`);
   return bad;
