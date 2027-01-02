@@ -6,7 +6,7 @@
 import { patchPictures } from "./asset-references.mjs";
 import { PASTED, refuseFailedBoard } from "./circuit-text.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { applyParts, EMPTY, GAME_REPAIR_MODEL } from "./game.mjs";
+import { applyParts, EMPTY, GAME_REPAIR_MODEL, inFence } from "./game.mjs";
 import { liveReport } from "./live.mjs";
 import { HARDWARE_ROUNDS } from "./model-rules.mjs";
 import { boardOf, checkProgram, pinWords } from "./program-check.mjs";
@@ -125,7 +125,7 @@ export async function writeProgram({ brief, circuit: text, pasted = false, pictu
     if (!bad.length) break;
     signal?.throwIfAborted();
     progress(`repair ${round} of ${rounds}…`); live.stage("repair", { round, rounds });
-    const { buildEnvironment, generateDiff, smartapply } = await patchling(), answers = [];
+    const engine = await patchling(), { buildEnvironment, generateDiff } = engine, answers = [];
     const ask = (model) => async ({ messages }) => { const said = await chat(messages, model); answers.push(said); return { choices: [{ message: { content: said } }] }; };
     let diff;
     try {
@@ -146,7 +146,7 @@ Mend each of these at its cause, with as small a change as will do, and keep eve
       break;
     }
     if (!diff.trim()) { if (/\bDONE\b/.test(answers[0] || "")) break; trouble = "\nYour last reply held no diff."; continue; }
-    const { html: edited, missed } = await applyParts(diff, best.code, smartapply, ask(GAME_REPAIR_MODEL), FILE);
+    const { html: edited, missed } = await applyParts(inFence(diff, answers[0]), best.code, engine, ask(GAME_REPAIR_MODEL), FILE);
     signal?.throwIfAborted();
     const left = missed.length ? "\nThese parts of your last diff match no lines of the file, or several places in it, and are not in it. Copy the lines from the file exactly, with enough of them around each change to fit one place only:\n" + missed.join("\n").slice(0, 6000) : "";
     if (!edited || edited === best.code) { trouble = left || "\nYour last diff changed nothing."; continue; }

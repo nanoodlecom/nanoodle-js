@@ -12,7 +12,7 @@ import { attachments, patchPictures } from "./asset-references.mjs";
 import { withReport } from "./circuit-files.mjs";
 import { PASTED, readCircuit, refuseFailedBoard } from "./circuit-text.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { applyParts, EMPTY, GAME_REPAIR_MODEL } from "./game.mjs";
+import { applyParts, EMPTY, GAME_REPAIR_MODEL, inFence } from "./game.mjs";
 import { safeJson } from "./json-depth.mjs";
 import { liveReport } from "./live.mjs";
 import { HARDWARE_LOOKS, HARDWARE_ROUNDS } from "./model-rules.mjs";
@@ -335,7 +335,7 @@ Comments and names in the code say what was meant, not what is there. ${k.judge}
     const list = own(best.result), failing = failedOf(list).length > 0, open = openOf(list).length > 0, missing = missingOf(best.points);
     if (!wish && !failing && (!missing.length || looks >= HARDWARE_LOOKS)) break; // done, or nobody could say any more whether a repair helped
     progress(wish ? "making the change…" : `repair ${round} of ${rounds}…`); live.stage(wish && round === 1 ? "change" : "repair", { round, rounds });
-    const { buildEnvironment, generateDiff, smartapply } = await patchling();
+    const engine = await patchling(), { buildEnvironment, generateDiff } = engine;
     const answers = [], ask = (model) => async ({ messages }) => { const text = await chat(messages, model); answers.push(text); if (!model) said = text; return { choices: [{ message: { content: text } }] }; };
     let diff;
     try {
@@ -365,7 +365,7 @@ Send small diffs of ${k.file}. If nothing needs to change, reply DONE.`;
       break;
     }
     if (!diff.trim()) { if (/\bDONE\b/.test(answers[0] || "") && !wish) break; trouble = "\nYour last reply held no diff."; continue; }
-    const { html: edited, missed } = await applyParts(diff, best.code, smartapply, ask(GAME_REPAIR_MODEL), k.file);
+    const { html: edited, missed } = await applyParts(inFence(diff, answers[0]), best.code, engine, ask(GAME_REPAIR_MODEL), k.file);
     signal?.throwIfAborted();
     const left = missed.length ? "\nThese parts of your last diff match no lines of the file, or several places in it, and are not in it. Copy the lines from the file exactly, with enough of them around each change to fit one place only:\n" + missed.join("\n").slice(0, 6000) : "";
     if (!edited || edited === best.code) { trouble = left || "\nYour last diff changed nothing."; continue; }
