@@ -135,6 +135,35 @@ test("only a missing audio map gets the private marker, before the error excerpt
   }
 });
 
+test("ffmpeg 8 can print the missing audio selector only in the next map error", posix, async (t) => {
+  await programs(t, { ffmpeg: 'printf "%s\\n" "$1" >&2\nexit 234' });
+  const empty = "Stream map '' matches no streams.", advice = "To ignore this, add a trailing '?' to the map.";
+  const failed = selector => `Failed to set value '${selector}' for option 'map': Invalid argument`;
+  const privateTail = "Error opening output file " + "/private".repeat(80) + "/out.wav";
+  for (const [selector, lines] of [
+    ["0:a:0", [empty, failed("0:a:0")]],
+    ["1:a:0", [empty, advice, failed("1:a:0")]],
+    ["1:a:0", ["[out#0/mp4] " + empty, "[warning] " + advice, "[error] " + failed("1:A:0") + "."]],
+  ]) {
+    await assert.rejects(runProgram("ffmpeg", [[...lines, privateTail].join("\r\n")]), e => {
+      assert.equal(isMissingAudioStream(e), true);
+      assert.equal(e.message, `ffmpeg failed (exit 234): Stream map '${selector}' matches no streams.`);
+      return true;
+    });
+  }
+  for (const lines of [
+    [empty], [failed("0:a:0")], [failed("0:a:0"), empty], [empty, advice, failed("0:v:0")],
+    [empty, failed("0:V:0"), failed("1:a:0")], [empty, "Invalid data", failed("0:a:0")],
+    [empty, failed("2:a:0")], [empty, failed("1:a:0").replace("'map'", "'codec'")],
+    [`Error opening input file /tmp/${empty}`, failed("1:a:0")],
+  ]) {
+    await assert.rejects(runProgram("ffmpeg", [lines.join("\n")]), e => {
+      assert.equal(isMissingAudioStream(e), false, lines.join("\n"));
+      return true;
+    });
+  }
+});
+
 test("a playlist in place of a file is refused, before ffmpeg opens what it lists", posix, async (t) => {
   const { calls } = await programs(t, { ffmpeg: "exit 1", ffprobe: "exit 1" }), home = "http://127.0.0.1:9/a.mp4";
   const lists = [`#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n${home}`, "ffconcat version 1.0\nfile a.mp4", `<?xml version="1.0"?><!--${" ".repeat(70_000)}--><mpd profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><BaseURL>file:///a.mp4</BaseURL></mpd>`];
