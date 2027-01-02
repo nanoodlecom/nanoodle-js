@@ -1,6 +1,6 @@
 {
   "name": "nanoodle",
-  "version": "0.40.1",
+  "version": "0.40.2",
   "description": "Run nanoodle visual AI workflows from JavaScript with a local executor for saved noodle-graph.json files",
   "type": "module",
   "main": "./src/index.mjs",
