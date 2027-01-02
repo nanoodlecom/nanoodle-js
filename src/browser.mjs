@@ -34,6 +34,8 @@ export { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_BUILDERS, GAME_ROUNDS } from "./model-
 export { liveLine, livePanel } from "./live-panel.mjs"; // how one of these steps is coming along
 export { gameNetwork, gameKit } from "./game-networks.mjs";
 export { gamePage } from "./game-kit.mjs";
+export { networkPreview } from "./trainnet/preview.mjs"; // the small live page of a trained network
+export { trainerSource } from "./trainnet/crew.mjs"; // the worker file of the training, for a page that may not compile WebAssembly itself
 export { designSettings, checkDesignLink } from "./atelier/settings.mjs";
 export { voiceControls, voicePreview } from "./voice/player.mjs";
 export { voiceSettings } from "./voice/settings.mjs";

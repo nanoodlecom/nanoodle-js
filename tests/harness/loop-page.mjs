@@ -22,13 +22,13 @@ const OUTPUTS = {
   artdirector: ["plan"],
   livingworlds: ["model", "image", "sheet", "map", "plan", "report"],
   spellforge: ["image", "sheet", "layout", "plan", "report"],
-  game: ["game", "image", "map", "cast", "report"], draw2d: ["image", "sheet", "layout", "report"], build3d: ["model", "image", "sheet", "report"], animated: ["model", "image", "sheet", "report"],
+  game: ["game", "image", "map", "cast", "report"], draw2d: ["image", "sheet", "layout", "report"], build3d: ["model", "image", "sheet", "report"], animated: ["model", "image", "sheet", "report"], trainnet: ["network", "preview", "image", "sheet", "guide", "report"],
   facerig: ["model", "image", "sheet", "controls", "report"], lipsync3d: ["model", "image", "sheet", "controls", "report", "audio", "cues"] };
-const FILE_OUTPUT = { audio: /^data:audio\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/]+=*$/, game: /^data:text\/html;base64,[A-Za-z0-9+/]+=*$/, files: /^data:application\/zip;base64,[A-Za-z0-9+/]+=*$/, model: /^data:model\/gltf-binary;base64,[A-Za-z0-9+/]+=*$/, image: /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/ };
+const FILE_OUTPUT = { audio: /^data:audio\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/]+=*$/, game: /^data:text\/html;base64,[A-Za-z0-9+/]+=*$/, preview: /^data:text\/html;base64,[A-Za-z0-9+/]+=*$/, files: /^data:application\/zip;base64,[A-Za-z0-9+/]+=*$/, model: /^data:model\/gltf-binary;base64,[A-Za-z0-9+/]+=*$/, image: /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/ };
 const METHODS = {
   circuit: [], case: [], program: [], artdirector: [], livingworlds: ["palette", "preview"], spellforge: ["palette", "preview"],
-  game: ["info", "basics", "view", "play", "replay", "sheet", "survey"], draw2d: ["drawing", "survey"], build3d: ["sculpture", "survey"], animated: ["survey", "animate"], facerig: ["preview"], lipsync3d: ["decode", "preview"] };
-const LIVE = { stage: "string", round: "number", rounds: "number", passed: "number", checks: "number", thinking: "number", lines: "number", code: "string", picture: "string", label: "string" };
+  game: ["info", "basics", "view", "play", "replay", "sheet", "survey"], draw2d: ["drawing", "survey"], build3d: ["sculpture", "survey"], trainnet: ["examples", "dataset", "survey"], animated: ["survey", "animate"], facerig: ["preview"], lipsync3d: ["decode", "preview"] };
+const LIVE = { stage: "string", round: "number", rounds: "number", passed: "number", checks: "number", thinking: "number", lines: "number", code: "string", picture: "string", label: "string", step: "number", steps: "number", examples: "number", closeness: "number", fight: "boolean", training: "boolean" };
 
 /** The loop page itself went wrong. That ends the step, also when it comes up in the middle of an answer. */
 class LoopError extends NanoodleError {}
@@ -225,7 +225,7 @@ export async function runInLoop(type, n, inp, ctx, { html = LOOP_PAGE, computeMs
     const out = {};
     if (!only(outputs, OUTPUTS[type])) refuse("other outputs");
     for (const [port, value] of Object.entries(outputs)) {
-      if (["report", "layout", "controls", "cues", "plan", "parts", "netlist", "circuit", "program"].includes(port) || (type === "livingworlds" && port === "map")) { if (typeof value !== "string") refuse("an output of another kind"); out[port] = withWords(value, "\nstopped early: ", 240); continue; }
+      if (["report", "layout", "controls", "cues", "plan", "network", "guide", "parts", "netlist", "circuit", "program"].includes(port) || (type === "livingworlds" && port === "map")) { if (typeof value !== "string") refuse("an output of another kind"); out[port] = withWords(value, "\nstopped early: ", 240); continue; }
       if (value === null) continue; // a picture that did not come out
       out[port] = await take(value);
       if (!(FILE_OUTPUT[port] ?? FILE_OUTPUT.image).test(out[port])) refuse("an output that is no file");

@@ -2,7 +2,8 @@
  * only gets the descriptions and the pictures selected for that turn.
  * A reference must say how to use the file even on a text-only repair. */
 import { attachments, pictureNotes, pictureReferences, survey } from "./asset-references.mjs";
-import { readNetworks } from "./game-network-settings.mjs";
+import { readNetworks, splitTrained } from "./game-network-settings.mjs";
+import { trainedNotes } from "./trainnet/words.mjs";
 import { gamePage } from "./game-kit.mjs";
 import { VIDEO_KIT } from "./video-kit.mjs";
 
@@ -118,8 +119,8 @@ function networkNotes(networks) {
  * @param {{words:string,look?:string}|null} job.three surveyed model interface
  */
 export async function gameReferences({ art, images, three, videos, clips, networks = {}, sees, play, signal, kit3d }) {
-  const settings = readNetworks(networks);
-  const local = networkNotes(settings);
+  const { own: settings, trained } = splitTrained(readNetworks(networks));
+  const local = networkNotes(settings) + trainedNotes(trained);
   const voice = settings.voice;
   const pictures = await pictureReferences(art, sees ? images : {}, play, signal);
   const names = Object.keys(videos);
