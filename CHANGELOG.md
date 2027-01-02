@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.43.2 (2027-01-02)
+
+### Fixed
+- The loop page for the Python and Rust executors keeps its latest answer until the next call. In Chrome 151 a Train Network step there often ended with "the loop page failed: Promise was collected". The browser lost an answer when it freed memory just before the delivery. Chromium 160 does not do this. Nothing changes for nanoodle-js itself, which does not use this page.
+
 ## 0.43.0 (2027-01-02)
 
 ### Added
