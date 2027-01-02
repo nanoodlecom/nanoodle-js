@@ -265,8 +265,13 @@ jobs:
     needs: [package, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
-    permissions: {}
+    permissions:
+      contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.22.3'
@@ -274,29 +279,4 @@ jobs:
       - name: Start the CLI with an empty npm cache outside the checkout
         env:
           VERSION: ${{ needs.package.outputs.version }}
-          npm_config_ignore_scripts: 'true'
-          npm_config_audit: 'false'
-        run: |
-          set -euo pipefail
-          cd "$(mktemp -d)"
-          export npm_config_cache="$PWD/cache"
-          package=nanoodle
-          tag=latest
-          spec="$package"
-          if [[ "$VERSION" == *-* ]]; then tag=next; spec="$package@next"; fi
-          # A new version can appear before its dist-tag or archive is visible.
-          for attempt in {1..31}; do
-            if curl -fsS --max-time 8 "https://registry.npmjs.org/$package/$tag" |
-              jq -e --arg name "$package" --arg version "$VERSION" '.name == $name and .version == $version' >/dev/null &&
-              curl -fsSI --max-time 8 "https://registry.npmjs.org/$package/-/$package-$VERSION.tgz" >/dev/null; then
-              break
-            fi
-            if (( attempt == 31 )); then
-              echo "::error::npm $package@$tag does not serve $VERSION. Check the dist-tag and archive before retrying."
-              exit 1
-            fi
-            sleep 10
-          done
-          installed="$(timeout 180 npx --yes "$spec" --version)"
-          echo "npx installed $installed"
-          test "$installed" = "$package $VERSION"
+        run: node .github/scripts/verify-install.mjs
