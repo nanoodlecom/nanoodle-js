@@ -1086,6 +1086,30 @@ test("a source charge uses the fitted request and never borrows a missing rate",
   }
 });
 
+test("Aleph 2 prorates a known source within its limits, independent of the saved output duration", () => {
+  const id = "runwayml/aleph-2", node = { id: "v", type: "vedit", fields: { model: id, duration: 5, prompt: "A ferry" } };
+  const pricing = {
+    unit: "USD/source_video_second", price_per_second: 0.37, price_per_5_seconds: 1.85,
+    minimum_billable_duration: 2, maximum_billable_duration: 30, minimum: 0.74, maximum: 11.1,
+  };
+  const quote = (duration, changes = {}, video = "https://cdn.example/source.mp4") => {
+    const source = { id: "s", type: "vupload", fields: { duration, video } };
+    return priced(node, { video: [{ id, pricing: { ...pricing, ...changes } }] }, [wire("s", "video", "v", "video")], [source]);
+  };
+  for (const [seconds, usd] of [[2, 0.74], [6.25, 2.3125], [30, 11.10], [undefined, null], [1.999, null], [30.001, null]]) {
+    for (const item of Object.values(quote(seconds))) {
+      assert.equal(item.usd, usd);
+      assert.equal(item.basis, usd == null ? null : "catalog");
+    }
+  }
+  const held = "data:video/mp4;base64," + readFileSync(new URL("./fixtures/video-a.mp4", import.meta.url)).toString("base64");
+  assert.equal(quote(19, {}, held).strict.usd, 0.74); // the two-second file wins over a stale hint
+  for (const change of [{ price_per_second: 0 }, { price_per_second: undefined }, { price_per_5_seconds: 2 }, { maximum: 99 }, { minimum: 1 },
+    { minimum_billable_duration: undefined }, { maximum_billable_duration: undefined }]) assert.equal(quote(6.25, change).loose.usd, null);
+  const catalog = { video: [{ id, pricing }] };
+  for (const type of ["vedit", "ivideo", "tvideo"]) assert.equal(priced({ ...node, type }, catalog).loose.usd, null);
+});
+
 test("input plus output bills the edit selected on the wire and needs that tier's rate", async () => {
   const cases = JSON.parse(readFileSync(new URL("../conformance/estimates/video.json", import.meta.url)));
   const clip = { id: "c", type: "vupload", fields: { video: "https://example.org/clip.mp4", duration: 10 } };

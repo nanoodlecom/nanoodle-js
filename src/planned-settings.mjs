@@ -5,13 +5,16 @@
  */
 import { catItem, MODEL3D_IMAGE_DEFAULT, MODEL_KINDS } from "./catalog.mjs";
 import { documentText } from "./documents.mjs";
+import { fabricVersions } from "./fabric.mjs";
 import { isFieldWire } from "./graph.mjs";
 import { isMeshLink } from "./model3d-request.mjs";
+import { PIXVERSE_V7 } from "./pixverse.mjs";
 import { isQuietText } from "./quiet-wires.mjs";
 import { settingKit } from "./setting-kit.mjs";
 import { isSettingPort, optionKey } from "./setting-ports.mjs";
 import { QWEN_ASR } from "./transcript.mjs";
-import { chosenOption, scalarText, storedFieldValue } from "./values.mjs";
+import { chosenOption, scalarText, storedFieldValue, wiredFieldValue } from "./values.mjs";
+import { paramsOf, speakerKey, talkKey, voicePairRow } from "./video-jobs.mjs";
 import { checkOptionWire, checkSwitchWire, fillWiredSettings, unread } from "./wired-settings.mjs";
 import { fitWiredModel } from "./wired-model.mjs";
 import { bringsMusicFile } from "./music-files.mjs";
@@ -97,16 +100,34 @@ export function refuseAnswers(type, fields, model, wires, catalog) {
   if (kit) for (const { to } of into) checkSwitchWire(type, to.port, kit, own);
 }
 
+/** These video options affect which inputs can be sent as well as the price. */
+export function videoSelector(type, model, catalog) {
+  if (model === PIXVERSE_V7 && MODEL_KINDS[type] === "video") return "provider";
+  if (type === "lipsync") {
+    const row = catItem(catalog, "video", model);
+    if (fabricVersions(type, row)) return "version";
+    if (voicePairRow(row)) return speakerKey(paramsOf(row));
+  }
+}
+
 /** The steps of a graph for the estimate, with the model and the settings that such inputs give them. */
-export function withKnownSettings({ nodes, links }, catalog) {
+export function withKnownSettings({ nodes, links }, catalog, prepare = node => node) {
   const byId = new Map(nodes.map((n) => [n.id, n])), inbound = new Map(nodes.map((n) => [n.id, []]));
   for (const link of links ?? []) inbound.get(link?.to?.node)?.push({ from: {}, ...link });
   const textOf = ({ from }) => sureText(byId.get(from.node), from.port, byId.get(from.node)?.fields ?? {}, inbound.get(from.node)?.length > 0);
-  return nodes.map((node) => {
+  return nodes.map((original) => {
+    let node = prepare(original);
     const wires = inbound.get(node.id).filter((wire) => isFieldWire(node, wire, byId.get(wire.from.node)) && !isMeshLink(node, wire, () => textOf(wire)));
     const fields = node.fields ?? {}, model = plannedModel(fields, wires, textOf);
     if (model === undefined) return node;
     // The run says what is wrong with a wire. The price is then the one of the saved settings.
-    try { return { ...node, fields: plannedSettings(node, fields, model, wires, textOf, catalog).fields }; } catch { return node; }
+    try {
+      // First replace the whole options object, then apply individual setting wires.
+      const row = node.type === "lipsync" && catItem(catalog, "video", model);
+      const portrait = row && (voicePairRow(row) || talkKey({ params: paramsOf(row) }));
+      const json = portrait || videoSelector(node.type, model, catalog) ? broughtTo("modelOpts", wires, textOf) : null;
+      if (json != null) node = prepare({ ...node, fields: { ...fields, model, modelOpts: wiredFieldValue(node, "modelOpts", json) } });
+      return { ...node, fields: plannedSettings(node, node.fields ?? {}, model, wires, textOf, catalog).fields };
+    } catch { return node; }
   });
 }

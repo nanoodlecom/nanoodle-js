@@ -1,4 +1,8 @@
-import { NETWORK_TAG, networkScript, savedNetworks } from "./game-networks.mjs";
+import { NETWORK_TAG, hasTrainedBlock, networkScript, savedNetworks } from "./game-networks.mjs";
+import { dataUrlBytes, isDataUrl } from "./data-url.mjs";
+import { checkTrainedCount } from "./game-network-settings.mjs";
+import { TRAINED_PORT_RE } from "./io-specs.mjs";
+import { readTrained, sourceOf } from "./trainnet/network.mjs";
 import { assetSurvey } from "./asset-survey.mjs";
 import { spriteKit } from "./sprite-kit.mjs";
 import { stageKitSource } from "./stage-kit.mjs";
@@ -196,6 +200,31 @@ export function gamePage(html, { art = {}, videos = {}, sprites = {}, artInfo = 
   html = html.replace(/^\ufeff/, ""); // the mark of a text file. Inside a page it would be a character
   const cut = afterDoctype(html);
   return (cut ? html.slice(0, cut) : "<!doctype html>") + head + html.slice(cut);
+}
+
+/** The supplied page after any file has been read by the host. */
+export function gameText(start) {
+  return /^\s*</.test(start) ? start : start && new TextDecoder().decode(dataUrlBytes(start).bytes);
+}
+
+/** A new trained input replaces the one of the same name. Only inspect a page already held locally. */
+export function checkGameNetworks(start, ports) {
+  const trained = new Set(ports.filter(port => TRAINED_PORT_RE.test(port)));
+  checkTrainedCount(trained.size);
+  if (!trained.size || typeof start !== "string" || (!isDataUrl(start) && !/^\s*</.test(start))) return;
+  let page;
+  try { page = gameText(start); } catch { return; } // An unreadable file cannot establish a saved slot count.
+  if (!hasTrainedBlock(page)) return;
+  for (const port of Object.keys(unpackGame(page).networks ?? {})) if (TRAINED_PORT_RE.test(port)) trained.add(port);
+  checkTrainedCount(trained.size);
+}
+
+/** Check known network wires before any writer starts. A null value reserves a slot for a Train Network result. */
+export function checkTrainedInputs(type, start, networks) {
+  if (!networks.size) return;
+  if (type === "game") checkGameNetworks(start, [...networks.keys()]);
+  const read = type === "game" ? readTrained : sourceOf;
+  for (const held of new Set(networks.values())) if (held !== null) read(held);
 }
 
 /** A page from gamePage() taken apart again: what the model wrote, and the files that came with it. */

@@ -37,11 +37,12 @@ const isRecord = (value) => value !== null && typeof value === "object" && !Arra
 const only = (value, keys) => isRecord(value) && Object.keys(value).every((key) => keys.includes(key));
 
 /** The loop page in a Chromium that reaches nothing. → evaluate(expression), and close() */
-export async function openLoop(html, signal) {
+export async function openLoop(html, signal, { exposeGc = false } = {}) {
   const profile = await chromiumProfile("nanoodle-loop-");
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/key|token|secret|passw|credential/i.test(name)));
   env.TMPDIR = profile;
   const browser = launchChromium(await findChromium(), [
+    ...(exposeGc ? ["--js-flags=--expose-gc"] : []),
     ...(process.env.NANOODLE_CHROME_NO_SANDBOX === "1" ? ["--no-sandbox"] : []), "--no-first-run", "--disable-background-networking", "--disable-gpu",
     "--host-resolver-rules=MAP * ~NOTFOUND", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "about:blank"], env, signal);
   const { child } = browser;

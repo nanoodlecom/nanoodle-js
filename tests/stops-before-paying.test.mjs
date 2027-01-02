@@ -5,7 +5,7 @@ import { NODE_TYPES } from "../src/graph.mjs";
 import { sureLinks } from "../src/link-only.mjs";
 import { isStillRender } from "../src/missing-outputs.mjs";
 import { glbSetting } from "../src/model3d-request.mjs";
-import { checkNeeds, checkPortCap } from "../src/model-needs.mjs";
+import { checkNeeds, checkPortCap, incompatibleVideoInput } from "../src/model-needs.mjs";
 import { checkEachOption } from "../src/open-options.mjs";
 
 const FILE = "data:video/mp4;base64,AAAA", LINK = "https://cdn.example/v.mp4", OWN = "http://192.168.1.2/v.mp4";
@@ -103,8 +103,9 @@ test("the step that a refusal names takes the model", () => {
     ["image", { id: "acme/inpainting" }, { image: "Inpaint", edit: "Inpaint" }],
     [...video("avatar", "image+audio->video", ["image_to_video", "audio_input"], { tags: ["avatar", "Audio-Driven"] }), { tvideo: "Avatar / lipsync", ivideo: "Avatar / lipsync", vedit: "Avatar / lipsync" }],
     [...video("animate", "image->video", ["image_to_video"]), { tvideo: "Image→Video" }],
-    [...video("character", "image+video->video", ["image_to_video", "video_to_video"]), { tvideo: "Video edit", ivideo: "Video edit" }],
-    [...video("lengthen", "text->video", ["text_to_video", "video_to_video"], { supported_parameters: { parameters: { task: { options: [{ value: "extend" }] } } } }), { tvideo: "Video edit", ivideo: "Video edit" }],
+    [...video("character", "image+video->video", ["image_to_video", "video_to_video"]), { tvideo: "Video edit", ivideo: "Video edit", lipsync: "Video edit" }],
+    [...video("lengthen", "text->video", ["text_to_video", "video_to_video"], { supported_parameters: { parameters: { task: { options: [{ value: "extend" }] } } } }), { tvideo: "Video edit", ivideo: "Video edit", lipsync: "Video edit" }],
+    [...video("words", "text->video", ["text_to_video"]), { ivideo: "Text→Video", lipsync: "Text→Video", vedit: "Text→Video" }],
     [...video("plain", "text+image->video", ["text_to_video", "image_to_video"]), {}],
   ];
   const steps = { image: ["image", "edit"], video: ["tvideo", "ivideo", "vedit", "lipsync"] };
@@ -112,8 +113,38 @@ test("the step that a refusal names takes the model", () => {
     const named = {};
     for (const type of steps[kind]) {
       try { checkNeeds(type, row); } catch (e) { named[type] = /Use it on the (.+) step\.$/.exec(e.message)?.[1] ?? e.message; }
+      if (kind === "video") assert.equal(incompatibleVideoInput(type, row), Object.hasOwn(named, type), `${row.id} on ${type}`);
     }
     assert.deepEqual(named, expected, row.id);
     for (const title of Object.values(named)) assert.ok(!Object.keys(named).some((type) => NODE_TYPES[type].title === title), `${row.id} on ${title}`);
+  }
+});
+
+test("video inputs remain available when the text-only declaration is incomplete or an alternative is listed", () => {
+  const capabilities = { text_to_video: true, image_to_video: false, video_to_video: false, audio_input: false };
+  const row = { id: "plain", architecture: { modality: "text->video" }, capabilities };
+  const params = (parameters) => ({ supported_parameters: { parameters } });
+  for (const [type, alternatives] of [
+    ["ivideo", [
+      { capabilities: { text_to_video: true } }, { i2v: true }, { architecture: { modality: "text->video", input_modalities: ["text", "image"] } },
+      params({ imageUrl: {} }), params({ start: { aliases: ["startPhoto"] } }), params({ mode: { options: ["image-to-video"] } }),
+      params({ generation_mode: { options: [{ value: "reference-to-video" }] } }), { tags: ["image-to-video"] }, { pricing: { included_reference_images: 1 } },
+    ]],
+    ["lipsync", [
+      { capabilities: { ...capabilities, audio_input: undefined } }, { id: "stock-avatar" }, params({ sound: { aliases: ["audioDataUrl"] } }),
+      params({ generation_mode: { options: ["talking-avatar"] } }), params({ left_audio: {}, right_audio: {} }),
+    ]],
+    ["vedit", [
+      { capabilities: { ...capabilities, video_to_video: true } }, { supported_tasks: ["generate", "extend"] },
+      params({ source: { aliases: ["videoUrl"] } }), params({ task: { options: [{ value: "edit" }] } }),
+    ]],
+  ]) {
+    assert.throws(() => checkNeeds(type, row), { code: "unsupported-model-input", message: /Use it on the Text→Video step/ });
+    assert.equal(incompatibleVideoInput(type, row), true);
+    for (const other of [{ architecture: {} }, ...alternatives]) {
+      const candidate = { ...row, ...other };
+      assert.doesNotThrow(() => checkNeeds(type, candidate));
+      assert.equal(incompatibleVideoInput(type, candidate), false, JSON.stringify(candidate));
+    }
   }
 });

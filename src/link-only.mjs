@@ -9,6 +9,7 @@ import { NanoodleError } from "./errors.mjs";
 import { decideMode } from "./decide.mjs";
 import { IMG_PORT_RE, portIdx } from "./graph.mjs";
 import { MOTION_FILMS } from "./io-specs.mjs";
+import { MAGIXX, MAGIXX_MEDIA_LINK, MAGIXX_SOUND_LINK } from "./magixx.mjs";
 import { CLIP_FILE, SONG_FILE } from "./linked-sound.mjs";
 import { jsNumber } from "./values.mjs";
 import { videoPortWithFile } from "./video-reference.mjs";
@@ -89,7 +90,11 @@ export function checkLinks(type, node, { has, known, link, catalog }) {
 }
 
 /** The same for the extra inputs of a video step with these options. `wired`: the ports that bring something. */
-export function checkVideoLinks(type, it, opts, wired, link) {
+export function checkVideoLinks(type, it, opts, wired, link, original = link) {
+  if (it.id === MAGIXX) for (const port of wired) {
+    if (/^refaudio\d*$/.test(port) && /^(?:http|file|drawn|words)$/.test(link(port))) throw refusal(MAGIXX_SOUND_LINK);
+    if (/^ref(?:video)?\d*$/.test(port) && /^(?:http|words)$/.test(original(port))) throw refusal(MAGIXX_MEDIA_LINK);
+  }
   if (type === "vedit" && wired.includes("background")) {
     if ((opts.output_format || "mp4") !== "mp4") throw refusal("Choose MP4 to use a background image.", "invalid-setting");
     if (/^(?:file|http|drawn)$/.test(link("background"))) throw refusal("Use the sample background or connect an image with a public HTTPS URL.");

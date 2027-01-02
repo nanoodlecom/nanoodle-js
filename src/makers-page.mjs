@@ -5,6 +5,7 @@
  */
 import { bytesToBase64 } from "./data-url.mjs";
 import { NanoodleError } from "./errors.mjs";
+import { checkGameNetworks } from "./game-kit.mjs";
 import { make } from "./makers.mjs";
 import * as patchling from "./patchling/index.js";
 
@@ -70,6 +71,11 @@ async function hearNews(wait) {
 }
 
 window.__makers = {
+  /** Preflight only. Read a held page as data, without opening it or starting the maker. */
+  checkGameNetworks(start, ports) {
+    try { checkGameNetworks(start, ports); return {}; }
+    catch (e) { return { error: { code: "invalid-input", message: e instanceof NanoodleError ? e.message : "Connect the original Game page with its network settings." } }; }
+  },
   /** Begin. job: see makers.mjs. */
   start(job) {
     make(job, host).then(

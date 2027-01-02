@@ -57,7 +57,7 @@ import { makeFace } from "./face/maker.mjs";
 import { faceInterface } from "./face/sync.mjs";
 import { readNetworks } from "./game-network-settings.mjs";
 import { buildGame, GAME_ROUNDS_MAX, gameFinished, gameReport } from "./game.mjs";
-import { GAME_FILES_MAX, gamePage, modelNames, unpackGame, videoNames } from "./game-kit.mjs";
+import { GAME_FILES_MAX, gamePage, gameText, modelNames, unpackGame, videoNames } from "./game-kit.mjs";
 import { describeModel, pictureReferences } from "./asset-references.mjs";
 import { previewSheet } from "./game-references.mjs";
 import { unpackGlb } from "./gltf-scene.mjs";
@@ -204,7 +204,7 @@ const reportOf = (finished, words, stopped) => (finished ? "finished: every chec
 async function makeGame(job, host) {
   const { model, prompt, sees, ports } = job;
   const start = ports.includes("game") ? [await host.file("game")].flat()[0] : "";
-  const page = /^\s*</.test(start) ? start : start && new TextDecoder().decode(dataUrlBytes(start).bytes);
+  const page = gameText(start);
   const before = page ? unpackGame(page) : null, art = filesIn(before?.art);
   const networks = { ...before?.networks, ...job.networks };
   readNetworks(networks);

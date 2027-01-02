@@ -64,7 +64,11 @@ test("the loop page asks for, says and makes what the direct call does, in every
   const dir = mkdtempSync(join(tmpdir(), "nanoodle-loop-")), log = join(dir, "log");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // The one that is left out changes a table of the module, which the page has a copy of.
-  const { code, said } = await node(["--import", "./tests/harness/loop-mode.mjs", "--test", "--test-skip-pattern=a marked model gets the effort", "tests/game.test.mjs", "tests/craft.test.mjs", "tests/hardware.test.mjs", "tests/program.test.mjs"], { LOOP_LOG: log });
+  // This suite already runs beside the direct tests. Starting four more Chromium suites at once
+  // can exhaust the playtest time limit on shared build machines.
+  const { code, said } = await node(["--import", "./tests/harness/loop-mode.mjs", "--test", "--test-concurrency=1",
+    "--test-skip-pattern=a marked model gets the effort", "tests/game.test.mjs", "tests/craft.test.mjs",
+    "tests/hardware.test.mjs", "tests/program.test.mjs"], { LOOP_LOG: log });
   assert.equal(code, 0, said.slice(-6000));
   const steps = readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.ok(steps.every((step) => step.same));
@@ -275,6 +279,21 @@ test("a played page reaches no network, no disk and not its own browser, also wi
   await new Promise((r) => setTimeout(r, 500));
   assert.deepEqual(seen, []);
   assert.equal((await host.play("<!doctype html><script>window.__kit = { ok: () => 7 };</script>", "ok", [])), 7, "the browser still works");
+});
+
+test("the loop page checks saved Game network slots without opening the game or starting any work", { timeout: 60_000 }, async (t) => {
+  const { evaluate, close } = await openLoop(LOOP_PAGE, new AbortController().signal);
+  t.after(close);
+  const saved = readFileSync(new URL("fixtures/trainnet/ocean-network.json", import.meta.url), "utf8");
+  const networks = Object.fromEntries(["trained", "trained2", "trained3", "trained4"].map(key => [key, saved]));
+  const page = gamePage("<!doctype html><script>window.played = true</script>", { networks });
+  for (const start of [page, "data:text/html;base64," + Buffer.from(page).toString("base64")]) {
+    const check = ports => evaluate(`__makers.checkGameNetworks(${JSON.stringify(start)}, ${JSON.stringify(ports)})`);
+    assert.deepEqual(await check(["trained2", "trained2"]), {});
+    assert.deepEqual(await check(["trained5"]), { error: { code: "invalid-input", message: "A game takes at most 4 trained networks." } });
+  }
+  assert.equal(await evaluate("__makers.next(false)"), "[]");
+  assert.equal(await evaluate("window.played ?? null"), null);
 });
 
 test("the loop page reaches nothing either", { timeout: 60_000 }, async (t) => {

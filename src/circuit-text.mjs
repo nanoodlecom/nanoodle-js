@@ -9,7 +9,12 @@ export const PASTED = "came as a text and not straight from a Circuit step. What
 export function readCircuit(text) {
   let circuit = null;
   try { circuit = JSON.parse(text); } catch { /* something else */ }
-  return circuit?.format === FORMAT && typeof circuit.code === "string" && circuit.board ? circuit : null;
+  if (circuit?.format !== FORMAT || typeof circuit.code !== "string" || !circuit.board) return null;
+  // As in the kit's unpackCircuit, a saved "passed" cannot override a named failure or an open check.
+  const named = (list) => Array.isArray(list) && list.some((name) => typeof name === "string");
+  if (named(circuit.failed)) circuit.status = "failed";
+  else if (circuit.status !== "failed" && (named(circuit.notChecked) || circuit.status !== "passed")) circuit.status = "not fully checked";
+  return circuit;
 }
 
 /** A board with a failed check is made anew. What goes around it or runs on it would be paid for twice, so a Case and a Program stop before their first request. */

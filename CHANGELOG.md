@@ -1,9 +1,23 @@
 # Changelog
 
-## 0.43.3 (2027-01-02)
+## 0.43.4 (2027-01-02)
 
 ### Fixed
 - **Circuit** no longer lists what only the case can show, such as "the button sits near the bottom of the candle". A flat board can never have that, so a board that passed every check was called `NOT AS ASKED`, and **Case** and **Program** carried the same complaint. The comparison now judges such a point by whether the part is on the board.
+
+## 0.43.3 (2027-01-02)
+
+### Fixed
+- Game checks its four trained network inputs before making a paid request. A new wire replaces the saved network at the same input. Both Game and Train Network check locally available network data before an unrelated writer can start.
+- The maker page checks the names it imports at build time. Train Network limits and video and audio errors keep their exports in the bundled code.
+- Two-speaker avatars use the active speaker setting, including overrides from JSON and individual wires. Missing or incompatible voices stop a job before a paid request. LongCat 1.6 accepts recordings beyond 64 seconds and trims them to its billing limit.
+- VEED Fabric 2.0 defaults to 720p. Version and resolution wires now take effect before the first paid step. An unsupported pair or a recording over the selected version’s limit stops the job.
+- Avatar forecasts use the selected MagiHuman duration, the voice at 1080p for LTX 2.5, and the measured track for VibeMV. Fabric and PixVerse follow their selected versions and providers. Incompatible jobs and recordings outside published limits have no quote.
+- LTX 2.5 edits use the source dimensions and the selected operation’s billing rule. Where the output size is unknown the estimate uses the highest applicable rate and marks it as a guess.
+- Circuit, Case and Program check saved board results, reports and kit files together. A board with a failed check cannot start a paid follow-up. Forecasts include wired settings and image inputs.
+- MAGIXX now sends the intended text, starting frame, references, edit or extension. Check the prompt, seed, media and sound options before a writer or another paid step runs.
+- Video steps stop before spending on inputs the model cannot take. Estimates leave these steps unpriced. PixVerse v7 uses the selected provider's rates and checks the media and UTF-8 prompt limit for fal.
+- Source-video estimates account for measured clip lengths, reference totals, per-job rounding, output tiers, language, subtitle presets and sample counts. A minimum or an example clip no longer stands in for an unknown processing price. A strict estimate omits uncertain quotes.
 
 ## 0.43.2 (2027-01-02)
 

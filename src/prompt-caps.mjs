@@ -21,8 +21,8 @@
  * node's system prompt goes to the model exactly as its author wrote it — injecting a "keep it
  * under N characters" directive on their behalf would silently change what their workflow produces.
  *
- * The image/video catalogs advertise no prompt limit at all (checked live 2026-07-26), hence the
- * probed table below. Audio's caps ARE catalog metadata (max_chars or an explicit UTF-8 byte limit) and are
+ * Older image/video catalogs advertised no prompt limit, hence the probed table below. MAGIXX lists
+ * its UTF-16 limit. Audio's caps are catalog metadata (max_chars or an explicit UTF-8 byte limit) and are
  * read from the opt-in catalog instead — never listed here. Absent id = no cap found, or never
  * probed: unknown stays unconstrained, matching this library's permissive-gate rule everywhere else.
  *
@@ -30,6 +30,7 @@
  * nanoodle's index.html / play.html.
  */
 import { catItem, modelId } from "./catalog.mjs";
+import { MAGIXX } from "./magixx.mjs";
 import { ruleFor } from "./model-rules.mjs";
 import { jsNumber } from "./values.mjs";
 
@@ -119,6 +120,11 @@ export function promptCap(node, { catalog, learned } = {}) {
   if (!kind || !id || kind === "chat") return null;
   const hit = learned && learned.get(kind + ":" + id);
   if (hit) return hit;
+  if (kind === "video" && id === MAGIXX) {
+    const sp = catItem(catalog, kind, id)?.supported_parameters, cap = sp?.max_prompt_characters;
+    const length = sp?.prompt_length;
+    if (length?.unit === "utf16_code_units" && (length.status ?? "known") === "known" && Number.isSafeInteger(cap) && cap > 0) return cap;
+  }
   if (kind === "audio") {
     const m = catItem(catalog, "audio", id);
     if (speaksInParts(node) && utf8Speech(m)) return jsNumber(m.supported_parameters.max_input_bytes);
@@ -157,7 +163,10 @@ export function withFittedPrompt(node, fields, opts = {}) {
   const cap = promptCap({ ...node, fields }, opts);
   const p = fields && fields.prompt;
   if (!cap || typeof p !== "string" || p.length <= cap || speaksInParts({ ...node, fields })) return { fields, trimmed: null };
-  const prompt = fitPromptText(p, cap);
+  const trim = modelId({ fields }) === MAGIXX && catItem(opts.catalog, "video", MAGIXX)?.supported_parameters?.prompt_length?.trim_whitespace === true;
+  const counted = trim ? p.trim() : p;
+  if (counted.length <= cap) return { fields, trimmed: null };
+  const prompt = fitPromptText(counted, cap);
   return { fields: { ...fields, prompt }, trimmed: { from: p.length, to: prompt.length, cap } };
 }
 

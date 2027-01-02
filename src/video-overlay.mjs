@@ -16,7 +16,8 @@ import { jsNumber } from "./values.mjs";
 import { endOf, isWebm, noClearReader, probeClip, readPictures, SLACK, SQUARE } from "./video-ops.mjs";
 import { encodedSound, encodeFilm, keptColors, keptSound, LONGEST, TICKS, trimPlan, writeMp4 } from "./video-trim.mjs";
 
-export const NO_LOWER = "Connect the video below.", NO_UPPER = "Connect the video on top.";
+export const NO_LOWER = "Connect the video below.";
+export const NO_UPPER = "Connect the video on top.";
 const UNREAD = "Couldn’t read one of the videos. Use an MP4 file.";
 const TOO_LONG = "Each video can be 10 minutes long at most. Shorten it with a Trim video step.";
 const TOO_LATE = "The video on top starts after the other one has ended. Set an earlier start.";

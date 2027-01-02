@@ -20,8 +20,12 @@ const START = { image: "data:image/png;base64,", model3d: "data:model/gltf-binar
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 /** An answer to `circuit` or `case` with the outputs of that step and nothing else. → null when it is of another shape */
 function design(type, { checks, report, outputs, ...more }) {
-  if (!isRecord(checks) || !Object.values(checks).every(isRecord) || typeof report !== "string" || !isRecord(outputs)) return null;
-  const known = NODE_TYPES[type].outputs.filter(({ name }) => name !== "report" && outputs[name] != null);
+  if (!isRecord(checks) || typeof report !== "string" || !isRecord(outputs)) return null;
+  const list = Object.values(checks);
+  if (!list.every((check) => isRecord(check) && [true, false, null].includes(check.ok))) return null;
+  // Keep the preview, but never offer a factory or print archive for a known fault.
+  const failed = list.some((check) => check.ok === false);
+  const known = NODE_TYPES[type].outputs.filter(({ name }) => name !== "report" && !(failed && name === "files") && outputs[name] != null);
   return known.every(({ name, type: kind }) => typeof outputs[name] === "string" && outputs[name].startsWith(START[kind]))
     ? { ...more, checks, report, outputs: Object.fromEntries(known.map(({ name }) => [name, outputs[name]])) } : null;
 }

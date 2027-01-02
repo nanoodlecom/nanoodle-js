@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { estimateGraphCost } from "../src/index.mjs";
+import { estimateGraphCost, Workflow } from "../src/index.mjs";
+import { emptyWav } from "../src/audio-ops.mjs";
 import { avatarAudioEstSeconds, avatarClampSecs } from "../src/estimate.mjs";
+import { graphOf, stubProvider } from "./harness/stub-provider.mjs";
 
 // Raw catalog rows as GET https://nano-gpt.com/api/v1/video-models returned them on 2026-11-02 (pricing only).
 const LONGCAT_BILLING = "Duration rounded up to whole seconds, then clamped to the minimum and maximum billable duration";
@@ -94,4 +96,51 @@ test("full talking-avatar graph: priced counts include the avatar node", () => {
   const r = estimateGraphCost(avatarGraph(), catalogs);
   assert.equal(r.priced, 2);
   assert.equal(r.exact, false);
+});
+
+test("VibeMV reads the track itself before rounding and refuses changed pricing", () => {
+  const model = "pixverse/music-video/vibemv", tier = { value: "720p", label: "720p ($0.06/second)" };
+  const pricing = { currency: "USD", minimum: 0.6 };
+  const parameters = { audio_url: { required: true }, resolution: { default: "720p", options: [tier] } };
+  const catalog = { video: [{ id: model, pricing, supported_parameters: { parameters } }] };
+  const forecast = (frames) => {
+    const audio = "data:audio/wav;base64," + Buffer.from(emptyWav(frames, 1, 8000).bytes).toString("base64");
+    const src = { id: "u", type: "aupload", fields: { audio, duration: 18 } };
+    return estimateGraphCost(avatarGraph({ src, model, resolution: "720p" }), catalog).items.find(n => n.nodeId === "a");
+  };
+  assert.equal(forecast(79999).usd, null);
+  near(forecast(80001).usd, 0.66);
+  assert.equal(estimateGraphCost(avatarGraph({ model, resolution: "720p" }), catalog).unpriced, 2);
+  tier.label = "720p ($0.08/second)";
+  assert.equal(forecast(80000).usd, null);
+  delete tier.label;
+  Object.assign(pricing, { default_duration: 10, default_resolution: "720p", per_second_by_resolution: { "720p": 0.06, "1080p": 0.09 } });
+  near(forecast(80001).usd, 0.66);
+  pricing.default_duration = 8;
+  assert.equal(forecast(80000).usd, null);
+  pricing.default_duration = 10;
+  pricing.minimum = 0.8;
+  assert.equal(forecast(80000).usd, null);
+});
+
+test("an inline voice in Text or Choice is checked before any writer runs", async () => {
+  for (const [model, limit, parameters] of [
+    ["heygen/avatar-6", 8, {}], ["heygen/avatar-6/turbo", 8, {}],
+    ["pixverse/music-video/vibemv", 360, { audio_url: { description: "MP3 or WAV, 10 seconds to 6 minutes." } }],
+    ["pruna-ai/p-video-2-pro/text-to-video", 180, { audio: { description: "Talking Avatar follows the supplied audio for 1–180 seconds." } }],
+  ]) {
+    const pricing = limit === 8 ? { maximum_input_audio_seconds: limit } : {};
+    const catalog = { video: [{ id: model, pricing, capabilities: { audio_input: true }, supported_parameters: { parameters } }] };
+    const audio = "data:audio/wav;base64," + Buffer.from(emptyWav((limit + 1) * 100, 1, 100).bytes).toString("base64");
+    for (const [type, fields] of [["text", { text: audio }], ["choice", { options: "unused\n" + audio, selected: audio }]]) {
+      const { opts, calls } = stubProvider();
+      const graph = graphOf([
+        ["writer", "llm", { model: "chat", prompt: "Reply" }], ["voice", type, fields],
+        ["frame", "text", { text: "https://cdn.example/face.jpg" }], ["movie", "lipsync", { model, prompt: "Smile" }],
+      ], ["voice.text > movie.audio", "frame.text > movie.image"]);
+      const run = Workflow.fromJSON(graph, { ...opts, catalog }).run();
+      await assert.rejects(run, { code: "unsupported-model-input", message: new RegExp(`takes up to ${limit} s`) });
+      assert.deepEqual(calls, []);
+    }
+  }
 });

@@ -87,7 +87,8 @@ const SCENE_SETTINGS = [
 // The Game input name and the one step that produces its recipe.
 export const GAME_NETWORKS = { collision: "collisionnet", effects: "effectsnet", steering: "steeringnet", voice: "voicenet" };
 /** A game's own networks from Train Network: trained, trained2, … */
-export const TRAINED_PORT_RE = /^trained\d*$/, TRAINED_MAX = 4;
+export const TRAINED_PORT_RE = /^trained\d*$/;
+export const TRAINED_MAX = 4;
 export const GAME_NETWORK_STEPS = Object.values(GAME_NETWORKS);
 export const ASSET_STEPS = ["spellforge", "livingworlds"];
 const SEED = { f: "seed", label: "Seed", kind: "number", min: 0, max: 9999, def: "1" };

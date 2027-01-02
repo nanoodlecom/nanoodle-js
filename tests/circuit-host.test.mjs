@@ -62,6 +62,18 @@ test("an answer is only data: other shapes are refused, and what the step does n
   await assert.rejects(ask({ api: 1, error: { code: "anything", message: "no" } }), { code: "media-failed" });
 });
 
+test("a failed check keeps a kit's archive off the files port, an open check keeps it available", async () => {
+  const files = "data:application/zip;base64,UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==";
+  for (const [kind, port] of [["circuit", "board"], ["case", "image"]]) {
+    const ask = (ok) => askKit({ do: kind }, { kit: async () => answer({
+      checks: { fit: { ok, why: "test" } }, outputs: { [port]: PNG_DATA_URL, files },
+    }) });
+    assert.deepEqual((await ask(false)).outputs, { [port]: PNG_DATA_URL });
+    for (const ok of [true, null]) assert.equal((await ask(ok)).outputs.files, files);
+    for (const invalid of ["false", 0, undefined]) await assert.rejects(ask(invalid), { code: "media-failed" });
+  }
+});
+
 test("a function that never answers ends with its time, and with a stop", async () => {
   const signals = [], kit = (_, { signal }) => { signals.push(signal); return new Promise(() => {}); };
   await assert.rejects(askKit({ do: "circuit", code: "x" }, { kit, timeLimitMs: 30 }), { code: "media-failed", message: /took longer than/ });
