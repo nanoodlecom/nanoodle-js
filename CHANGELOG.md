@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.40.0 (2027-01-01)
+## 0.41.0 (2027-01-02)
 
 ### Added
 - **Circuit** designs a small circuit board from a description and sketches: schematic, layout, 3D model, parts with stock and prices, and the files a factory asks for. A chat model lists what is asked for, looks for parts, and writes the board as code. The circuit kit checks it, and the model repairs what failed and then goes through its list. **Case** designs printed parts around that board and puts both together as a 3D model. Both steps need the [circuit kit](docs/SPEC-engine.md#a-circuit-board-and-its-case), which is kept in the website’s repository under `vendor/circuit-kit`. `NANOODLE_CIRCUIT_KIT` points to a copy of that folder, and nothing else is looked for. Without it a run ends before anything is paid for.
@@ -17,6 +17,24 @@
 
 ### Changed
 - When `circuit`, `case` or `program` fails, runs out of time or is stopped after a paid answer, the error in the report has what the model wrote as `text`.
+
+## 0.40.0 (2027-01-01)
+
+### Changed
+- Games with a Voice Network now use eleven conditional ParticleGANs, including pronunciation, timing, accent selection and sound refinement. The same speaker, line and take repeat consistently offline. Existing graphs and cast settings still work.
+
+## 0.39.2 (2027-01-01)
+
+### Changed
+- Patchling 0.4.0 now applies the edits of Game, Draw 2D, Build 3D, Motion director and the other steps that edit a file. More edits with slightly wrong lines or old names fit at once, so fewer repairs need a second request. The small model for repairs may also answer with edit blocks.
+- A host that passes its own Patchling needs 0.4.0 or later. With an older one, the code steps load the copy in this package.
+- Motion director accepts more diffs: mixed line endings, a blank line between two hunks, a hunk that starts with `@@ @@`. It now refuses an edit with a wrong end-of-file mark, a last hunk with too few lines when nothing closes the fence of the diff, and a few edits whose place is in doubt. The rules are in [SPEC-motion-diff](docs/SPEC-motion-diff.md).
+
+### Fixed
+- In Game, Draw 2D and Build 3D, an edit that is already in the page a few lines from its number no longer goes to a second copy of the same code. This includes an edit that only removes lines.
+- When a part of an answer is in the page already, its lines now count for the line numbers of the parts below it. One of those could go to a wrong copy of the same line before.
+- Several edit blocks in one fence, each with the name of the file, are now applied.
+- A part that the end of the answer cuts off is no longer applied. The next repair request names it, without a request to the small model. This also goes for a part that belongs to another file, which was dropped without a word before.
 
 ## 0.39.1 (2027-01-01)
 

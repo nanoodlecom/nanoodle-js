@@ -25,7 +25,8 @@ export function makeSpeller(data, N, decode, predict) {
     const input = new Float32Array(frames * letters.length);
     const text = " " + word.split("").join(" ") + " ";
     for (let i = 0; i < text.length; i++) input[i * letters.length + letters.indexOf(text[i])] = 1;
-    const scores = predict(input, letters.length, layers);
+    // A conditional voice can select a learned row by the whole spelling.
+    const scores = predict(input, letters.length, typeof layers === "function" ? layers(word) : layers);
     const result = [];
     for (let i = 0; i < text.length; i++) {
       let k = 0;

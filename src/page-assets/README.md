@@ -9,7 +9,7 @@ These are nanoodle.com's own drawing modules, run in a local headless Chromium. 
 | `motion.mjs` | Written for the executors. Draws the films of [animations and transitions](#animations-and-transitions) |
 | `film-out.mjs` | Written for the executors. How the pages of all these films hand over their pictures |
 | `lettering/`, `righteous/` | Lettering, Video lettering (`card.mjs`, `film.mjs`, `film/`) and their fonts |
-| `face/` | English acoustic timing, spelling, lip motion and 18 individual gesture generators used by Face Rig and Lip Sync 3D. See [credits](face/NOTICE.md). |
+| `face/` | Eleven conditional ParticleGAN generators for Game speech, plus acoustic timing, spelling, lip motion and 18 individual gesture generators for Face Rig and Lip Sync 3D. See [credits](face/NOTICE.md). |
 | `humanoid/net.mjs` | Three quantized ParticleGAN generators, their particles and PCA bases for Moveset. They cover travel, action and gesture. The recording list, credit and training scripts live in the website repository under `vendor/humanoid/` and `scripts/humanoid/`. |
 | `motion/` | Particle backdrop, Animate 2D and both Transition image effects (`card.mjs`, `director.mjs`), the Patchling edit shared with Animated and Skeleton (`patch.mjs`), the seven scenes, and `plan.mjs`, which reads motion plans and sprite layouts |
 | `qr/` | QR codes out of two colors, pictures, or materials that `texture/` grows: [the job](#a-qr-code). The executors draw the black and white look themselves |
@@ -19,7 +19,7 @@ These are nanoodle.com's own drawing modules, run in a local headless Chromium. 
 The data used in the Moveset project was obtained from [mocap.cs.cmu.edu](https://mocap.cs.cmu.edu/). The database was created with funding from NSF EIA-0196217.
 
 Everything except `page.html`, `vlettering.mjs`, `motion.mjs`, `film-out.mjs`, `image-settings.json` and this file is a byte-identical copy from `vendor/` in https://github.com/nanoodlecom/nanoodle,
-commit `e1f265b7` for lettering and `964d825e` for motion. Do not edit the copies. In nanoodle-js, `node scripts/page-assets.mjs CHECKOUT` takes them again from a
+commit `59bbad2a` for lettering and `59bbad2a` for motion. Do not edit the copies. In nanoodle-js, `node scripts/page-assets.mjs CHECKOUT` takes them again from a
 checkout of that repository, and `--check` compares them. nanoodle-py and nanoodle-rs get this folder from
 `conformance/sync.mjs` in nanoodle-js.
 
