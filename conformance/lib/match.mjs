@@ -16,11 +16,11 @@ const isOperator = (v) => isObject(v) && Object.keys(v).some((k) => k.startsWith
 
 // A range must actually constrain the value. A misspelled bound used to
 // default to infinity, so even { $near: 0.03 } could match any price.
-export function validRange(want) {
-  if (Number.isFinite(want)) return true;
+export function validRange(want, valid = Number.isFinite) {
+  if (valid(want)) return true;
   if (!isObject(want)) return false;
   const keys = Object.keys(want);
-  return keys.length > 0 && keys.every(k => (k === "min" || k === "max") && Number.isFinite(want[k])) &&
+  return keys.length > 0 && keys.every(k => (k === "min" || k === "max") && valid(want[k])) &&
     (want.min ?? -Infinity) <= (want.max ?? Infinity);
 }
 

@@ -208,7 +208,9 @@ All are optional. Values are compared as described under Matching.
 | `clean` | `true`: nothing is left in the temporary folder and no program keeps running (found on Linux; elsewhere only in the same process group). |
 | `elapsedMs` | A number range for the whole command, start included. |
 
-A request expectation has `method`, `path` (exact text with the query, or a matcher), `origin` (default `"base"`), `headers` (lowercase names), `auth` (whether any key header was sent), `times` (a number, or `{ "min", "max" }` in an unordered list) and one body check:
+Counts and their bounds must be nonnegative safe integers. This covers `requestCount`, `connections`, `maxInFlight` and `times`. An unordered request can use `"times": { "min": 1 }` for one or more matches or `"times": { "max": 2 }` for zero to two. Ordered requests and routes take an exact count. Omit `times` on forbidden requests and individual turns.
+
+A request expectation has `method`, `path` (exact text with the query, or a matcher), `origin` (default `"base"`), `headers` (lowercase names), `auth` (whether any key header was sent), `times` (one by default) and one body check.
 
 - `body`: these keys must match and others are ignored.
 - `bodyExact`: no other keys at any depth.

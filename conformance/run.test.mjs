@@ -183,6 +183,38 @@ test("caught: a missing request, a forbidden request and a wrong order", async (
   assert.equal((await go("extra", { expect: { requests: [{ ...two[1], times: { min: 1, max: 2 } }, two[0]] } })).status, "pass");
 });
 
+test("request counts and repetition bounds must be nonnegative safe integers", async () => {
+  for (const value of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1, "2", null]) {
+    assert.ok(checkCase({ ...GOOD, routes: [{ path: "/a", times: value }] })[0]?.startsWith("routes[0].times:"));
+    for (const count of [value, { min: value }, { max: value }]) for (const run of ["expect", "then"]) {
+      for (const key of ["requestCount", "connections", "maxInFlight"]) {
+        assert.ok(checkCase({ ...GOOD, [run]: { [key]: count } })[0]?.startsWith(run + "." + key + ":"));
+      }
+      assert.ok(checkCase({ ...GOOD, [run]: { requests: [{ times: count }] } })[0]?.startsWith(run + ".requests[0].times:"));
+    }
+  }
+  assert.deepEqual(checkCase({ ...GOOD, expect: { elapsedMs: { min: 1.5 }, connections: 0, requestCount: { max: 2 } } }), []);
+  assert.ok(checkCase({ ...GOOD, expect: { forbidden: [{ times: 1 }] } })[0]?.startsWith("expect.forbidden[0].times:"));
+  assert.ok(checkCase({ ...GOOD, routes: [{ path: "x", turns: [{ times: 2 }] }] })[0]?.startsWith("routes[0].turns[0].times:"));
+  const requests = [...GOOD.expect.requests, { path: "/missing", times: 0.5 }];
+  assert.deepEqual(places(await go("good", { expect: { requests } })), ["case file"]);
+});
+
+test("unordered repetitions honor open bounds and a huge minimum reports a missing request", async () => {
+  const [chat, picture] = GOOD.expect.requests;
+  const run = (times, ordered = false) => go("extra", { expect: { requests: [{ ...chat, times }, picture], ordered } });
+  assert.equal((await run({ min: 1 })).status, "pass");
+  assert.equal((await run({ max: Number.MAX_SAFE_INTEGER })).status, "pass");
+  assert.equal((await run(2, true)).status, "pass");
+  assert.equal((await run({ max: 1 })).status, "fail");
+  assert.deepEqual(places(await run({ min: 2 }, true)), ["case file"]);
+  for (const count of [Number.MAX_SAFE_INTEGER, { min: Number.MAX_SAFE_INTEGER }]) {
+    const result = await run(count);
+    assert.equal(result.status, "fail");
+    assert.ok(places(result).includes("requests[0]"));
+  }
+});
+
 test("requests in flight are counted", async () => {
   const slow = [{ ...GOOD.routes[0], delayMs: 150 }, GOOD.routes[1]], expect = { requests: undefined, requestCount: 5 };
   assert.equal((await go("parallel", { routes: slow, expect: { ...expect, maxInFlight: 3 } })).status, "pass");
