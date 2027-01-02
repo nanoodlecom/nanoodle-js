@@ -103,6 +103,13 @@ export function missingProgram(name) {
 // Temporary folders have a new name every time and mean nothing to a reader.
 const TEMP_PATH = new RegExp(`[^\\s'"\\[]*${TEMP_PREFIX}[^/\\\\\\s'"]+[/\\\\]`, "g");
 
+// A long output path can push this diagnostic out of the 400-character
+// excerpt. Only an actual map failure means a silent clip. A filename can
+// contain the same words, so callers use the error's identity, not its text.
+const NO_AUDIO_MAP = /^(?:\[[^\]\r\n]+\][ \t]*)*Stream map '([01]:a:0)' matches no streams\.?\r?$/im;
+const missingAudio = new WeakSet();
+export const isMissingAudioStream = error => missingAudio.has(error);
+
 /**
  * Run a program to its end and return what it printed. When the signal aborts or the time is up it
  * is killed, and the promise settles once it is gone, so its folder can be removed.
@@ -147,8 +154,11 @@ export async function runProgram(name, args, { signal, timeoutMs = PROGRAM_TIMEO
     child.on("close", (status, killedBy) => settle(() => {
       if (stopped) return reject(stopped);
       if (status === 0) return resolve(Buffer.concat(out).toString("utf8"));
-      const said = err.toString("utf8").replace(TEMP_PATH, "").trim().slice(-400);
-      reject(new NanoodleError(`${name} failed (exit ${status ?? killedBy}): ${said || "no message"}`, { code: "media-failed" }));
+      const diagnostic = err.toString("utf8"), missing = name === "ffmpeg" && NO_AUDIO_MAP.exec(diagnostic);
+      const said = missing ? `Stream map '${missing[1].toLowerCase()}' matches no streams.` : diagnostic.replace(TEMP_PATH, "").trim().slice(-400);
+      const failure = new NanoodleError(`${name} failed (exit ${status ?? killedBy}): ${said || "no message"}`, { code: "media-failed" });
+      if (missing) missingAudio.add(failure);
+      reject(failure);
     }));
   });
 }

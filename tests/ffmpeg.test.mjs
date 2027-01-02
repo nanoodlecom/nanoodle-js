@@ -9,7 +9,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Workflow, RunError } from "../src/index.mjs";
-import { h264Args, runProgram, withTemp, writeInput } from "../src/ffmpeg.mjs";
+import { h264Args, isMissingAudioStream, runProgram, withTemp, writeInput } from "../src/ffmpeg.mjs";
 import { extractVideoFrames, resizeCropImage, videoStills } from "../src/local-media.mjs";
 import { encodePngRgba } from "../src/image-ops.mjs";
 import { graphOf, stubProvider } from "./harness/stub-provider.mjs";
@@ -112,6 +112,27 @@ test("a program that fails is quoted, without the name of its temporary folder",
   await programs(t, { ffmpeg: "echo \"$1: Invalid data\" >&2\nexit 3" });
   await assert.rejects(withTemp((dir) => runProgram("ffmpeg", [join(dir, "clip1.mp4")])),
     (e) => e.code === "media-failed" && e.message === "ffmpeg failed (exit 3): clip1.mp4: Invalid data");
+});
+
+test("only a missing audio map gets the private marker, before the error excerpt is shortened", posix, async (t) => {
+  await programs(t, { ffmpeg: 'echo "$1" >&2\nexit 1' });
+  const prefix = "ffmpeg failed (exit 1): ", line = "Stream map '1:a:0' matches no streams.";
+  const privateTail = "Error opening output file " + "/private".repeat(80) + "/out.wav";
+  await assert.rejects(runProgram("ffmpeg", [`[out#0/wav @ 0xabc] Stream map '1:A:0' matches no streams.\r\n${privateTail}`]), e => {
+    assert.equal(e.code, "media-failed");
+    assert.equal(e.message, prefix + line);
+    assert.equal(e.cause, undefined);
+    assert.equal(isMissingAudioStream(e), true);
+    assert.equal(isMissingAudioStream(new Error(e.message)), false);
+    return true;
+  });
+  for (const text of ["Stream map '0:V:0' matches no streams.", `${privateTail}\nError opening input file /tmp/${line}`]) {
+    await assert.rejects(runProgram("ffmpeg", [text]), e => {
+      assert.equal(isMissingAudioStream(e), false);
+      assert.equal(e.message, prefix + text.slice(-400));
+      return true;
+    });
+  }
 });
 
 test("a playlist in place of a file is refused, before ffmpeg opens what it lists", posix, async (t) => {

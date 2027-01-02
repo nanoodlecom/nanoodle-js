@@ -5,7 +5,7 @@
 import { emptyWav } from "./audio-ops.mjs";
 import { throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { ffmpeg, isFinal, openOutput, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
+import { ffmpeg, isFinal, isMissingAudioStream, openOutput, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
 import { bytesToDataUrl, mediaBytes } from "./media.mjs";
 import { MP4CAT } from "./mp4cat.mjs";
 import { statedSeconds } from "./sound-length.mjs";
@@ -155,7 +155,6 @@ export async function mixSounds(sounds, sequence, { fetch, onProgress, signal } 
 export async function mixSoundtrack(video, audio, { seconds, loop, volumes }, dir, signal) {
   if (seconds > LONGEST_MIX) throw failed("This video is longer than 20 minutes. Use a shorter one to keep its own sound.");
   return withSounds(async (opened) => {
-    const silent = (e) => /matches no streams/i.test(e.message);
     const parts = [];
     try {
       const own = await decode(video, { rate: VIDEO_RATE, seconds, clock: WITH_PICTURES }, opened, signal);
@@ -163,11 +162,11 @@ export async function mixSoundtrack(video, audio, { seconds, loop, volumes }, di
       parts.push({ sound: own, from: 0, volume: volumes.video });
     } catch (e) {
       if (isFinal(e)) throw e;
-      if (!silent(e)) throw failed("Couldn’t read the video’s own sound. Turn off “keep the video’s own sound”, or use an MP4 file.", e);
+      if (!isMissingAudioStream(e)) throw failed("Couldn’t read the video’s own sound. Turn off “keep the video’s own sound”, or use an MP4 file.", e);
     }
     const frames = Math.max(1, Math.round(seconds * VIDEO_RATE)), noSound = (cause) => failed("the audio input has no sound in it", cause);
     const added = await decode(audio, { rate: VIDEO_RATE, seconds: Math.min(seconds, heardSeconds(await readOutput(audio))) }, opened, signal).catch((e) => {
-      throw !isFinal(e) && silent(e) ? noSound(e) : e;
+      throw isMissingAudioStream(e) ? noSound(e) : e;
     });
     if (!added.frames) throw noSound();
     parts.push({ sound: loop ? await repeated(added, frames) : added, from: 0, volume: volumes.audio });
