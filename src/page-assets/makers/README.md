@@ -76,11 +76,12 @@ Several questions can be open at once. An executor may answer them one after the
 | `prompt` | The wired text, else the field, without spaces around it |
 | `rounds` | The setting as a number, `null` when it is empty or no number. The page applies the default and the limits |
 | `take`, `strength`, `expression`, `blink`, `dialogue`, `cues` | Lip Sync 3D only. The variant, gain, mood, automatic blink setting, optional English dialogue and cue JSON text |
+| `training` | Train Network only. The setting as it stands in the step: `quick`, `normal` or `long` |
 | `clip`, `duration`, `loop` | Animated only. The requested name, seconds and loop setting, defaulting to `Motion`, 2 and true |
 | `effort` | The setting `reasoningEffort` as it stands in the step, or `null` |
 | `sees` | Whether the model takes pictures: `false` only when the catalog says so |
-| `networks` | Optional for Game. A map from `collision`, `effects` and `steering` to the corresponding Network step's JSON text. These small recipes travel in the job. The loop page holds the generators, validates each recipe and supplies only the selected helpers in the game's HTML. |
-| `ports` | The ports that bring a file: `image`, `image2`…; `mesh`, `mesh2`…; `vid1`, `vid2`…; `audio`, `game`, `drawing`. A saved game in the field `game` counts as the port `game`, unless one is wired |
+| `networks` | Optional for Game. A map from `collision`, `effects`, `steering`, `voice` and `trained`, `trained2`… to the JSON text of the corresponding Network step. They travel in the job: a recipe is short, and a network of Train Network has about 120,000 characters. The loop page holds the generators, validates each text and supplies only the selected helpers in the game's HTML. |
+| `ports` | The ports that bring a file: `image`, `image2`…; `mesh`, `mesh2`…; `vid1`, `vid2`…; `audio`, `game`, `drawing`, and `network`, which brings text. A saved game in the field `game` counts as the port `game`, unless one is wired |
 
 ### The questions
 
@@ -88,7 +89,7 @@ Each has an `id`, a whole number. Answer with `{ "value": … }` or `{ "error": 
 
 | Message | What it wants | Value |
 | --- | --- | --- |
-| `{ "type": "file", "port": "vid1" }` | What came in on this port | A list with the file as a base64 `data:` URL, or with all of them when the port brings several. Load a link first. For `game` it may also be the text of the page, when it starts with `<` |
+| `{ "type": "file", "port": "vid1" }` | What came in on this port | A list with the file as a base64 `data:` URL, or with all of them when the port brings several. Load a link first. For `game` it may also be the text of the page, when it starts with `<`. For `network` it is the wired text as it is |
 | `{ "type": "picture", "port": "image" }` | A picture, made small enough for a request, as for other steps with pictures. The remark calls it "game picture" in a `game` and "reference picture" in the others | A list of prepared data URLs. Send `{ "file": ORIGINAL, "picture": PREPARED }` in place of a URL when the two differ. The page can measure the original and keep it for a game or drawing while the model sees a small view. |
 | `{ "type": "open", "three": false, "size": 0 }` | Start the browser for the plays. `size` is the number of characters of the files in a page. Over 78,000,000, fail with `body-too-large`: a page goes to Chromium in base64, and in one message. `three` is `true` when the pages draw in 3D: use `--use-angle=swiftshader --enable-unsafe-swiftshader` instead of `--disable-gpu` then | `null` |
 | `{ "type": "stills", "video": TEXT }` | What is in a video, a `data:` URL. Give ffmpeg the bytes as a file | `{ "width", "height", "seconds", "sound", "stills" }`, described [below](#stills-of-a-video) |
