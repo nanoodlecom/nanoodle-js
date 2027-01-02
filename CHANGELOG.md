@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.40.1 (2027-01-02)
+
+### Fixed
+- The TypeScript declarations for `nanoodle/browser` now describe the Voice Network recipe, all four speakers and the cast, delivery and take controls. Game helpers now accept a voice wire and expose its named speakers.
+
 ## 0.40.0 (2027-01-01)
 
 ### Changed
