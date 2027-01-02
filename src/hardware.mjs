@@ -56,8 +56,9 @@ const own = ({ checks }) => Object.entries(checks).filter(([name]) => name !== "
 const failedOf = (list) => list.filter(([, { ok }]) => ok === false), openOf = (list) => list.filter(([, { ok }]) => ok !== true && ok !== false);
 /** A failed check weighs more than one that holds. One that could not be made counts for nothing. */
 const scoreOf = (result) => { const list = own(result); return list.filter(([, { ok }]) => ok === true).length - 2 * failedOf(list).length; };
-/** Checks that failed before and that nobody can make now: the change took away what they were judged by, such as the rating of a chip. */
-const hiddenBy = (result, before) => { const open = new Map(openOf(own(result))); return failedOf(own(before)).filter(([name]) => open.has(name)).map(([name]) => [name, { why: "failed before, and now it cannot be checked: " + open.get(name).why }]); };
+/** Checks that failed before and that nobody can make now: the change took away what they were judged by, such as the rating of a chip.
+ * A part of the kit's own table that has run out hides nothing: no change helps there, and the kit says so. */
+const hiddenBy = (result, before) => { const open = new Map(openOf(own(result)).filter(([name, { why }]) => !(name === "parts" && /^too few in stock\b/.test(why)))); return failedOf(own(before)).filter(([name]) => open.has(name)).map(([name]) => [name, { why: "failed before, and now it cannot be checked: " + open.get(name).why }]); };
 const names = (list) => list.map(([name]) => name.replaceAll("_", " ")).join(", ");
 
 const line = (value, most = 300) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, most) : "");

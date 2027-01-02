@@ -115,6 +115,16 @@ test("the best attempt is kept, and a worse one is undone and named", async (t) 
   assert.equal(readCircuit(result.nodes.lamp.out.circuit).code, first.trimEnd());
 });
 
+test("a part of the table that has run out undoes no repair and starts none", async (t) => {
+  const sold = "parts: null too few in stock, and the table has nothing else for the job. U1 has 3";
+  const { result, order } = await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 3 })],
+    answers: [fenced(board("parts: false C1 is not sold any more")), fix("parts: false C1 is not sold any more", sold)] });
+  const { out } = result.nodes.lamp;
+  assert.match(out.report, /^NOT FULLY CHECKED: 1 of 4 checks could not be made \(parts\)/);
+  assert.match(readCircuit(out.circuit).code, /too few in stock/, "the repair stays");
+  assert.deepEqual(order, ["plan", "code", "code", "compare"], "no other round is paid for it");
+});
+
 test("a failed check that the next attempt only hides is no repair", async (t) => {
   const { result, texts } = await runWith(t, { nodes: [step("lamp", "circuit", { rounds: 2 })],
     answers: [fenced(board("voltages: false MK1 gets 5 V and takes 3.6 V")), fix("voltages: false MK1 gets 5 V and takes 3.6 V", "voltages: null the range of MK1 is not known"), "DONE"] });
