@@ -19,7 +19,7 @@ test("the inputs of every step type that take a whole list", () => {
   });
   assert.deepEqual(taking, [
     "animated: image2", "build3d: image2", "case: image2", "circuit: image2", "composite: image2", "decide: img2", "draw2d: image2", "edit: image2", "endpoint: audio image text video", "game: image2",
-    "ivideo: middle2 ref2 refaudio2 refvideo2", "llm: img2", "program: image2", "tvideo: ref2 refaudio2 refvideo2", "vedit: ref2 refaudio2 refvideo2",
+    "ivideo: middle2 ref2 refaudio2 refvideo2", "llm: img2", "program: image2", "trainnet: image2", "tvideo: ref2 refaudio2 refvideo2", "vedit: ref2 refaudio2 refvideo2",
   ]);
 });
 

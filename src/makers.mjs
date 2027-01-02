@@ -5,7 +5,7 @@
  * a page of its own and answer for the host there (makers-page.mjs, page-assets/makers/README.md).
  *
  * @typedef {object} Job
- * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"|"skeleton"|"localskeleton"|"moveset"|"artdirector"|"livingworlds"|"spellforge"|"circuit"|"case"|"program"} type
+ * @property {"game"|"draw2d"|"build3d"|"animated"|"facerig"|"lipsync3d"|"skeleton"|"localskeleton"|"moveset"|"artdirector"|"livingworlds"|"spellforge"|"trainnet"|"circuit"|"case"|"program"} type
  * @property {string} model the step's chat model
  * @property {string} prompt
  * @property {string} [clip] name for the new animation
@@ -26,10 +26,11 @@
  * @property {Record<string, string>} [networks] Game's local recipes, keyed by input name
  * @property {string} [circuit] the text on the circuit port of Circuit, Case and Program
  * @property {boolean} [pasted] Case and Program: that text does not come straight from a Circuit step
+ * @property {"quick"|"normal"|"long"} [training] how long a Train Network step trains
  * @property {string[]} ports the ports that bring something. `game` is also there for a game kept in the step
  *
  * @typedef {object} Host
- * @property {(port: string) => Promise<string|string[]>} file what came in there, as a data: URL. A saved game can also be the text of its page
+ * @property {(port: string) => Promise<string|string[]>} file what came in there, as a data: URL. A network comes as its text. A saved game can also be the text of its page
  * @property {(port: string) => Promise<string|Array<string|{file:string,picture:string}>>} picture a model-ready copy. also keep the original if different
  * @property {(video: string) => Promise<object>} stills { width, height, seconds, sound, stills } of a data: URL
  * @property {(three: boolean, size: number) => Promise<{ play: Function, close: Function }>} open gets ready to play pages with files of so many characters, or fails before anything is paid for
@@ -38,6 +39,7 @@
  * @property {(message: string) => void} progress
  * @property {(info: object) => void} live
  * @property {() => Promise<object>} patchling
+ * @property {(job: object, tell: Function, how: { signal?: AbortSignal }) => Promise<object|null>} [train] trains a network, in workers where there are some. Without it the page does it itself
  * @property {AbortSignal} [signal]
  */
 import { ASSET_STEPS } from "./io-specs.mjs";
@@ -64,6 +66,8 @@ import { writeNote } from "./png-note.mjs";
 import { writeProgram } from "./program.mjs";
 import { boardOf } from "./program-check.mjs";
 import { savedDrawing, withDrawing } from "./saved-drawing.mjs";
+import { makeNetwork } from "./trainnet/maker.mjs";
+import { sourceOf } from "./trainnet/network.mjs";
 import { isUnset } from "./unset.mjs";
 
 /** Bytes of wired files that one page can carry. */
@@ -309,6 +313,20 @@ async function makeProgram(job, host) {
   } finally { hush(); }
 }
 
+/** Train Network (trainnet/maker.mjs). A wired network brings the program that made its examples, and the prompt is a change to it. */
+async function makeTraining(job, host) {
+  const art = {};
+  let start;
+  if (job.ports.includes("network")) ({ source: start } = sourceOf([await host.file("network")].flat()[0]));
+  const images = await wiredPictures(job, host, art, false);
+  const effort = isUnset(job.effort) ? CRAFT_EFFORT : pickedEffort(job.effort);
+  const { live, hush } = liveOf(host), { play, close } = await host.open(false, playedSize(art));
+  try {
+    const references = await pictureReferences(art, job.sees ? images : {}, play, host.signal);
+    return await makeNetwork(job, { ...host, live }, { references, effort, start, play, rounds: roundsOf(job, !!start) });
+  } finally { hush(); await close(); }
+}
+
 async function makeAnimation(job, host) {
   const settings = animationSettings(job);
   if (!job.ports.includes("mesh") || !job.prompt?.trim())
@@ -336,6 +354,7 @@ export function make(job, host) {
     case "localskeleton":
     case "moveset": return makeHumanoid(job, host);
     case "game": return makeGame(job, host);
+    case "trainnet": return makeTraining(job, host);
     case "animated": return makeAnimation(job, host);
     case "circuit":
     case "case": return makeHardware(job, host);

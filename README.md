@@ -286,7 +286,7 @@ or word, and `result.promptTrims` lists each cut. The library also exports the p
 | local | text, upload (image/audio/video), mupload (3D asset), dupload (PDF or text file), choice, join, split, compare, comment |
 | local 3D rendering and game assets | slice-3d, sprite-stack-render, render3d, lipsync3d, spellforge, livingworlds, collisionnet, effectsnet, steeringnet, voicenet |
 | local media† | localskeleton, moveset, resize, vframes, combine, soundtrack, trim, trimvideo, overlayvideo, extractaudio, mixaudio |
-| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, circuit¤, case¤, program¤, animated¶, skeleton, facerig¶, artdirector (one design edit), motiondirector (edits the plan for an animation or transition) |
+| NanoGPT | llm (incl. picture, sound, video and document input), image, edit, inpaint* (all three also make several pictures at once), vision, decide‖, tvideo and ivideo (also from a list of shots), model3d‡, vedit (also new lips for a clip and films from a 3D layout), lipsync, music (also from a picture or a video by public link), remix, tts (also in the voice of a recording), transcribe, cleanvoice§, splitsong§, videosound§, game¶, draw2d¶, build3d¶, trainnet¶, circuit¤, case¤, program¤, animated¶, skeleton, facerig¶, artdirector (one design edit), motiondirector (edits the plan for an animation or transition) |
 | custom URL | endpoint (POST to a URL in the graph; no NanoGPT key) |
 
 **composite** (several pictures into one), **mask** (black and white, for inpaint), **qr** (a QR
@@ -319,7 +319,7 @@ for that answer.
   **skeleton** instead. Each run of **skeleton** uses one model request. **moveset** runs
   locally on its saved rig. Pick a pack or list clips such as `Idle, Walk, Jump, Punch, Flinch`.
   Connect the resulting GLB to Game. All three steps use Chromium. See the [catalog](docs/SPEC-engine.md#skeleton-and-moveset).
-- ¶ **game, draw2d, build3d:** a chat model writes a browser game, a drawing or a 3D model as code.
+- ¶ **game, draw2d, build3d, trainnet:** a chat model writes a browser game, a drawing, a 3D model or the examples for a network as code.
   The step runs it in Chromium and lets the model improve it. See below.
 - ¤ **circuit** and **case** design a small circuit board and the printed case around it. They need
   the circuit kit, a program of its own. **program** writes the program for the board and needs no kit.
@@ -431,6 +431,25 @@ HTML file. Your scripts can call the selected methods on `window.kitNetwork` off
 
 See [Game networks](docs/SPEC-engine.md#game-networks) for the inputs, effects
 and movement controls.
+
+### Train a network for a game
+
+`trainnet` trains a small neural network for one thing that your game needs: waves, flames,
+dungeon floors, creatures, a height map. In the game it makes new ones while you play.
+
+```sh
+nanoodle run ocean.json --input "What should it learn?=The sea from above, from calm to a storm" --out ./ocean
+```
+
+A chat model writes a program that makes examples, and the step checks and improves it. Then the
+network learns from 512 of them on your computer, which takes one to three minutes and costs
+nothing. The `network` output goes into `trained` on a Game step, which tells its model how to use
+it. `preview` is a small page that runs the network, `guide` explains it, and `report` says how
+close it came to real examples. To change it, wire `network` into another Train Network step.
+
+It draws 32 × 32 pixels, as a still or as a clip of 8 frames, which the game scales up smoothly.
+Large, soft shapes come out best. See
+[A network trained for a game](docs/SPEC-engine.md#a-network-trained-for-a-game).
 
 ### Draw a sprite sheet or build a 3D model
 
