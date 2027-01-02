@@ -4,9 +4,18 @@ import { isDeep } from "./json-depth.mjs";
 import { wiredText } from "./values.mjs";
 
 export const TRANSCRIPT_OUTPUTS = ["text", "times", "srt", "speakers"];
+export const QWEN_ASR = "qwen-audio-4-asr";
 /** Its list says only JSON, yet its finished job has the times of each word. It needs no key for them. */
 const JOB_TIMES = "Elevenlabs-STT";
 const outputOf = (value) => String(value ?? "").trim() || "text";
+
+/** This model always detects the language, including when the catalog is unavailable. */
+export function transcriptLanguage(model, value) {
+  const language = String(value ?? "").trim() || "auto";
+  if (model !== QWEN_ASR) return language;
+  if (language.toLowerCase() === "auto") return "auto";
+  throw new NanoodleError("Qwen Audio 4 ASR detects the language automatically. Set language to auto.", { code: "invalid-setting" });
+}
 
 /** The sound to transcribe: the wired one, else the step's public link. */
 export function transcriptSource(audio, url) {
@@ -18,10 +27,10 @@ export function transcriptSource(audio, url) {
 }
 
 /**
- * The request keys that an output needs. `model` is its catalog row. Without one everything is asked for. An output
+ * The request keys that an output needs. `model` is its catalog row. Without one, allow any output unless the ID rules it out. An output
  * that the row does not list is refused, because the paid answer could not be turned into it.
  */
-export function transcriptFields(output, model) {
+export function transcriptFields(output, model, id = model?.id) {
   const wanted = outputOf(output);
   if (!TRANSCRIPT_OUTPUTS.includes(wanted)) {
     throw new NanoodleError(`output must be one of ${TRANSCRIPT_OUTPUTS.join(", ")} — got ${JSON.stringify(wanted.slice(0, 40))}`, { code: "invalid-setting" });
@@ -29,7 +38,7 @@ export function transcriptFields(output, model) {
   if (wanted === "text") return {};
   const sp = model?.supported_parameters, bySpeaker = wanted === "speakers";
   const timed = !sp || !!sp.response_formats?.includes("verbose_json");
-  if (bySpeaker ? model?.capabilities && !model.capabilities.diarization : !timed && model.id !== JOB_TIMES) {
+  if (id === QWEN_ASR || (bySpeaker ? model?.capabilities && !model.capabilities.diarization : !timed && model.id !== JOB_TIMES)) {
     const lacking = bySpeaker ? "who speaks" : "times";
     throw new NanoodleError(`this model cannot return ${lacking} — set the output to text, or pick another model`, { code: "invalid-setting" });
   }

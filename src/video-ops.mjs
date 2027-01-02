@@ -5,7 +5,7 @@
 import { mixSoundtrack } from "./audio-mix.mjs";
 import { breather, throwIfAborted } from "./deadline.mjs";
 import { NanoodleError } from "./errors.mjs";
-import { ffmpeg, ffprobe, h264Args, isFinal, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
+import { ffmpeg, ffprobe, h264Args, isFinal, isMissingAudioStream, readOutput, withTemp, writeInput } from "./ffmpeg.mjs";
 import { CLIP_PORT_RE, MAX_FRAMES, VID_PORT_RE, portIdx } from "./graph.mjs";
 import { decodePng, encodePngRgba, loadPixels, seeThrough, WITH_ALPHA } from "./image-ops.mjs";
 import { bytesToDataUrl, mediaBytes } from "./media.mjs";
@@ -531,7 +531,7 @@ export async function muxSoundtrack(videoUrl, audioUrl, loop = false, { volumes,
       await mux(["-c:v", "copy"]);
     } catch (e) {
       if (isFinal(e)) throw e;
-      if (/matches no streams/i.test(e.message)) throw failed("the audio input has no sound in it");
+      if (isMissingAudioStream(e)) throw failed("the audio input has no sound in it");
       // MP4 cannot hold this picture format, so encode it.
       const { width, height, frame } = await probeClip(video, signal);
       const encoder = await h264Args({ ...FAST_H264, width, height, fps: 1 / frame }, { signal });

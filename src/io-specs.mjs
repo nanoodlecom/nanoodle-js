@@ -280,6 +280,7 @@ export const SETTING_SPECS = {
     { f: "language", label: "Language", kind: "text" },
     { f: "speed", label: "Speed", kind: "number", def: "1" },
     { f: "instructions", label: "Voice instructions", kind: "textarea" },
+    { f: "response_format", label: "Format", kind: "select", open: true },
   ],
   transcribe: [
     { f: "model", label: "Model", kind: "model" },

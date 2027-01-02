@@ -3,7 +3,7 @@
  * which name. Without the entry they are left out, or go out under a name that the model may not read. The provider then
  * uses its own default, often a larger picture that costs more. So a run asks for the list first (planned-settings.mjs).
  */
-import { audioParams, extraParams, opensTrack } from "./audio-params.mjs";
+import { audioParams, extraParams, needsSpeechOptions, opensTrack } from "./audio-params.mjs";
 import { MODEL_KINDS, modelId, modelOpts } from "./catalog.mjs";
 import { imageModelOpts } from "./image-options.mjs";
 import { imageSettings, nothingSays, videoSettings } from "./model-settings.mjs";
@@ -14,7 +14,7 @@ import { isUnset } from "./unset.mjs";
 import { NAMED_JOB_MODELS, SOUND_SWITCHES } from "./video-jobs.mjs";
 
 /** What stands for a text that an earlier step still has to write. */
-const ANY_TEXT = { steps: "1", guidance: "1", negativePrompt: "any", promptExpansion: "true", output: "times" };
+const ANY_TEXT = { steps: "1", guidance: "1", negativePrompt: "any", promptExpansion: "true", output: "times", instructions: "any" };
 
 const UNPLACED = {
   // A shape in modelOpts gives way to the one of the step where the entry lists shapes.
@@ -28,6 +28,7 @@ const UNPLACED = {
     || SOUND_SWITCHES.some((key) => modelOpts(node)[key] != null),
   audio(node) {
     if (node.type === "transcribe") return TRANSCRIPT_OUTPUTS.slice(1).includes(String(node.fields.output ?? "").trim());
+    if (needsSpeechOptions(node)) return true;
     if (node.type === "remix" && !opensTrack(node)) return true; // its track goes out as `audio` or as `audio_url`
     const { send, notSent } = audioParams(node);
     return notSent.some(nothingSays) || (Object.hasOwn(send, "response_format") && !Object.hasOwn(extraParams(node.fields), "response_format"));

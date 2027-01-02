@@ -74,11 +74,11 @@ An upload step that is still empty counts as filled, also when it is optional: t
 | Other video as source | the length that is sent, else `duration` of the step before, or the longer one of the clip and the sound for its lips. The rate is the one for an edit, else the one for a reference video | the length is not sent and [not certain](#the-length-of-the-step-before), it is none that the model lists, the clip and the sound differ in length, the list has a price by the frame, or a price of its own for a clip and does not say that only the new seconds are billed, or it lists no clip among the inputs of the model. Models that bill by the second of source video are `unpriced` when the step before has no `duration`. A price that follows the size of the clip is the one for 1080p, as a guess |
 | Music, Remix | the length on the step, held to the range in the list as the run does, else the default in the list, else 30 seconds | the price depends on a length that nobody states |
 | Music for a video | the same with the default for a video, but not longer than the video and not below the least length for one. [The rule](SPEC-engine.md#a-picture-or-a-video-for-music) | the length of the video is [not certain](#the-length-of-the-step-before) and matters |
-| Speech | the text, else 600 characters. Each of its [parts](#steps-in-parts) on its own | — |
+| Speech | the words sent in each [part](#steps-in-parts), measured in the model's units. For prices by the second use the duration or its default | a wire leaves the spoken length unknown and the price depends on it |
 | Transcribe | the length of the recording, else 30 seconds. Each of its [parts](#steps-in-parts) on its own | the price depends on it and it is [not certain](#the-length-of-the-step-before) |
 | Split song, Sound for video | the seconds that [the run tells](SPEC-engine.md#split-song-and-sound-for-video) for a song or a clip of that length, else for 180 and for 5 seconds | the length is [not certain](#the-length-of-the-step-before) |
 | Clean voice | the length of the recording, else 30 seconds. With a sound and a clip wired, Clean voice sends the sound | the price depends on it and it is [not certain](#the-length-of-the-step-before) |
-| Price per minute | every started minute | — |
+| Price per minute | every started minute unless the transcription terms specify a different rule | — |
 | Per song or per sample | the number that is sent, else the default in the list, else the most it allows | the list has no default |
 | 3D model | the input that is sent (text, picture, several pictures or a mesh) and the chosen variant | what is wired differs from what the model takes |
 | Minimum charge | always applied | it is the only price in the list |
@@ -92,6 +92,12 @@ A long text for `tts` and a long recording for `transcribe` go out [in parts](SP
 - `requests` is their number when it is above 1, and `note` says it in words, or why the run refuses the step.
 - `requestsAtMost` stands there for a recording by link: the number when NanoGPT cannot open the link. `usd` is then for one request.
 - The number for `transcribe` takes for granted that ffmpeg can write Opus. A computer where it cannot needs more parts.
+
+For `transcribe`, a reservation of `ceil(verified_input_audio_seconds)` or a `rounding` of `ceil` with a one-second billing increment counts each started second. A 1.2-second recording reserves two seconds, including silence. Multiple uploads use their average length and carry a guess because the cuts can move. A `proportional` rate uses fractional seconds within the minimum and maximum billable limits. For instance, Scribe v3 has a ten-second minimum. These rules apply per request. The final charge comes from the provider's response.
+
+Speech uses the saved prompt or the text that a known wire brings. An `extraJson` wire replaces the whole saved object, including any length or sample count. For a model that takes `input` and can speak in parts, `extraJson.input` replaces the prompt before splitting. A short override goes out verbatim, once. If a wire leaves the text unknown, the forecast assumes 600 units. Strict mode leaves the step unpriced when the amount depends on that assumption.
+
+The [model's counting rule](SPEC-engine.md#a-long-text-to-speak) determines both the request limit and the price. Speech normally counts UTF-16 units. Qwen Audio 4 TTS declares two units per Han character and one per other Unicode code point. A model such as Kotoba that declares both a UTF-8 byte price and an input byte limit counts the bytes in the text. For example, `日😀A` counts as four units under the Qwen rule and eight bytes under the Kotoba rule. The estimate excludes spaces removed at split points.
 
 ### The length of the step before
 
@@ -124,7 +130,7 @@ It is a guess when a wire sets the `duration`, `model`, `modelOpts`, one of its 
 - Known keys are priced: length, resolution, sound, frame rate, tier, number of samples.
 - Keys that look like they change the price make it a guess: another model, a number of outputs, media, a LoRA, a length or size under another name.
 - Other keys are not looked at, except with `strict`.
-- When a length is in both places, the dearer one counts.
+- When a length is in both places, the dearer one counts. This includes a model's default when the step has no length of its own. On SkyAudio, `supported_parameters.duration.default` is five seconds at $0.0025 per second. A wire supplying `{"duration":2}` sends two seconds and yields a conservative estimate of $0.0125. A wire supplying `{"duration":8}` sends eight seconds and yields $0.02. Both are guesses. The provider reports the actual charge.
 
 ### Always a guess
 
@@ -139,7 +145,7 @@ The provider's recorded usage determines the final cost. **Lip Sync 3D** runs lo
 It can spend more on a rejected edit, up to `rounds` further calls to the same chat model.
 No repair call is needed for a valid first edit.
 
-- A wire sets the model, length, size, shape, frame rate, number, free settings or an option of the model. A model or a text that is [known before the run](SPEC-engine.md#checks-before-a-run) counts as in the run, and that is priced. It is still a guess, because a run can be given another text. Otherwise the saved value is priced.
+- A wire sets the model, length, size, shape, frame rate, number, free settings or an option of the model. A model or a text that is [known before the run](SPEC-engine.md#checks-before-a-run) counts as in the run, and that is priced. It is still a guess, because a run can be given another text. Otherwise the saved value is priced, except that a Speech step with an unknown `extraJson` wire leaves out the saved settings it replaces.
 - The list has the same model id twice with different prices. The dearest counts.
 - The list bills in a way that the estimate does not know.
 

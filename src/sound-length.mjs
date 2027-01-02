@@ -34,13 +34,14 @@ const SAMPLES = {
  * Find the sound in a WAV → { sampleRate, channels, count, sample(i, c): sample i of channel c }, or null
  * when ffmpeg must read it. Samples are read when they are asked for, so a long file costs nothing extra.
  */
-export function parseWav(u8) {
+export function parseWav(u8, { pcmOnly = false } = {}) {
   const dv = viewOf(u8);
   let sampleRate = 0, channels = 0, format = null;
   for (let p = 12; p + 8 <= u8.length;) {
     const id = dv.getUint32(p), size = dv.getUint32(p + 4, true), body = p + 8;
     if (id === FMT) {
       if (size < 16 || body + 16 > u8.length) return null;
+      if (pcmOnly && dv.getUint16(body, true) !== 1) return null;
       channels = dv.getUint16(body + 2, true);
       sampleRate = dv.getUint32(body + 4, true);
       format = SAMPLES[`${dv.getUint16(body, true)}/${dv.getUint16(body + 14, true)}`];

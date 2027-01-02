@@ -1,6 +1,6 @@
 # Patchling
 
-An unchanged copy of the [Patchling 0.4.0](https://github.com/255BITS/patchling/releases/tag/v0.4.0) modules that `gptdiff.js` and `partial.js` reach, from `src/` at commit `c192dd39291221b677bcb0df2f895ea452c32993`. Only `prompts.js` differs: it reads the same texts from `parity/prompts.js`, because not every browser can import the JSON file of the original. The MIT license is in [LICENSE](LICENSE). `index.js` is our own and names what the steps use.
+An unchanged copy of the [Patchling 0.4.2](https://github.com/255BITS/patchling/releases/tag/v0.4.2) modules that `gptdiff.js` and `partial.js` reach, from `src/` at commit `3a6e979e71fee009bbb06e1b2a5ecd35b57c7f8b`. Only `prompts.js` differs: it reads the same texts from `parity/prompts.js`, because not every browser can import the JSON file of the original. The MIT license is in [LICENSE](LICENSE). `index.js` is our own and names what the steps use.
 
 Game, Draw 2D and Build 3D apply a reply with `applyPartial`. Motion director and the other steps that edit one JSON file use `smartapply`.
 

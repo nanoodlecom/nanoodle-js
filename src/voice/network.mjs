@@ -11,14 +11,69 @@ export function particles(data) {
   for (const layer of nets.slice(0, -1)) layer.slope = 0.2;
   // A speaker is a one-hot label after z, never part of the particle table.
   const columns = nets[0].w.length / nets[0].bias.length;
-  function sample(start = 0, count = gain.length, speaker = 0) {
-    const x = new Float32Array(count * columns);
+  // Delivery has one additional categorical input. Its HNDL projection
+  // expands the first layer of the ParticleGAN once, when the voice loads.
+  // Natural is the reference class with an all-zero residual.
+  const cue = data.direction;
+  const dims = cue?.width ?? 0;
+  const width = columns + dims;
+  function matrix([scale, blob]) {
+    if (!Number.isFinite(scale) || scale <= 0) throw new Error("Invalid voice delivery scale.");
+    const bytes = base64ToBytes(blob);
+    const values = new Int8Array(bytes.buffer, bytes.byteOffset, bytes.length);
+    return Float32Array.from(values, x => scale * x);
+  }
+  function project(w, x) {
+    const a = new Float32Array(w.length / x.length);
+    for (let i = 0, k = 0; i < a.length; i++) {
+      let sum = 0;
+      for (const v of x) sum += w[k++] * v;
+      a[i] = sum;
+    }
+    return a;
+  }
+  let features;
+  if (cue) {
+    const { input, gate, up, down, out } = Object.fromEntries(
+      ["input", "gate", "up", "down", "out"].map(k => [k, matrix(cue[k])]),
+    );
+    const first = nets[0], rows = first.bias.length;
+    if (first.width !== 1 || !Number.isInteger(dims) || dims <= 0 ||
+        cue.labels.join(",") !== "natural,upbeat,gentle" ||
+        input.length !== (columns + cue.labels.length) * dims || out.length !== rows * dims ||
+        !gate.length || gate.length % dims || gate.length !== up.length || gate.length !== down.length) {
+      throw new Error("Invalid voice delivery dimensions.");
+    }
+    const expanded = new Float32Array(rows * width);
+    for (let i = 0; i < rows; i++) {
+      expanded.set(first.w.subarray(i * columns, (i + 1) * columns), i * width);
+      expanded.set(out.subarray(i * dims, (i + 1) * dims), i * width + columns);
+    }
+    first.w = expanded;
+    const silu = t => t / (1 + Math.exp(-t));
+    features = (particle, speaker, label) => {
+      const x = new Float32Array(columns + cue.labels.length);
+      x.set(particle);
+      x[z + speaker] = x[columns + label] = 1;
+      const h = project(input, x);
+      const norm = Math.sqrt(1e-6 + h.reduce((s, v) => s + v * v, 0) / h.length);
+      for (let i = 0; i < h.length; i++) h[i] /= norm;
+      const a = project(gate, h), b = project(up, h);
+      for (let i = 0; i < a.length; i++) a[i] = silu(a[i]) * b[i];
+      return project(down, a);
+    };
+  }
+  function sample(start = 0, count = gain.length, speaker = 0, label = 0) {
+    const x = new Float32Array(count * width);
     for (let i = 0; i < count; i++) {
-      const row = start + i, offset = i * columns;
+      const row = start + i, offset = i * width;
       for (let j = 0; j < z; j++) x[offset + j] = q[row * z + j] * gain[row];
       x[offset + z + speaker] = data.condition;
+      if (features && label > 0) {
+        x.set(features(x.subarray(offset, offset + z), speaker, label), offset + columns);
+      }
     }
-    const y = convolve(x, columns, nets);
+    const y = convolve(x, width, nets);
     for (let i = 0; i < y.length; i++) y[i] = mean[i % mean.length] + y[i] * scale[i % mean.length];
     return y;
   }

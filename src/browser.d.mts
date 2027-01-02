@@ -40,7 +40,7 @@ export function livePanel(host: HTMLElement, options?: {
   /** When the step began, as Date.now() gives it. */
   since?: number;
 }): { update(info: Record<string, any>): void; close(): void };
-type GameNetworkKind = "collision" | "effects" | "steering";
+type GameNetworkKind = keyof GameMethods;
 type GameStyles = { collision: "rubber" | "stone" | "gel"; effects: "sparks" | "dust" | "bloom"; steering: "seek" | "orbit" | "evade" };
 interface GamePoint { x: number; y: number }
 interface GameVelocity { vx: number; vy: number }
@@ -54,8 +54,17 @@ interface GameContact extends GamePoint {
 interface GameParticle extends GamePoint, GameVelocity {
   ax: number; ay: number; life: number; size: number; delay: number; color: string;
 }
-type NetworkOptions<K extends GameNetworkKind> = { style?: GameStyles[K]; seed?: number; strength?: number; event?: number };
+type NetworkOptions<K extends keyof GameStyles> = { style?: GameStyles[K]; seed?: number; strength?: number; event?: number };
+type GameSettings<K extends GameNetworkKind> = K extends keyof GameStyles
+  ? { version: 1; kind: K; style: GameStyles[K]; strength: number; seed: number }
+  : VoiceSettings;
 interface GameMethods {
+  voice: {
+    (model?: object): VoiceSpeaker<undefined>;
+    (name: string, model?: object): VoiceSpeaker<string>;
+    readonly names: readonly string[];
+    readonly spoken: boolean;
+  };
   collision(a: GameBody, b: GameBody, options?: NetworkOptions<"collision"> & { dt?: number }): GameContact | null;
   effects(hit: GamePoint & { nx?: number; ny?: number; energy?: number }, options?: NetworkOptions<"effects"> & { scale?: number }): GameParticle[];
   steering(actor: GameActor, target: GameActor, options?: NetworkOptions<"steering"> & { dt?: number; time?: number; radius?: number; speed?: number }): GameVelocity;
@@ -72,26 +81,47 @@ export function gameKit<R extends Partial<Record<GameNetworkKind, string>>>(reci
   readonly [K in keyof R as K & GameNetworkKind]: GameMethods[K & GameNetworkKind];
 } & {
   readonly used: ReadonlySet<GameNetworkKind>;
-  readonly settings: { readonly [K in keyof R as K & GameNetworkKind]: Readonly<{ version: 1; kind: K; style: GameStyles[K & GameNetworkKind]; strength: number; seed: number }> };
+  readonly settings: { readonly [K in keyof R as K & GameNetworkKind]: Readonly<GameSettings<K & GameNetworkKind>> };
 };
 
 /** Read a local asset plan or an Art Director starting plan. */
 export function designSettings(type: string, fields?: Record<string, unknown>, known?: (field: string) => boolean): Record<string, string | number>;
 /** Check a design plan connection against the effective node settings. */
 export function checkDesignLink(source: Pick<GraphNode, "type" | "fields">, from: string, target: Pick<GraphNode, "type" | "fields">, to: string): string | undefined;
+/** The normalized recipe carried by a Voice Network wire. */
+export type VoiceSettings = {
+  version: 1;
+  kind: "voice";
+  speaker: "bright" | "warm" | "clear" | "deep";
+  delivery: "natural" | "upbeat" | "gentle";
+  pace: number;
+  pronunciations?: string;
+  cast?: string;
+};
+type VoiceLineOptions = { rate?: number; delivery?: VoiceSettings["delivery"]; take?: 1 | 2 | 3 | 4 };
 /** Check a Voice Network description and fill in the local player defaults. */
-export function voiceSettings(fields?: Record<string, unknown>, known?: (field: string) => boolean): { version: 1; network: "particlegan"; speaker: "bright" | "warm"; delivery: "natural" | "upbeat" | "gentle"; pace: number; pronunciations?: string };
-/** Wire up an audition input and a play/stop button. Returns a function that stops playback. */
-export function voiceControls(input: HTMLInputElement, button: HTMLButtonElement, fields: () => Record<string, unknown>, options?: { play?: string; stop?: string; onError?: (error: Error) => void }): () => void;
-export function voicePreview(view: Window, fields?: Record<string, unknown>, model?: object): {
-  readonly active: boolean; readonly text: string; readonly weights?: Record<string, number>;
+export function voiceSettings(fields?: Record<string, unknown>, known?: (field: string) => boolean): VoiceSettings;
+/** Stop the audition with the returned function. When a cast selector is supplied, updateCast refreshes its options. */
+export function voiceControls(input: HTMLInputElement, button: HTMLButtonElement, fields: () => Record<string, unknown>, options?: {
+  play?: string; stop?: string; onError?: (error: Error) => void; cast?: HTMLSelectElement;
+}): (() => void) & { updateCast?: () => void };
+export function voicePreview(view: Window, fields?: Record<string, unknown>, model?: object): VoiceSpeaker<undefined>;
+type VoiceSpeaker<Id extends string | undefined> = {
+  readonly id: Id;
+  readonly model?: object;
+  readonly speaker: VoiceSettings["speaker"];
+  readonly spoken: boolean;
+  readonly active: boolean;
+  readonly text: string;
+  readonly weights?: Record<string, number>;
   /** Word in the spoken line after number expansion. Times in seconds from the start of the line. */
   readonly word: Readonly<{ text: string; index: number; start: number; end: number }> | null;
   /** Current mouth shape for sprites. */
   readonly viseme: "rest" | "aa" | "oh" | "ee" | "mbp" | "sh" | "dd" | "l" | "rr" | "fv" | "ih" | "ss" | "ou";
   /** Hint that a short line may be needed soon. Silent, optional and non-blocking. */
-  prepare(text: string, options?: { rate?: number }): void;
-  say(text: string, options?: { muted?: boolean; rate?: number }): void; stop(): void;
+  prepare(text: string, options?: VoiceLineOptions): void;
+  say(text: string, options?: VoiceLineOptions & { muted?: boolean }): void;
+  stop(): void;
 };
 /** Validate an optional cue sheet and normalize local Lip Sync 3D settings. */
 export function lipSettings(fields: Record<string, unknown>): { mode: "game" | "recording"; take: number; strength: number; expression: string; blink: boolean; dialogue: string; cues: string };

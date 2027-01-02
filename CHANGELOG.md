@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.41.0 (2027-01-02)
+## 0.42.0 (2027-01-02)
 
 ### Added
 - **Circuit** designs a small circuit board from a description and sketches: schematic, layout, 3D model, parts with stock and prices, and the files a factory asks for. A chat model lists what is asked for, looks for parts, and writes the board as code. The circuit kit checks it, and the model repairs what failed and then goes through its list. **Case** designs printed parts around that board and puts both together as a 3D model. Both steps need the [circuit kit](docs/SPEC-engine.md#a-circuit-board-and-its-case), which is kept in the website’s repository under `vendor/circuit-kit`. `NANOODLE_CIRCUIT_KIT` points to a copy of that folder, and nothing else is looked for. Without it a run ends before anything is paid for.
@@ -18,6 +18,31 @@
 
 ### Changed
 - When `circuit`, `case` or `program` fails, runs out of time or is stopped after a paid answer, the error in the report has what the model wrote as `text`.
+
+## 0.41.2 (2027-01-02)
+
+### Fixed
+- Game, Draw 2D and Build 3D apply an edit that adds lines in two places and ends with blank lines past the end of the file. They often asked the repair model about such an edit, which cost a second request. The bundled Patchling is now 0.4.2.
+
+## 0.41.1 (2027-01-02)
+
+### Fixed
+- Speech honors the selected format, speed range and voice instructions, including values from wires and `--set`. Qwen Audio 4 keeps an explicit MP3 choice when the model defaults to WAV.
+- Long speech splits on the model's actual limits, including Qwen's double weight for Han characters and Kotoba's UTF-8 byte limit. If a saved input or a known wire cannot fit, the run stops before other steps send requests.
+- Transcribe prepares local audio for Qwen Audio 4 ASR, splits long recordings and checks the language, output and minimum duration before upload. It refuses requests for timestamps or speakers on this model.
+- Estimates follow the words sent in each request and the catalog's duration default. Transcription prices respect whole-second reservations and proportional billing, including the ten-second minimum on Scribe v3.
+- A long file path no longer hides a silent video's missing audio stream. Mixing in a soundtrack works, and a damaged file with similar words in its name still fails.
+
+## 0.41.0 (2027-01-02)
+
+### Changed
+- The delivery ParticleGAN takes Natural, Upbeat or Gentle as an input. Compare the same character, line and take with different deliveries. Captions and mouth movements follow each reading.
+- The English spelling ParticleGAN gets 175 more pronunciations exactly right on 12,633 held-out words. Custom name readings still take precedence.
+
+## 0.40.1 (2027-01-02)
+
+### Fixed
+- The TypeScript declarations for `nanoodle/browser` now describe the Voice Network recipe, all four speakers and the cast, delivery and take controls. Game helpers now accept a voice wire and expose its named speakers.
 
 ## 0.40.0 (2027-01-01)
 

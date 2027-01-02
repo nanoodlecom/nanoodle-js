@@ -265,6 +265,12 @@ test("a hunk with any @@ line goes in beside one that does not fit, and the othe
   });
 });
 
+test("blank lines past the end of the page do not cost a second request", async () => {
+  const src = "<script>\nlet speed = 1;\n\nlet lives = 3;\n</script>\n", rows = " <script>\n let speed = 1;\n+let gold = 0;\n \n let lives = 3;\n+let level = 1;\n </script>";
+  const want = { html: "<script>\nlet speed = 1;\nlet gold = 0;\n\nlet lives = 3;\nlet level = 1;\n</script>\n", missed: [], asked: [] };
+  for (const [head, blank] of [["@@ -1,6 +1,8 @@", "\n "], ["@@ -1,7 +1,9 @@", "\n \n "], ["@@", "\n "]]) assert.deepEqual(await apply([`${head}\n${rows}${blank}`], src), want);
+});
+
 test("a complete diff must identify which copy of the same lines it changes", async () => {
   const row = (name) => TWINS.split("\n").indexOf(`class ${name} {`) + 5;
   const hit = "\n   hit() {\n-    this.hp -= 1;\n+    this.hp -= 2;\n     if (this.hp <= 0) this.dead = true;";

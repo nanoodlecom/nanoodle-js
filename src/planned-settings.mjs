@@ -10,6 +10,7 @@ import { isMeshLink } from "./model3d-request.mjs";
 import { isQuietText } from "./quiet-wires.mjs";
 import { settingKit } from "./setting-kit.mjs";
 import { isSettingPort, optionKey } from "./setting-ports.mjs";
+import { QWEN_ASR } from "./transcript.mjs";
 import { chosenOption, scalarText, storedFieldValue } from "./values.mjs";
 import { checkOptionWire, checkSwitchWire, fillWiredSettings, unread } from "./wired-settings.mjs";
 import { fitWiredModel } from "./wired-model.mjs";
@@ -63,6 +64,8 @@ const settingWires = (type, wires) => wires.filter(({ to }) => isSettingPort(typ
  */
 export function lacksList(type, model, wires, catalog, counts) {
   const kind = MODEL_KINDS[type], hasSample = type === "tts" && wires.some(({ to }) => to.port === "audio");
+  // Its only language and output are known. The upload still checks the list for large recordings.
+  if (type === "transcribe" && model === QWEN_ASR) return false;
   if (!kind || type === "llm" || !(counts || settingWires(type, wires).length || (hasSample && isUnknownSampler(model, catalog)) || bringsMusicFile(type, wires))) return false;
   if (model === undefined) return !catalog?.[kind]?.length;
   const id = model || (type === "model3d" ? MODEL3D_IMAGE_DEFAULT : "");
