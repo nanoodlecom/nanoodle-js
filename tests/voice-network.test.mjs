@@ -89,7 +89,7 @@ test("pronunciations follow the voice wire, leaving names in captions and other 
 test("delivery particles change pace and a question can rise before a final consonant", () => {
   for (const speaker of VOICE.profiles) {
     const phrase = (text, delivery) => plan(text, voiceSettings({ speaker, delivery }));
-    // Delivery re-ranks complete generated performances. Check the direction
+    // The delivery cue conditions the same particle. Check the direction
     // over multiple texts, since an individual reading can be slower.
     const length = delivery => [
       "Ready.", "Go to the next room.", "Find another key in the tower near the bridge.",
@@ -187,10 +187,14 @@ test("spelling uses a learned table by word and stays stable across actors and t
   const voice = { ...VOICE, common: "" };
   const standard = voicePlanner(voice, onlyNetwork);
   const shifted = voicePlanner(voice, nextParticle(onlyNetwork));
-  const words = ["abaco", "abbeville", "abelard", "aberdeen", "aberration", "absorb"];
+  // The best phoneme can stay the same when its score changes. Include
+  // words with close competing vowels as well as ones with stable sounds.
+  const words = ["abaco", "abbeville", "abelard", "aberdeen", "aberration", "absorb",
+    "asteroid", "accomplish", "accomplished", "accomplishing"];
   const read = (engine, word, settings, take) => engine(word, settings, 1, take).words[0].sounds;
-  const expected = read(standard, words[0], config, 1);
-  assert.deepEqual(read(standard, words[0], voiceSettings({ speaker: "deep" }), 4), expected);
+  const expected = words.map(word => read(standard, word, config, 1));
+  const actor = voiceSettings({ speaker: "deep" });
+  assert.deepEqual(words.map(word => read(standard, word, actor, 4)), expected);
   const layers = voiceLayers(PHONES.counts)(PHONES.layers);
   const select = sequenceLayers(PHONES, layers);
   assert.notDeepEqual(select(0)[0].bias, select(1)[0].bias);
@@ -198,8 +202,7 @@ test("spelling uses a learned table by word and stays stable across actors and t
   assert.notEqual(select(0)[0], layers[0]);
   assert.equal(select(0)[1], layers[1]);
   assert.throws(() => sequenceLayers({ latent: { ...PHONES.latent, lift: "" } }, layers), /particles/);
-  assert.ok(words.some(word =>
-    JSON.stringify(read(standard, word, config, 1)) !== JSON.stringify(read(shifted, word, config, 1))));
+  assert.notDeepEqual(words.map(word => read(shifted, word, config, 1)), expected);
 });
 
 function browser(initial = "running") {
@@ -586,6 +589,28 @@ function castPage(b, cast = roster, playtest = false) {
   runInNewContext(script.slice(NETWORK_TAG.length, -9), { window: b.view, atob });
   return b.view.kitNetwork.voice;
 }
+
+test("a saved game can direct one line and return to its Voice Network delivery on the next", () => {
+  const b = browser();
+  const settings = voiceSettings({ speaker: "warm", delivery: "upbeat", pace: 95 });
+  const script = networkScript({ voice: JSON.stringify(settings) }, false);
+  runInNewContext(script.slice(NETWORK_TAG.length, -9), { window: b.view, atob });
+  const host = b.view.kitNetwork.voice();
+  const read = delivery => {
+    host.say(line, { take: 2, delivery });
+    return b.sources.at(-1).buffer.getChannelData(0);
+  };
+  const filter = vocalFilter(VOICE);
+  const original = read();
+  assert.deepEqual(original, filter(plan(line, settings, 1, 2)));
+  for (const delivery of ["gentle", "natural"]) {
+    const samples = read(delivery);
+    assert.deepEqual(samples, filter(plan(line, { ...settings, delivery }, 1, 2)));
+    assert.notDeepEqual(samples, original);
+    assert.deepEqual(read(), original);
+  }
+  assert.equal(b.view.kitNetwork.settings.voice.delivery, "upbeat");
+});
 
 test("cast is optional, canonical, finite and safe to put in a saved game", () => {
   const settings = voiceSettings({ cast: roster });
@@ -984,19 +1009,69 @@ test("a fitted duration adjustment follows its speaker and preserves keys and cl
   }
 });
 
-test("projection responds to an exclamation and directions without moving lips or switching takes", () => {
+test("delivery labels, scales and gated layers agree before sampling a voice", () => {
+  const cue = VOICE.delivery.direction;
+  const decode = patch => particles({ ...VOICE.delivery, direction: { ...cue, ...patch } });
+  assert.throws(() => decode({ width: 0 }), /delivery dimensions/);
+  assert.throws(() => decode({ labels: ["gentle", "natural", "upbeat"] }), /delivery dimensions/);
+  assert.throws(() => decode({ up: cue.input }), /delivery dimensions/);
+  assert.throws(() => decode({ gate: [NaN, cue.gate[1]] }), /delivery scale/);
+});
+
+test("changing the delivery input is the only way the game selects a reading", () => {
+  const { direction } = VOICE.delivery;
+  assert.deepEqual(direction.labels, ["natural", "upbeat", "gentle"]);
+  const withCue = cue => voicePlanner({ ...VOICE, delivery: { ...VOICE.delivery, direction: cue } }, PHONES);
+  const disabled = withCue(undefined);
+  // Keep every learned weight except the incoming Upbeat and Gentle columns.
+  // Swapping just these two columns must exchange the entire performances.
+  const [scale, blob] = direction.input;
+  const input = Buffer.from(blob, "base64"), stride = input.length / direction.width;
+  assert.equal(stride, VOICE.delivery.z + VOICE.profiles.length + direction.labels.length);
+  for (let i = stride; i <= input.length; i += stride) {
+    [input[i - 1], input[i - 2]] = [input[i - 2], input[i - 1]];
+  }
+  const switched = withCue({ ...direction, input: [scale, input.toString("base64")] });
+  const [gain, packed] = direction.out;
+  const zeros = Buffer.alloc(Buffer.from(packed, "base64").length);
+  const ablated = withCue({ ...direction, out: [gain, zeros.toString("base64")] });
+  const filter = vocalFilter(VOICE);
+  for (const [i, speaker] of VOICE.profiles.entries()) {
+    const text = ["Go!", "I found the key.", "Can you see me?", "Go! Go!"][i];
+    const reading = (planner, delivery) => planner(text, voiceSettings({ speaker, delivery }), 1, i + 1);
+    const natural = reading(plan, "natural");
+    assert.deepEqual(natural, reading(disabled, "natural"));
+    const rows = natural.segments.map(s => s.row);
+    for (const [cue, other] of [["upbeat", "gentle"], ["gentle", "upbeat"]]) {
+      const selected = reading(plan, cue);
+      assert.deepEqual(selected.segments.map(s => s.row), rows);
+      assert.equal(selected.key, natural.key);
+      assert.equal(selected.hz, natural.hz);
+      assert.deepEqual(selected.timbre, natural.timbre);
+      assert.deepEqual(selected, reading(switched, other));
+      assert.deepEqual(reading(disabled, cue), natural);
+      const silentCue = reading(ablated, cue);
+      assert.deepEqual(silentCue, natural);
+      assert.deepEqual(filter(silentCue), filter(natural));
+      assert.ok(difference(selected.segments[0].frames, natural.segments[0].frames) > 1e-4);
+      assert.notDeepEqual(selected.segments[0].frames, reading(plan, other).segments[0].frames);
+    }
+  }
+});
+
+test("projection responds to an exclamation equally for each delivery input", () => {
   const acting = voicePlanner({ ...flat, performance: { projection: 0.73 } }, PHONES);
   const statement = "I can see the gate.";
-  assert.deepEqual(acting(statement, config), plain(statement, config));
   const stride = 10 + flat.frequencies;
-  for (const [text, delivery, sign] of [[line, "natural", 1], [statement, "upbeat", 1], [statement, "gentle", -1]]) {
+  for (const delivery of ["natural", "upbeat", "gentle"]) {
     const profile = voiceSettings({ delivery });
-    const a = plain(text, profile), b = acting(text, profile);
+    assert.deepEqual(acting(statement, profile), plain(statement, profile));
+    const a = plain(line, profile), b = acting(line, profile);
     assert.deepEqual(a.mouthCues, b.mouthCues);
     assert.equal(a.duration, b.duration);
     const peak = segment => Math.max(...segment.frames.filter((_, i) => i % stride === 0));
     assert.equal(a.segments[0].row, b.segments[0].row);
-    assert.ok(sign * (peak(b.segments[0]) - peak(a.segments[0])) > 0.1);
+    assert.ok(peak(b.segments[0]) - peak(a.segments[0]) > 0.1);
   }
 });
 
