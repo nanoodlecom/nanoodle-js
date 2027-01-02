@@ -162,6 +162,8 @@ export interface NodeError {
   message: string;
   /** The link that could not be collected, for the code "download". It may be signed, so no message holds it. */
   url?: string;
+  /** What a model wrote for a Circuit or Case that failed. It was paid for. */
+  text?: string;
   /** Set for x402 payments. Check it before paying again. */
   paymentId?: string;
   statusUrl?: string | null;
@@ -174,8 +176,8 @@ export interface NodeError {
 export interface GatedStep { nodeId: string; name: string; yes: number | null; message: string; skipped: string[] }
 export interface PromptTrim { nodeId: string; name: string; from: number; to: number; cap: number }
 /** `code` is "media-placeholder", "share-link-recovered", "input-dropped", "setting-dropped", "file-not-opened", "output-missing", "image-resized",
- * "audio-trimmed", "sound-reduced", "text-cut", "parts-kept", "qr-colors", "cycle", the code of a bad wire, or "download": a file beside the main result could not be collected. */
-export interface Warning { code: ErrorCode | "media-placeholder" | "share-link-recovered" | "input-dropped" | "setting-dropped" | "file-not-opened" | "output-missing" | "image-resized" | "audio-trimmed" | "sound-reduced" | "text-cut" | "parts-kept" | "qr-colors"; message: string; nodeId?: string;
+ * "audio-trimmed", "sound-reduced", "text-cut", "parts-kept", "qr-colors", "not-finished", "cycle", the code of a bad wire, or "download": a file beside the main result could not be collected. */
+export interface Warning { code: ErrorCode | "not-finished" | "media-placeholder" | "share-link-recovered" | "input-dropped" | "setting-dropped" | "file-not-opened" | "output-missing" | "image-resized" | "audio-trimmed" | "sound-reduced" | "text-cut" | "parts-kept" | "qr-colors"; message: string; nodeId?: string;
   /** The link of a file that was left out, for the code "download". It may be signed. */
   url?: string;
 }
@@ -195,7 +197,7 @@ export type ProgressEvent =
   | { type: "node-progress"; nodeId: string; name: string; message: string }
   /** How a step is coming along in which a model writes code. It comes often, so a log can leave it out. */
   | { type: "node-live"; nodeId: string; name: string;
-      stage: "write" | "look" | "repair" | "again" | "change";
+      stage: "plan" | "write" | "look" | "compare" | "repair" | "again" | "change";
       /** The usual time of the whole step in seconds, from and to. */
       usual?: [number, number];
       round?: number; rounds?: number;
@@ -259,6 +261,13 @@ export interface WorkflowOptions extends ClientOptions {
    * The caller validates the media, hosts it and decides when to revoke access.
    */
   hostMedia?: ((input: { nodeId: string; type: string; port: string; value: string; signal: AbortSignal }) => string | Promise<string>) | undefined;
+  /**
+   * The circuit kit for Circuit and Case, in place of the program that the variable NANOODLE_CIRCUIT_KIT names. A page
+   * needs it. It answers a job as the kit does: a copy and its README are in vendor/circuit-kit of the website's
+   * repository. It runs code that a model wrote, so it has to keep that away from keys, files and the network. A job has
+   * 10 minutes. While it only waits for another one, `const go = pause()` stops that clock until `go()`.
+   */
+  circuitKit?: ((job: { do: "hello" | "contract" | "parts" | "circuit" | "case"; [key: string]: unknown }, how: { signal: AbortSignal; step: string; pause: () => () => void }) => Promise<Record<string, any>>) | undefined;
   /** NanoGPT key. Left out: the NANOGPT_API_KEY variable. null: no key. */
   apiKey?: string | null | undefined;
   /** What the models support. Without it nothing model-specific is checked before the run. */

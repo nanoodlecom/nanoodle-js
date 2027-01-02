@@ -55,7 +55,7 @@ import { knownText, lengthOf, partsNote, recordingParts, spokenTexts, stepBefore
 import { speechLength, utf8Speech } from "./speech-parts.mjs";
 import { imageModelOpts, optionCost, rowOptions } from "./image-options.mjs";
 import { isUnset } from "./unset.mjs";
-import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CRAFT_EFFORT, LORA_PRICED_RE, QUALITY_PRICED_RE, SONG_COUNT_RE } from "./model-rules.mjs";
+import { AUDIO_PROMPT_MODEL_RE, AUDIO_STYLE_MODEL_RE, CRAFT_EFFORT, HARDWARE_LOOKS, HARDWARE_ROUNDS, HARDWARE_ROUNDS_MAX, LORA_PRICED_RE, QUALITY_PRICED_RE, SONG_COUNT_RE } from "./model-rules.mjs";
 import { audioSettings, extraParams, filledText } from "./audio-params.mjs";
 import { leastForVideo, musicFileKey } from "./music-files.mjs";
 import { imageSettings, videoSettings } from "./model-settings.mjs";
@@ -84,7 +84,11 @@ function pricedModelId(node) {
 }
 
 // Fallback assumptions when a run's real quantity isn't knowable up front.
-const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, motionIn: 950, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, songSeconds: 180, clipSeconds: 5, videoFps: 30 };
+const EST = { llmInTokens: 1000, llmOutTokens: 500, gameIn: 2000, gameOut: 35000, gameRepairIn: 25000, gameRepairOut: 10000, craftIn: 1500, craftOut: 7000, craftLookIn: 12000, craftLookOut: 2500, circuitPlanIn: 1800, circuitPlanOut: 1000, circuitIn: 9000, circuitOut: 6500, circuitRepairIn: 14000, circuitRepairOut: 3000, circuitLookIn: 8500, circuitLookOut: 1500, circuitPicture: 1100, programIn: 3400, programOut: 5000, programRepairIn: 8400, programRepairOut: 3000, motionIn: 950, ttsChars: 600, audioSeconds: 30, sttMinutes: 1, songSeconds: 180, clipSeconds: 5, videoFps: 30 };
+
+/** The setting `rounds` of a Circuit, a Case or a Program, as the step reads it. */
+const hardwareRounds = (value) => (String(value ?? "").trim() === "" ? HARDWARE_ROUNDS : Math.min(HARDWARE_ROUNDS_MAX, Math.max(0, Math.trunc(Number(value)) || 0)));
+const withAllRepairs = (rounds, usd) => (usd == null ? "" : ` With ${rounds === 1 ? "the 1 repair" : `all ${rounds} repairs`} it can come to about $${usd.toPrecision(3)}`);
 
 function pickDur(p, raw, fields) {
   const f = parseFloat(fields && fields.duration);
@@ -1681,6 +1685,24 @@ function nodeUnitUsd(node, catItem, graph, speechPart) {
     // Measured with Gemini 4 Helium: at its own effort it writes about six times as much as at a low one.
     const more = isUnset(f.reasoningEffort) || f.reasoningEffort === CRAFT_EFFORT ? 1 : 6;
     return chatUnitUsd(pricing, (changing ? 0 : EST.craftIn) + looks * EST.craftLookIn, more * ((changing ? 0 : EST.craftOut) + looks * EST.craftLookOut));
+  }
+  if (node.type === "circuit" || node.type === "case") {
+    const changing = node.type === "circuit" && !!graph?.links?.some((l) => l.to?.node === node.id && l.to.port === "circuit"), design = changing ? 0 : 1;
+    const rounds = Math.max(changing ? 1 : 0, hardwareRounds(f.rounds));
+    const repairs = Math.min(rounds, 2 - design), looks = 1 + (repairs + design > 1 ? 1 : 0); // one repair (after the change, if it is one), and a comparison before and after it
+    const more = isUnset(f.reasoningEffort) || f.reasoningEffort === CRAFT_EFFORT ? 1 : 6; // as for a 3D model
+    const extra = Math.max(0, sumOf(picturesAt(node, catItem, graph, EDIT_IMG_RE)) - 1); // one picture is in the sizes above. A repair of a failed check goes without them
+    const cost = (repairs, looks) => chatUnitUsd(pricing, EST.circuitPlanIn + design * EST.circuitIn + repairs * EST.circuitRepairIn + looks * EST.circuitLookIn + extra * (1 + design + looks) * EST.circuitPicture,
+      more * (EST.circuitPlanOut + design * EST.circuitOut + repairs * EST.circuitRepairOut + looks * EST.circuitLookOut));
+    guess("a circuit and its case take as many tokens and repairs as their model needs. The sizes of a design and a repair come from three trial runs of one model." + (rounds > repairs ? withAllRepairs(rounds, cost(rounds, Math.min(HARDWARE_LOOKS, rounds + design))) : ""));
+    return cost(repairs, looks);
+  }
+  if (node.type === "program") {
+    const more = isUnset(f.reasoningEffort) || ["none", "minimal", CRAFT_EFFORT, "medium"].includes(f.reasoningEffort) ? 1 : 3;
+    const rounds = hardwareRounds(f.rounds), pictures = Math.max(0, sumOf(picturesAt(node, catItem, graph, EDIT_IMG_RE)) - 1) * EST.circuitPicture;
+    const cost = (repairs) => chatUnitUsd(pricing, EST.programIn + pictures + repairs * (EST.programRepairIn + pictures), more * (EST.programOut + repairs * EST.programRepairOut));
+    guess("a program takes as many tokens as its model needs. The size comes from two trial runs of one model at medium effort, and no repair is in it." + (rounds ? withAllRepairs(rounds, cost(rounds)) : ""));
+    return cost(0);
   }
   if (node.type === "motiondirector" || node.type === "artdirector") {
     // The brief of the step and the plan come to about 950 tokens. Like the editor, count a text that only the run can tell as its placeholder.

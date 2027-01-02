@@ -26,7 +26,8 @@ export function liveLine(info, type, t = (text) => text) {
   const doing = stage === "look" ? put(game ? "Playing the game to test it" : "Looking at the result")
     : stage === "again" ? put(game ? "Playing it again" : "Looking at it again")
     : stage === "change" ? put("Making the change")
-    : stage === "repair" ? put(game || type === "animated" ? "Repair {n} of {m}" : "Improvement {n} of {m}", { n: round, m: rounds }) + (checks ? " · " + put("{n} of {m} checks hold", { n: passed, m: checks }) : "")
+    : stage === "compare" ? put("Comparing it with the request")
+    : stage === "repair" ? put(game || ["animated", "circuit", "case", "program"].includes(type) ? "Repair {n} of {m}" : "Improvement {n} of {m}", { n: round, m: rounds }) + (checks ? " · " + put("{n} of {m} checks hold", { n: passed, m: checks }) : "")
     : type === "animated" ? put("Planning the motion") : lines ? put("Writing the code") : put("Planning");
   return doing + (lines ? " · " + put("{n} lines", { n: lines }) : thinking ? " · " + put("{n} words of thought", { n: thinking }) : "");
 }
@@ -55,7 +56,7 @@ export function livePanel(host, { type = "game", t = (text) => text, since = Dat
     const line = liveLine({ ...info, lines: 0, thinking: 0 }, type, t), whole = liveLine(info, type, t);
     if (title.dataset.line !== line) { title.dataset.line = line; title.setAttribute("aria-live", "polite"); } else title.setAttribute("aria-live", "off"); // read the stages out, not each line
     title.textContent = whole;
-    const order = ["write", "look", "repair"], at = order.indexOf({ change: "write", again: "repair" }[info.stage] || info.stage);
+    const order = ["write", "look", "repair"], at = order.indexOf({ plan: "write", change: "write", compare: "look", again: "repair" }[info.stage] || info.stage);
     order.forEach((key, i) => { stops[key].dataset.at = i < at ? "done" : i === at ? "now" : "next"; });
     if (info.code) { text.hidden = false; text.textContent = info.code; }
     if (/^data:image\/(?:jpeg|png);base64,/.test(info.picture || "")) {

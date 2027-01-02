@@ -75,6 +75,13 @@ export async function deflate(bytes, { level = 9 } = {}) {
   return streamZlib.deflate(bytes); // level is a Node-only hint
 }
 
+/** The packed bytes of a file in a ZIP archive. */
+export async function inflateRaw(bytes, maxOutputLength) {
+  const z = await nodeZlib();
+  if (z) return nodeRun(z, "inflateRaw", bytes, { maxOutputLength }, maxOutputLength ?? bytes.length);
+  return streamZlib.inflateRaw(bytes, maxOutputLength);
+}
+
 export async function gunzip(bytes) {
   const z = await nodeZlib();
   if (z) return new Uint8Array(z.gunzipSync(bytes));
@@ -139,6 +146,7 @@ export async function gunzipLax(bytes) {
 // (which also ships Compression/DecompressionStream) without hiding node:zlib.
 export const streamZlib = {
   inflate: (b, limit) => pipeThrough(b, new DecompressionStream("deflate"), limit),
+  inflateRaw: (b, limit) => pipeThrough(b, new DecompressionStream("deflate-raw"), limit),
   deflate: (b) => pipeThrough(b, new CompressionStream("deflate")),
   gunzip: (b) => pipeThrough(b, new DecompressionStream("gzip")),
   gunzipLax: (b) => {
@@ -146,3 +154,24 @@ export const streamZlib = {
     return start < 0 ? Promise.resolve(null) : streamInflateRawPartial(b.subarray(start, Math.max(start + 1, b.length - 8)));
   },
 };
+
+const CRC32_TABLE = Uint32Array.from({ length: 256 }, (_, i) => {
+  let c = i;
+  for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  return c;
+});
+
+export function crc32(buf) {
+  let c = ~0;
+  for (let i = 0; i < buf.length; i++) c = (c >>> 8) ^ CRC32_TABLE[(c ^ buf[i]) & 0xff];
+  return (~c) >>> 0;
+}
+
+export function catBytes(parts) {
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}

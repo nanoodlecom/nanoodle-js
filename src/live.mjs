@@ -9,9 +9,9 @@ const EVERY_MS = 400, TAIL_LINES = 7, TAIL_WIDTH = 100;
 export const USUAL_SECONDS = { game: [100, 420], draw2d: [40, 150], build3d: [40, 150] };
 
 /** The stages that a step goes through, and the part of the bar that each one fills. Repairs share the last part. */
-const SPAN = { write: [0, 0.66], look: [0.66, 0.74], repair: [0.74, 0.97], again: [0.74, 0.97], change: [0, 0.66] };
+const SPAN = { plan: [0, 0.1], write: [0, 0.66], look: [0.66, 0.74], compare: [0.74, 0.8], repair: [0.74, 0.97], again: [0.74, 0.97], change: [0, 0.66] };
 /** How long a stage usually takes, as a part of the usual time of the whole step. */
-const SHARE = { write: 0.7, change: 0.7, look: 0.1, repair: 0.25, again: 0.08 };
+const SHARE = { plan: 0.1, write: 0.7, change: 0.7, look: 0.1, compare: 0.1, repair: 0.25, again: 0.08 };
 
 /**
  * How far the bar of a step stands, from 0 to 1, for an event that arrived `since` ms ago. It keeps
@@ -28,7 +28,7 @@ export function liveFraction({ stage, usual, round = 1, rounds = 1 }, since = 0)
   return from + (to - from) * (1 - Math.exp(-1.6 * since / typical));
 }
 
-/** @param {(info: object) => void} [send] @param {"game" | "draw2d" | "build3d" | "animated"} type */
+/** @param {(info: object) => void} [send] @param {"game" | "draw2d" | "build3d" | "animated" | "circuit" | "case" | "program"} type */
 export function liveReport(send, type, { signal } = {}) {
   let now = { stage: null, usual: USUAL_SECONDS[type] }, last = 0, timer = null, waiting = null;
   const out = (info) => { last = Date.now(); if (!signal?.aborted) send?.(info); };
