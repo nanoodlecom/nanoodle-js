@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.42.0 (2027-01-02)
+## 0.43.0 (2027-01-02)
 
 ### Added
 - **Train Network** (`trainnet`) trains a small neural network for a game: waves, flames, floors, creatures, heights. A chat model writes a program that makes examples, the step checks and improves it, and the network learns from 512 of them on your own computer in one to three minutes. The training costs nothing. Live progress shows real examples next to what the network draws.
@@ -10,6 +10,30 @@
 
 ### Changed
 - The loop page for other executors may compile WebAssembly (`'wasm-unsafe-eval'`), which Train Network needs. It still has no way to the network and runs no text as a script.
+
+## 0.42.0 (2027-01-02)
+
+### Added
+- **Circuit** designs a small circuit board from a description and sketches: schematic, layout, 3D model, parts with stock and prices, and the files a factory asks for. A chat model lists what is asked for, looks for parts, and writes the board as code. The circuit kit checks it, and the model repairs what failed and then goes through its list. **Case** designs printed parts around that board and puts both together as a 3D model. Both steps need the [circuit kit](docs/SPEC-engine.md#a-circuit-board-and-its-case), which is kept in the website’s repository under `vendor/circuit-kit`. `NANOODLE_CIRCUIT_KIT` points to a copy of that folder, and nothing else is looked for. Without it a run ends before anything is paid for.
+- **Program** writes the CircuitPython program for the module on such a board. Nobody runs it, and its report says so in the first line. It is [read against the wires](docs/SPEC-engine.md#the-program-of-a-board): every pin that it names is wired to what it uses it for, every wired pin is read or set somewhere, a button has its pull-up, every name is made somewhere, and nothing is imported that does not come with CircuitPython. What does not fit is repaired with a diff. It needs no circuit kit.
+- The model that writes a program for a board with a microphone is told how a breath differs from speech and claps. The advice comes from programs that were played in a simulated room: a breath is loud, low and comes in gusts, so one quiet moment must not start the count again.
+- A page, or another host that cannot start a program, gives the circuit kit as a function: the load option `circuitKit`, or `circuitKit` in the `ctx` of `RUNNERS`. While one job waits for another, `pause()` stops its clock. [How](docs/DESIGN.md#the-circuit-kit).
+- A result with a failed check is shown and marked, and comes without files to order or print from. A check that could not be made is named and never counts as passed. Both are also the new warning `not-finished`.
+- A result whose checks hold but that lacks something from the list is `NOT AS ASKED` and names it. A repair that takes away what was asked for to make a check hold is undone. When the model takes lights, buttons or chips away and says that none is missing, the result is `NOT COMPARED` and the report names the numbers. A point that the comparison could not judge makes it `NOT FULLY CHECKED`. A program for a board that lacks something, or that nobody compared, is not finished either.
+- **Case** and **Program** stop before their first paid request when the board they get failed its checks.
+- The archive of a **Circuit** or a **Case** has the report of the step in it, and says at its top how the result ended. Whoever gets only the archive reads the same as you.
+- The estimate of `circuit`, `case` and `program` names the price with every repair, which is two to five times the usual one.
+- **Circuit** and **Case** plan how large the finished object is, and measure the result against it. A board lies flat in its case, so a board that is too large for a slim object is `NOT AS ASKED`, and so is a case of another size or shape.
+- [examples/candle-light.json](examples/candle-light.json) turns a sketch of a candle into a board, a case and its program.
+- Python and Rust do not have `circuit`, `case` and `program` yet.
+
+### Changed
+- When `circuit`, `case` or `program` fails, runs out of time or is stopped after a paid answer, the error in the report has what the model wrote as `text`.
+
+## 0.41.2 (2027-01-02)
+
+### Fixed
+- Game, Draw 2D and Build 3D apply an edit that adds lines in two places and ends with blank lines past the end of the file. They often asked the repair model about such an edit, which cost a second request. The bundled Patchling is now 0.4.2.
 
 ## 0.41.1 (2027-01-02)
 

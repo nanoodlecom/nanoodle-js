@@ -2,6 +2,7 @@
 import { modelId } from "./catalog.mjs";
 import { findProgram, h264Args, headless, missingProgram } from "./ffmpeg.mjs";
 import { browserLocal, inBrowserPage } from "./browser-host.mjs";
+import { missingKit } from "./circuit-host.mjs";
 import { canPlayInFrame } from "./game-frame.mjs";
 import { EDIT_IMG_RE, IMG_PORT_RE, NODE_TYPES, VID_PORT_RE } from "./graph.mjs";
 import { isSvgUrl } from "./media.mjs";
@@ -10,7 +11,7 @@ import { textureRecipe } from "./texture-recipe.mjs";
 import { dropsSeam } from "./video-ops.mjs";
 import { needsConverting } from "./voice-sample.mjs";
 
-const H264 = "an H.264 encoder", CHROMIUM = "chromium", SANDBOX = "chromium with its sandbox";
+const H264 = "an H.264 encoder", CHROMIUM = "chromium", SANDBOX = "chromium with its sandbox", KIT = "the circuit kit", KIT_3D = "the circuit kit for a case";
 
 /** Step type → the programs it cannot do without. A step not listed may still use one for unusual files. */
 const NEEDS = {
@@ -44,6 +45,8 @@ const NEEDS = {
   trainnet: () => [SANDBOX],
   animated: () => [SANDBOX],
   facerig: () => [SANDBOX],
+  circuit: () => [KIT],
+  case: () => [KIT_3D], // it draws in 3D, which a browser may not be able to
   lipsync3d: () => [SANDBOX],
   spellforge: () => [SANDBOX],
   livingworlds: () => [SANDBOX],
@@ -83,11 +86,12 @@ export function neededTools(type, fields, { ports, pending = new Set(), svg = ne
 }
 
 /** The error that a step with the name `step` would end in without this tool, or null when it is there. */
-export async function missingTool(tool, { signal, step } = {}) {
+export async function missingTool(tool, { signal, step, circuitKit } = {}) {
   if (tool.startsWith("browser:")) {
     const { missingBrowserTool } = await import("./browser-local.mjs");
     return missingBrowserTool(tool.slice("browser:".length));
   }
+  if (tool === KIT || tool === KIT_3D) return missingKit(tool === KIT ? "circuit" : "case", { kit: circuitKit, signal, step });
   if (![H264, CHROMIUM, SANDBOX].includes(tool)) return (await findProgram(tool)) ? null : missingProgram(tool);
   try {
     if (tool === CHROMIUM) return (await headless(() => import("./chromium.mjs"))).missingChromium();

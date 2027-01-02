@@ -14,7 +14,7 @@ const ADDRESS = "http://game.invalid/", PLAY_TIMEOUT_MS = 120_000;
 const WEBRTC_OFF = ["--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"];
 
 /** The environment for a program that runs what a model wrote. */
-const withoutKeys = (env) => Object.fromEntries(Object.entries(env).filter(([name]) => !/key|token|secret|passw|credential/i.test(name)));
+export const withoutKeys = (env) => Object.fromEntries(Object.entries(env).filter(([name]) => !/key|token|secret|passw|credential/i.test(name)));
 
 /**
  * three: the pages draw in 3D. Chromium then does that on the processor, which it does not offer by itself.

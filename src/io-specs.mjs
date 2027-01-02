@@ -1,5 +1,5 @@
 import { MOVE_LIST, MOVE_PACKS, TAKES } from "./humanoid/catalog.mjs";
-import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_ROUNDS } from "./model-rules.mjs";
+import { CRAFT_EFFORT, CRAFT_ROUNDS, GAME_ROUNDS, HARDWARE_ROUNDS } from "./model-rules.mjs";
 
 /** Which node types contribute user inputs, and with what fields (mirrors play.html INPUT_SPECS). */
 export const INPUT_SPECS = {
@@ -17,6 +17,9 @@ export const INPUT_SPECS = {
   skeleton: [{ f: "prompt", label: "Fitting notes", kind: "textarea", optional: true }],
   localskeleton: [{ f: "prompt", label: "Fitting notes", kind: "textarea", optional: true }],
   build3d: [{ f: "prompt", label: "3D model", kind: "textarea" }],
+  circuit: [{ f: "prompt", label: "What should it do?", kind: "textarea" }],
+  case:    [{ f: "prompt", label: "What should the case be like?", kind: "textarea" }],
+  program: [{ f: "prompt", label: "What should it do?", kind: "textarea" }],
   trainnet: [{ f: "prompt", label: "What should it learn?", kind: "textarea" }],
   artdirector: [{ f: "prompt", label: "Design brief", kind: "textarea" }],
   facerig: [{ f: "prompt", label: "Face notes", kind: "textarea", optional: true }],
@@ -105,6 +108,8 @@ const CRAFT_SETTINGS = [
   { f: "reasoningEffort", label: "Reasoning effort", kind: "select", options: ["default", "low", "medium", "high"], open: true, def: CRAFT_EFFORT },
 ];
 
+const HARDWARE_SETTINGS = [CRAFT_SETTINGS[0], { f: "rounds", label: "Repairs at most", kind: "number", def: String(HARDWARE_ROUNDS) }, CRAFT_SETTINGS[2]];
+
 /**
  * Per-node knobs that are not part of the IO shape (mirrors play.html SETTING_SPECS).
  * `when: [field, value]`: it counts only while that field has that value. A form can hide it otherwise. `always`: with a wire into this port it counts anyway.
@@ -136,6 +141,9 @@ export const SETTING_SPECS = {
     { f: "speed", label: "Playback speed", kind: "number", min: 0.25, max: 3, def: "1" },
   ],
   build3d: CRAFT_SETTINGS,
+  circuit: HARDWARE_SETTINGS,
+  case: HARDWARE_SETTINGS,
+  program: HARDWARE_SETTINGS,
   trainnet: [...CRAFT_SETTINGS, { f: "training", label: "Training", kind: "select", options: ["quick", "normal", "long"], def: "normal" }],
   artdirector: [
     CRAFT_SETTINGS[0],

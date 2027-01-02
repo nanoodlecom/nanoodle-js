@@ -34,6 +34,11 @@ export const GAME_ROUNDS = 3;
 export const CRAFT_ROUNDS = 2;
 /** Their reasoning effort when the step sets none. More made our four test pieces six times as expensive and only a little richer. */
 export const CRAFT_EFFORT = "low";
+/** Circuit and Case repair their work at most this often, when the step sets no number. A guess: nobody has measured models on them yet. */
+export const HARDWARE_ROUNDS = 4;
+export const HARDWARE_ROUNDS_MAX = 8;
+/** Comparisons of a Circuit or a Case with the request at most, besides the repairs. The last one is kept for a result whose checks hold. */
+export const HARDWARE_LOOKS = 4;
 /**
  * Models that build a whole game on their own: they plan the map, draw and animate the characters,
  * write the rules, and prove by playing that the game can be won. No catalog says so. A model gets

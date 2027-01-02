@@ -96,7 +96,9 @@ export function redactUrl(url) {
 
 /** Best-effort file extension for a MIME type (used by the CLI --out saver). */
 export function extForMime(mime) {
-  return MIME_EXT[String(mime || "").split(";")[0].trim().toLowerCase()] || "bin";
+  const type = String(mime || "").split(";")[0].trim().toLowerCase();
+  // Not in the table above: a link of this type may be a USDZ or 3MF, which its own ending tells.
+  return MIME_EXT[type] || (type === "application/zip" ? "zip" : "bin");
 }
 
 /** Extension → MIME (for mediaFromFile and friends). */

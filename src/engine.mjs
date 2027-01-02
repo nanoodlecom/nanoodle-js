@@ -36,8 +36,8 @@ import { fillWiredSettings } from "./wired-settings.mjs";
 /** Steps in flight at once unless the caller says otherwise. The same in every executor. */
 export const DEFAULT_MAX_CONCURRENCY = 32;
 
-/** The data inputs that carry strings (including Game network recipes), with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
-export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list|collision|effects|steering|voice|network|trained\d*)$/;
+/** The data inputs that carry strings (including Game network recipes and circuits), with the address and the kind of result of a custom endpoint, or a document, which is never a link. All others take media, whose links must be checked, so a port that is missing here is refused and not let through. */
+export const TEXT_PORT = /^(?:a|b|text|document|url|mode|multi_prompt|keyframes|element_list|collision|effects|steering|voice|network|trained\d*|circuit)$/;
 /** The error for a value on such an input that is neither a link nor a file. `from`: the name of the step that brings it. */
 export const noFile = (port, from) => new NanoodleError(`the ${port} port needs a link to a file or the file itself, but ${from} gave something else`, { code: "invalid-input" });
 /** What a file has to be for a port that takes one: the first part of its type. */
@@ -59,7 +59,7 @@ export function mediaOutputKeys(node, out) {
     for (const k of Object.keys(out)) if (/^frame\d+$/.test(k)) add(k);
   } else {
     for (const p of NODE_TYPES[node.type]?.outputs || []) {
-      if (MEDIA_OUT_TYPES.has(p.type)) add(p.name);
+      if (MEDIA_OUT_TYPES.has(p.type) || (p.type === "document" && node.type !== "dupload")) add(p.name); // a document that came in is no result
     }
   }
   if (node.type === "model3d") {
@@ -207,8 +207,8 @@ function slots(limit) {
 const newRecord = (status) => ({ status, out: null, error: null, costUsd: null, ms: null, runId: null });
 
 class GraphRun {
-  constructor({ client, catalog, hostMedia, promptCaps, parts, warn, plan, controller, maxConcurrency, onProgress }) {
-    Object.assign(this, plan, { client, catalog, hostMedia, promptCaps, parts, warn });
+  constructor({ client, catalog, hostMedia, circuitKit, promptCaps, parts, warn, plan, controller, maxConcurrency, onProgress }) {
+    Object.assign(this, plan, { client, catalog, hostMedia, circuitKit, promptCaps, parts, warn });
     this.controller = controller;
     this.signal = controller.signal;
     this.foreign = foreignSteps(this.order, this.inbound);
@@ -661,6 +661,8 @@ class GraphRun {
       paysPerCall: this.canPay,
       catalog: this.catalog,
       hostMedia: this.hostMedia,
+      circuitKit: this.circuitKit,
+      wiredType: (port) => this.byId.get(this.inbound.get(n.id).find(({ to }) => to.port === port)?.from.node)?.type, // the type of the step that is wired into this input
       drawings: this.drawings, // Texture maker pictures, see page-drawing.mjs
       // How good a cut sound must be for the steps that take it.
       sound: soundFor(this.outbound.get(n.id).filter((link) => !isRunIf(link)).map((link) => this.byId.get(link.to.node)?.type)),
@@ -672,6 +674,8 @@ class GraphRun {
       // The inputs whose sound was cut here. A request gets a smaller copy of it.
       cuts: new Set(this.inbound.get(n.id).filter(({ from }) => /^(?:trim|extractaudio)$/.test(this.byId.get(from.node).type)).map(({ to }) => to.port)),
       progress,
+      // What a model has written so far in a step of many requests. It was paid for, so a step that is stopped or fails leaves it in its error.
+      wrote: (text) => { if (!frozen()) step.wrote = text; },
       // How a long step is coming along: live.mjs. Not a remark, so a log can leave it out.
       live: (info) => report({ type: "node-live", nodeId: n.id, name, ...info }),
       // Something else went out than what was wired or set. It stays in the result.
@@ -711,7 +715,9 @@ class GraphRun {
     }
     const code = typeof e?.code === "string" ? { code: e.code } : {};
     // The lost link may be signed, so it is in no message.
-    const lost = code.code === "download" && typeof e.url === "string" ? { url: e.url } : {};
+    const lost = code.code === "download" && typeof e.url === "string" ? { url: e.url }
+      : ["empty-result", "media-failed"].includes(code.code) && typeof e.text === "string" ? { text: e.text } // what a model wrote and was paid for
+      : step.wrote ? { text: step.wrote } : {};
     const error = { nodeId: n.id, name, ...code, ...lost, ...this.paymentReference(step, failure) };
     message += paymentAdvice(step.payments, e);
     rec.error = message;

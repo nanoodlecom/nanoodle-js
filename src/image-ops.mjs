@@ -13,7 +13,7 @@ import { bytesToDataUrl, dataUrlBytes, mediaBytes, sniffMime } from "./media.mjs
 import { decodePngPixels } from "./png-decoder.mjs";
 import { orientImage, pngOrientation, takeJpegOrientation } from "./sprite-orientation.mjs";
 import { jsNumber, wholeNumber } from "./values.mjs";
-import { deflate } from "./zlib.mjs";
+import { catBytes, crc32, deflate } from "./zlib.mjs";
 
 /** Longest side of a picture that is read or made here. */
 export const MAX_IMAGE_DIM = 8192;
@@ -23,27 +23,6 @@ const unreadable = (message, cause) => new NanoodleError(message, { code: "media
 const oversized = (message) => Object.assign(unreadable(message), { tooLarge: true });
 
 /* ---------- PNG codec ---------- */
-
-const CRC32_TABLE = Uint32Array.from({ length: 256 }, (_, i) => {
-  let c = i;
-  for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
-  return c;
-});
-
-export function crc32(buf) {
-  let c = ~0;
-  for (let i = 0; i < buf.length; i++) c = (c >>> 8) ^ CRC32_TABLE[(c ^ buf[i]) & 0xff];
-  return (~c) >>> 0;
-}
-
-export function catBytes(parts) {
-  let total = 0;
-  for (const p of parts) total += p.length;
-  const out = new Uint8Array(total);
-  let o = 0;
-  for (const p of parts) { out.set(p, o); o += p.length; }
-  return out;
-}
 
 export function pngChunk(type, data) {
   const out = new Uint8Array(12 + data.length);
