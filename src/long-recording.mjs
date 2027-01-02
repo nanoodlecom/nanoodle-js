@@ -55,7 +55,10 @@ function qwenLimits(row) {
 /** Check both a planned split and the actual WAV made by the decoder. */
 function checkQwenDuration(row, seconds, partSeconds) {
   const { min, part } = qwenLimits(row);
-  if (seconds < min) throw new NanoodleError(`Qwen Audio 4 ASR needs at least ${min} second${min === 1 ? "" : "s"} of audio.`, { code: "unsupported-model-input" });
+  if (seconds < min) {
+    const message = `Qwen Audio 4 ASR needs at least ${min} second${min === 1 ? "" : "s"} of audio.`;
+    throw new NanoodleError(message, { code: "unsupported-model-input" });
+  }
   if (partSeconds != null && (partSeconds < min || partSeconds > part)) {
     throw new NanoodleError("Qwen Audio 4 ASR cannot fit this recording into its upload limits. Trim the audio or choose another model.", { code: "unsupported-model-input" });
   }

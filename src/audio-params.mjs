@@ -73,7 +73,10 @@ export function checkSpeechInstructions(fields, row) {
     if (typeof value !== "string" || value.length <= cap) return;
     let count = 0;
     for (const point of value) {
-      if (++count > cap) throw new NanoodleError(`Voice instructions can be at most ${cap} character${cap === 1 ? "" : "s"}. Shorten them or choose another model.`, { code: "invalid-setting" });
+      if (++count > cap) {
+        const message = `Voice instructions can be at most ${cap} character${cap === 1 ? "" : "s"}. Shorten them or choose another model.`;
+        throw new NanoodleError(message, { code: "invalid-setting" });
+      }
     }
   };
   if (Object.hasOwn(extra, "instructions")) check(extra.instructions);
