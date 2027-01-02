@@ -74,6 +74,8 @@ test("a failed check is repaired with a diff, and the finished circuit comes wit
   assert.equal(picturesIn(asked[1]).length, 2, "the schematic and the board, as they are now");
   assert.equal(picturesIn(planned[0]).length, 1, "the list is read from the sketch too");
   assert.doesNotMatch(all(planned), /CONTRACT OF A CIRCUIT/, "and does without the long contract");
+  assert.match(all(planned), /How the finished object looks, and where something sits on it[^.]*, is for the case: leave that out/, "a flat board cannot have a button on the side of a candle");
+  assert.match(all(compared), /for a point about where something sits on the finished object, judge whether the part is on the board/);
   assert.equal(picturesIn(compared[0]).length, 3, "the sketch is there again to compare with");
   assert.match(all(compared), /1 x LED[\s\S]*GND D1\.cathode[\s\S]*has its resistor R1/, "with parts, wires and code");
   assert.ok(said.some((event) => event.type === "node-live" && /^data:image\/png/.test(event.picture)), "the person who waits sees the schematic");

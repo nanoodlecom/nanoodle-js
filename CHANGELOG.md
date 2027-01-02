@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.43.4 (2027-01-02)
+
+### Fixed
+- **Circuit** no longer lists what only the case can show, such as "the button sits near the bottom of the candle". A flat board can never have that, so a board that passed every check was called `NOT AS ASKED`, and **Case** and **Program** carried the same complaint. The comparison now judges such a point by whether the part is on the board.
+
 ## 0.43.3 (2027-01-02)
 
 ### Fixed
