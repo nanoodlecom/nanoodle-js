@@ -134,10 +134,10 @@ test("what cannot be told from reading stays open, and is no pass and no failure
   assert.equal(states(lines(ON, "x = board.BLUE_LED"), other).pins, null);
   assert.equal(states(lines(ON, "x = pwmio.PWMOut(board.LED_RED)"), nothing).pins, true, "a light on the module itself");
   assert.deepEqual(states(lines("def f(n):", "    return f(n) or f(n)", "f(1)", ON), nothing), { reads: true, names: true, modules: true, pins: true, uses: true, every_pin: true }, "a call that never ends");
-  const heap = lines("x = [board.D0]", ...Array.from({ length: 40 }, () => "x = [x, x, x, x, x, x, x, x]"), "y = {i: x for i in range(64)}", "import storage", "for i in y: storage.thing(y, x, [y, x])", "pwmio.PWMOut(y[i][z])", "z = 1"), since = performance.now();
-  checkProgram(heap, nothing); assert.ok(performance.now() - since < 5000, "values in values");
-  const long = lines(...Array.from({ length: 12 }, (_, i) => `${"    ".repeat(i)}for a${i} in range(60):`), "    ".repeat(12) + "x = 1", ON), from = performance.now();
-  assert.equal(states(long, nothing).every_pin, null, "too much to follow"); assert.ok(performance.now() - from < 5000);
+  const heap = lines("x = [board.D0]", ...Array.from({ length: 40 }, () => "x = [x, x, x, x, x, x, x, x]"), "y = {i: x for i in range(64)}", "import storage", "for i in y: storage.thing(y, x, [y, x])", "pwmio.PWMOut(y[i][z])", "z = 1"), busy = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; }, since = busy(); // ms of processor time: a busy computer is no fault
+  checkProgram(heap, nothing); assert.ok(busy() - since < 5000, "values in values");
+  const long = lines(...Array.from({ length: 12 }, (_, i) => `${"    ".repeat(i)}for a${i} in range(60):`), "    ".repeat(12) + "x = 1", ON), from = busy();
+  assert.equal(states(long, nothing).every_pin, null, "too much to follow"); assert.ok(busy() - from < 5000);
 });
 
 test("the program inside an answer", () => {
