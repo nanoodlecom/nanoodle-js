@@ -45,6 +45,21 @@ test("the page for the other executors is made from the current source", async (
   assert.equal(code, 0, said);
 });
 
+// Chrome 151 loses a settled answer that only the DevTools client waits for, when it frees memory before the delivery.
+test("the loop page holds on to its latest answer", async () => {
+  const { code, said } = await node(["--expose-gc", "--input-type=module", "-e", `
+    globalThis.window = globalThis;
+    await import("./src/makers-page.mjs");
+    const later = () => new Promise((go) => setTimeout(go)), answer = new WeakRef(__makers.next());
+    await later(); gc();
+    __makers.start({ type: "none" });
+    await later(); gc(); await later(); gc();
+    const kept = await answer.deref();
+    if (JSON.parse(kept ?? "[]")[0]?.type !== "end") throw new Error("the answer is gone: " + kept);
+    if (await __makers.next(false) !== "[]") throw new Error("the answer came twice");`]);
+  assert.equal(code, 0, said);
+});
+
 test("the loop page asks for, says and makes what the direct call does, in every test of these steps", { timeout: 900_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nanoodle-loop-")), log = join(dir, "log");
   t.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -13,16 +13,9 @@ import * as patchling from "./patchling/index.js";
 const PIECE = 4 * 1024 * 1024;
 
 const news = [], asked = new Map(), texts = new Map(), pages = [];
-let wake = null, ids = 0, numbers = 0;
-let lastRead;
+let wake = null, ids = 0, numbers = 0, given = null;
 
 const tell = (message) => { news.push(message); wake?.(); };
-async function readBatch(wait) {
-  if (!news.length && wait) await new Promise((resolve) => { wake = resolve; });
-  wake = null;
-  return JSON.stringify(news.splice(0));
-}
-
 const ask = (question, onText) => new Promise((resolve, reject) => {
   const id = ++ids;
   asked.set(id, { resolve, reject, onText, parts: [] });
@@ -71,6 +64,12 @@ async function play(html, method, args) {
   return answer == null ? undefined : JSON.parse(answer);
 }
 
+async function hearNews(wait) {
+  if (!news.length && wait) await new Promise((resolve) => { wake = resolve; });
+  wake = null;
+  return JSON.stringify(news.splice(0));
+}
+
 window.__makers = {
   /** Preflight only. Read a held page as data, without opening it or starting the maker. */
   checkGameNetworks(start, ports) {
@@ -86,13 +85,12 @@ window.__makers = {
         tell({ type: "end", error: said });
       });
   },
-  /** What is new since the last call, as the text of a JSON list. Waits for the first, unless told not to. */
-  next(wait = true) {
-    // DevTools can lose a settled promise before delivering its value. Keep just
-    // that promise until the driver asks for another batch, with no async wrapper.
-    lastRead = readBatch(wait);
-    return lastRead;
-  },
+  /**
+   * What is new since the last call, as the text of a JSON list. Waits for the first, unless told not to.
+   * The page keeps the promise until the next call. Chrome 151 loses an answer ("Promise was collected") when it
+   * frees memory between the moment the promise settles and the moment the DevTools client hears of it.
+   */
+  next: (wait = true) => (given = hearNews(wait)),
   /** A piece of a long text, "" after its end. */
   take: (number, from) => texts.get(number).slice(from, from + PIECE),
   /**

@@ -1,9 +1,8 @@
 # Changelog
 
-## 0.43.2 (2027-01-02)
+## 0.43.3 (2027-01-02)
 
 ### Fixed
-- The shared maker page keeps the most recent reply until Chromium has delivered it. A garbage collection during training could otherwise stop the step with “Promise was collected”.
 - Game checks its four trained network inputs before making a paid request. A new wire replaces the saved network at the same input. Both Game and Train Network check locally available network data before an unrelated writer can start.
 - The maker page checks the names it imports at build time. Train Network limits and video and audio errors keep their exports in the bundled code.
 - Two-speaker avatars use the active speaker setting, including overrides from JSON and individual wires. Missing or incompatible voices stop a job before a paid request. LongCat 1.6 accepts recordings beyond 64 seconds and trims them to its billing limit.
@@ -14,6 +13,11 @@
 - MAGIXX now sends the intended text, starting frame, references, edit or extension. Check the prompt, seed, media and sound options before a writer or another paid step runs.
 - Video steps stop before spending on inputs the model cannot take. Estimates leave these steps unpriced. PixVerse v7 uses the selected provider's rates and checks the media and UTF-8 prompt limit for fal.
 - Source-video estimates account for measured clip lengths, reference totals, per-job rounding, output tiers, language, subtitle presets and sample counts. A minimum or an example clip no longer stands in for an unknown processing price. A strict estimate omits uncertain quotes.
+
+## 0.43.2 (2027-01-02)
+
+### Fixed
+- The loop page for the Python and Rust executors keeps its latest answer until the next call. In Chrome 151 a Train Network step there often ended with "the loop page failed: Promise was collected". The browser lost an answer when it freed memory just before the delivery. Chromium 160 does not do this. Nothing changes for nanoodle-js itself, which does not use this page.
 
 ## 0.43.0 (2027-01-02)
 
