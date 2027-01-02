@@ -426,7 +426,7 @@ test("with an earlier circuit the prompt is a change, and no design is paid for"
   assert.equal(JSON.parse(result.nodes.more.out.circuit).request, "a lamp Then changed: add a button");
 });
 
-test("the case goes around the board of the circuit, and says when that board is not finished", async (t) => {
+test("the case goes around the board of the circuit, and is not paid for when that board failed its checks", async (t) => {
   const graph = (notes) => ({ nodes: [step("lamp", "circuit", { rounds: 0 }), step("box", "case", { rounds: 2 })], links: [wire("lamp.circuit", "box.circuit"), wire("lamp.model", "box.mesh")],
     answers: [fenced(board(...notes)), fenced(CASE)] });
   const good = await runWith(t, graph([])), { out } = good.result.nodes.box;
@@ -435,9 +435,10 @@ test("the case goes around the board of the circuit, and says when that board is
   assert.match(Buffer.from(out.model.split(",")[1], "base64").toString("latin1"), /case with its board/);
   assert.ok(out.image && out.files);
   const bad = await runWith(t, graph(["leds: false D1 burns"]));
-  assert.match(bad.result.nodes.box.out.report, /^NOT FINISHED: 1 of 3 checks failed \(circuit\)\. There are no files for the printer/);
-  assert.equal(bad.result.nodes.box.out.files, undefined);
-  assert.equal(bad.asked.length, 2, "no repair of the case can mend the board, so none is paid for");
+  const error = bad.result.errors.find(({ nodeId }) => nodeId === "box");
+  assert.equal(error.code, "invalid-input"); assert.match(error.message, /the board is not finished: its checks failed[^\n]*nothing was paid for this step\. Run the Circuit step again first/);
+  assert.equal(bad.asked.length, 1, "only the circuit was paid for");
+  assert.match(bad.result.nodes.lamp.out.report, /^NOT FINISHED: 1 of 3 checks failed \(leds\)/, "the circuit's own result stays");
 });
 
 test("an optional picture that was left out is no picture", async (t) => {

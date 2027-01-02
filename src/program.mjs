@@ -4,7 +4,7 @@
  * Patchling diff, and the report says what was read and that nobody has run it. The host supplies `chat`.
  */
 import { patchPictures } from "./asset-references.mjs";
-import { PASTED } from "./circuit-text.mjs";
+import { PASTED, refuseFailedBoard } from "./circuit-text.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { applyParts, EMPTY, GAME_REPAIR_MODEL } from "./game.mjs";
 import { liveReport } from "./live.mjs";
@@ -59,10 +59,9 @@ const scoreOf = (result) => (result.checks.reads.ok ? 100 : 0) + own(result).fil
 const names = (list) => list.map(([name]) => name.replaceAll("_", " ")).join(", ");
 
 /** What the circuit says of itself. */
-function boardCheck({ status, failed, notChecked }) {
+function boardCheck({ status, notChecked }) {
   const said = (list) => (Array.isArray(list) ? list.map((v) => line(typeof v === "string" ? v : v?.name, 60)).filter(Boolean).join(", ").replaceAll("_", " ") : "");
-  if (status === "passed") return { ok: true, why: "the board passed its own checks" };
-  return status === "failed" ? { ok: false, why: `the board itself failed its checks${said(failed) && ": " + said(failed)}. Make a new one in the Circuit step` }
+  return status === "passed" ? { ok: true, why: "the board passed its own checks" } // a board that failed was refused before
     : { ok: null, why: `the board itself is not fully checked${said(notChecked) && ": " + said(notChecked)}` };
 }
 
@@ -101,6 +100,7 @@ export function programReport({ checks, uses }, { lacks = [], compared, pasted =
  */
 export async function writeProgram({ brief, circuit: text, pasted = false, pictures = [], rounds = HARDWARE_ROUNDS, chat: send, patchling, progress = () => {}, live: tell, signal }) {
   const { circuit, wiring } = boardOf(text), live = liveReport(tell, "program", { signal }), before = line(circuit.request, 4000);
+  refuseFailedBoard(circuit, "Its wires can change with the repair");
   const lacks = (Array.isArray(circuit.missing) ? circuit.missing : []).map((what) => line(what, 160)).filter(Boolean).slice(0, 40);
   const chat = async (messages, other) => {
     try { return await send(messages, other, other ? undefined : live.text); } catch (error) { throw error?.code === "empty-result" ? new NanoodleError(EMPTY, { code: error.code, cause: error }) : error; }

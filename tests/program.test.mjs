@@ -194,8 +194,9 @@ test("the state of the board goes along: what it lacks, and what nobody could ch
   const open = await runWith(t, { text: JSON.stringify({ ...circuit, status: "not fully checked", notChecked: ["high_current"], missing: ["a second button"] }), answers: [fenced(CODE)] });
   assert.match(open.out.report, /^NOT AS ASKED: the board lacks 1 point that was asked for \(a second button\), [^\n]*Besides, 1 of 8 checks could not be made \(circuit\), and nobody has run it\n/); assert.match(open.out.report, /the board itself is not fully checked: high current/);
   assert.match(open.out.report, /MISSING ON THE BOARD, so no program can do it\n- a second button/);
-  const failed = await runWith(t, { text: JSON.stringify({ ...circuit, status: "failed", failed: ["routed"] }), answers: [fenced(CODE)] });
-  assert.match(failed.out.report, /^NOT FINISHED: 1 of 8 checks failed \(circuit\)/); assert.equal(failed.asked.length, 1, "no repair of a program mends the board");
+  const failed = await runWith(t, { text: JSON.stringify({ ...circuit, status: "failed", failed: ["design_rules"] }), answers: [fenced(CODE)] });
+  const error = failed.result.errors.find(({ code }) => code === "invalid-input");
+  assert.match(error.message, /the board is not finished: its checks failed \(design rules\)[^\n]*nothing was paid for this step/); assert.equal(failed.asked.length, 0, "a program for a board that will change is not paid for");
 });
 
 test("a board that lacks what was asked for, or that nobody compared, has no finished program", async (t) => {
@@ -204,7 +205,6 @@ test("a board that lacks what was asked for, or that nobody compared, has no fin
   assert.match(lacks, /^NOT AS ASKED: the board lacks 2 points that were asked for \(a second button; a buzzer\), and no program can make up for that\. All 8 checks passed by reading the program, and nobody has run it$/);
   assert.deepEqual(warned, ["not-finished"]); assert.match(top, /Nobody has run this program yet/);
   for (const compared of [false, undefined, "yes"]) { const [line, codes] = await first({ compared }); assert.match(line, /^NOT COMPARED: [^\n]*the board was not compared with the request, or not all of it/); assert.deepEqual(codes, ["not-finished"]); }
-  assert.match((await first({ missing: ["a buzzer"], status: "failed", failed: ["routed"] }))[0], /^NOT FINISHED: 1 of 8 checks failed \(circuit\)[^\n]*Besides, the board lacks 1 point/);
   assert.match((await first({}))[0], /^finished, but nobody has run it: all 8 checks passed by reading the program\. Whether it does what was asked for, nobody has checked\. Try it on the board before you close the case$/);
   assert.match((await runWith(t, { answers: [fenced(CODE)] })).out.report, /\nREMARKS\n- The board came as a text and not straight from a Circuit step\./);
 });

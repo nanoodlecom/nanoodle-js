@@ -10,7 +10,7 @@
  */
 import { attachments, patchPictures } from "./asset-references.mjs";
 import { withReport } from "./circuit-files.mjs";
-import { PASTED, readCircuit } from "./circuit-text.mjs";
+import { PASTED, readCircuit, refuseFailedBoard } from "./circuit-text.mjs";
 import { NanoodleError } from "./errors.mjs";
 import { applyParts, EMPTY, GAME_REPAIR_MODEL } from "./game.mjs";
 import { safeJson } from "./json-depth.mjs";
@@ -220,6 +220,7 @@ export function hardwareReport({ result, points, less, asked, remarks, inside, u
 export async function design({ kind, brief, circuit, pasted = false, pictures = [], mesh, sees = true, rounds = HARDWARE_ROUNDS, chat: send, kit, patchling, progress = () => {}, live: tell, signal }) {
   const live = liveReport(tell, kind, { signal }), k = KINDS[kind], wired = circuit ? readCircuit(circuit) : null;
   if (circuit && !wired) throw new NanoodleError(`the text on the circuit port is not a circuit. Wire the circuit output of a Circuit step there`, { code: "invalid-input" });
+  if (kind === "case" && wired) refuseFailedBoard(wired, "A case around it would not fit the next one");
   const chat = async (messages, other, onText = live.text) => {
     try { return await send(messages, other, other ? undefined : onText); } catch (error) { throw error?.code === "empty-result" ? new NanoodleError(EMPTY, { code: error.code, cause: error }) : error; }
   };
